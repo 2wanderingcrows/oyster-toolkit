@@ -236,6 +236,7 @@ namespace LeanbackMode
         public bool MovePointerToScreen = true;  // bring the pointer to that screen when Leanback mode starts
         public string Hotkey = "Ctrl+Alt+T";
         public bool PauseMouseInGames = true;
+        public bool FixGameScaling = true;
         public double ResumeAfterGameSeconds = 2;
         public string GameFolders = @"C:\Games";
         public string NotGames = "";
@@ -302,6 +303,7 @@ namespace LeanbackMode
                     case "movepointertoscreen": s.MovePointerToScreen = !(v == "0" || v.Equals("false", StringComparison.OrdinalIgnoreCase) || v.Equals("off", StringComparison.OrdinalIgnoreCase)); break;
                     case "hotkey": s.Hotkey = v; break;
                     case "pausemouseingames": s.PauseMouseInGames = !(v == "0" || v.Equals("false", StringComparison.OrdinalIgnoreCase) || v.Equals("off", StringComparison.OrdinalIgnoreCase)); break;
+                    case "fixgamescaling": s.FixGameScaling = !(v == "0" || v.Equals("false", StringComparison.OrdinalIgnoreCase) || v.Equals("off", StringComparison.OrdinalIgnoreCase)); break;
                     case "resumeaftergameseconds": if (double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out d)) s.ResumeAfterGameSeconds = Math.Max(0, d); break;
                     case "gamefolders": s.GameFolders = v; break;
                     case "notgames": s.NotGames = v; break;
@@ -408,6 +410,11 @@ namespace LeanbackMode
             sb.AppendLine("ResumeAfterGameSeconds=" + ResumeAfterGameSeconds.ToString(CultureInfo.InvariantCulture));
             sb.AppendLine("GameFolders=" + GameFolders);
             sb.AppendLine("NotGames=" + NotGames);
+            sb.AppendLine("#");
+            sb.AppendLine("# Games that don't handle Windows scaling look zoomed in and blurry if they start while Leanback mode has");
+            sb.AppendLine("# scaling up. FixGameScaling=true sets each game's \"Override high DPI scaling: Application\" option the first");
+            sb.AppendLine("# time it is seen in front, so it gets the screen's real resolution from its next launch on.");
+            sb.AppendLine("FixGameScaling=" + (FixGameScaling ? "true" : "false"));
             sb.AppendLine("#");
             sb.AppendLine("# Also step aside while an app with its own controller navigation is in front. ControllerApps lists exe names");
             sb.AppendLine("# (ending in .exe) or words from the window title, separated by ;. Press the Home button to take the controller back.");
@@ -1361,6 +1368,35 @@ namespace LeanbackMode
     // ---------------------------------------------------------------- game detection
 
     // Decides whether the window in front belongs to a game.
+    // Lets a game draw at the screen's real resolution whatever the Windows scaling, the same as the exe's
+    // Properties > Compatibility > "Override high DPI scaling: Application". A game that doesn't handle scaling
+    // and starts while Leanback mode has Windows at 150% otherwise sees a smaller screen and gets stretched up
+    // (zoomed in, blurry, wrong resolution). Windows reads it when the game starts, so it applies from the next launch.
+    static class GameScaling
+    {
+        const string LayersKey = @"Software\Microsoft\Windows NT\CurrentVersion\AppCompatFlags\Layers";
+        static readonly string[] DpiFlags = { "HIGHDPIAWARE", "DPIUNAWARE", "GDIDPISCALING" };
+        static readonly HashSet<string> done = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        public static void Ensure(string exe)
+        {
+            if (!done.Add(exe)) return;
+            try
+            {
+                using (var k = Registry.CurrentUser.CreateSubKey(LayersKey))
+                {
+                    string cur = ((k.GetValue(exe) as string) ?? "").Trim();
+                    foreach (var f in DpiFlags)
+                        if (cur.IndexOf(f, StringComparison.OrdinalIgnoreCase) >= 0) return; // already chosen, by you or by us
+                    string others = cur.StartsWith("~") ? cur.Substring(1).Trim() : cur;   // keep e.g. RUNASADMIN
+                    k.SetValue(exe, others.Length > 0 ? "~ " + others + " HIGHDPIAWARE" : "~ HIGHDPIAWARE");
+                    Log.Write("scaling fix set for " + Path.GetFileName(exe) + " (applies from its next launch)");
+                }
+            }
+            catch (Exception ex) { Log.Write("scaling fix failed for " + Path.GetFileName(exe) + ": " + ex.Message); }
+        }
+    }
+
     class GameDetector
     {
         [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
@@ -1399,8 +1435,10 @@ namespace LeanbackMode
             notGames.Clear();
             foreach (var n in (s.NotGames ?? "").Split(';'))
                 if (n.Trim().Length > 0) notGames.Add(Path.GetFileName(n.Trim()));
+            fixScaling = s.FixGameScaling;
             lastRefresh = DateTime.MinValue; cachedPid = 0;
         }
+        bool fixScaling = true;
 
         // Games Windows Game Bar has recognised (refreshed every minute).
         void RefreshKnownGames()
@@ -1448,7 +1486,11 @@ namespace LeanbackMode
             {
                 cachedPid = pid;
                 cachedPath = ExePath(pid);
-                if (cachedPath != null) cachedResult = IsGamePath(cachedPath);
+                if (cachedPath != null)
+                {
+                    cachedResult = IsGamePath(cachedPath);
+                    if (cachedResult && fixScaling) GameScaling.Ensure(cachedPath);
+                }
                 else
                 {
                     // Can't read the path (e.g. protected by anti-cheat): fall back to the process name.
@@ -1510,6 +1552,18 @@ namespace LeanbackMode
     static class MouseMapper
     {
         public static bool IsRunning() { return Process.GetProcessesByName("antimicrox").Length > 0; }
+
+        // True if AntiMicroX is running and was started before the given time.
+        public static bool StartedBefore(DateTime t)
+        {
+            bool before = false;
+            foreach (var p in Process.GetProcessesByName("antimicrox"))
+            {
+                try { if (p.StartTime < t) before = true; } catch { }
+                finally { p.Dispose(); }
+            }
+            return before;
+        }
 
         public static void Stop()
         {
@@ -2035,6 +2089,14 @@ namespace LeanbackMode
                 Apply(true);
             };
             Microsoft.Win32.SystemEvents.DisplaySettingsChanged += OnDisplayChanged;
+            // Shutting down or signing out in Leanback mode would otherwise leave the screen zoomed in at the next
+            // sign-in until Leanback Mode starts (Windows runs startup apps a minute or two late).
+            Microsoft.Win32.SystemEvents.SessionEnding += delegate
+            {
+                if (!(appliedTv.HasValue && appliedTv.Value)) return;
+                try { DisplayScale.Set(settings.NormalScale); PointerSize.Set(settings.NormalPointerSize); appliedTv = false; Log.Write("signing out / shutting down: restored desktop scaling"); }
+                catch (Exception ex) { Log.Write("restoring desktop scaling at shutdown failed: " + ex.Message); }
+            };
 
             reloadDebounce.Interval = 400;
             reloadDebounce.Tick += delegate { reloadDebounce.Stop(); ReloadSettings(); };
@@ -2259,6 +2321,16 @@ namespace LeanbackMode
                     Log.Write("controller went off after " + Math.Round(idleWhenLost.TotalMinutes, 1) + " min idle, so it fell asleep; staying in Leanback mode");
                 }
                 else Log.Write(stableConnected ? "controller turned on: " + lastFound : "controller turned off");
+                // AntiMicroX only maps a controller that was there when it started (with --profile). If it started
+                // before this controller turned on (at sign-in with the controller off, say), restart it so the
+                // controller mouse works.
+                if (stableConnected && !mousePausedByUs && MouseMapper.StartedBefore(rawSince))
+                {
+                    MouseMapper.Stop();
+                    string err = MouseMapper.Start(settings);
+                    UpdateLayer();
+                    Log.Write("controller mouse restarted to pick up the controller" + (err != null ? "; failed to start AntiMicroX: " + err : ""));
+                }
                 SaveOverride();
                 pendingReason = asleepHold ? null : "controller";
                 Apply(false);

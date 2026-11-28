@@ -175,6 +175,7 @@ as you save. The file explains each option. The main ones:
 - `PauseMouseInGames`, `GameFolders`, `NotGames`: when the controller mouse steps aside for games.
 - `StepAsideForApps`, `ControllerApps`: apps with their own controller controls (exe names, or words from the window title), separated by `;`.
 - `StayInLeanbackWhenAsleep`, `AsleepAfterIdleMinutes`: stay in Leanback mode when the controller falls asleep, and how long it must sit untouched to count as asleep (default 5 minutes).
+- `FixGameScaling`: on by default. Games are started without Leanback's bigger scaling zooming them in (it sets each game's "Override high DPI scaling: Application" option once).
 - `DetectControllers`: `All` (default) or `XInput` for Xbox-style only.
 - `IgnoreControllers`: devices that should never count as a controller.
 - `LayerTap`: what a quick tap of the layer button presses (default `Space`). Keys like `Ctrl+Shift+T`, `BrowserBack` or `MediaPlayPause`.
@@ -199,6 +200,7 @@ AntiMicroX itself stays installed. To remove it too, run
 - While you hold the layer button (LT), it reads the controller's right stick
   and presses the volume keys, Alt+Tab, or the button's tap key for you. It
   only does this while the controller mouse is on and no game is in front.
+- If you sign out or shut down while in Leanback mode, it puts desktop scaling back first.
 - It changes Windows display scaling on one screen (your main one unless you
   pick another) and the pointer size, the same settings as in Windows Settings.
 - To tell when you're in a game, it looks at which app is in front and where
