@@ -251,6 +251,22 @@ jobs:
               echo "| $name | $ver |"
             done
             echo
+            echo "## What changed"
+            echo
+            prev=$(printf '%s' "$latest" | tr -d '\r')
+            for tdir in tools/*/; do
+              id=$(basename "$tdir")
+              ver=$(grep -E "^${id}\.version=" manifest.txt | cut -d= -f2-)
+              name=$(grep -E "^${id}\.name=" manifest.txt | cut -d= -f2-)
+              [ -f "${tdir}CHANGELOG.md" ] || continue
+              if printf '%s\n' "$prev" | grep -qF "| $name | $ver |"; then continue; fi
+              section=$(awk -v v="## $ver" '$0==v{f=1;next} /^## /{f=0} f' "${tdir}CHANGELOG.md")
+              [ -n "$section" ] || continue
+              echo "**$name $ver**"
+              echo
+              printf '%s\n' "$section" | sed '/./,$!d'
+              echo
+            done
             echo "Already have the toolkit? The tray app installs this update by itself (Updates and about > Update automatically)."
             echo
             echo "The setup app isn't code-signed yet, so Windows SmartScreen may say it \"protected your PC\". Choose **More info > Run anyway**. Everything it installs is the source code in this repository, built on your PC."

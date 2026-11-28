@@ -1,0 +1,15 @@
+# Toolkit tray app changelog
+
+## 1.8
+- Every controller button is mappable, including Home, D-pad and extras the controller reports. Back is now called Select.
+
+## 1.7
+- Settings for Leanback stepping aside for apps like Playnite.
+
+## 1.6
+- Controller buttons can open an app.
+
+## 1.5
+- The toolkit's padlock icon on the taskbar.
+
+Earlier versions: see the [releases page](https://github.com/2wanderingcrows/windows-unlocked-toolkit/releases).
