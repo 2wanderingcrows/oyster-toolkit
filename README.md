@@ -104,6 +104,21 @@ You're halfway through a sentence and some app grabs the focus, and your words l
 </details>
 
 <details>
+<summary><b>Sound Mixer</b>: a volume for every app, right in the tray.</summary>
+
+Music too loud, call too quiet, game on the wrong speakers. Set each app's volume and output in one click from the tray.
+
+- **A slider for every app**, with a live level so you see what's making noise
+- **Send any app to other speakers or headphones**, or switch where all sound plays
+- **Shortcuts for the app in front**: Ctrl+Alt+PageUp, PageDown and End
+- Scroll on the tray icon for volume, middle-click to mute
+- Apps get back their volume every time they start playing
+- Pin your headphones or TV to switch to them when they connect
+
+[More about Sound Mixer](tools/soundmixer)
+</details>
+
+<details>
 <summary><b>Tray app</b>: one tray icon with switches and settings for every tool.</summary>
 
 Every tool behind one tray icon, with quick switches and a settings page for each.

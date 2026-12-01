@@ -1,0 +1,126 @@
+SOUND MIXER
+===========
+
+> Part of [Windows Unlocked Toolkit](../../README.md). The easiest way to
+> install it is the toolkit's setup app, which lets you pick this tool from a
+> list. The steps below are for installing it on its own from this folder.
+
+A volume mixer in the tray. Click the speaker icon to set the volume of each
+app on its own, see which apps are playing, send an app to other speakers or
+headphones, and switch where all sound plays in one click.
+
+It also does a few things Windows doesn't:
+
+- Shortcuts for the app in front: louder, quieter, mute.
+- Scroll on the tray icon to change the volume, middle-click it to mute.
+- Apps get back the volume you gave them, every time they start playing.
+- Pin your headphones or TV, and sound switches to them whenever they connect.
+- Your microphone right below, working together with Mic Mute.
+
+
+INSTALL
+-------
+1. Download this folder (or the whole repo as a zip) and extract it.
+2. Double-click Install.cmd.
+   If Windows asks whether to run it, choose Run (or More info > Run anyway).
+3. Wait for "Done!", then press any key to close the window.
+
+It starts automatically each time you sign in.
+
+Windows may put new tray icons behind the ^ arrow. Drag the speaker icon from
+there onto the taskbar to keep it in view. You can then hide Windows' own
+volume icon if you like (Settings > Personalization > Taskbar).
+
+
+USE
+---
+Click the speaker icon in the tray. At the top is where sound plays right now
+and its volume. Click the device name to see every output, and click one to
+switch everything to it.
+
+Below that is every app that's using sound. A green dot means it's playing
+right now. For each app:
+
+- Drag its slider, or scroll on it, to set its volume. The brighter part of
+  the slider moves with the sound, so you can see which app is making noise.
+- Click its icon to mute or unmute it.
+- Click the small "Default" label to send it to another output, for example
+  music to your headphones and a game to the speakers.
+
+Shortcuts (work anywhere):
+
+    Ctrl+Alt+PageUp     louder, for the app in front
+    Ctrl+Alt+PageDown   quieter, for the app in front
+    Ctrl+Alt+End        mute or unmute the app in front
+    Ctrl+Alt+Insert     switch everything to the next output
+
+A small panel near the bottom of the screen shows what changed.
+
+On the tray icon: scroll to change the volume, middle-click to mute, right-click
+for Windows' sound settings.
+
+Pinned outputs: in the list of outputs, click the pin beside your headphones
+(or TV). From then on, sound switches to them whenever they connect, and back
+to the next pinned output when they go away. Pin more than one; the first one
+you pinned wins.
+
+Change all of this in the toolkit tray app (Sound page), or edit
+%LOCALAPPDATA%\SoundMixer\settings.ini yourself (changes apply within a second):
+
+    ShowTrayIcon=true             the speaker icon in the tray
+    ShowMic=true                  the microphone row
+    RememberVolumes=true          apps get back their volume from last time
+    ScrollOnTray=true             scroll on the tray icon for volume
+    MiddleClickMutes=true         middle-click the tray icon to mute
+    ScrollStep=2                  percent per scroll notch
+    HotkeyStep=5                  percent per shortcut press
+    AppVolumeUp=Ctrl+Alt+PageUp   leave a shortcut empty to turn it off
+    AppVolumeDown=Ctrl+Alt+PageDown
+    AppMute=Ctrl+Alt+End
+    NextOutput=Ctrl+Alt+Insert
+    OpenMixer=                    a shortcut that opens the mixer
+    ShowOsd=true                  the small panel when a shortcut changes something
+    PreferredOutputs=             pinned outputs (the pin buttons fill this in)
+
+
+REMOVE
+------
+Double-click Uninstall.cmd. It stops Sound Mixer, removes it from startup and
+deletes its folder. Apps you sent to another output stay there: set them back
+to Default first if you want, or later in Settings > System > Sound > Volume
+mixer. You can also turn it off for a while in the toolkit tray app.
+
+
+WHAT IT DOES (AND DOESN'T DO)
+-----------------------------
+- It changes the same settings as Windows' own volume mixer and sound settings.
+  It doesn't record, listen to or send any sound, and never connects to the
+  internet.
+- To show the moving level on each slider it reads how loud each app is right
+  now, the same number Windows' mixer shows. Only while the mixer is open.
+- For the app shortcuts it looks at which app is in front when you press one.
+- It remembers each app's volume in %LOCALAPPDATA%\SoundMixer\volumes.ini, by
+  program name (like spotify.exe). Delete a line to make it forget an app.
+- Sending an app to another output needs Windows 10 (April 2018 update) or
+  newer. It uses the same switch as Settings > Volume mixer > Output device.
+  Credit to the EarTrumpet project, which worked out how to reach it.
+- It's built on your PC from SoundMixer.cs and Mixer.xaml (readable source
+  code) using the C# compiler that already comes with Windows. No admin rights
+  needed.
+- It lives in %LOCALAPPDATA%\SoundMixer and keeps a small log there (log.txt).
+
+
+IF IT DOESN'T WORK
+------------------
+- A shortcut does nothing: another app may already use it. The log says so
+  (paste %LOCALAPPDATA%\SoundMixer\log.txt into File Explorer's address bar).
+  Pick another shortcut in the toolkit.
+- An app isn't in the list: it shows up once it has made a sound since it
+  started. Some apps only open their sound when they play.
+- An app didn't move to another output: some apps pick their output
+  themselves (Discord, Zoom, many games). Choose the output in the app's own
+  settings instead.
+- Scrolling on the tray icon does nothing: the icon may be behind the ^ arrow.
+  Drag it onto the taskbar.
+- If the installer says it "didn't stay running", Smart App Control or
+  antivirus may have blocked the newly built program.

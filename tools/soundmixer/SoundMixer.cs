@@ -1,0 +1,2675 @@
+// Sound Mixer  (part of Windows Unlocked Toolkit)
+// ---------------------------------------------------------------------------
+// A volume mixer that lives in the tray. Click the speaker icon to set the volume of each app on its
+// own, send an app to different speakers or headphones, switch the output for everything, and see
+// what is playing. Plus things Windows doesn't do:
+//   - shortcuts that change the volume of the app in front, mute it, or switch to the next output
+//   - scroll on the tray icon to change the volume, middle-click to mute
+//   - apps keep the volume you gave them the next time they make sound
+//   - pin outputs (headphones, a TV) to switch to them automatically when they connect
+//   - the microphone right below, which works together with Mic Mute
+//
+// It only changes volumes and outputs in Windows; it doesn't record, read or send any audio and
+// never goes online.
+//
+// settings.ini next to this program (the toolkit tray app edits it; you can too; changes apply within a second):
+//   ShowTrayIcon=true             the speaker icon in the tray (turn off to use only shortcuts)
+//   ShowMic=true                  the microphone row
+//   RememberVolumes=true          apps get back the volume they had last time
+//   ScrollOnTray=true             scroll on the tray icon to change the volume
+//   MiddleClickMutes=true         middle-click the tray icon to mute
+//   ScrollStep=2                  percent per scroll notch
+//   HotkeyStep=5                  percent per shortcut press
+//   AppVolumeUp=Ctrl+Alt+PageUp   louder for the app in front (Windows Forms key names, joined with +; empty = none)
+//   AppVolumeDown=Ctrl+Alt+PageDown
+//   AppMute=Ctrl+Alt+End          mute or unmute the app in front
+//   NextOutput=Ctrl+Alt+Insert    switch everything to the next output
+//   OpenMixer=                    open the mixer
+//   ShowOsd=true                  show a small panel when a shortcut changes something
+//   PreferredOutputs=             pinned outputs, best first (device ids joined with |)
+// volumes.ini: the volume each app had last time (RememberVolumes). status.ini: written for the toolkit tray app.
+//
+// Options:  --exit                       close the running copy
+//           --open                       open the mixer of the running copy
+//           --set-output <id or name>    make a device the default output for everything, then quit
+//           --selftest <folder>          draw the mixer with sample data into PNG files (used by CI)
+//
+// Built on your PC with the C# compiler that ships with Windows (.NET Framework 4.x, C# 5) and WPF.
+// ---------------------------------------------------------------------------
+
+using System;
+using System.Collections.Generic;
+using System.Collections.ObjectModel;
+using System.ComponentModel;
+using System.Diagnostics;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Threading;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Documents;
+using System.Windows.Input;
+using System.Windows.Interop;
+using System.Windows.Markup;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+using Microsoft.Win32;
+using WF = System.Windows.Forms;
+using SD = System.Drawing;
+using SD2 = System.Drawing.Drawing2D;
+
+namespace SoundMixer
+{
+    // ======================================================================
+    // Entry point
+    // ======================================================================
+
+    static class Program
+    {
+        public static string Dir;
+        static string logPath;
+
+        [STAThread]
+        static int Main(string[] args)
+        {
+            string first = args.Length > 0 ? args[0].ToLowerInvariant() : "";
+            Dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SoundMixer");
+
+            if (first == "--exit") { Signal("Exit"); return 0; }
+            if (first == "--selftest") return SelfTest.Run(args.Length > 1 ? args[1] : ".");
+            if (first == "--set-output") return SetOutput(args.Length > 1 ? string.Join(" ", args, 1, args.Length - 1) : "");
+
+            bool created;
+            var mutex = new Mutex(true, "Local\\SoundMixer", out created);
+            if (!created)
+            {
+                Signal("Open"); // a second start (from the Start menu, say) opens the mixer of the one running
+                return 0;
+            }
+
+            try { Directory.CreateDirectory(Dir); } catch { }
+            logPath = Path.Combine(Dir, "log.txt");
+            Log("Started.");
+            try
+            {
+                var app = new Application();
+                app.ShutdownMode = ShutdownMode.OnExplicitShutdown;
+                var mixer = new Mixer(first == "--open");
+                app.Run();
+                GC.KeepAlive(mixer);
+            }
+            catch (Exception ex) { Log("Error: " + ex); return 1; }
+            finally { GC.KeepAlive(mutex); }
+            return 0;
+        }
+
+        static bool Signal(string what)
+        {
+            try
+            {
+                EventWaitHandle h;
+                if (!EventWaitHandle.TryOpenExisting("Local\\SoundMixer_" + what, out h)) return false;
+                h.Set();
+                h.Dispose();
+                return true;
+            }
+            catch { return false; }
+        }
+
+        static int SetOutput(string want)
+        {
+            want = want.Trim().Trim('"');
+            if (want.Length == 0) { Console.Error.WriteLine("Give a device id or name."); return 2; }
+            var all = Audio.Devices(Audio.Render, false);
+            DeviceInfo hit = all.FirstOrDefault(d => d.Id.Equals(want, StringComparison.OrdinalIgnoreCase))
+                          ?? all.FirstOrDefault(d => d.Name.Equals(want, StringComparison.OrdinalIgnoreCase))
+                          ?? all.FirstOrDefault(d => d.Name.IndexOf(want, StringComparison.OrdinalIgnoreCase) >= 0);
+            if (hit == null) return 1;
+            Audio.SetDefault(hit.Id);
+            return 0;
+        }
+
+        static readonly object gate = new object();
+        public static void Log(string text)
+        {
+            if (logPath == null) return;
+            lock (gate)
+            {
+                try
+                {
+                    var fi = new FileInfo(logPath);
+                    if (fi.Exists && fi.Length > 128 * 1024) { File.Delete(logPath + ".old"); File.Move(logPath, logPath + ".old"); }
+                    File.AppendAllText(logPath, DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture) + "  " + text + Environment.NewLine);
+                }
+                catch { }
+            }
+        }
+    }
+
+    // ======================================================================
+    // Settings files
+    // ======================================================================
+
+    static class Ini
+    {
+        public static Dictionary<string, string> Read(string path)
+        {
+            var d = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            try
+            {
+                if (!File.Exists(path)) return d;
+                foreach (var raw in File.ReadAllLines(path))
+                {
+                    string line = raw.Trim();
+                    int eq = line.IndexOf('=');
+                    if (line.StartsWith("#") || line.StartsWith(";") || eq <= 0) continue;
+                    d[line.Substring(0, eq).Trim()] = line.Substring(eq + 1).Trim();
+                }
+            }
+            catch { }
+            return d;
+        }
+
+        // Changes or adds keys, keeping the other lines and comments as they are.
+        public static void Update(string path, Dictionary<string, string> values)
+        {
+            var lines = new List<string>();
+            try { if (File.Exists(path)) lines.AddRange(File.ReadAllLines(path)); } catch { }
+            var left = new Dictionary<string, string>(values, StringComparer.OrdinalIgnoreCase);
+            for (int i = 0; i < lines.Count; i++)
+            {
+                string t = lines[i].Trim();
+                int eq = t.IndexOf('=');
+                if (t.StartsWith("#") || eq <= 0) continue;
+                string k = t.Substring(0, eq).Trim();
+                string v;
+                if (left.TryGetValue(k, out v)) { lines[i] = k + "=" + v; left.Remove(k); }
+            }
+            foreach (var kv in left) lines.Add(kv.Key + "=" + kv.Value);
+            try { File.WriteAllLines(path, lines.ToArray()); } catch (Exception ex) { Program.Log("Couldn't save " + Path.GetFileName(path) + ": " + ex.Message); }
+        }
+
+        public static string Get(Dictionary<string, string> d, string key, string fallback)
+        {
+            string v;
+            return d.TryGetValue(key, out v) ? v : fallback;
+        }
+
+        public static bool Bool(Dictionary<string, string> d, string key, bool fallback)
+        {
+            string v;
+            if (!d.TryGetValue(key, out v)) return fallback;
+            v = v.ToLowerInvariant();
+            if (v == "true" || v == "1" || v == "yes" || v == "on") return true;
+            if (v == "false" || v == "0" || v == "no" || v == "off") return false;
+            return fallback;
+        }
+
+        public static int Int(Dictionary<string, string> d, string key, int fallback, int min, int max)
+        {
+            int n;
+            string v;
+            if (!d.TryGetValue(key, out v) || !int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out n)) return fallback;
+            return Math.Max(min, Math.Min(max, n));
+        }
+    }
+
+    class Settings
+    {
+        public bool ShowTray = true, ShowMic = true, Remember = true, ScrollOnTray = true, MiddleMutes = true, Osd = true;
+        public int ScrollStep = 2, HotkeyStep = 5;
+        public string AppUp = "Ctrl+Alt+PageUp", AppDown = "Ctrl+Alt+PageDown", AppMute = "Ctrl+Alt+End", NextOutput = "Ctrl+Alt+Insert", OpenMixer = "";
+        public List<string> Preferred = new List<string>();
+
+        public static string PathOf { get { return Path.Combine(Program.Dir, "settings.ini"); } }
+
+        public static Settings Load()
+        {
+            var d = Ini.Read(PathOf);
+            var s = new Settings();
+            s.ShowTray = Ini.Bool(d, "ShowTrayIcon", true);
+            s.ShowMic = Ini.Bool(d, "ShowMic", true);
+            s.Remember = Ini.Bool(d, "RememberVolumes", true);
+            s.ScrollOnTray = Ini.Bool(d, "ScrollOnTray", true);
+            s.MiddleMutes = Ini.Bool(d, "MiddleClickMutes", true);
+            s.Osd = Ini.Bool(d, "ShowOsd", true);
+            s.ScrollStep = Ini.Int(d, "ScrollStep", 2, 1, 20);
+            s.HotkeyStep = Ini.Int(d, "HotkeyStep", 5, 1, 25);
+            s.AppUp = Ini.Get(d, "AppVolumeUp", s.AppUp);
+            s.AppDown = Ini.Get(d, "AppVolumeDown", s.AppDown);
+            s.AppMute = Ini.Get(d, "AppMute", s.AppMute);
+            s.NextOutput = Ini.Get(d, "NextOutput", s.NextOutput);
+            s.OpenMixer = Ini.Get(d, "OpenMixer", s.OpenMixer);
+            foreach (var id in Ini.Get(d, "PreferredOutputs", "").Split('|'))
+                if (id.Trim().Length > 0 && !s.Preferred.Contains(id.Trim())) s.Preferred.Add(id.Trim());
+            return s;
+        }
+
+        public static void SavePreferred(List<string> ids)
+        {
+            var d = new Dictionary<string, string>();
+            d["PreferredOutputs"] = string.Join("|", ids.ToArray());
+            Ini.Update(PathOf, d);
+        }
+    }
+
+    // ======================================================================
+    // Look: light or dark and the accent colour, following the toolkit's choice
+    // ======================================================================
+
+    static class Look
+    {
+        public static bool Dark;
+        public static bool Motion = true;
+        public static Color Accent = Color.FromRgb(0x3B, 0x6C, 0xF6);
+
+        static bool RegLight(string name)
+        {
+            try
+            {
+                using (var k = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"))
+                {
+                    object v = k == null ? null : k.GetValue(name);
+                    return !(v is int) || (int)v != 0;
+                }
+            }
+            catch { return true; }
+        }
+
+        public static bool TaskbarDark() { return !RegLight("SystemUsesLightTheme"); }
+
+        static Color WindowsAccent()
+        {
+            try
+            {
+                using (var k = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\DWM"))
+                {
+                    object v = k == null ? null : k.GetValue("AccentColor");
+                    if (v is int)
+                    {
+                        uint abgr = unchecked((uint)(int)v);
+                        return Color.FromRgb((byte)(abgr & 0xFF), (byte)((abgr >> 8) & 0xFF), (byte)((abgr >> 16) & 0xFF));
+                    }
+                }
+            }
+            catch { }
+            return Color.FromRgb(0x3B, 0x6C, 0xF6);
+        }
+
+        static Color Parse(string hex, Color fallback)
+        {
+            try { return (Color)ColorConverter.ConvertFromString(hex); } catch { return fallback; }
+        }
+
+        public static double Luma(Color c) { return (0.2126 * c.R + 0.7152 * c.G + 0.0722 * c.B) / 255.0; }
+
+        public static Color Mix(Color a, Color b, double t)
+        {
+            return Color.FromRgb((byte)(a.R + (b.R - a.R) * t), (byte)(a.G + (b.G - a.G) * t), (byte)(a.B + (b.B - a.B) * t));
+        }
+
+        public static SolidColorBrush Brush(Color c) { var b = new SolidColorBrush(c); b.Freeze(); return b; }
+
+        // Reads the toolkit's Theme (System, Light, Dark) and Accent (Windows or #RRGGBB).
+        public static void FromToolkit()
+        {
+            var d = Ini.Read(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "WindowsUnlockedToolkit", "settings.ini"));
+            string mode = Ini.Get(d, "Theme", "System");
+            string accent = Ini.Get(d, "Accent", "Windows");
+            Motion = Ini.Bool(d, "Motion", true);
+            bool dark = mode == "Dark" || (mode != "Light" && !RegLight("AppsUseLightTheme"));
+            Apply(dark, accent == "Windows" ? WindowsAccent() : Parse(accent, Color.FromRgb(0x3B, 0x6C, 0xF6)));
+        }
+
+        public static void Apply(bool dark, Color accent)
+        {
+            Dark = dark;
+            if (dark && Luma(accent) < 0.18) accent = Mix(accent, Colors.White, 0.3);
+            Accent = accent;
+            var r = Application.Current.Resources;
+            string[] keys = { "Bg", "Card", "Line", "Ink", "Ink2", "Mut", "Soft", "Off", "Rail", "Chip" };
+            string[] light = { "#FBFBFD", "#FFFFFF", "#E4E4EB", "#1B1B21", "#3B3B45", "#6B6B76", "#EEEEF3", "#C4C4CE", "#E7E7EE", "#F0F0F5" };
+            string[] darkc = { "#232329", "#2C2C33", "#3A3A43", "#F2F2F5", "#D2D2DA", "#9C9CA8", "#35353D", "#5A5A63", "#3A3A42", "#303037" };
+            for (int i = 0; i < keys.Length; i++) r[keys[i]] = Brush(Parse(dark ? darkc[i] : light[i], Colors.Magenta));
+            Color bg = Parse(dark ? darkc[0] : light[0], Colors.White);
+            r["Accent"] = Brush(accent);
+            r["AccentSoft"] = Brush(Mix(accent, bg, dark ? 0.55 : 0.62));
+            r["AccentInk"] = Brush(Luma(accent) > 0.62 ? Color.FromRgb(0x1B, 0x1B, 0x21) : Colors.White);
+            // A wash of the accent behind the output, fading into the panel.
+            var hero = new LinearGradientBrush(Mix(accent, bg, dark ? 0.80 : 0.88), bg, new Point(0, 0), new Point(0, 1));
+            hero.Freeze();
+            r["Hero"] = hero;
+            r["Danger"] = Brush(Parse("#E5484D", Colors.Red));
+            r["Live"] = Brush(Parse("#2EB67D", Colors.Green));
+        }
+    }
+
+    // ======================================================================
+    // Pictures
+    // ======================================================================
+
+    static class Glyphs
+    {
+        static Geometry G(string s) { var g = Geometry.Parse(s); g.Freeze(); return g; }
+
+        const string Box = "M 0,0 M 24,24 ";
+        const string Spk = "M 3.5,9 H 7.5 L 12.5,4.5 V 19.5 L 7.5,15 H 3.5 Z ";
+        const string W1 = "M 15.5,9.5 A 3.5,3.5 0 0 1 15.5,14.5 ";
+        const string W2 = "M 18,6.5 A 7.5,7.5 0 0 1 18,17.5 ";
+        const string X = "M 16.5,9.5 L 21.5,14.5 M 21.5,9.5 L 16.5,14.5 ";
+        const string MicBody = "M 12,3 A 3,3 0 0 1 15,6 V 11 A 3,3 0 0 1 9,11 V 6 A 3,3 0 0 1 12,3 Z M 5.5,11 A 6.5,6.5 0 0 0 18.5,11 M 12,17.5 V 21 ";
+
+        public static readonly Geometry SpeakerMuted = G(Box + Spk + X);
+        public static readonly Geometry Speaker0 = G(Box + Spk);
+        public static readonly Geometry Speaker1 = G(Box + Spk + W1);
+        public static readonly Geometry Speaker2 = G(Box + Spk + W1 + W2);
+        public static readonly Geometry Mic = G(Box + MicBody);
+        public static readonly Geometry MicMuted = G(Box + MicBody + "M 4,3.5 L 20,20.5");
+
+        public static readonly Geometry Speakers = G("M 6.5,3 H 17.5 A 1.5,1.5 0 0 1 19,4.5 V 19.5 A 1.5,1.5 0 0 1 17.5,21 H 6.5 A 1.5,1.5 0 0 1 5,19.5 V 4.5 A 1.5,1.5 0 0 1 6.5,3 Z M 12,11 A 3.75,3.75 0 1 0 12,18.5 A 3.75,3.75 0 1 0 12,11 Z M 12,6.25 A 1,1 0 1 0 12,8.25 A 1,1 0 1 0 12,6.25 Z");
+        public static readonly Geometry Headphones = G("M 4,16 V 12.5 A 8,8 0 0 1 20,12.5 V 16 M 4,14.5 H 7.5 V 20.5 H 5.5 A 1.5,1.5 0 0 1 4,19 Z M 20,14.5 H 16.5 V 20.5 H 18.5 A 1.5,1.5 0 0 0 20,19 Z");
+        public static readonly Geometry Screen = G("M 4,5 H 20 A 1.5,1.5 0 0 1 21.5,6.5 V 15.5 A 1.5,1.5 0 0 1 20,17 H 4 A 1.5,1.5 0 0 1 2.5,15.5 V 6.5 A 1.5,1.5 0 0 1 4,5 Z M 8.5,20.5 H 15.5 M 12,17 V 20.5");
+        public static readonly Geometry Other = G(Spk + W1 + W2);
+        public static readonly Geometry Follow = G("M 12,3.5 A 8.5,8.5 0 1 0 12,20.5 A 8.5,8.5 0 1 0 12,3.5 Z M 12,9.5 A 2.5,2.5 0 1 0 12,14.5 A 2.5,2.5 0 1 0 12,9.5 Z");
+        public static readonly Geometry Down = G("M 6,9 L 12,15 L 18,9");
+        public static readonly Geometry Up = G("M 6,15 L 12,9 L 18,15");
+
+        public static Geometry Kind(DeviceKind k)
+        {
+            switch (k)
+            {
+                case DeviceKind.Headphones: return Headphones;
+                case DeviceKind.Screen: return Screen;
+                case DeviceKind.Speakers: return Speakers;
+                case DeviceKind.Mic: return Mic;
+                default: return Other;
+            }
+        }
+
+        public static Geometry Level(double volume, bool muted)
+        {
+            if (muted) return SpeakerMuted;
+            if (volume < 0.5) return Speaker0;
+            return volume < 50 ? Speaker1 : Speaker2;
+        }
+
+        static readonly string[] Tints = { "#3B6CF6", "#16A37B", "#D98E04", "#E5487A", "#7C5CFF", "#0E8FA3", "#F2643D", "#4B5563" };
+        public static Brush Tint(string key)
+        {
+            int h = 0;
+            foreach (char c in key) h = (h * 31 + c) & 0x7FFFFFFF;
+            return Look.Brush((Color)ColorConverter.ConvertFromString(Tints[h % Tints.Length]));
+        }
+
+        // ---- app icons, from the program file
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        static extern uint PrivateExtractIcons(string file, int index, int cx, int cy, IntPtr[] icons, int[] ids, uint count, uint flags);
+        [DllImport("user32.dll")] static extern bool DestroyIcon(IntPtr h);
+
+        static readonly Dictionary<string, ImageSource> icons = new Dictionary<string, ImageSource>(StringComparer.OrdinalIgnoreCase);
+
+        public static ImageSource AppIcon(string path)
+        {
+            if (string.IsNullOrEmpty(path)) return null;
+            ImageSource hit;
+            if (icons.TryGetValue(path, out hit)) return hit;
+            ImageSource img = null;
+            try
+            {
+                var handles = new IntPtr[1];
+                var ids = new int[1];
+                if (PrivateExtractIcons(path, 0, 64, 64, handles, ids, 1, 0) == 1 && handles[0] != IntPtr.Zero)
+                {
+                    try
+                    {
+                        var src = Imaging.CreateBitmapSourceFromHIcon(handles[0], Int32Rect.Empty, BitmapSizeOptions.FromEmptyOptions());
+                        src.Freeze();
+                        img = src;
+                    }
+                    finally { DestroyIcon(handles[0]); }
+                }
+            }
+            catch { }
+            icons[path] = img;
+            return img;
+        }
+
+        // A friendly name for a program: its description ("Google Chrome"), else its file name.
+        public static string AppName(string path)
+        {
+            try
+            {
+                var v = FileVersionInfo.GetVersionInfo(path);
+                string d = (v.FileDescription ?? "").Trim();
+                if (d.Length > 0 && d.Length < 48 && !d.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) return d;
+                string p = (v.ProductName ?? "").Trim();
+                if (p.Length > 0 && p.Length < 48) return p;
+            }
+            catch { }
+            string n = Path.GetFileNameWithoutExtension(path ?? "");
+            return n.Length == 0 ? "App" : char.ToUpperInvariant(n[0]) + n.Substring(1);
+        }
+    }
+
+    // ======================================================================
+    // View models
+    // ======================================================================
+
+    abstract class Obs : INotifyPropertyChanged
+    {
+        public event PropertyChangedEventHandler PropertyChanged;
+        protected void Raise(string name) { var h = PropertyChanged; if (h != null) h(this, new PropertyChangedEventArgs(name)); }
+        protected void RaiseAll() { Raise(null); }
+    }
+
+    class Cmd : ICommand
+    {
+        readonly Action run;
+        public Cmd(Action run) { this.run = run; }
+        public event EventHandler CanExecuteChanged { add { } remove { } }
+        public bool CanExecute(object p) { return true; }
+        public void Execute(object p) { run(); }
+    }
+
+    // A row with a volume: an output, an app or the microphone.
+    abstract class LevelVm : Obs
+    {
+        protected double volume;
+        protected bool muted;
+        double peak;
+        DateTime touched = DateTime.MinValue;
+        public ICommand ToggleMute { get; protected set; }
+
+        // The live level, as a transform the slider's fill uses (cheaper than a binding per frame).
+        public readonly ScaleTransform PeakScale = new ScaleTransform(0, 1);
+        public ScaleTransform PeakTransform { get { return PeakScale; } }
+
+        protected LevelVm() { ToggleMute = new Cmd(delegate { Touch(); SetMuted(!muted); }); }
+
+        string name = "";
+        public string Name { get { return name; } set { if (name == value) return; name = value ?? ""; Raise("Name"); Raise("MuteTip"); Raise("VolumeTip"); } }
+
+        public double Volume
+        {
+            get { return volume; }
+            set
+            {
+                double v = Math.Round(Math.Max(0, Math.Min(100, value)));
+                if (v == volume) return;
+                volume = v;
+                Touch();
+                ApplyVolume(v / 100.0);
+                if (muted && v > 0) { muted = false; ApplyMute(false); }
+                RaiseLevel();
+            }
+        }
+
+        public bool Muted { get { return muted; } }
+
+        public void SetMuted(bool on)
+        {
+            muted = on;
+            ApplyMute(on);
+            RaiseLevel();
+        }
+
+        // Peak is the live sound level (0..1); the slider draws it over its fill.
+        public double Peak
+        {
+            get { return peak; }
+            set
+            {
+                double p = Math.Max(0, Math.Min(1, value));
+                p = Math.Max(p, peak * 0.82); // falls back gently
+                if (p < 0.01) p = 0;
+                if (Math.Abs(p - peak) < 0.004) return;
+                peak = p;
+                PeakScale.ScaleX = p;
+                Raise("Peak");
+            }
+        }
+
+        void Touch() { touched = DateTime.UtcNow; }
+
+        // From Windows. Ignored for a moment after you drag, so the slider doesn't jump back.
+        public void Load(double vol01, bool isMuted)
+        {
+            if ((DateTime.UtcNow - touched).TotalMilliseconds < 700) return;
+            double v = Math.Round(vol01 * 100);
+            if (v == volume && isMuted == muted) return;
+            volume = v;
+            muted = isMuted;
+            RaiseLevel();
+        }
+
+        protected virtual void RaiseLevel()
+        {
+            Raise("Volume"); Raise("Muted"); Raise("VolumeText"); Raise("Glyph"); Raise("GlyphInk"); Raise("MuteTip"); Raise("VolumeTip");
+        }
+
+        protected abstract void ApplyVolume(double v01);
+        protected abstract void ApplyMute(bool on);
+
+        public string VolumeText { get { return volume.ToString("0", CultureInfo.InvariantCulture); } }
+        public virtual Geometry Glyph { get { return Glyphs.Level(volume, muted); } }
+        public Brush GlyphInk { get { return (Brush)(muted ? Application.Current.Resources["Danger"] : Application.Current.Resources["Ink"]); } }
+        public virtual string MuteTip { get { return (muted ? "Unmute " : "Mute ") + Name; } }
+        public string VolumeTip { get { return Name + " volume"; } }
+    }
+
+    class DeviceVm : LevelVm
+    {
+        readonly Mixer owner;
+        public string Id { get; set; }
+        public string Detail { get; set; }
+        public DeviceKind Kind;
+        public IAudioEndpointVolume Endpoint;
+        public IAudioMeterInformation Meter;
+        bool isDefault, preferred;
+        public ICommand MakeDefault { get; private set; }
+
+        public DeviceVm(Mixer owner)
+        {
+            this.owner = owner;
+            Name = "No output found";
+            Id = "";
+            Detail = "";
+            MakeDefault = new Cmd(delegate { if (owner != null) owner.UseOutput(Id); });
+        }
+
+        public bool IsDefault { get { return isDefault; } set { if (isDefault == value) return; isDefault = value; Raise("IsDefault"); } }
+
+        public bool Preferred
+        {
+            get { return preferred; }
+            set
+            {
+                if (preferred == value) return;
+                preferred = value;
+                Raise("Preferred"); Raise("PinTip");
+                if (owner != null) owner.SetPreferred(Id, value);
+            }
+        }
+        public void LoadPreferred(bool on) { if (preferred == on) return; preferred = on; Raise("Preferred"); Raise("PinTip"); }
+
+        public string PinTip { get { return preferred ? "Pinned: switches to " + Name + " when it connects. Click to unpin." : "Pin: switch to " + Name + " whenever it connects"; } }
+        public Geometry KindGlyph { get { return Glyphs.Kind(Kind); } }
+
+        public void Describe(DeviceInfo d)
+        {
+            Id = d.Id;
+            Kind = d.Kind;
+            Name = d.Name;
+            // "Speakers (Realtek(R) Audio)": the part in brackets is the hardware.
+            int open = d.Name.IndexOf(" (", StringComparison.Ordinal);
+            if (open > 0 && d.Name.EndsWith(")")) { Name = d.Name.Substring(0, open); Detail = d.Name.Substring(open + 2, d.Name.Length - open - 3); }
+            else Detail = d.Short != d.Name ? d.Short : "";
+            if (Detail.Length == 0) Detail = d.Kind == DeviceKind.Headphones ? "Headphones" : d.Kind == DeviceKind.Screen ? "Screen or TV" : "Speakers";
+            RaiseAll();
+        }
+
+        protected override void ApplyVolume(double v01)
+        {
+            if (Endpoint == null) return;
+            try { Guid g = Audio.Context; Endpoint.SetMasterVolumeLevelScalar((float)v01, ref g); } catch { }
+            if (owner != null) owner.OutputChanged();
+        }
+
+        protected override void ApplyMute(bool on)
+        {
+            if (Endpoint == null) return;
+            try { Guid g = Audio.Context; Endpoint.SetMute(on, ref g); } catch { }
+            if (owner != null) owner.OutputChanged();
+        }
+
+        public void Release()
+        {
+            Audio.Release(Endpoint); Audio.Release(Meter);
+            Endpoint = null; Meter = null;
+        }
+    }
+
+    class MicVm : LevelVm
+    {
+        public IAudioEndpointVolume Endpoint;
+        public IAudioMeterInformation Meter;
+        public string Id = "";
+
+        public MicVm()
+        {
+            Name = "Microphone";
+            ToggleMute = new Cmd(delegate
+            {
+                // Mic Mute mutes every microphone and shows its pill; let it do the switching when it runs.
+                EventWaitHandle h;
+                if (EventWaitHandle.TryOpenExisting("Local\\MicMute_" + (muted ? "Unmute" : "Mute"), out h))
+                {
+                    h.Set(); h.Dispose();
+                    muted = !muted;
+                    RaiseLevel();
+                    return;
+                }
+                SetMuted(!muted);
+            });
+        }
+
+        public override Geometry Glyph { get { return muted ? Glyphs.MicMuted : Glyphs.Mic; } }
+        public override string MuteTip { get { return muted ? "Turn the microphone on" : "Turn the microphone off"; } }
+
+        protected override void ApplyVolume(double v01)
+        {
+            if (Endpoint == null) return;
+            try { Guid g = Audio.Context; Endpoint.SetMasterVolumeLevelScalar((float)v01, ref g); } catch { }
+        }
+
+        protected override void ApplyMute(bool on)
+        {
+            if (Endpoint == null) return;
+            try { Guid g = Audio.Context; Endpoint.SetMute(on, ref g); } catch { }
+        }
+
+        public void Release() { Audio.Release(Endpoint); Audio.Release(Meter); Endpoint = null; Meter = null; }
+    }
+
+    class RouteVm
+    {
+        public string Name { get; set; }
+        public string Id { get; set; }
+        public bool Selected { get; set; }
+        public Geometry Glyph { get; set; }
+        public ICommand Pick { get; set; }
+    }
+
+    class AppVm : LevelVm
+    {
+        readonly Mixer owner;
+        public string Key = "", Path = "";
+        public List<SessionInfo> Sessions = new List<SessionInfo>();
+        bool playing, expanded, canRoute;
+        string routeId = "";
+        public ICommand ToggleRoutes { get; private set; }
+        public ObservableCollection<RouteVm> Routes { get; private set; }
+
+        public AppVm(Mixer owner, string key, string path, string name)
+        {
+            this.owner = owner;
+            Key = key; Path = path; Name = name;
+            Routes = new ObservableCollection<RouteVm>();
+            Icon = key == "#system" ? null : Glyphs.AppIcon(path);
+            Tint = key == "#system" ? Look.Brush(Color.FromRgb(0x4B, 0x55, 0x63)) : Glyphs.Tint(key);
+            Initial = name.Length > 0 ? name.Substring(0, 1).ToUpperInvariant() : "?";
+            ToggleRoutes = new Cmd(delegate { Expanded = !Expanded; if (owner != null && Expanded) owner.CollapseOthers(this); });
+        }
+
+        public ImageSource Icon { get; set; }
+        public bool HasIcon { get { return Icon != null; } }
+        public bool ShowInitial { get { return Icon == null; } }
+        public Brush Tint { get; set; }
+        public string Initial { get; set; }
+
+        public bool Playing { get { return playing; } set { if (playing == value) return; playing = value; Raise("Playing"); } }
+        public bool Expanded { get { return expanded; } set { if (expanded == value) return; expanded = value; Raise("Expanded"); } }
+        public bool CanRoute { get { return canRoute; } set { if (canRoute == value) return; canRoute = value; Raise("CanRoute"); } }
+
+        public string RouteId
+        {
+            get { return routeId; }
+            set { if (routeId == value) return; routeId = value ?? ""; Raise("RouteText"); Raise("RouteInk"); Raise("RouteTip"); }
+        }
+
+        public string RouteText
+        {
+            get
+            {
+                if (routeId.Length == 0) return "Default";
+                string n = owner == null ? "" : owner.DeviceName(routeId);
+                return n.Length > 0 ? n : "Other output";
+            }
+        }
+        public Brush RouteInk { get { return (Brush)Application.Current.Resources[routeId.Length == 0 ? "Mut" : "Accent"]; } }
+        public string RouteTip { get { return Name + " plays on " + (routeId.Length == 0 ? "the default output" : RouteText) + ". Change"; } }
+        public string RouteHeading { get { return "Play " + Name + " on"; } }
+
+        public void BuildRoutes(List<DeviceVm> devices)
+        {
+            var list = new List<RouteVm>();
+            string def = "";
+            foreach (var d in devices) if (d.IsDefault) def = d.Name;
+            list.Add(new RouteVm { Name = "Default" + (def.Length > 0 ? " (" + def + ")" : ""), Id = "", Selected = routeId.Length == 0, Glyph = Glyphs.Follow, Pick = new Cmd(delegate { Pick(""); }) });
+            foreach (var d in devices)
+            {
+                string id = d.Id;
+                list.Add(new RouteVm { Name = d.Name, Id = id, Selected = routeId == id, Glyph = d.KindGlyph, Pick = new Cmd(delegate { Pick(id); }) });
+            }
+            bool same = list.Count == Routes.Count;
+            for (int i = 0; same && i < list.Count; i++) same = list[i].Id == Routes[i].Id && list[i].Selected == Routes[i].Selected && list[i].Name == Routes[i].Name;
+            if (same) return;
+            Routes.Clear();
+            foreach (var r in list) Routes.Add(r);
+        }
+
+        void Pick(string id)
+        {
+            Expanded = false;
+            if (owner != null) owner.Route(this, id);
+        }
+
+        protected override void ApplyVolume(double v01)
+        {
+            foreach (var s in Sessions) { try { Guid g = Audio.Context; s.Simple.SetMasterVolume((float)v01, ref g); s.Volume = (float)v01; } catch { } }
+        }
+
+        protected override void ApplyMute(bool on)
+        {
+            foreach (var s in Sessions) { try { Guid g = Audio.Context; s.Simple.SetMute(on, ref g); s.Muted = on; } catch { } }
+        }
+
+        public void SetPeakFromSessions()
+        {
+            float p = 0;
+            foreach (var s in Sessions) p = Math.Max(p, Audio.Peak(s.Meter));
+            Peak = p;
+        }
+    }
+
+    class MixerVm : Obs
+    {
+        bool showDevices;
+        DeviceVm output;
+        double listMax = 420;
+
+        public MixerVm()
+        {
+            Devices = new ObservableCollection<DeviceVm>();
+            Apps = new ObservableCollection<AppVm>();
+            output = new DeviceVm(null);
+            Mic = new MicVm();
+            ToggleDevices = new Cmd(delegate { ShowDevices = !ShowDevices; });
+            OpenSoundSettings = new Cmd(delegate { Open("ms-settings:sound", "mmsys.cpl"); });
+            OpenWindowsMixer = new Cmd(delegate { Open("ms-settings:apps-volume", "sndvol.exe"); });
+            OpenSettings = new Cmd(delegate { });
+        }
+
+        public static void Open(string uri, string fallback)
+        {
+            try { Process.Start(uri); }
+            catch { try { Process.Start(fallback); } catch { } }
+        }
+
+        public ObservableCollection<DeviceVm> Devices { get; private set; }
+        public ObservableCollection<AppVm> Apps { get; private set; }
+        public MicVm Mic { get; private set; }
+        public ICommand ToggleDevices { get; private set; }
+        public ICommand OpenSoundSettings { get; private set; }
+        public ICommand OpenWindowsMixer { get; private set; }
+        public ICommand OpenSettings { get; set; }
+
+        public DeviceVm Output { get { return output; } set { output = value; Raise("Output"); Raise("OutputSub"); } }
+        public bool ShowDevices { get { return showDevices; } set { showDevices = value; Raise("ShowDevices"); Raise("Chevron"); Raise("OutputSub"); } }
+        public Geometry Chevron { get { return showDevices ? Glyphs.Up : Glyphs.Down; } }
+        public string OutputSub
+        {
+            get
+            {
+                if (showDevices) return "Choose where sound plays";
+                return Devices.Count > 1 ? "Output, " + Devices.Count + " available" : "Output";
+            }
+        }
+        public string DevicesTip { get { return "Output: " + output.Name + ". Choose where sound plays"; } }
+
+        bool showMic = true, hasMic;
+        public bool ShowMic { get { return showMic && hasMic; } }
+        public void SetMic(bool show, bool has) { showMic = show; hasMic = has; Raise("ShowMic"); }
+
+        public bool NoApps { get { return Apps.Count == 0; } }
+        public string EmptyText { get { return "No app is using sound right now. Apps show up here as soon as they make a sound."; } }
+        public string AppsNote
+        {
+            get
+            {
+                int n = Apps.Count(a => a.Playing);
+                return n == 0 ? "" : n == 1 ? "1 playing" : n + " playing";
+            }
+        }
+        public void AppsChanged() { Raise("NoApps"); Raise("AppsNote"); Raise("OutputSub"); Raise("DevicesTip"); }
+
+        public double ListMax { get { return listMax; } set { listMax = value; Raise("ListMax"); } }
+    }
+
+    // ======================================================================
+    // The app: tray icon, mixer panel, shortcuts, memory, auto-switch
+    // ======================================================================
+
+    class Mixer
+    {
+        public readonly MixerVm Vm = new MixerVm();
+        Settings cfg = new Settings();
+        DateTime cfgStamp = DateTime.MinValue;
+        readonly bool demo;
+
+        Window panel;
+        DateTime hiddenAt = DateTime.MinValue;
+        readonly DispatcherTimer slow = new DispatcherTimer(), fast = new DispatcherTimer();
+        int tickCount;
+
+        // The default output, kept open for the tray icon even while the panel is closed.
+        string masterId = "";
+        IAudioEndpointVolume master;
+        float masterVol = -1;
+        bool masterMuted;
+
+        List<SessionInfo> held = new List<SessionInfo>(); // sessions the panel's rows use
+        HashSet<string> knownOutputs;
+        string lastDefault = "";
+        readonly Dictionary<string, string> names = new Dictionary<string, string>();
+
+        Tray tray;
+        Hotkeys keys;
+        Osd osd;
+        Memory memory;
+        string lastStatus = "";
+
+        public Mixer(bool open)
+        {
+            Look.FromToolkit();
+            memory = new Memory(Path.Combine(Program.Dir, "volumes.ini"));
+            ReloadSettings(true);
+            Vm.OpenSettings = new Cmd(OpenToolkit);
+            panel = BuildPanel();
+            osd = new Osd();
+            tray = new Tray(this);
+            keys = new Hotkeys(this);
+            keys.Register(cfg);
+            tray.Visible = cfg.ShowTray;
+
+            slow.Interval = TimeSpan.FromMilliseconds(1000);
+            slow.Tick += delegate { SlowTick(); };
+            slow.Start();
+            fast.Interval = TimeSpan.FromMilliseconds(33);
+            fast.Tick += delegate { Meters(); };
+
+            Listen("Exit", Quit);
+            Listen("Open", delegate { if (!panel.IsVisible) Show(); else panel.Activate(); });
+            SystemEvents.UserPreferenceChanged += delegate { Look.FromToolkit(); tray.Redraw(); };
+
+            SlowTick();
+            if (open) Show();
+        }
+
+        // For the self-test: sample data only, no Windows audio, no tray.
+        public Mixer() { demo = true; }
+
+        void Listen(string what, Action act)
+        {
+            var ev = new EventWaitHandle(false, EventResetMode.AutoReset, "Local\\SoundMixer_" + what);
+            var d = Dispatcher.CurrentDispatcher;
+            ThreadPool.RegisterWaitForSingleObject(ev, delegate { d.BeginInvoke(act); }, null, -1, false);
+        }
+
+        public Window BuildPanel()
+        {
+            Window w;
+            using (var s = Assembly.GetExecutingAssembly().GetManifestResourceStream("Mixer.xaml"))
+            {
+                if (s == null) throw new FileNotFoundException("Sound Mixer was built without Mixer.xaml.");
+                w = (Window)XamlReader.Load(s);
+            }
+            w.DataContext = Vm;
+            if (demo) return w;
+            w.Deactivated += delegate { Hide(); };
+            w.PreviewKeyDown += delegate(object s, KeyEventArgs e) { if (e.Key == Key.Escape) { Hide(); e.Handled = true; } };
+            w.SizeChanged += delegate { Place(); };
+            // Scroll over a slider to change it, a little at a time.
+            w.AddHandler(UIElement.PreviewMouseWheelEvent, new MouseWheelEventHandler(delegate(object s, MouseWheelEventArgs e)
+            {
+                var slider = FindParent<Slider>(e.OriginalSource as DependencyObject);
+                if (slider == null) return;
+                slider.Value = Math.Max(0, Math.Min(100, slider.Value + Math.Sign(e.Delta) * cfg.ScrollStep));
+                e.Handled = true;
+            }), true);
+            return w;
+        }
+
+        static T FindParent<T>(DependencyObject d) where T : DependencyObject
+        {
+            while (d != null && !(d is T)) d = d is Visual || d is System.Windows.Media.Media3D.Visual3D ? VisualTreeHelper.GetParent(d) : LogicalTreeHelper.GetParent(d);
+            return d as T;
+        }
+
+        // ---- settings
+
+        void ReloadSettings(bool force)
+        {
+            DateTime stamp;
+            try { stamp = File.Exists(Settings.PathOf) ? File.GetLastWriteTimeUtc(Settings.PathOf) : DateTime.MinValue; } catch { return; }
+            if (!force && stamp == cfgStamp) return;
+            cfgStamp = stamp;
+            cfg = Settings.Load();
+            if (keys != null) keys.Register(cfg);
+            if (tray != null) tray.Visible = cfg.ShowTray;
+            foreach (var d in Vm.Devices) d.LoadPreferred(cfg.Preferred.Contains(d.Id));
+            if (!force) Program.Log("Settings changed.");
+        }
+
+        public Settings Cfg { get { return cfg; } }
+
+        // ---- panel
+
+        public void TogglePanel()
+        {
+            if (panel.IsVisible) { Hide(); return; }
+            if ((DateTime.UtcNow - hiddenAt).TotalMilliseconds < 350) return; // the click that closed it
+            Show();
+        }
+
+        public void Show()
+        {
+            Look.FromToolkit();
+            Refresh(true);
+            Vm.ShowDevices = false;
+            foreach (var a in Vm.Apps) a.Expanded = false;
+            var h = new WindowInteropHelper(panel).EnsureHandle();
+            panel.Opacity = 0;
+            panel.Show();
+            panel.UpdateLayout();
+            Place();
+            panel.Activate();
+            SetForegroundWindow(h);
+            Animate();
+            fast.Start();
+        }
+
+        [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
+
+        void Animate()
+        {
+            var slide = panel.FindName("Slide") as TranslateTransform;
+            if (!Look.Motion || slide == null) { panel.Opacity = 1; return; }
+            var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+            bool top = taskbarEdge == "top";
+            slide.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(top ? -14 : 14, 0, TimeSpan.FromMilliseconds(200)) { EasingFunction = ease });
+            panel.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(140)));
+        }
+
+        public void Hide()
+        {
+            if (!panel.IsVisible) return;
+            panel.BeginAnimation(UIElement.OpacityProperty, null);
+            panel.Hide();
+            hiddenAt = DateTime.UtcNow;
+            fast.Stop();
+            ReleaseHeld();
+        }
+
+        string taskbarEdge = "bottom";
+
+        // Next to the tray: the corner of the screen the mouse is on, on the taskbar's side.
+        void Place()
+        {
+            if (!panel.IsVisible) return;
+            var src = PresentationSource.FromVisual(panel);
+            if (src == null || src.CompositionTarget == null) return;
+            var toDip = src.CompositionTarget.TransformFromDevice;
+            var screen = WF.Screen.FromPoint(WF.Cursor.Position);
+            var b = screen.Bounds;
+            var wa = screen.WorkingArea;
+            taskbarEdge = wa.Top > b.Top ? "top" : wa.Left > b.Left ? "left" : wa.Right < b.Right ? "right" : "bottom";
+            Point tl = toDip.Transform(new Point(wa.Left, wa.Top));
+            Point br = toDip.Transform(new Point(wa.Right, wa.Bottom));
+            double maxList = Math.Max(160, (br.Y - tl.Y) - 340);
+            if (Math.Abs(Vm.ListMax - maxList) > 1) Vm.ListMax = maxList;
+            double w = panel.ActualWidth, h = panel.ActualHeight;
+            panel.Left = taskbarEdge == "left" ? tl.X : br.X - w;
+            panel.Top = taskbarEdge == "top" ? tl.Y : br.Y - h;
+        }
+
+        public void CollapseOthers(AppVm keep)
+        {
+            foreach (var a in Vm.Apps) if (a != keep) a.Expanded = false;
+            Vm.ShowDevices = false;
+        }
+
+        void OpenToolkit()
+        {
+            Hide();
+            string exe = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "WindowsUnlockedToolkit", "App", "WindowsUnlockedToolkit.exe");
+            try
+            {
+                if (File.Exists(exe)) Process.Start(exe, "--settings --page sound");
+                else Process.Start("notepad.exe", "\"" + Settings.PathOf + "\"");
+            }
+            catch (Exception ex) { Program.Log("Couldn't open settings: " + ex.Message); }
+        }
+
+        // ---- reading Windows
+
+        void SlowTick()
+        {
+            tickCount++;
+            ReloadSettings(false);
+            bool open = panel.IsVisible;
+            // The panel refreshes every second; closed, it looks every two (for memory and pinned outputs).
+            if (open || tickCount % 2 == 0) Refresh(open);
+            else ReadMaster();
+            if (tickCount % 2 == 0 && tray != null) tray.UpdateRect();
+        }
+
+        void ReadMaster()
+        {
+            string id = Audio.DefaultId(Audio.Render);
+            if (id != masterId || master == null)
+            {
+                Audio.Release(master);
+                master = null;
+                masterId = id;
+                var d = id.Length == 0 ? null : Audio.Default(Audio.Render);
+                if (d != null) { master = d.Endpoint; Audio.Release(d.Meter); names[d.Id] = d.Name; }
+            }
+            float v = 0; bool m = false;
+            if (master != null) { try { master.GetMasterVolumeLevelScalar(out v); master.GetMute(out m); } catch { } }
+            if (Math.Abs(v - masterVol) > 0.001 || m != masterMuted)
+            {
+                masterVol = v; masterMuted = m;
+                if (tray != null) tray.Redraw();
+            }
+        }
+
+        public float MasterVolume { get { return masterVol < 0 ? 0 : masterVol; } }
+        public bool MasterMuted { get { return masterMuted; } }
+        public string MasterName { get { string n; return names.TryGetValue(masterId, out n) ? n : "No output"; } }
+
+        public void Refresh(bool full)
+        {
+            if (demo) return;
+            ReadMaster();
+            var outputs = Audio.Devices(Audio.Render, full);
+            foreach (var d in outputs) names[d.Id] = d.Name;
+            WatchOutputs(outputs);
+
+            var sessions = (full || cfg.Remember) ? Audio.Sessions(outputs) : new List<SessionInfo>();
+            if (cfg.Remember) memory.Apply(sessions);
+            else memory.Forget(sessions);
+
+            if (full)
+            {
+                ShowOutputs(outputs);
+                ShowApps(sessions);
+                ShowMic();
+            }
+            else
+            {
+                foreach (var s in sessions) Audio.Release(s.Simple);
+                foreach (var d in outputs) { Audio.Release(d.Endpoint); Audio.Release(d.Meter); }
+            }
+            WriteStatus(outputs);
+        }
+
+        void ShowOutputs(List<DeviceInfo> outputs)
+        {
+            var old = Vm.Devices.ToList();
+            bool same = old.Count == outputs.Count;
+            for (int i = 0; same && i < outputs.Count; i++) same = old[i].Id == outputs[i].Id;
+            if (!same)
+            {
+                foreach (var d in old) d.Release();
+                Vm.Devices.Clear();
+                foreach (var info in outputs) { var vm = new DeviceVm(this); vm.Describe(info); Vm.Devices.Add(vm); }
+            }
+            for (int i = 0; i < outputs.Count; i++)
+            {
+                var vm = Vm.Devices[i];
+                var info = outputs[i];
+                vm.Release();
+                vm.Endpoint = info.Endpoint; vm.Meter = info.Meter;
+                vm.IsDefault = info.IsDefault;
+                vm.LoadPreferred(cfg.Preferred.Contains(info.Id));
+                vm.Load(info.Volume, info.Muted);
+            }
+            var def = Vm.Devices.FirstOrDefault(d => d.IsDefault);
+            if (def == null) def = new DeviceVm(null);
+            if (Vm.Output != def) Vm.Output = def;
+            Vm.AppsChanged();
+        }
+
+        void ShowApps(List<SessionInfo> sessions)
+        {
+            var groups = new Dictionary<string, List<SessionInfo>>();
+            foreach (var s in sessions)
+            {
+                List<SessionInfo> g;
+                if (!groups.TryGetValue(s.Key, out g)) groups[s.Key] = g = new List<SessionInfo>();
+                g.Add(s);
+            }
+            var oldHeld = held;
+            held = sessions;
+
+            // Gone apps leave; new ones join in name order, with System sounds last.
+            for (int i = Vm.Apps.Count - 1; i >= 0; i--) if (!groups.ContainsKey(Vm.Apps[i].Key)) Vm.Apps.RemoveAt(i);
+            bool route = Routing.Available && Vm.Devices.Count > 1;
+            var devices = Vm.Devices.ToList();
+            foreach (var kv in groups)
+            {
+                var first = kv.Value[0];
+                var app = Vm.Apps.FirstOrDefault(a => a.Key == kv.Key);
+                if (app == null)
+                {
+                    string name = first.System ? "System sounds" : first.Name.Length > 0 ? first.Name : Glyphs.AppName(first.Path);
+                    app = new AppVm(this, kv.Key, first.Path, name);
+                    int at = 0;
+                    while (at < Vm.Apps.Count && Order(Vm.Apps[at]).CompareTo(Order(app)) <= 0) at++;
+                    Vm.Apps.Insert(at, app);
+                }
+                app.Sessions = kv.Value;
+                app.Playing = kv.Value.Any(s => s.Active);
+                app.Load(kv.Value.Max(s => s.Volume), kv.Value.All(s => s.Muted));
+                app.CanRoute = route && !first.System;
+                if (app.CanRoute)
+                {
+                    app.RouteId = Routing.Get(first.Pid);
+                    app.BuildRoutes(devices);
+                }
+            }
+            foreach (var s in oldHeld) Audio.Release(s.Simple);
+            Vm.AppsChanged();
+        }
+
+        static string Order(AppVm a) { return (a.Key == "#system" ? "1" : "0") + a.Name.ToLowerInvariant(); }
+
+        void ReleaseHeld()
+        {
+            foreach (var a in Vm.Apps) a.Sessions = new List<SessionInfo>();
+            foreach (var s in held) Audio.Release(s.Simple);
+            held = new List<SessionInfo>();
+        }
+
+        void ShowMic()
+        {
+            Vm.Mic.Release();
+            var mic = cfg.ShowMic ? Audio.Default(Audio.Capture) : null;
+            if (mic != null)
+            {
+                Vm.Mic.Endpoint = mic.Endpoint; Vm.Mic.Meter = mic.Meter; Vm.Mic.Id = mic.Id;
+                string n = mic.Name;
+                int open = n.IndexOf(" (", StringComparison.Ordinal);
+                if (open > 0 && n.EndsWith(")")) n = n.Substring(0, open) + " \u00B7 " + n.Substring(open + 2, n.Length - open - 3);
+                if (Vm.Mic.Name != n) { Vm.Mic.Name = n; }
+                Vm.Mic.Load(mic.Volume, mic.Muted);
+            }
+            Vm.SetMic(cfg.ShowMic, mic != null);
+        }
+
+        void Meters()
+        {
+            if (!panel.IsVisible) { fast.Stop(); return; }
+            foreach (var a in Vm.Apps) a.SetPeakFromSessions();
+            Vm.Output.Peak = Audio.Peak(Vm.Output.Meter);
+            Vm.Mic.Peak = Audio.Peak(Vm.Mic.Meter);
+        }
+
+        public string DeviceName(string id)
+        {
+            var d = Vm.Devices.FirstOrDefault(x => x.Id == id);
+            if (d != null) return d.Name;
+            string n;
+            return names.TryGetValue(id, out n) ? n : "";
+        }
+
+        // ---- changing things
+
+        public void OutputChanged() { ReadMaster(); }
+
+        public void UseOutput(string id)
+        {
+            if (string.IsNullOrEmpty(id)) return;
+            Audio.SetDefault(id);
+            Program.Log("Output: " + DeviceName(id));
+            lastDefault = id;
+            Refresh(panel.IsVisible);
+        }
+
+        public void Route(AppVm app, string id)
+        {
+            var pids = app.Sessions.Select(s => s.Pid).Distinct().ToList();
+            bool ok = pids.Count > 0;
+            foreach (var pid in pids) ok &= Routing.Set(pid, id);
+            Program.Log(app.Name + (ok ? " now plays on " : " couldn't be moved to ") + (id.Length == 0 ? "the default output" : DeviceName(id)));
+            app.RouteId = id;
+            app.BuildRoutes(Vm.Devices.ToList());
+        }
+
+        public void SetPreferred(string id, bool on)
+        {
+            var list = new List<string>(cfg.Preferred);
+            list.Remove(id);
+            if (on) list.Add(id);
+            cfg.Preferred = list;
+            Settings.SavePreferred(list);
+            try { cfgStamp = File.GetLastWriteTimeUtc(Settings.PathOf); } catch { }
+            Program.Log((on ? "Pinned " : "Unpinned ") + DeviceName(id));
+        }
+
+        // Pinned outputs: when one connects and ranks above the output in use, switch to it. When the
+        // output in use goes away, switch to the best pinned one that is still there.
+        void WatchOutputs(List<DeviceInfo> outputs)
+        {
+            var now = new HashSet<string>(outputs.Select(d => d.Id));
+            string def = outputs.Where(d => d.IsDefault).Select(d => d.Id).FirstOrDefault() ?? "";
+            if (knownOutputs == null) { knownOutputs = now; lastDefault = def; return; }
+            var added = now.Where(id => !knownOutputs.Contains(id)).ToList();
+            bool lostDefault = lastDefault.Length > 0 && !now.Contains(lastDefault);
+            knownOutputs = now;
+            if ((added.Count > 0 || lostDefault) && cfg.Preferred.Count > 0)
+            {
+                string best = cfg.Preferred.FirstOrDefault(id => now.Contains(id));
+                if (best != null && best != def)
+                {
+                    int rankBest = cfg.Preferred.IndexOf(best), rankDef = cfg.Preferred.IndexOf(def);
+                    if (lostDefault || rankDef < 0 || rankBest < rankDef)
+                    {
+                        if (added.Contains(best) || lostDefault)
+                        {
+                            Audio.SetDefault(best);
+                            def = best;
+                            string n = DeviceName(best);
+                            Program.Log("Switched to " + n + (lostDefault ? " (the output in use went away)." : " (it connected and it's pinned)."));
+                            if (cfg.Osd) osd.Show(null, Glyphs.Kind(outputs.First(d => d.Id == best).Kind), "Playing on " + n, -1);
+                        }
+                    }
+                }
+            }
+            lastDefault = def;
+        }
+
+        // ---- shortcuts
+
+        public void Hotkey(string what)
+        {
+            switch (what)
+            {
+                case "open": TogglePanel(); return;
+                case "next": NextOutput(); return;
+                case "up": AppVolume(+1); return;
+                case "down": AppVolume(-1); return;
+                case "mute": AppVolume(0); return;
+            }
+        }
+
+        void NextOutput()
+        {
+            var outs = Audio.Devices(Audio.Render, false);
+            if (outs.Count == 0) return;
+            int at = outs.FindIndex(d => d.IsDefault);
+            var next = outs[(at + 1) % outs.Count];
+            UseOutput(next.Id);
+            if (cfg.Osd) osd.Show(null, Glyphs.Kind(next.Kind), "Playing on " + next.Name, -1);
+        }
+
+        // The app in front, louder (+1), quieter (-1) or muted/unmuted (0).
+        void AppVolume(int dir)
+        {
+            string path = Procs.ForegroundPath();
+            string key = Path.GetFileName(path).ToLowerInvariant();
+            string name = path.Length > 0 ? Glyphs.AppName(path) : "This app";
+            var outs = Audio.Devices(Audio.Render, false);
+            var all = Audio.Sessions(outs);
+            var mine = all.Where(s => s.Key == key && key.Length > 0).ToList();
+            try
+            {
+                if (mine.Count == 0)
+                {
+                    if (cfg.Osd) osd.Show(Glyphs.AppIcon(path), null, name + " isn't making sound", -1);
+                    return;
+                }
+                float vol = mine.Max(s => s.Volume);
+                bool muted = mine.All(s => s.Muted);
+                Guid g = Audio.Context;
+                if (dir == 0)
+                {
+                    muted = !muted;
+                    foreach (var s in mine) { try { s.Simple.SetMute(muted, ref g); } catch { } }
+                }
+                else
+                {
+                    vol = (float)Math.Max(0, Math.Min(1, Math.Round(vol * 100 + dir * cfg.HotkeyStep) / 100.0));
+                    foreach (var s in mine) { try { s.Simple.SetMasterVolume(vol, ref g); if (muted && dir > 0) s.Simple.SetMute(false, ref g); } catch { } }
+                    if (dir > 0) muted = false;
+                }
+                if (cfg.Osd) osd.Show(Glyphs.AppIcon(path), null, name, muted ? 0 : vol * 100, muted);
+            }
+            finally { foreach (var s in all) Audio.Release(s.Simple); }
+            if (panel.IsVisible) Refresh(true);
+        }
+
+        // Scroll on the tray icon.
+        public void Nudge(int notches)
+        {
+            if (master == null) ReadMaster();
+            if (master == null) return;
+            try
+            {
+                float v;
+                master.GetMasterVolumeLevelScalar(out v);
+                v = (float)Math.Max(0, Math.Min(1, Math.Round(v * 100 + notches * cfg.ScrollStep) / 100.0));
+                Guid g = Audio.Context;
+                master.SetMasterVolumeLevelScalar(v, ref g);
+                if (notches > 0 && masterMuted) master.SetMute(false, ref g);
+            }
+            catch { }
+            ReadMaster();
+            if (panel.IsVisible) Vm.Output.Load(masterVol, masterMuted);
+        }
+
+        public void ToggleMasterMute()
+        {
+            if (master == null) ReadMaster();
+            if (master == null) return;
+            try { Guid g = Audio.Context; master.SetMute(!masterMuted, ref g); } catch { }
+            ReadMaster();
+            if (panel.IsVisible) Vm.Output.Load(masterVol, masterMuted);
+        }
+
+        // ---- for the toolkit tray app
+
+        void WriteStatus(List<DeviceInfo> outputs)
+        {
+            var sb = new StringBuilder();
+            sb.AppendLine("Output=" + MasterName);
+            sb.AppendLine("OutputId=" + masterId);
+            sb.AppendLine("Volume=" + Math.Round(MasterVolume * 100).ToString(CultureInfo.InvariantCulture));
+            sb.AppendLine("Muted=" + (masterMuted ? "true" : "false"));
+            sb.AppendLine("PerAppOutput=" + (Routing.Available ? "true" : "false"));
+            sb.AppendLine("Outputs=" + outputs.Count);
+            for (int i = 0; i < outputs.Count; i++)
+                sb.AppendLine("Output" + (i + 1) + "=" + outputs[i].Id + "|" + outputs[i].Name.Replace("|", "/") + "|" + outputs[i].Kind + (outputs[i].IsDefault ? "|default" : ""));
+            sb.AppendLine("TakenHotkeys=" + (keys == null ? "" : string.Join(",", keys.Taken.ToArray())));
+            string text = sb.ToString();
+            if (text == lastStatus) return;
+            lastStatus = text;
+            try { File.WriteAllText(Path.Combine(Program.Dir, "status.ini"), text); } catch { }
+        }
+
+        public void Quit()
+        {
+            slow.Stop(); fast.Stop();
+            memory.Save();
+            if (keys != null) keys.Dispose();
+            if (tray != null) tray.Dispose();
+            try { File.Delete(Path.Combine(Program.Dir, "status.ini")); } catch { }
+            Program.Log("Stopped.");
+            Application.Current.Shutdown();
+        }
+    }
+
+    // ======================================================================
+    // Volume memory: each app gets back the volume it had last time
+    // ======================================================================
+
+    class Memory
+    {
+        readonly string path;
+        readonly Dictionary<string, string> saved;
+        readonly HashSet<string> seen = new HashSet<string>();
+        bool first = true, dirty;
+        DateTime lastSave = DateTime.UtcNow;
+
+        public Memory(string path)
+        {
+            this.path = path;
+            saved = Ini.Read(path);
+        }
+
+        static string Value(float vol, bool muted) { return Math.Round(vol * 100).ToString(CultureInfo.InvariantCulture) + (muted ? ",muted" : ""); }
+
+        public void Apply(List<SessionInfo> sessions)
+        {
+            var fresh = new HashSet<SessionInfo>();
+            foreach (var s in sessions)
+            {
+                string inst = s.Instance + "|" + s.DeviceId;
+                if (seen.Add(inst) && !first) fresh.Add(s);
+            }
+            // New sound from an app: give it the volume it had last time.
+            foreach (var s in fresh)
+            {
+                string v;
+                if (!saved.TryGetValue(s.Key, out v)) continue;
+                var parts = v.Split(',');
+                int pct;
+                if (!int.TryParse(parts[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out pct)) continue;
+                bool m = parts.Length > 1 && parts[1] == "muted";
+                float want = Math.Max(0, Math.Min(100, pct)) / 100f;
+                try
+                {
+                    Guid g = Audio.Context;
+                    if (Math.Abs(s.Volume - want) > 0.005) { s.Simple.SetMasterVolume(want, ref g); Program.Log("Gave " + s.Key + " its volume from last time (" + pct + "%)."); }
+                    if (s.Muted != m) s.Simple.SetMute(m, ref g);
+                    s.Volume = want; s.Muted = m;
+                }
+                catch { }
+            }
+            // Remember what each app is at now (from sound that has been playing a while).
+            foreach (var s in sessions)
+            {
+                if (fresh.Contains(s)) continue;
+                string now = Value(s.Volume, s.Muted), was;
+                if (saved.TryGetValue(s.Key, out was) && was == now) continue;
+                saved[s.Key] = now;
+                dirty = true;
+            }
+            first = false;
+            if (seen.Count > 2000) seen.Clear();
+            if (dirty && (DateTime.UtcNow - lastSave).TotalSeconds > 5) Save();
+        }
+
+        public void Forget(List<SessionInfo> sessions)
+        {
+            foreach (var s in sessions) seen.Add(s.Instance + "|" + s.DeviceId);
+        }
+
+        public void Save()
+        {
+            if (!dirty) return;
+            dirty = false;
+            lastSave = DateTime.UtcNow;
+            var lines = new List<string> { "# The volume each app had last time (Sound Mixer gives it back). Delete a line to forget an app." };
+            foreach (var kv in saved.OrderBy(k => k.Key)) lines.Add(kv.Key + "=" + kv.Value);
+            try { File.WriteAllLines(path, lines.ToArray()); } catch { }
+        }
+    }
+
+    // ======================================================================
+    // Tray icon: click for the panel, scroll for volume, middle-click to mute
+    // ======================================================================
+
+    class Tray : IDisposable
+    {
+        readonly Mixer owner;
+        readonly WF.NotifyIcon icon = new WF.NotifyIcon();
+        SD.Icon current;
+        IntPtr hwnd = IntPtr.Zero;
+        int id;
+        RECT rect;
+        bool hasRect;
+        IntPtr hook = IntPtr.Zero;
+        static HookProc proc; // kept alive while the hook is set
+
+        public Tray(Mixer owner)
+        {
+            this.owner = owner;
+            var menu = new WF.ContextMenuStrip();
+            menu.Items.Add("Open Sound Mixer", null, delegate { owner.Show(); });
+            menu.Items.Add("Sound settings", null, delegate { MixerVm.Open("ms-settings:sound", "mmsys.cpl"); });
+            menu.Items.Add("Windows volume mixer", null, delegate { MixerVm.Open("ms-settings:apps-volume", "sndvol.exe"); });
+            menu.Items.Add(new WF.ToolStripSeparator());
+            menu.Items.Add("Quit Sound Mixer", null, delegate { owner.Quit(); });
+            icon.ContextMenuStrip = menu;
+            icon.MouseUp += delegate(object s, WF.MouseEventArgs e)
+            {
+                if (e.Button == WF.MouseButtons.Left) owner.TogglePanel();
+                else if (e.Button == WF.MouseButtons.Middle && owner.Cfg.MiddleMutes) owner.ToggleMasterMute();
+            };
+            Redraw();
+            try
+            {
+                var t = typeof(WF.NotifyIcon);
+                var win = t.GetField("window", BindingFlags.NonPublic | BindingFlags.Instance).GetValue(icon) as WF.NativeWindow;
+                id = (int)t.GetField("id", BindingFlags.NonPublic | BindingFlags.Instance).GetValue(icon);
+                if (win != null) hwnd = win.Handle;
+            }
+            catch { hwnd = IntPtr.Zero; }
+            proc = HookCallback;
+            hook = SetWindowsHookEx(14, proc, GetModuleHandle(null), 0); // WH_MOUSE_LL
+        }
+
+        public bool Visible { get { return icon.Visible; } set { icon.Visible = value; } }
+
+        public void Redraw()
+        {
+            float v = owner.MasterVolume;
+            bool m = owner.MasterMuted;
+            var old = current;
+            current = Draw(WF.SystemInformation.SmallIconSize.Width, v, m, Look.TaskbarDark());
+            icon.Icon = current;
+            string tip = owner.MasterName + ": " + (m ? "muted" : Math.Round(v * 100) + "%");
+            icon.Text = tip.Length > 63 ? tip.Substring(0, 63) : tip;
+            if (old != null) { DestroyIcon(old.Handle); old.Dispose(); }
+        }
+
+        public static SD.Icon Draw(int size, float vol, bool muted, bool darkTaskbar)
+        {
+            using (var bmp = Paint(size, vol, muted, darkTaskbar)) return SD.Icon.FromHandle(bmp.GetHicon());
+        }
+
+        public static SD.Bitmap Paint(int size, float vol, bool muted, bool darkTaskbar)
+        {
+            var bmp = new SD.Bitmap(size, size);
+            using (var g = SD.Graphics.FromImage(bmp))
+            {
+                g.SmoothingMode = SD2.SmoothingMode.AntiAlias;
+                g.Clear(SD.Color.Transparent);
+                float s = size / 24f;
+                var ink = darkTaskbar ? SD.Color.White : SD.Color.FromArgb(0x1B, 0x1B, 0x21);
+                using (var pen = new SD.Pen(ink, 1.9f * s))
+                using (var fill = new SD.SolidBrush(ink))
+                {
+                    pen.LineJoin = SD2.LineJoin.Round;
+                    pen.StartCap = pen.EndCap = SD2.LineCap.Round;
+                    var body = new SD2.GraphicsPath();
+                    body.AddPolygon(new[] { new SD.PointF(2.5f * s, 9 * s), new SD.PointF(7 * s, 9 * s), new SD.PointF(12.5f * s, 4 * s), new SD.PointF(12.5f * s, 20 * s), new SD.PointF(7 * s, 15 * s), new SD.PointF(2.5f * s, 15 * s) });
+                    g.FillPath(fill, body);
+                    g.DrawPath(pen, body);
+                    body.Dispose();
+                    if (muted)
+                    {
+                        g.DrawLine(pen, 16 * s, 9 * s, 22 * s, 15 * s);
+                        g.DrawLine(pen, 22 * s, 9 * s, 16 * s, 15 * s);
+                    }
+                    else
+                    {
+                        if (vol > 0.005f) g.DrawArc(pen, 11.5f * s, 8.5f * s, 7 * s, 7 * s, -55, 110);
+                        if (vol >= 0.34f) g.DrawArc(pen, 9.5f * s, 5 * s, 12.5f * s, 14 * s, -55, 110);
+                        if (vol >= 0.67f) g.DrawArc(pen, 7.5f * s, 1.5f * s, 16 * s, 21 * s, -55, 110);
+                    }
+                }
+            }
+            return bmp;
+        }
+
+        // Where the icon is (for scrolling on it). Windows moves icons around, so this is read every few seconds.
+        public void UpdateRect()
+        {
+            if (hwnd == IntPtr.Zero || !owner.Cfg.ScrollOnTray || !icon.Visible) { hasRect = false; return; }
+            var nid = new NOTIFYICONIDENTIFIER();
+            nid.cbSize = (uint)Marshal.SizeOf(typeof(NOTIFYICONIDENTIFIER));
+            nid.hWnd = hwnd;
+            nid.uID = (uint)id;
+            RECT r;
+            hasRect = Shell_NotifyIconGetRect(ref nid, out r) == 0 && r.Right > r.Left;
+            if (hasRect) rect = r;
+        }
+
+        IntPtr HookCallback(int code, IntPtr wParam, IntPtr lParam)
+        {
+            if (code >= 0 && wParam == (IntPtr)0x20A && hasRect)
+            {
+                var info = (MSLLHOOKSTRUCT)Marshal.PtrToStructure(lParam, typeof(MSLLHOOKSTRUCT));
+                if (info.X >= rect.Left && info.X < rect.Right && info.Y >= rect.Top && info.Y < rect.Bottom)
+                {
+                    int delta = (short)((info.MouseData >> 16) & 0xFFFF);
+                    int notches = delta == 0 ? 0 : Math.Sign(delta) * Math.Max(1, Math.Abs(delta) / 120);
+                    Dispatcher.CurrentDispatcher.BeginInvoke(new Action(delegate { owner.Nudge(notches); }));
+                    return (IntPtr)1;
+                }
+            }
+            return CallNextHookEx(hook, code, wParam, lParam);
+        }
+
+        public void Dispose()
+        {
+            if (hook != IntPtr.Zero) UnhookWindowsHookEx(hook);
+            hook = IntPtr.Zero;
+            icon.Visible = false;
+            icon.Dispose();
+        }
+
+        [StructLayout(LayoutKind.Sequential)] struct RECT { public int Left, Top, Right, Bottom; }
+        [StructLayout(LayoutKind.Sequential)] struct NOTIFYICONIDENTIFIER { public uint cbSize; public IntPtr hWnd; public uint uID; public Guid guidItem; }
+        [StructLayout(LayoutKind.Sequential)] struct MSLLHOOKSTRUCT { public int X, Y; public uint MouseData, Flags, Time; public IntPtr Extra; }
+        delegate IntPtr HookProc(int code, IntPtr wParam, IntPtr lParam);
+        [DllImport("shell32.dll")] static extern int Shell_NotifyIconGetRect(ref NOTIFYICONIDENTIFIER id, out RECT rect);
+        [DllImport("user32.dll", SetLastError = true)] static extern IntPtr SetWindowsHookEx(int idHook, HookProc fn, IntPtr mod, uint thread);
+        [DllImport("user32.dll")] static extern bool UnhookWindowsHookEx(IntPtr hook);
+        [DllImport("user32.dll")] static extern IntPtr CallNextHookEx(IntPtr hook, int code, IntPtr wParam, IntPtr lParam);
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern IntPtr GetModuleHandle(string name);
+        [DllImport("user32.dll")] static extern bool DestroyIcon(IntPtr h);
+    }
+
+    // ======================================================================
+    // Shortcuts
+    // ======================================================================
+
+    class Hotkeys : WF.NativeWindow, IDisposable
+    {
+        [DllImport("user32.dll")] static extern bool RegisterHotKey(IntPtr hwnd, int id, uint mods, uint vk);
+        [DllImport("user32.dll")] static extern bool UnregisterHotKey(IntPtr hwnd, int id);
+        const int WM_HOTKEY = 0x312;
+        const uint MOD_ALT = 1, MOD_CONTROL = 2, MOD_SHIFT = 4, MOD_WIN = 8, MOD_NOREPEAT = 0x4000;
+
+        readonly Mixer owner;
+        readonly string[] what = { "up", "down", "mute", "next", "open" };
+        readonly List<int> registered = new List<int>();
+        public readonly List<string> Taken = new List<string>();
+        string lastKey = "";
+
+        public Hotkeys(Mixer owner)
+        {
+            this.owner = owner;
+            CreateHandle(new WF.CreateParams());
+        }
+
+        public void Register(Settings s)
+        {
+            string[] combos = { s.AppUp, s.AppDown, s.AppMute, s.NextOutput, s.OpenMixer };
+            string key = string.Join("|", combos);
+            if (key == lastKey) return;
+            lastKey = key;
+            foreach (var i in registered) UnregisterHotKey(Handle, i);
+            registered.Clear();
+            Taken.Clear();
+            for (int i = 0; i < combos.Length; i++)
+            {
+                uint mods, vk;
+                if (!Parse(combos[i], out mods, out vk)) continue;
+                bool repeat = what[i] == "up" || what[i] == "down"; // hold to keep changing
+                if (RegisterHotKey(Handle, i + 1, mods | (repeat ? 0 : MOD_NOREPEAT), vk)) registered.Add(i + 1);
+                else { Taken.Add(combos[i]); Program.Log("Couldn't use " + combos[i] + ": another app already uses that shortcut."); }
+            }
+        }
+
+        public static bool Parse(string text, out uint mods, out uint vk)
+        {
+            mods = 0; vk = 0;
+            if (string.IsNullOrWhiteSpace(text)) return false;
+            foreach (var part in text.Split('+'))
+            {
+                string p = part.Trim();
+                switch (p.ToLowerInvariant())
+                {
+                    case "": continue;
+                    case "ctrl": case "control": mods |= MOD_CONTROL; continue;
+                    case "alt": mods |= MOD_ALT; continue;
+                    case "shift": mods |= MOD_SHIFT; continue;
+                    case "win": mods |= MOD_WIN; continue;
+                }
+                WF.Keys k;
+                if (p.Length == 1 && char.IsDigit(p[0])) vk = (uint)WF.Keys.D0 + (uint)(p[0] - '0');
+                else if (Enum.TryParse(p, true, out k)) vk = (uint)(k & WF.Keys.KeyCode);
+            }
+            return vk != 0;
+        }
+
+        protected override void WndProc(ref WF.Message m)
+        {
+            if (m.Msg == WM_HOTKEY)
+            {
+                int i = m.WParam.ToInt32() - 1;
+                if (i >= 0 && i < what.Length) { string w = what[i]; Dispatcher.CurrentDispatcher.BeginInvoke(new Action(delegate { owner.Hotkey(w); })); }
+                return;
+            }
+            base.WndProc(ref m);
+        }
+
+        public void Dispose()
+        {
+            foreach (var i in registered) UnregisterHotKey(Handle, i);
+            registered.Clear();
+            DestroyHandle();
+        }
+    }
+
+    // ======================================================================
+    // The small panel a shortcut shows: which app, and its volume
+    // ======================================================================
+
+    class Osd
+    {
+        readonly Window win = new Window();
+        readonly Border panel = new Border();
+        readonly Image pic = new Image();
+        readonly System.Windows.Shapes.Path glyph = new System.Windows.Shapes.Path();
+        readonly TextBlock title = new TextBlock(), pct = new TextBlock();
+        readonly Border track = new Border(), fill = new Border();
+        readonly Grid barRow = new Grid();
+        readonly DispatcherTimer hide = new DispatcherTimer();
+
+        public Osd()
+        {
+            win.WindowStyle = WindowStyle.None;
+            win.AllowsTransparency = true;
+            win.Background = Brushes.Transparent;
+            win.ShowInTaskbar = false;
+            win.Topmost = true;
+            win.ShowActivated = false;
+            win.ResizeMode = ResizeMode.NoResize;
+            win.SizeToContent = SizeToContent.WidthAndHeight;
+            win.Focusable = false;
+            win.SourceInitialized += delegate
+            {
+                var h = new WindowInteropHelper(win).Handle;
+                SetWindowLong(h, -20, GetWindowLong(h, -20) | 0x80 | 0x20 | 0x8000000 | 0x8); // tool window, click-through, no activate, topmost
+            };
+            win.Content = Build();
+            hide.Interval = TimeSpan.FromMilliseconds(1400);
+            hide.Tick += delegate { hide.Stop(); win.Hide(); };
+        }
+
+        public FrameworkElement Build()
+        {
+            panel.Margin = new Thickness(16);
+            panel.CornerRadius = new CornerRadius(16);
+            panel.Padding = new Thickness(14, 10, 18, 12);
+            panel.Width = 300;
+            panel.SetResourceReference(Border.BackgroundProperty, "Bg");
+            panel.SetResourceReference(Border.BorderBrushProperty, "Line");
+            panel.BorderThickness = new Thickness(1);
+            panel.Effect = new System.Windows.Media.Effects.DropShadowEffect { BlurRadius = 22, ShadowDepth = 5, Direction = 270, Opacity = 0.28 };
+
+            var grid = new Grid();
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(40) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+            pic.Width = pic.Height = 28;
+            pic.VerticalAlignment = VerticalAlignment.Center;
+            RenderOptions.SetBitmapScalingMode(pic, BitmapScalingMode.HighQuality);
+            glyph.Width = glyph.Height = 22;
+            glyph.Stretch = Stretch.Uniform;
+            glyph.StrokeThickness = 1.8;
+            glyph.StrokeLineJoin = PenLineJoin.Round;
+            glyph.StrokeStartLineCap = glyph.StrokeEndLineCap = PenLineCap.Round;
+            glyph.SetResourceReference(System.Windows.Shapes.Shape.StrokeProperty, "Accent");
+            glyph.VerticalAlignment = VerticalAlignment.Center;
+            glyph.HorizontalAlignment = HorizontalAlignment.Left;
+            grid.Children.Add(pic);
+            grid.Children.Add(glyph);
+
+            var stack = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+            Grid.SetColumn(stack, 1);
+            title.FontSize = 13.5;
+            title.FontWeight = FontWeights.SemiBold;
+            title.TextTrimming = TextTrimming.CharacterEllipsis;
+            title.SetResourceReference(TextBlock.ForegroundProperty, "Ink");
+            stack.Children.Add(title);
+
+            barRow.Margin = new Thickness(0, 7, 0, 0);
+            barRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            barRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(38) });
+            track.Height = 6;
+            track.CornerRadius = new CornerRadius(3);
+            track.SetResourceReference(Border.BackgroundProperty, "Rail");
+            fill.Height = 6;
+            fill.CornerRadius = new CornerRadius(3);
+            fill.HorizontalAlignment = HorizontalAlignment.Left;
+            fill.SetResourceReference(Border.BackgroundProperty, "Accent");
+            var bar = new Grid { VerticalAlignment = VerticalAlignment.Center };
+            bar.Children.Add(track);
+            bar.Children.Add(fill);
+            barRow.Children.Add(bar);
+            pct.FontSize = 13;
+            pct.TextAlignment = TextAlignment.Right;
+            pct.SetResourceReference(TextBlock.ForegroundProperty, "Ink2");
+            Grid.SetColumn(pct, 1);
+            barRow.Children.Add(pct);
+            stack.Children.Add(barRow);
+            grid.Children.Add(stack);
+            panel.Child = grid;
+            var root = new Grid();
+            root.Children.Add(panel);
+            TextElement.SetFontFamily(root, new FontFamily("Segoe UI Variable Text, Segoe UI"));
+            return root;
+        }
+
+        // level < 0: no bar (a message only).
+        public void Show(ImageSource icon, Geometry kind, string text, double level, bool muted = false)
+        {
+            Fill(icon, kind, text, level, muted);
+            if (!win.IsVisible) { win.Opacity = 1; win.Show(); }
+            win.UpdateLayout();
+            var src = PresentationSource.FromVisual(win);
+            var wa = WF.Screen.FromPoint(WF.Cursor.Position).WorkingArea;
+            if (src != null && src.CompositionTarget != null)
+            {
+                var m = src.CompositionTarget.TransformFromDevice;
+                Point tl = m.Transform(new Point(wa.Left, wa.Top)), br = m.Transform(new Point(wa.Right, wa.Bottom));
+                win.Left = tl.X + (br.X - tl.X - win.ActualWidth) / 2;
+                win.Top = br.Y - win.ActualHeight - 48;
+            }
+            hide.Stop();
+            hide.Start();
+        }
+
+        public void Fill(ImageSource icon, Geometry kind, string text, double level, bool muted)
+        {
+            pic.Source = icon;
+            pic.Visibility = icon != null ? Visibility.Visible : Visibility.Collapsed;
+            glyph.Data = kind ?? Glyphs.Speaker2;
+            glyph.Visibility = icon == null ? Visibility.Visible : Visibility.Collapsed;
+            title.Text = text;
+            barRow.Visibility = level < 0 ? Visibility.Collapsed : Visibility.Visible;
+            pct.Text = muted ? "Muted" : Math.Round(Math.Max(0, level)).ToString(CultureInfo.InvariantCulture);
+            pct.Width = muted ? 50 : double.NaN;
+            fill.Width = Math.Max(6, 196 * Math.Max(0, Math.Min(100, level)) / 100.0);
+            fill.Visibility = muted || level <= 0 ? Visibility.Collapsed : Visibility.Visible;
+        }
+
+        // For the self-test.
+        public FrameworkElement TakeContent() { var c = (FrameworkElement)win.Content; win.Content = null; return c; }
+
+        [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr h, int i);
+        [DllImport("user32.dll")] static extern int SetWindowLong(IntPtr h, int i, int v);
+    }
+
+    // ======================================================================
+    // Self-test (CI): draws the panel with sample data and tries the audio parts
+    // ======================================================================
+
+    static class SelfTest
+    {
+        class Collector : TraceListener
+        {
+            public readonly StringBuilder Text = new StringBuilder();
+            public int Count;
+            public override void Write(string message) { Text.Append(message); }
+            public override void WriteLine(string message) { Text.AppendLine(message); Count++; }
+        }
+
+        public static int Run(string outDir)
+        {
+            var report = new StringBuilder();
+            var errors = new Collector();
+            int rc = 0;
+            try
+            {
+                Directory.CreateDirectory(outDir);
+                PresentationTraceSources.Refresh();
+                PresentationTraceSources.DataBindingSource.Listeners.Add(errors);
+                PresentationTraceSources.DataBindingSource.Switch.Level = SourceLevels.Warning;
+
+                var app = new Application();
+                app.ShutdownMode = ShutdownMode.OnExplicitShutdown;
+                Look.Apply(false, Color.FromRgb(0x3B, 0x6C, 0xF6));
+
+                var mixer = new Mixer();
+                var vm = mixer.Vm;
+                Sample(mixer);
+                var root = Detach(mixer.BuildPanel());
+                Save(root, 396, Path.Combine(outDir, "mixer.png"), report);
+
+                vm.ShowDevices = true;
+                vm.Apps[1].Expanded = true;
+                Save(root, 396, Path.Combine(outDir, "mixer-open.png"), report);
+                vm.ShowDevices = false;
+                vm.Apps[1].Expanded = false;
+
+                SaveSite(root, Path.Combine(outDir, "site-soundmixer.png"), report);
+
+                // Dark. (A drawn panel only follows a theme change while it's in a window, so draw a new one too.)
+                Look.Apply(true, Color.FromRgb(0x7C, 0x5C, 0xFF));
+                Save(root, 396, Path.Combine(outDir, "mixer-dark.png"), report);
+                Save(Detach(mixer.BuildPanel()), 396, Path.Combine(outDir, "mixer-dark-new.png"), report);
+
+                Look.Apply(false, Color.FromRgb(0x16, 0xA3, 0x7B));
+                vm.Apps.Clear();
+                vm.AppsChanged();
+                vm.SetMic(true, false);
+                Save(root, 396, Path.Combine(outDir, "mixer-empty.png"), report);
+
+                Look.Apply(false, Color.FromRgb(0x3B, 0x6C, 0xF6));
+                var osd = new Osd();
+                osd.Fill(null, Glyphs.Headphones, "Spotify", 45, false);
+                Save(osd.TakeContent(), 332, Path.Combine(outDir, "osd.png"), report);
+                var osd2 = new Osd();
+                osd2.Fill(null, Glyphs.Screen, "Playing on LG TV", -1, false);
+                Save(osd2.TakeContent(), 332, Path.Combine(outDir, "osd-output.png"), report);
+
+                for (int i = 0; i < 4; i++)
+                {
+                    float v = new[] { 0f, 0.2f, 0.5f, 0.9f }[i];
+                    using (var bmp = Tray.Paint(64, v, false, true)) bmp.Save(Path.Combine(outDir, "tray-" + (int)(v * 100) + ".png"));
+                }
+                using (var bmp = Tray.Paint(64, 0.5f, true, false)) bmp.Save(Path.Combine(outDir, "tray-muted-light.png"));
+
+                uint mods, vk;
+                bool ok = Hotkeys.Parse("Ctrl+Alt+PageUp", out mods, out vk) && mods == 3 && vk == 0x21;
+                ok &= Hotkeys.Parse("Ctrl+Shift+9", out mods, out vk) && mods == 6 && vk == 0x39;
+                ok &= !Hotkeys.Parse("", out mods, out vk);
+                report.AppendLine("shortcut parsing " + (ok ? "OK" : "FAILED"));
+                if (!ok) rc = 1;
+
+                // The real thing, on whatever this PC has (build machines often have no sound devices).
+                try
+                {
+                    var outs = Audio.Devices(Audio.Render, true);
+                    report.AppendLine("outputs: " + outs.Count + (outs.Count > 0 ? " (" + string.Join(", ", outs.Select(d => d.Name + (d.IsDefault ? " *" : "") + " " + d.Kind + " " + Math.Round(d.Volume * 100) + "%").ToArray()) + ")" : ""));
+                    var ins = Audio.Devices(Audio.Capture, false);
+                    report.AppendLine("inputs: " + ins.Count);
+                    var ss = Audio.Sessions(outs);
+                    report.AppendLine("apps with sound: " + ss.Count);
+                    foreach (var s in ss) Audio.Release(s.Simple);
+                    foreach (var d in outs) { Audio.Release(d.Endpoint); Audio.Release(d.Meter); }
+                    report.AppendLine("per-app output: " + (Routing.Available ? "available" : "not available"));
+                    report.AppendLine("foreground app: " + Path.GetFileName(Procs.ForegroundPath()));
+                }
+                catch (Exception ex) { report.AppendLine("audio check: " + ex.Message); }
+            }
+            catch (Exception ex)
+            {
+                report.AppendLine("FAILED: " + ex);
+                rc = 1;
+            }
+            if (errors.Count > 0)
+            {
+                report.AppendLine("Binding problems:");
+                report.Append(errors.Text);
+                rc = 1;
+            }
+            report.AppendLine(rc == 0 ? "OK" : "FAILED");
+            try { File.WriteAllText(Path.Combine(outDir, "selftest.txt"), report.ToString()); } catch { }
+            return rc;
+        }
+
+        static void Sample(Mixer mixer)
+        {
+            var vm = mixer.Vm;
+            string[][] outs =
+            {
+                new[] { "out-1", "Speakers (Realtek(R) Audio)", "Speakers" },
+                new[] { "out-2", "Headphones (WH-1000XM5 Stereo)", "Headphones" },
+                new[] { "out-3", "LG TV SSCR2 (NVIDIA High Definition Audio)", "Screen" },
+            };
+            foreach (var o in outs)
+            {
+                var d = new DeviceVm(mixer);
+                d.Describe(new DeviceInfo { Id = o[0], Name = o[1], Kind = (DeviceKind)Enum.Parse(typeof(DeviceKind), o[2]) });
+                d.IsDefault = o[0] == "out-1";
+                d.LoadPreferred(o[0] == "out-2");
+                vm.Devices.Add(d);
+            }
+            vm.Output = vm.Devices[0];
+            vm.Output.Load(0.64, false);
+            vm.Output.Peak = 0.6;
+
+            string pf = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+            string pf86 = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86);
+            string chrome = Path.Combine(pf, @"Google\Chrome\Application\chrome.exe");
+            string edge = Path.Combine(pf86, @"Microsoft\Edge\Application\msedge.exe");
+            object[][] apps =
+            {
+                new object[] { "discord.exe", "", "Discord", 0.35, true, false, "" },
+                new object[] { "chrome.exe", chrome, "Google Chrome", 0.72, false, true, "" },
+                new object[] { "msedge.exe", edge, "Microsoft Edge", 0.5, false, false, "" },
+                new object[] { "spotify.exe", "", "Spotify", 0.4, false, true, "out-2" },
+                new object[] { "#system", "", "System sounds", 0.8, false, false, "" },
+            };
+            foreach (var a in apps)
+            {
+                var row = new AppVm(mixer, (string)a[0], (string)a[1], (string)a[2]);
+                row.Load((double)a[3], (bool)a[4]);
+                row.Playing = (bool)a[5];
+                row.Peak = (bool)a[5] ? 0.7 : 0;
+                row.CanRoute = (string)a[0] != "#system";
+                row.RouteId = (string)a[6];
+                row.BuildRoutes(vm.Devices.ToList());
+                vm.Apps.Add(row);
+            }
+            vm.Mic.Name = "Microphone \u00B7 USB Audio";
+            vm.Mic.Load(0.8, false);
+            vm.Mic.Peak = 0.25;
+            vm.SetMic(true, true);
+            vm.AppsChanged();
+        }
+
+        static FrameworkElement Detach(Window w)
+        {
+            var root = (FrameworkElement)w.Content;
+            object data = w.DataContext;
+            var res = w.Resources;
+            w.Content = null;
+            w.Resources = new ResourceDictionary();
+            root.Resources.MergedDictionaries.Add(res);
+            root.DataContext = data;
+            var names = new NameScope();
+            names.RegisterName(root.Name.Length > 0 ? root.Name : "Root", root);
+            NameScope.SetNameScope(root, names);
+            TextElement.SetFontFamily(root, new FontFamily("Segoe UI Variable Text, Segoe UI"));
+            TextElement.SetFontSize(root, 14);
+            root.SetResourceReference(TextElement.ForegroundProperty, "Ink");
+            return root;
+        }
+
+        // The picture on the website: the mixer beside a little screen, on a soft background.
+        static void SaveSite(FrameworkElement panel, string file, StringBuilder report)
+        {
+            const double W = 1200, H = 640;
+            var shot = Snapshot(panel, 396);
+            var stage = new Grid { Width = W, Height = H };
+            stage.Background = new LinearGradientBrush(Color.FromRgb(0xD9, 0xF7, 0xF2), Color.FromRgb(0xE4, 0xEC, 0xFF), 30);
+            double h = H - 24, w = h * shot.PixelWidth / shot.PixelHeight;
+            var img = new Image { Source = shot, Width = w, Height = h, Stretch = Stretch.Fill, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 120, 0) };
+            stage.Children.Add(img);
+            var words = new StackPanel { HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(96, 0, 0, 0), Width = 520 };
+            var big = new TextBlock { Text = "A volume for every app.", FontSize = 44, FontWeight = FontWeights.SemiBold, Foreground = new SolidColorBrush(Color.FromRgb(0x1B, 0x1B, 0x21)), TextWrapping = TextWrapping.Wrap };
+            big.FontFamily = new FontFamily("Segoe UI Variable Display, Segoe UI");
+            var small = new TextBlock { Text = "Music on the headphones, the game on the speakers, the call a little louder. All from the tray.", FontSize = 20, Foreground = new SolidColorBrush(Color.FromRgb(0x4B, 0x4B, 0x55)), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 16, 0, 0) };
+            small.FontFamily = new FontFamily("Segoe UI Variable Text, Segoe UI");
+            words.Children.Add(big);
+            words.Children.Add(small);
+            stage.Children.Add(words);
+            for (int i = 0; i < 3; i++) { Settle(); stage.Measure(new Size(W, H)); stage.Arrange(new Rect(0, 0, W, H)); stage.UpdateLayout(); }
+            var rtb = new RenderTargetBitmap((int)W, (int)H, 96, 96, PixelFormats.Pbgra32);
+            rtb.Render(stage);
+            var enc = new PngBitmapEncoder();
+            enc.Frames.Add(BitmapFrame.Create(rtb));
+            using (var f = File.Create(file)) enc.Save(f);
+            report.AppendLine("rendered " + Path.GetFileName(file) + " " + W + "x" + H);
+        }
+
+        static BitmapSource Snapshot(FrameworkElement root, double width)
+        {
+            for (int i = 0; i < 3; i++)
+            {
+                Settle();
+                root.Measure(new Size(width, double.PositiveInfinity));
+                root.Arrange(new Rect(0, 0, width, root.DesiredSize.Height));
+                root.UpdateLayout();
+            }
+            var rtb = new RenderTargetBitmap((int)Math.Ceiling(width * 2), (int)Math.Ceiling(root.DesiredSize.Height * 2), 192, 192, PixelFormats.Pbgra32);
+            rtb.Render(root);
+            rtb.Freeze();
+            return rtb;
+        }
+
+        static void Settle() { Dispatcher.CurrentDispatcher.Invoke(DispatcherPriority.ApplicationIdle, new Action(delegate { })); }
+
+        static void Save(FrameworkElement root, double width0, string file, StringBuilder report)
+        {
+            for (int i = 0; i < 3; i++)
+            {
+                Settle();
+                root.Measure(new Size(width0, double.PositiveInfinity));
+                root.Arrange(new Rect(0, 0, width0, root.DesiredSize.Height));
+                root.UpdateLayout();
+            }
+            // The whole box, margins included (the panel's shadow lives in its margin).
+            int width = (int)Math.Ceiling(width0), height = (int)Math.Ceiling(root.DesiredSize.Height);
+            var rtb = new RenderTargetBitmap(Math.Max(1, width * 2), Math.Max(1, height * 2), 192, 192, PixelFormats.Pbgra32);
+            rtb.Render(root);
+            var enc = new PngBitmapEncoder();
+            enc.Frames.Add(BitmapFrame.Create(rtb));
+            using (var f = File.Create(file)) enc.Save(f);
+            report.AppendLine("rendered " + Path.GetFileName(file) + " " + width + "x" + height);
+        }
+    }
+}
+
+// ===========================================================================
+// The Windows audio parts. Core Audio (mmdeviceapi.h, audiopolicy.h, endpointvolume.h), declared with
+// only what Sound Mixer uses, each interface in its vtable order. Plus two parts of Windows that have
+// no public header:
+//   - IPolicyConfig: sets the default output (what Settings > Sound does). Stable since Windows 7.
+//   - AudioPolicyConfig: sends one app to another output (Settings > Sound > Volume mixer > Output
+//     device). Windows 10 1803 and later. The layout of this interface was worked out by the
+//     EarTrumpet project (MIT licence, github.com/File-New-Project/EarTrumpet); thanks to them.
+// Everything here runs on the app's UI thread.
+// ===========================================================================
+
+namespace SoundMixer
+{
+    [ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")]
+    class MMDeviceEnumeratorCom { }
+
+    [ComImport, Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IMMDeviceEnumerator
+    {
+        [PreserveSig] int EnumAudioEndpoints(int dataFlow, int stateMask, out IMMDeviceCollection devices);
+        [PreserveSig] int GetDefaultAudioEndpoint(int dataFlow, int role, out IMMDevice device);
+        [PreserveSig] int GetDevice([MarshalAs(UnmanagedType.LPWStr)] string id, out IMMDevice device);
+    }
+
+    [ComImport, Guid("0BD7A1BE-7A1A-44DB-8397-CC5392387B5E"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IMMDeviceCollection
+    {
+        [PreserveSig] int GetCount(out int count);
+        [PreserveSig] int Item(int index, out IMMDevice device);
+    }
+
+    [ComImport, Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IMMDevice
+    {
+        [PreserveSig] int Activate(ref Guid iid, int clsCtx, IntPtr activationParams, [MarshalAs(UnmanagedType.IUnknown)] out object iface);
+        [PreserveSig] int OpenPropertyStore(int access, out IPropertyStore store);
+        [PreserveSig] int GetId([MarshalAs(UnmanagedType.LPWStr)] out string id);
+        [PreserveSig] int GetState(out int state);
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct PropKey
+    {
+        public Guid Fmt;
+        public int Pid;
+        public PropKey(string fmt, int pid) { Fmt = new Guid(fmt); Pid = pid; }
+    }
+
+    // PROPVARIANT is 16 bytes on 32-bit Windows and 24 on 64-bit; this is 24 either way.
+    [StructLayout(LayoutKind.Explicit)]
+    struct PropVariant
+    {
+        [FieldOffset(0)] public ushort Vt;
+        [FieldOffset(8)] public IntPtr Ptr;
+        [FieldOffset(8)] public uint UInt;
+        [FieldOffset(16)] public IntPtr Pad;
+    }
+
+    [ComImport, Guid("886d8eeb-8cf2-4446-8d02-cdba1dbdcf99"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IPropertyStore
+    {
+        [PreserveSig] int GetCount(out int count);
+        [PreserveSig] int GetAt(int index, out PropKey key);
+        [PreserveSig] int GetValue(ref PropKey key, out PropVariant value);
+    }
+
+    [ComImport, Guid("5CDF2C82-841E-4546-9722-0CF74078229A"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IAudioEndpointVolume
+    {
+        [PreserveSig] int RegisterControlChangeNotify(IntPtr notify);
+        [PreserveSig] int UnregisterControlChangeNotify(IntPtr notify);
+        [PreserveSig] int GetChannelCount(out int count);
+        [PreserveSig] int SetMasterVolumeLevel(float levelDb, ref Guid context);
+        [PreserveSig] int SetMasterVolumeLevelScalar(float level, ref Guid context);
+        [PreserveSig] int GetMasterVolumeLevel(out float levelDb);
+        [PreserveSig] int GetMasterVolumeLevelScalar(out float level);
+        [PreserveSig] int SetChannelVolumeLevel(int channel, float levelDb, ref Guid context);
+        [PreserveSig] int SetChannelVolumeLevelScalar(int channel, float level, ref Guid context);
+        [PreserveSig] int GetChannelVolumeLevel(int channel, out float levelDb);
+        [PreserveSig] int GetChannelVolumeLevelScalar(int channel, out float level);
+        [PreserveSig] int SetMute([MarshalAs(UnmanagedType.Bool)] bool mute, ref Guid context);
+        [PreserveSig] int GetMute([MarshalAs(UnmanagedType.Bool)] out bool mute);
+    }
+
+    [ComImport, Guid("C02216F6-8C67-4B5B-9D00-D008E73E0064"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IAudioMeterInformation
+    {
+        [PreserveSig] int GetPeakValue(out float peak);
+    }
+
+    [ComImport, Guid("77AA99A0-1BD6-484F-8BC7-2C654C9A9B6F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IAudioSessionManager2
+    {
+        [PreserveSig] int GetAudioSessionControl(IntPtr sessionGuid, int flags, out IntPtr control);
+        [PreserveSig] int GetSimpleAudioVolume(IntPtr sessionGuid, int flags, out IntPtr volume);
+        [PreserveSig] int GetSessionEnumerator(out IAudioSessionEnumerator sessions);
+    }
+
+    [ComImport, Guid("E2F5BB11-0570-40CA-ACDD-3AA01277DEE8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IAudioSessionEnumerator
+    {
+        [PreserveSig] int GetCount(out int count);
+        [PreserveSig] int GetSession(int index, out IAudioSessionControl2 session);
+    }
+
+    [ComImport, Guid("bfb7ff88-7239-4fc9-8fa2-07c950be9c6d"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IAudioSessionControl2
+    {
+        // IAudioSessionControl
+        [PreserveSig] int GetState(out int state);
+        [PreserveSig] int GetDisplayName([MarshalAs(UnmanagedType.LPWStr)] out string name);
+        [PreserveSig] int SetDisplayName([MarshalAs(UnmanagedType.LPWStr)] string name, ref Guid context);
+        [PreserveSig] int GetIconPath([MarshalAs(UnmanagedType.LPWStr)] out string path);
+        [PreserveSig] int SetIconPath([MarshalAs(UnmanagedType.LPWStr)] string path, ref Guid context);
+        [PreserveSig] int GetGroupingParam(out Guid grouping);
+        [PreserveSig] int SetGroupingParam(ref Guid grouping, ref Guid context);
+        [PreserveSig] int RegisterAudioSessionNotification(IntPtr client);
+        [PreserveSig] int UnregisterAudioSessionNotification(IntPtr client);
+        // IAudioSessionControl2
+        [PreserveSig] int GetSessionIdentifier([MarshalAs(UnmanagedType.LPWStr)] out string id);
+        [PreserveSig] int GetSessionInstanceIdentifier([MarshalAs(UnmanagedType.LPWStr)] out string id);
+        [PreserveSig] int GetProcessId(out uint pid);
+        [PreserveSig] int IsSystemSoundsSession();
+    }
+
+    [ComImport, Guid("87CE5498-68D6-44E5-9215-6DA47EF883D8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface ISimpleAudioVolume
+    {
+        [PreserveSig] int SetMasterVolume(float level, ref Guid context);
+        [PreserveSig] int GetMasterVolume(out float level);
+        [PreserveSig] int SetMute([MarshalAs(UnmanagedType.Bool)] bool mute, ref Guid context);
+        [PreserveSig] int GetMute([MarshalAs(UnmanagedType.Bool)] out bool mute);
+    }
+
+    [ComImport, Guid("870af99c-171d-4f9e-af0d-e63df40c2bc9")]
+    class PolicyConfigCom { }
+
+    [ComImport, Guid("f8679f50-850a-41cf-9c72-430f290290c8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IPolicyConfig
+    {
+        [PreserveSig] int GetMixFormat(IntPtr a, IntPtr b);
+        [PreserveSig] int GetDeviceFormat(IntPtr a, int b, IntPtr c);
+        [PreserveSig] int ResetDeviceFormat(IntPtr a);
+        [PreserveSig] int SetDeviceFormat(IntPtr a, IntPtr b, IntPtr c);
+        [PreserveSig] int GetProcessingPeriod(IntPtr a, int b, IntPtr c, IntPtr d);
+        [PreserveSig] int SetProcessingPeriod(IntPtr a, IntPtr b);
+        [PreserveSig] int GetShareMode(IntPtr a, IntPtr b);
+        [PreserveSig] int SetShareMode(IntPtr a, IntPtr b);
+        [PreserveSig] int GetPropertyValue(IntPtr a, int b, IntPtr c, IntPtr d);
+        [PreserveSig] int SetPropertyValue(IntPtr a, int b, IntPtr c, IntPtr d);
+        [PreserveSig] int SetDefaultEndpoint([MarshalAs(UnmanagedType.LPWStr)] string id, int role);
+    }
+
+    // What kind of thing an output is, for its picture.
+    enum DeviceKind { Speakers, Headphones, Screen, Other, Mic }
+
+    class DeviceInfo
+    {
+        public string Id = "", Name = "", Short = "";
+        public DeviceKind Kind;
+        public bool IsDefault;
+        public float Volume;
+        public bool Muted;
+        public IAudioEndpointVolume Endpoint;   // may be null
+        public IAudioMeterInformation Meter;    // may be null
+    }
+
+    class SessionInfo
+    {
+        public string Key = "", Path = "", Name = "", Instance = "", DeviceId = "";
+        public uint Pid;
+        public bool System, Active;
+        public float Volume;
+        public bool Muted;
+        public ISimpleAudioVolume Simple;
+        public IAudioMeterInformation Meter;
+    }
+
+    static class Audio
+    {
+        public const int Render = 0, Capture = 1;
+        const int DEVICE_STATE_ACTIVE = 1, CLSCTX_ALL = 23, STGM_READ = 0;
+        const ushort VT_LPWSTR = 31, VT_UI4 = 19;
+        static Guid IID_EndpointVolume = new Guid("5CDF2C82-841E-4546-9722-0CF74078229A");
+        static Guid IID_Meter = new Guid("C02216F6-8C67-4B5B-9D00-D008E73E0064");
+        static Guid IID_SessionManager2 = new Guid("77AA99A0-1BD6-484F-8BC7-2C654C9A9B6F");
+        public static Guid Context = new Guid("2E6B1C4A-3F5D-4B8E-9A61-7C0D5E2F8B13"); // marks changes made by Sound Mixer
+
+        static readonly PropKey FriendlyName = new PropKey("a45c254e-df1c-4efd-8020-67d146a850e0", 14);
+        static readonly PropKey DeviceDesc = new PropKey("a45c254e-df1c-4efd-8020-67d146a850e0", 2);
+        static readonly PropKey FormFactor = new PropKey("1da5d803-d492-4edd-8c23-e0c0ffee7f0e", 0);
+
+        [DllImport("ole32.dll")] static extern int PropVariantClear(ref PropVariant pv);
+
+        static IMMDeviceEnumerator enumerator;
+        static IMMDeviceEnumerator En
+        {
+            get
+            {
+                if (enumerator == null) enumerator = (IMMDeviceEnumerator)new MMDeviceEnumeratorCom();
+                return enumerator;
+            }
+        }
+
+        public static void Release(object o)
+        {
+            try { if (o != null && Marshal.IsComObject(o)) Marshal.ReleaseComObject(o); } catch { }
+        }
+
+        public static string DefaultId(int flow)
+        {
+            IMMDevice d = null;
+            try
+            {
+                if (En.GetDefaultAudioEndpoint(flow, 1, out d) != 0 || d == null) return "";
+                string id;
+                return d.GetId(out id) == 0 && id != null ? id : "";
+            }
+            catch { return ""; }
+            finally { Release(d); }
+        }
+
+        // The outputs (or inputs) that are plugged in and turned on. With full=false only the id, name and kind are read.
+        public static List<DeviceInfo> Devices(int flow, bool full)
+        {
+            var list = new List<DeviceInfo>();
+            IMMDeviceCollection col = null;
+            string def = DefaultId(flow);
+            try
+            {
+                if (En.EnumAudioEndpoints(flow, DEVICE_STATE_ACTIVE, out col) != 0 || col == null) return list;
+                int n;
+                col.GetCount(out n);
+                for (int i = 0; i < n; i++)
+                {
+                    IMMDevice dev;
+                    if (col.Item(i, out dev) != 0 || dev == null) continue;
+                    try
+                    {
+                        var info = new DeviceInfo();
+                        string id;
+                        if (dev.GetId(out id) != 0 || id == null) continue;
+                        info.Id = id;
+                        info.IsDefault = id == def;
+                        ReadNames(dev, info, flow);
+                        if (full)
+                        {
+                            object o;
+                            if (dev.Activate(ref IID_EndpointVolume, CLSCTX_ALL, IntPtr.Zero, out o) == 0 && o != null)
+                            {
+                                info.Endpoint = (IAudioEndpointVolume)o;
+                                info.Endpoint.GetMasterVolumeLevelScalar(out info.Volume);
+                                info.Endpoint.GetMute(out info.Muted);
+                            }
+                            if (dev.Activate(ref IID_Meter, CLSCTX_ALL, IntPtr.Zero, out o) == 0 && o != null) info.Meter = (IAudioMeterInformation)o;
+                        }
+                        list.Add(info);
+                    }
+                    catch (Exception ex) { Program.Log("Couldn't read an audio device: " + ex.Message); }
+                    finally { Release(dev); }
+                }
+            }
+            catch (Exception ex) { Program.Log("Couldn't list audio devices: " + ex.Message); }
+            finally { Release(col); }
+            return list;
+        }
+
+        static void ReadNames(IMMDevice dev, DeviceInfo info, int flow)
+        {
+            IPropertyStore store = null;
+            try
+            {
+                if (dev.OpenPropertyStore(STGM_READ, out store) != 0 || store == null) return;
+                info.Name = ReadString(store, FriendlyName);
+                info.Short = ReadString(store, DeviceDesc);
+                uint ff = ReadUInt(store, FormFactor, 10);
+                if (flow == Capture) info.Kind = DeviceKind.Mic;
+                else if (ff == 3 || ff == 5 || ff == 6) info.Kind = DeviceKind.Headphones;
+                else if (ff == 9) info.Kind = DeviceKind.Screen;
+                else if (ff == 1) info.Kind = DeviceKind.Speakers;
+                else info.Kind = DeviceKind.Other;
+                // Headsets often report themselves as plain speakers; their names give them away.
+                string lower = (info.Name + " " + info.Short).ToLowerInvariant();
+                if (info.Kind != DeviceKind.Mic && (lower.Contains("headphone") || lower.Contains("headset") || lower.Contains("earbud") || lower.Contains("airpods") || lower.Contains("buds")))
+                    info.Kind = DeviceKind.Headphones;
+            }
+            catch { }
+            finally { Release(store); }
+            if (info.Name.Length == 0) info.Name = info.Short.Length > 0 ? info.Short : "Audio device";
+        }
+
+        static string ReadString(IPropertyStore store, PropKey key)
+        {
+            var pv = new PropVariant();
+            try
+            {
+                if (store.GetValue(ref key, out pv) != 0) return "";
+                return pv.Vt == VT_LPWSTR && pv.Ptr != IntPtr.Zero ? (Marshal.PtrToStringUni(pv.Ptr) ?? "") : "";
+            }
+            catch { return ""; }
+            finally { try { PropVariantClear(ref pv); } catch { } }
+        }
+
+        static uint ReadUInt(IPropertyStore store, PropKey key, uint fallback)
+        {
+            var pv = new PropVariant();
+            try
+            {
+                if (store.GetValue(ref key, out pv) != 0) return fallback;
+                return pv.Vt == VT_UI4 ? pv.UInt : fallback;
+            }
+            catch { return fallback; }
+            finally { try { PropVariantClear(ref pv); } catch { } }
+        }
+
+        // Every app with sound on any output (sessions that haven't ended).
+        public static List<SessionInfo> Sessions(List<DeviceInfo> outputs)
+        {
+            var list = new List<SessionInfo>();
+            foreach (var d in outputs)
+            {
+                IMMDevice dev = null;
+                IAudioSessionManager2 mgr = null;
+                IAudioSessionEnumerator en = null;
+                try
+                {
+                    if (En.GetDevice(d.Id, out dev) != 0 || dev == null) continue;
+                    object o;
+                    if (dev.Activate(ref IID_SessionManager2, CLSCTX_ALL, IntPtr.Zero, out o) != 0 || o == null) continue;
+                    mgr = (IAudioSessionManager2)o;
+                    if (mgr.GetSessionEnumerator(out en) != 0 || en == null) continue;
+                    int n;
+                    en.GetCount(out n);
+                    for (int i = 0; i < n; i++)
+                    {
+                        IAudioSessionControl2 c;
+                        if (en.GetSession(i, out c) != 0 || c == null) continue;
+                        bool keep = false;
+                        try
+                        {
+                            int state;
+                            c.GetState(out state);
+                            if (state == 2) continue; // ended
+                            var s = new SessionInfo();
+                            s.DeviceId = d.Id;
+                            s.Active = state == 1;
+                            c.GetProcessId(out s.Pid);
+                            s.System = c.IsSystemSoundsSession() == 0;
+                            string inst;
+                            c.GetSessionInstanceIdentifier(out inst);
+                            s.Instance = inst ?? "";
+                            if (s.System) { s.Key = "#system"; s.Name = "System sounds"; }
+                            else
+                            {
+                                if (s.Pid == 0) continue;
+                                s.Path = Procs.ImagePath(s.Pid);
+                                if (s.Path.Length == 0) continue; // the app has closed
+                                s.Key = System.IO.Path.GetFileName(s.Path).ToLowerInvariant();
+                                string dn;
+                                if (c.GetDisplayName(out dn) == 0 && !string.IsNullOrEmpty(dn) && !dn.StartsWith("@")) s.Name = dn;
+                            }
+                            s.Simple = (ISimpleAudioVolume)c;
+                            s.Simple.GetMasterVolume(out s.Volume);
+                            s.Simple.GetMute(out s.Muted);
+                            s.Meter = (IAudioMeterInformation)c;
+                            list.Add(s);
+                            keep = true;
+                        }
+                        catch { }
+                        finally { if (!keep) Release(c); }
+                    }
+                }
+                catch (Exception ex) { Program.Log("Couldn't list the apps playing on " + d.Name + ": " + ex.Message); }
+                finally { Release(en); Release(mgr); Release(dev); }
+            }
+            return list;
+        }
+
+        public static void SetDefault(string id)
+        {
+            object pc = null;
+            try
+            {
+                pc = new PolicyConfigCom();
+                var cfg = (IPolicyConfig)pc;
+                for (int role = 0; role < 3; role++) cfg.SetDefaultEndpoint(id, role);
+            }
+            catch (Exception ex) { Program.Log("Couldn't change the default device: " + ex.Message); }
+            finally { Release(pc); }
+        }
+
+        public static float Peak(IAudioMeterInformation m)
+        {
+            if (m == null) return 0;
+            try { float p; return m.GetPeakValue(out p) == 0 ? p : 0; } catch { return 0; }
+        }
+
+        // Opens the endpoint volume of one device (the microphone row uses it).
+        public static DeviceInfo Default(int flow)
+        {
+            string id = DefaultId(flow);
+            if (id.Length == 0) return null;
+            foreach (var d in Devices(flow, true)) { if (d.Id == id) return d; Release(d.Endpoint); Release(d.Meter); }
+            return null;
+        }
+    }
+
+    // ======================================================================
+    // Sending one app to another output (AudioPolicyConfig, no public header)
+    // ======================================================================
+
+    static class Routing
+    {
+        [DllImport("combase.dll", PreserveSig = true)] static extern int RoGetActivationFactory(IntPtr classId, ref Guid iid, out IntPtr factory);
+        [DllImport("combase.dll", PreserveSig = true)] static extern int WindowsCreateString([MarshalAs(UnmanagedType.LPWStr)] string s, int length, out IntPtr hstring);
+        [DllImport("combase.dll", PreserveSig = true)] static extern int WindowsDeleteString(IntPtr hstring);
+        [DllImport("combase.dll", PreserveSig = true)] static extern IntPtr WindowsGetStringRawBuffer(IntPtr hstring, out uint length);
+
+        [UnmanagedFunctionPointer(CallingConvention.StdCall)]
+        delegate int SetFn(IntPtr self, uint pid, int flow, int role, IntPtr deviceId);
+        [UnmanagedFunctionPointer(CallingConvention.StdCall)]
+        delegate int GetFn(IntPtr self, uint pid, int flow, int role, out IntPtr deviceId);
+
+        // IUnknown (3) + IInspectable (3) + 19 methods Sound Mixer doesn't use, then these.
+        const int SlotSet = 25, SlotGet = 26;
+        const string Prefix = @"\\?\SWD#MMDEVAPI#";
+        const string RenderSuffix = "#{e6327cad-dcec-4949-ae8a-991e976a79d2}";
+
+        static IntPtr factory = IntPtr.Zero;
+        static bool tried;
+        static SetFn set;
+        static GetFn get;
+
+        public static bool Available { get { Init(); return factory != IntPtr.Zero; } }
+
+        static void Init()
+        {
+            if (tried) return;
+            tried = true;
+            IntPtr name = IntPtr.Zero;
+            try
+            {
+                const string cls = "Windows.Media.Internal.AudioPolicyConfig";
+                if (WindowsCreateString(cls, cls.Length, out name) != 0) return;
+                // Windows 11 and Windows 10 21H2+ use the first; older Windows 10 the second.
+                foreach (var iid in new[] { "ab3d4648-e242-459f-b02f-541c70306324", "2a59116d-6c4f-45e0-a74f-707e3fef9258" })
+                {
+                    Guid g = new Guid(iid);
+                    IntPtr f;
+                    if (RoGetActivationFactory(name, ref g, out f) == 0 && f != IntPtr.Zero)
+                    {
+                        factory = f;
+                        IntPtr vtbl = Marshal.ReadIntPtr(f);
+                        set = (SetFn)Marshal.GetDelegateForFunctionPointer(Marshal.ReadIntPtr(vtbl, SlotSet * IntPtr.Size), typeof(SetFn));
+                        get = (GetFn)Marshal.GetDelegateForFunctionPointer(Marshal.ReadIntPtr(vtbl, SlotGet * IntPtr.Size), typeof(GetFn));
+                        return;
+                    }
+                }
+                Program.Log("Sending single apps to another output isn't available on this version of Windows.");
+            }
+            catch (Exception ex) { Program.Log("Per-app output isn't available: " + ex.Message); factory = IntPtr.Zero; }
+            finally { if (name != IntPtr.Zero) WindowsDeleteString(name); }
+        }
+
+        // The output an app is set to ("" = it follows the default).
+        public static string Get(uint pid)
+        {
+            Init();
+            if (factory == IntPtr.Zero) return "";
+            IntPtr h = IntPtr.Zero;
+            try
+            {
+                if (get(factory, pid, Audio.Render, 1, out h) != 0 || h == IntPtr.Zero) return "";
+                uint len;
+                IntPtr raw = WindowsGetStringRawBuffer(h, out len);
+                string s = raw == IntPtr.Zero ? "" : Marshal.PtrToStringUni(raw, (int)len);
+                return Unwrap(s);
+            }
+            catch { return ""; }
+            finally { if (h != IntPtr.Zero) WindowsDeleteString(h); }
+        }
+
+        // Sends an app's sound to a device ("" = back to the default).
+        public static bool Set(uint pid, string deviceId)
+        {
+            Init();
+            if (factory == IntPtr.Zero) return false;
+            IntPtr h = IntPtr.Zero;
+            try
+            {
+                if (!string.IsNullOrEmpty(deviceId))
+                {
+                    string full = Prefix + deviceId + RenderSuffix;
+                    if (WindowsCreateString(full, full.Length, out h) != 0) return false;
+                }
+                int a = set(factory, pid, Audio.Render, 0, h);
+                int b = set(factory, pid, Audio.Render, 1, h);
+                return a == 0 && b == 0;
+            }
+            catch (Exception ex) { Program.Log("Couldn't change an app's output: " + ex.Message); return false; }
+            finally { if (h != IntPtr.Zero) WindowsDeleteString(h); }
+        }
+
+        static string Unwrap(string s)
+        {
+            if (string.IsNullOrEmpty(s)) return "";
+            if (s.StartsWith(Prefix, StringComparison.OrdinalIgnoreCase)) s = s.Substring(Prefix.Length);
+            int hash = s.IndexOf('#');
+            if (hash >= 0) s = s.Substring(0, hash);
+            return s;
+        }
+    }
+
+    // ======================================================================
+    // Processes
+    // ======================================================================
+
+    static class Procs
+    {
+        [DllImport("kernel32.dll", SetLastError = true)] static extern IntPtr OpenProcess(int access, bool inherit, uint pid);
+        [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern bool QueryFullProcessImageName(IntPtr h, int flags, StringBuilder name, ref int size);
+        [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+        [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
+        delegate bool EnumProc(IntPtr hwnd, IntPtr param);
+        [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr parent, EnumProc proc, IntPtr param);
+
+        static readonly Dictionary<uint, KeyValuePair<DateTime, string>> cache = new Dictionary<uint, KeyValuePair<DateTime, string>>();
+
+        public static string ImagePath(uint pid)
+        {
+            KeyValuePair<DateTime, string> hit;
+            if (cache.TryGetValue(pid, out hit) && (DateTime.UtcNow - hit.Key).TotalSeconds < 20) return hit.Value;
+            string path = "";
+            IntPtr h = OpenProcess(0x1000, false, pid); // PROCESS_QUERY_LIMITED_INFORMATION
+            if (h != IntPtr.Zero)
+            {
+                try
+                {
+                    var sb = new StringBuilder(1024);
+                    int size = sb.Capacity;
+                    if (QueryFullProcessImageName(h, 0, sb, ref size)) path = sb.ToString(0, size);
+                }
+                finally { CloseHandle(h); }
+            }
+            if (cache.Count > 400) cache.Clear();
+            cache[pid] = new KeyValuePair<DateTime, string>(DateTime.UtcNow, path);
+            return path;
+        }
+
+        // The program of the window in front. Store apps run inside ApplicationFrameHost; look past it.
+        public static string ForegroundPath()
+        {
+            IntPtr w = GetForegroundWindow();
+            if (w == IntPtr.Zero) return "";
+            uint pid;
+            GetWindowThreadProcessId(w, out pid);
+            string path = ImagePath(pid);
+            if (System.IO.Path.GetFileName(path).Equals("ApplicationFrameHost.exe", StringComparison.OrdinalIgnoreCase))
+            {
+                string inner = "";
+                EnumChildWindows(w, delegate(IntPtr c, IntPtr p)
+                {
+                    uint cp;
+                    GetWindowThreadProcessId(c, out cp);
+                    if (cp != pid) { inner = ImagePath(cp); return false; }
+                    return true;
+                }, IntPtr.Zero);
+                if (inner.Length > 0) path = inner;
+            }
+            return path;
+        }
+    }
+}
