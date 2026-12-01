@@ -1016,6 +1016,14 @@ namespace SoundMixer
             w.PreviewKeyDown += delegate(object s, KeyEventArgs e) { if (e.Key == Key.Escape) { Hide(); e.Handled = true; } };
             w.SizeChanged += delegate { Place(); };
             // Scroll over a slider to change it, a little at a time.
+            // The value bubble above a slider's knob follows it while you drag.
+            DragDeltaEventHandler follow = delegate(object s, DragDeltaEventArgs e)
+            {
+                var thumb = e.OriginalSource as Thumb;
+                var tip = thumb == null || thumb.Template == null ? null : thumb.Template.FindName("Tip", thumb) as Popup;
+                if (tip != null && tip.IsOpen) { tip.HorizontalOffset += 0.01; tip.HorizontalOffset -= 0.01; }
+            };
+            w.AddHandler(Thumb.DragDeltaEvent, follow, true);
             w.AddHandler(UIElement.PreviewMouseWheelEvent, new MouseWheelEventHandler(delegate(object s, MouseWheelEventArgs e)
             {
                 var slider = FindParent<Slider>(e.OriginalSource as DependencyObject);
@@ -1073,6 +1081,7 @@ namespace SoundMixer
             foreach (var a in Vm.Apps) a.Expanded = false;
             var h = new WindowInteropHelper(panel).EnsureHandle();
             warming = false;
+            closing = false;
             panel.ShowActivated = true;
             // Opened hidden from view (cloaked) so the last picture of the panel never flashes up: it is laid
             // out, moved into place and drawn first, then uncloaked and faded in.
@@ -1114,14 +1123,31 @@ namespace SoundMixer
             panel.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(140)));
         }
 
+        // Closes with a short fade and a slide toward the taskbar, the way Windows' own flyouts go.
+        bool closing;
         public void Hide()
         {
-            if (!panel.IsVisible) return;
-            panel.BeginAnimation(UIElement.OpacityProperty, null);
-            panel.Opacity = 0;
-            panel.Hide();
+            if (!panel.IsVisible || closing) return;
             hiddenAt = DateTime.UtcNow;
             fast.Stop();
+            var slide = panel.FindName("Slide") as TranslateTransform;
+            if (!Look.Motion || slide == null || warming) { FinishHide(); return; }
+            closing = true;
+            var ease = new CubicEase { EasingMode = EasingMode.EaseIn };
+            var fade = new DoubleAnimation(panel.Opacity, 0, TimeSpan.FromMilliseconds(150)) { EasingFunction = ease };
+            fade.Completed += delegate { if (closing) FinishHide(); };
+            slide.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(0, taskbarEdge == "top" ? -12 : 12, TimeSpan.FromMilliseconds(150)) { EasingFunction = ease });
+            panel.BeginAnimation(UIElement.OpacityProperty, fade);
+        }
+
+        void FinishHide()
+        {
+            closing = false;
+            panel.BeginAnimation(UIElement.OpacityProperty, null);
+            panel.Opacity = 0;
+            var slide = panel.FindName("Slide") as TranslateTransform;
+            if (slide != null) { slide.BeginAnimation(TranslateTransform.YProperty, null); slide.Y = 0; }
+            panel.Hide();
             ReleaseHeld();
         }
 
