@@ -1,5 +1,14 @@
 # Toolkit tray app changelog
 
+## 1.13
+- A fresh look. Every tool has its own colour and icon, in the sidebar, on All tools and in the tray menu.
+- All tools opens with a greeting, how many tools are on, your profile, and a button to pause everything for an hour.
+- Appearance: thirteen accent colours, any colour you like by its hex code, and Surprise me for a random one.
+- Appearance: Tint adds a touch of your accent to the background (none, a little or more).
+- On Windows 11 the settings window can be see-through (Mica), and its title bar follows dark mode.
+- Pages fade in as you switch between them (turn off with Motion).
+- The tray menu shows how many tools are on, and its switches show each tool's icon.
+
 ## 1.12
 - New Focus Guard page: how long counts as typing, the flashing taskbar button, windows it held back recently, and apps that may always or never come to the front.
 - Focus Guard switch in the tray menu and on All tools, and profiles include whether it is on.

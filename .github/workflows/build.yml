@@ -117,11 +117,12 @@ jobs:
         run: |
           $shots = Join-Path $env:RUNNER_TEMP 'screenshots'
           Add-Type -AssemblyName System.Drawing
-          foreach ($n in 'settings-home','settings-look','tray-menu','settings-home-dark','settings-look-dark','tray-menu-dark','settings-home-coral-rich','settings-lean','settings-profiles','site-toolkit') {
+          foreach ($n in 'settings-home','settings-look','tray-menu','settings-home-dark','settings-look-dark','tray-menu-dark','settings-home-coral-rich','settings-lean-dark','settings-profiles','site-toolkit') {
             $f = Join-Path $shots "$n.png"
             if (-not (Test-Path $f)) { Write-Host "MISSING $n"; continue }
             $img = [System.Drawing.Image]::FromFile($f)
-            $w = [int]($img.Width / 2); $h = [int]($img.Height / 2)
+            $d = if ($n -eq 'site-toolkit') { 1 } else { 2 }
+            $w = [int]($img.Width / $d); $h = [int]($img.Height / $d)
             $bmp = New-Object System.Drawing.Bitmap $w, $h
             $g = [System.Drawing.Graphics]::FromImage($bmp); $g.InterpolationMode = 'HighQualityBicubic'; $g.DrawImage($img, 0, 0, $w, $h); $g.Dispose()
             $ms = New-Object System.IO.MemoryStream; $bmp.Save($ms, [System.Drawing.Imaging.ImageFormat]::Png)

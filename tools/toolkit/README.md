@@ -30,7 +30,7 @@ One icon in the system tray for the whole toolkit.
     back recently, and apps that may always come to the front or never do.
   - **Profiles:** save your current setup as a profile (Desk, Couch, Work or any name),
     switch between them, save changes back into one, export and import them.
-  - **Appearance:** light or dark, an accent colour (or your Windows accent), and the tray icon's style.
+  - **Appearance:** light or dark, an accent colour (one of thirteen, your Windows accent, or any colour by its hex code), how much the accent tints the background, a see-through window on Windows 11, and the tray icon's style.
   - **Updates and about:** check for updates, **Update automatically** (on by default),
     start with Windows, the website, source code and logs.
 

@@ -64,7 +64,7 @@ namespace UnlockedToolkit
 
     static class Program
     {
-        public const string Version = "1.11";
+        public const string Version = "1.13";
         public const string Site = "https://2wanderingcrows.github.io/windows-unlocked-toolkit/";
         public const string Repo = "https://github.com/2wanderingcrows/windows-unlocked-toolkit";
         public const string ShowEventName = "Local\\WindowsUnlockedToolkit_Show";
@@ -1463,7 +1463,26 @@ namespace UnlockedToolkit
         }
 
         // True when the settings window can use Windows 11's Mica material (Windows 11 22H2 and later).
-        public static bool MicaSupported { get { return Environment.OSVersion.Version.Major >= 10 && Environment.OSVersion.Version.Build >= 22621; } }
+        // (Environment.OSVersion reports Windows 8 to apps without a manifest, so ask the registry.)
+        public static bool MicaSupported
+        {
+            get
+            {
+                if (micaSupported == null)
+                {
+                    int build = 0;
+                    try
+                    {
+                        using (var k = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion"))
+                            if (k != null) int.TryParse(Convert.ToString(k.GetValue("CurrentBuildNumber")), out build);
+                    }
+                    catch { }
+                    micaSupported = build >= 22621;
+                }
+                return micaSupported.Value;
+            }
+        }
+        static bool? micaSupported;
 
         public static void Apply()
         {
@@ -4585,7 +4604,7 @@ namespace UnlockedToolkit
         public bool IconDot { get { return Theme.Icon == "Dot"; } set { if (value) { Theme.Icon = "Dot"; Changed(); } } }
         public bool IconMode { get { return Theme.Icon == "Mode"; } set { if (value) { Theme.Icon = "Mode"; Changed(); } } }
         public bool Motion { get { return Theme.Motion; } set { Theme.Motion = value; Changed(); } }
-        public bool Mica { get { return Theme.Mica; } set { Theme.Mica = value; Changed(); } }
+        public bool Mica { get { return Theme.Mica && Theme.MicaSupported; } set { Theme.Mica = value; Changed(); } }
         public bool MicaSupported { get { return Theme.MicaSupported; } }
         public string MicaHint
         {
@@ -5979,19 +5998,22 @@ namespace UnlockedToolkit
                 Save(main, 1100, Path.Combine(outDir, "settings-az-screen.png"), report);
                 Theme.Mode = "Dark"; Theme.AccentKey = "#7C5CFF"; Theme.Apply();
                 shell.Vm.Page = "lean";
-                Save(main, 1100, Path.Combine(outDir, "settings-lean-dark.png"), report);
+                Save(Detach(shell.BuildMain()), 1100, Path.Combine(outDir, "settings-lean-dark.png"), report);
+                // A window only follows theme changes while it's in a window, so build fresh ones for each theme.
                 shell.Vm.Page = "home";
-                Save(main, 1100, Path.Combine(outDir, "settings-home-dark.png"), report);
+                Save(Detach(shell.BuildMain()), 1100, Path.Combine(outDir, "settings-home-dark.png"), report);
                 shell.Vm.Page = "look";
-                Save(main, 1100, Path.Combine(outDir, "settings-look-dark.png"), report);
+                Save(Detach(shell.BuildMain()), 1100, Path.Combine(outDir, "settings-look-dark.png"), report);
                 var flyDark = Detach(shell.BuildFlyout());
                 shell.Fvm.Refresh();
                 Save(flyDark, 360, Path.Combine(outDir, "tray-menu-dark.png"), report);
                 Theme.Mode = "Light"; Theme.AccentKey = "#F2643D"; Theme.Tint = "Rich"; Theme.Apply();
                 shell.Vm.Page = "home";
-                Save(main, 1100, Path.Combine(outDir, "settings-home-coral-rich.png"), report);
+                Save(Detach(shell.BuildMain()), 1100, Path.Combine(outDir, "settings-home-coral-rich.png"), report);
                 Theme.Tint = "Soft";
                 Theme.Mode = "Light"; Theme.AccentKey = "#3B6CF6"; Theme.Apply();
+                main = Detach(shell.BuildMain());
+                shell.Vm.Page = "lean";
                 shell.Vm.Lean.ShowLayer = true;
                 Save(main, 1100, Path.Combine(outDir, "settings-lean-layer.png"), report);
                 shell.Vm.Lean.ShowLayer = false;
@@ -6001,8 +6023,8 @@ namespace UnlockedToolkit
                 shell.Fvm.Refresh();
                 Save(fly, 360, Path.Combine(outDir, "tray-menu.png"), report);
 
-                // The picture on the website: the Profiles page with the tray menu beside it.
-                shell.Vm.Page = "profiles";
+                // The picture on the website: All tools with the tray menu beside it.
+                shell.Vm.Page = "home";
                 SaveSite(Detach(shell.BuildMain()), Detach(shell.BuildFlyout()), Path.Combine(outDir, "site-toolkit.png"), report);
 
                 foreach (var style in new[] { "Lock", "Dot", "Mode" })
