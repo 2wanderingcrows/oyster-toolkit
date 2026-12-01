@@ -1307,6 +1307,7 @@ namespace WindowTabs
         Size movingSize;
         Point grab;
         readonly Dictionary<IntPtr, DateTime> fresh = new Dictionary<IntPtr, DateTime>();
+        readonly HashSet<IntPtr> known = new HashSet<IntPtr>(); // windows that existed before (never "new", even when shown again)
         readonly List<Pending> pending = new List<Pending>();
         readonly Dictionary<string, IntPtr> anchors = new Dictionary<string, IntPtr>(StringComparer.OrdinalIgnoreCase);
         bool hotkeysOk = true;
@@ -1340,6 +1341,7 @@ namespace WindowTabs
         public void Start(bool restore)
         {
             LoadFiles(true);
+            foreach (var h in W.TopLevel()) known.Add(h);
             hooks.Add(N.SetWinEventHook(N.EVENT_SYSTEM_FOREGROUND, N.EVENT_SYSTEM_MINIMIZEEND, IntPtr.Zero, evProc, 0, 0, N.WINEVENT_OUTOFCONTEXT | N.WINEVENT_SKIPOWNPROCESS));
             hooks.Add(N.SetWinEventHook(N.EVENT_OBJECT_DESTROY, N.EVENT_OBJECT_HIDE, IntPtr.Zero, evProc, 0, 0, N.WINEVENT_OUTOFCONTEXT | N.WINEVENT_SKIPOWNPROCESS));
             hooks.Add(N.SetWinEventHook(N.EVENT_OBJECT_LOCATIONCHANGE, N.EVENT_OBJECT_NAMECHANGE, IntPtr.Zero, evProc, 0, 0, N.WINEVENT_OUTOFCONTEXT | N.WINEVENT_SKIPOWNPROCESS));
@@ -1450,10 +1452,11 @@ namespace WindowTabs
                     case N.EVENT_OBJECT_DESTROY:
                         if (byHwnd.TryGetValue(h, out g)) Remove(g, h, false, false);
                         fresh.Remove(h);
+                        known.Remove(h);
                         break;
                     case N.EVENT_OBJECT_SHOW:
                         if (byHwnd.ContainsKey(h)) Reconcile();
-                        else if ((pending.Count > 0 || AnyKeep()) && N.GetAncestor(h, N.GA_ROOT) == h) fresh[h] = DateTime.UtcNow;
+                        else if (N.GetAncestor(h, N.GA_ROOT) == h && known.Add(h) && (pending.Count > 0 || AnyKeep())) fresh[h] = DateTime.UtcNow;
                         break;
                     case N.EVENT_OBJECT_HIDE:
                         if (byHwnd.ContainsKey(h)) Reconcile();
