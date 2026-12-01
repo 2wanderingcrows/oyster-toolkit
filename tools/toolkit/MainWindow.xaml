@@ -84,6 +84,18 @@
               <TextBlock Text="AutoZoom" Margin="12,0,0,0" VerticalAlignment="Center"/>
             </StackPanel>
           </RadioButton>
+          <RadioButton Style="{StaticResource Nav}" GroupName="Nav" IsChecked="{Binding IsSm, Mode=TwoWay}" AutomationProperties.Name="Startup Minimizer">
+            <StackPanel Orientation="Horizontal">
+              <Path Width="18" Height="18" Stretch="Uniform" Data="M 4,4 H 20 A 1.5,1.5 0 0 1 21.5,5.5 V 16 A 1.5,1.5 0 0 1 20,17.5 H 4 A 1.5,1.5 0 0 1 2.5,16 V 5.5 A 1.5,1.5 0 0 1 4,4 Z M 8,13.5 H 16 M 9,21 H 15" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
+              <TextBlock Text="Startup Minimizer" Margin="12,0,0,0" VerticalAlignment="Center"/>
+            </StackPanel>
+          </RadioButton>
+          <RadioButton Style="{StaticResource Nav}" GroupName="Nav" IsChecked="{Binding IsMic, Mode=TwoWay}" AutomationProperties.Name="Mic Mute">
+            <StackPanel Orientation="Horizontal">
+              <Path Width="18" Height="18" Stretch="Uniform" Data="M 9,6 A 3,3 0 0 1 15,6 V 11 A 3,3 0 0 1 9,11 Z M 5.5,10.5 A 6.5,6.5 0 0 0 18.5,10.5 M 12,17 V 21" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
+              <TextBlock Text="Mic Mute" Margin="12,0,0,0" VerticalAlignment="Center"/>
+            </StackPanel>
+          </RadioButton>
           <TextBlock Text="Toolkit" Style="{StaticResource Section}"/>
           <RadioButton Style="{StaticResource Nav}" GroupName="Nav" IsChecked="{Binding IsLook, Mode=TwoWay}" AutomationProperties.Name="Appearance">
             <StackPanel Orientation="Horizontal">
@@ -522,6 +534,29 @@
             </StackPanel>
           </Border>
 
+          <Border Style="{StaticResource Card}">
+            <StackPanel>
+              <Border Style="{StaticResource RowFirst}">
+                <DockPanel>
+                  <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" IsChecked="{Binding MediaKeys, Mode=TwoWay}" AutomationProperties.Name="Media keys follow what's playing"/>
+                  <StackPanel Margin="0,0,12,0"><TextBlock Text="Media keys follow what's playing" Style="{StaticResource CardTitle}"/><TextBlock Text="Play, pause and skip go to what's playing now, or what played last, instead of whichever app Windows picks. Only the media keys are looked at; everything else you type goes straight through." Style="{StaticResource Hint}" TextWrapping="Wrap"/></StackPanel>
+                </DockPanel>
+              </Border>
+              <Border Style="{StaticResource Row}">
+                <DockPanel>
+                  <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" IsChecked="{Binding PauseOnHeadphones, Mode=TwoWay}" AutomationProperties.Name="Pause when headphones disconnect"/>
+                  <StackPanel Margin="0,0,12,0"><TextBlock Text="Pause when headphones disconnect" Style="{StaticResource Label}"/><TextBlock Text="Unplug or switch off your headphones and playback pauses, instead of carrying on out loud." Style="{StaticResource Hint}" TextWrapping="Wrap"/></StackPanel>
+                </DockPanel>
+              </Border>
+              <Border Style="{StaticResource Row}">
+                <DockPanel>
+                  <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" IsChecked="{Binding PauseOthers, Mode=TwoWay}" AutomationProperties.Name="One thing at a time"/>
+                  <StackPanel Margin="0,0,12,0"><TextBlock Text="One thing at a time" Style="{StaticResource Label}"/><TextBlock Text="When something starts playing, pause anything else that was playing." Style="{StaticResource Hint}" TextWrapping="Wrap"/></StackPanel>
+                </DockPanel>
+              </Border>
+            </StackPanel>
+          </Border>
+
           <Border Style="{StaticResource Card}" Visibility="{Binding MultiScreen, Converter={StaticResource Vis}}">
             <Border Style="{StaticResource RowFirst}">
               <DockPanel>
@@ -599,6 +634,197 @@
             </StackPanel>
           </Border>
           <TextBlock Style="{StaticResource Hint}" TextWrapping="Wrap" Margin="4,14,0,0" Text="Works with apps that zoom with Ctrl and +, such as Claude, Teams, Discord, Slack, VS Code, Notepad and browsers. Each window keeps its own zoom, so two windows of the same app don't affect each other, and a window moved to another screen takes that screen's levels. Zoomed an app by hand? Press Ctrl+0 in it, then maximize or restore it once."/>
+        </StackPanel>
+        </Border>
+
+        <!-- Startup Minimizer -->
+        <Border Visibility="{Binding IsSm, Converter={StaticResource Vis}}">
+        <StackPanel DataContext="{Binding Sm}">
+          <TextBlock Text="Startup Minimizer" Style="{StaticResource H1}"/>
+          <TextBlock Text="Sign in to a calm desktop. Pick which apps open minimized, and which wait a moment so your PC is ready to use straight away." Style="{StaticResource Lede}" Margin="0,6,0,20"/>
+          <TextBlock Text="{Binding Problem}" Style="{StaticResource Hint}" Foreground="#C2410C" Margin="0,0,0,14" Visibility="{Binding HasProblem, Converter={StaticResource Vis}}"/>
+          <Border Style="{StaticResource Card}">
+            <StackPanel>
+              <Border Style="{StaticResource RowFirst}">
+                <StackPanel>
+                  <TextBlock Text="Apps that open when you sign in" Style="{StaticResource CardTitle}"/>
+                  <TextBlock Text="{Binding Summary}" Style="{StaticResource Hint}" TextWrapping="Wrap"/>
+                </StackPanel>
+              </Border>
+              <Border Style="{StaticResource Row}" Visibility="{Binding NoEntries, Converter={StaticResource Vis}}">
+                <TextBlock Text="No startup apps found. Apps that start themselves can still be minimized below." Style="{StaticResource Hint}" Margin="0"/>
+              </Border>
+              <ItemsControl ItemsSource="{Binding Entries}" Focusable="False">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate>
+                    <Border Style="{StaticResource Row}">
+                      <DockPanel>
+                        <Border DockPanel.Dock="Right" Style="{StaticResource SegmentBox}" Margin="16,0,0,0">
+                          <StackPanel Orientation="Horizontal">
+                            <RadioButton Style="{StaticResource Seg}" Content="As usual" IsChecked="{Binding IsNormal, Mode=TwoWay}" AutomationProperties.Name="Open as usual"/>
+                            <RadioButton Style="{StaticResource Seg}" Content="Minimized" IsChecked="{Binding IsMin, Mode=TwoWay}" AutomationProperties.Name="Open minimized"/>
+                            <RadioButton Style="{StaticResource Seg}" Content="Later" IsChecked="{Binding IsLater, Mode=TwoWay}" IsEnabled="{Binding CanLater}" ToolTip="{Binding LaterTip}" ToolTipService.ShowOnDisabled="True" AutomationProperties.Name="Open later"/>
+                            <RadioButton Style="{StaticResource Seg}" Content="Later, minimized" IsChecked="{Binding IsLaterMin, Mode=TwoWay}" IsEnabled="{Binding CanLater}" ToolTip="{Binding LaterTip}" ToolTipService.ShowOnDisabled="True" AutomationProperties.Name="Open later, minimized"/>
+                          </StackPanel>
+                        </Border>
+                        <Border Width="36" Height="36" CornerRadius="10" Background="{Binding Tile}" VerticalAlignment="Center">
+                          <TextBlock Text="{Binding Mono}" Foreground="#FFFFFF" FontWeight="Bold" FontSize="14" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <StackPanel Margin="12,0,0,0" VerticalAlignment="Center">
+                          <TextBlock Text="{Binding Name}" Style="{StaticResource Label}" TextTrimming="CharacterEllipsis"/>
+                          <TextBlock Text="{Binding Meta}" Style="{StaticResource Hint}" Margin="0" TextTrimming="CharacterEllipsis"/>
+                        </StackPanel>
+                      </DockPanel>
+                    </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+          </Border>
+
+          <Border Style="{StaticResource Card}">
+            <StackPanel>
+              <Border Style="{StaticResource RowFirst}">
+                <DockPanel>
+                  <Button DockPanel.Dock="Right" Style="{StaticResource Primary}" Content="Add an app" Command="{Binding AddApp}" VerticalAlignment="Center"/>
+                  <StackPanel Margin="0,0,16,0">
+                    <TextBlock Text="Also minimize" Style="{StaticResource CardTitle}"/>
+                    <TextBlock Text="Apps that start by themselves and aren't in the list above, like Phone Link or a chat app's own startup setting. Open the app first, then add it." Style="{StaticResource Hint}" TextWrapping="Wrap"/>
+                  </StackPanel>
+                </DockPanel>
+              </Border>
+              <ItemsControl ItemsSource="{Binding Others}" Focusable="False">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate>
+                    <Border Style="{StaticResource Row}">
+                      <DockPanel>
+                        <Button DockPanel.Dock="Right" Style="{StaticResource Secondary}" Content="Remove" Command="{Binding Remove}" VerticalAlignment="Center" Margin="16,0,0,0" AutomationProperties.Name="Remove"/>
+                        <Border Width="36" Height="36" CornerRadius="10" Background="{Binding Tile}" VerticalAlignment="Center">
+                          <TextBlock Text="{Binding Mono}" Foreground="#FFFFFF" FontWeight="Bold" FontSize="14" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <StackPanel Margin="12,0,0,0" VerticalAlignment="Center">
+                          <TextBlock Text="{Binding Name}" Style="{StaticResource Label}" TextTrimming="CharacterEllipsis"/>
+                          <TextBlock Text="{Binding Meta}" Style="{StaticResource Hint}" Margin="0" TextTrimming="CharacterEllipsis"/>
+                        </StackPanel>
+                      </DockPanel>
+                    </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+          </Border>
+
+          <Border Style="{StaticResource Card}">
+            <StackPanel>
+              <Border Style="{StaticResource RowFirst}">
+                <DockPanel>
+                  <TextBlock DockPanel.Dock="Right" Text="{Binding LaterText}" Style="{StaticResource Value}"/>
+                  <Slider DockPanel.Dock="Right" Style="{StaticResource Range}" Minimum="15" Maximum="300" TickFrequency="15" IsSnapToTickEnabled="True" Value="{Binding LaterSeconds, Mode=TwoWay}" AutomationProperties.Name="Open later after"/>
+                  <StackPanel Margin="0,0,12,0"><TextBlock Text="Later means" Style="{StaticResource Label}"/><TextBlock Text="How long after you sign in." Style="{StaticResource Hint}"/></StackPanel>
+                </DockPanel>
+              </Border>
+              <Border Style="{StaticResource Row}">
+                <DockPanel>
+                  <TextBlock DockPanel.Dock="Right" Text="{Binding WatchText}" Style="{StaticResource Value}"/>
+                  <Slider DockPanel.Dock="Right" Style="{StaticResource Range}" Minimum="1" Maximum="10" TickFrequency="1" IsSnapToTickEnabled="True" Value="{Binding WatchMinutes, Mode=TwoWay}" AutomationProperties.Name="Keep watching for"/>
+                  <StackPanel Margin="0,0,12,0"><TextBlock Text="Keep watching for" Style="{StaticResource Label}"/><TextBlock Text="Slow apps can take a while to show up." Style="{StaticResource Hint}"/></StackPanel>
+                </DockPanel>
+              </Border>
+            </StackPanel>
+          </Border>
+          <TextBlock Style="{StaticResource Hint}" TextWrapping="Wrap" Margin="4,14,0,0" Text="Changes apply the next time you sign in. Apps set to open later show as off in Task Manager's startup list, because Startup Minimizer opens them instead; turn it off or remove it and they go back to normal. If an app pops back up right after it's minimized, Startup Minimizer minimizes it again, unless you've started using the PC."/>
+        </StackPanel>
+        </Border>
+
+        <!-- Mic Mute -->
+        <Border Visibility="{Binding IsMic, Converter={StaticResource Vis}}">
+        <StackPanel DataContext="{Binding Mic}">
+          <TextBlock Text="Mic Mute" Style="{StaticResource H1}"/>
+          <TextBlock Text="One shortcut mutes your microphone in every app at once: calls, games, the browser, everything." Style="{StaticResource Lede}" Margin="0,6,0,20"/>
+          <TextBlock Text="{Binding Problem}" Style="{StaticResource Hint}" Foreground="#C2410C" Margin="0,0,0,14" Visibility="{Binding HasProblem, Converter={StaticResource Vis}}"/>
+          <Border CornerRadius="14" Margin="0,0,0,16" Padding="26,26,26,26" Background="{Binding HeroBrush}">
+            <DockPanel>
+              <Button DockPanel.Dock="Right" Style="{StaticResource Secondary}" Content="{Binding HeroCta}" Command="{Binding ToggleMute}" IsEnabled="{Binding CanToggle}" VerticalAlignment="Center" MinWidth="110"/>
+              <Border Width="52" Height="52" CornerRadius="26" Background="#33FFFFFF" VerticalAlignment="Center">
+                <Path Width="24" Height="24" Stretch="Uniform" Data="M 9,6 A 3,3 0 0 1 15,6 V 11 A 3,3 0 0 1 9,11 Z M 5.5,10.5 A 6.5,6.5 0 0 0 18.5,10.5 M 12,17 V 21" Stroke="#FFFFFF" StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
+              </Border>
+              <StackPanel Margin="16,0,16,0" VerticalAlignment="Center">
+                <TextBlock Text="{Binding HeroTitle}" FontSize="19" FontWeight="SemiBold" Foreground="#FFFFFF"/>
+                <TextBlock Text="{Binding HeroSub}" FontSize="13" Foreground="#D9FFFFFF" TextWrapping="Wrap" Margin="0,3,0,0"/>
+              </StackPanel>
+            </DockPanel>
+          </Border>
+
+          <Border Style="{StaticResource Card}">
+            <StackPanel>
+              <Border Style="{StaticResource RowFirst}">
+                <DockPanel>
+                  <Button DockPanel.Dock="Right" Style="{StaticResource Secondary}" Content="{Binding RecordText}" Command="{Binding Record}" VerticalAlignment="Center" Margin="12,0,0,0"/>
+                  <Border DockPanel.Dock="Right" CornerRadius="8" Background="{DynamicResource Soft}" Padding="12,6" VerticalAlignment="Center">
+                    <TextBlock Text="{Binding HotkeyText}" FontWeight="SemiBold"/>
+                  </Border>
+                  <StackPanel Margin="0,0,12,0">
+                    <TextBlock Text="Shortcut" Style="{StaticResource CardTitle}"/>
+                    <TextBlock Text="Works in every app. Use Ctrl or Alt with a key, or a function key. In Leanback Mode you can put it on a controller button too." Style="{StaticResource Hint}" TextWrapping="Wrap"/>
+                    <TextBlock Text="{Binding TakenText}" Style="{StaticResource Hint}" Foreground="#C2410C" TextWrapping="Wrap" Margin="0,6,0,0" Visibility="{Binding HotkeyTaken, Converter={StaticResource Vis}}"/>
+                    <TextBlock Text="{Binding RecordNote}" Style="{StaticResource Hint}" Foreground="#C2410C" TextWrapping="Wrap" Margin="0,6,0,0" Visibility="{Binding HasRecordNote, Converter={StaticResource Vis}}"/>
+                  </StackPanel>
+                </DockPanel>
+              </Border>
+              <Border Style="{StaticResource Row}">
+                <DockPanel>
+                  <Border DockPanel.Dock="Right" Style="{StaticResource SegmentBox}">
+                    <StackPanel Orientation="Horizontal">
+                      <RadioButton Style="{StaticResource Seg}" GroupName="MicMode" Content="Press to mute" IsChecked="{Binding ModeToggle, Mode=TwoWay}"/>
+                      <RadioButton Style="{StaticResource Seg}" GroupName="MicMode" Content="Hold to talk" IsChecked="{Binding ModeHold, Mode=TwoWay}"/>
+                    </StackPanel>
+                  </Border>
+                  <StackPanel Margin="0,0,16,0"><TextBlock Text="How the shortcut works" Style="{StaticResource Label}"/><TextBlock Text="Hold to talk keeps you muted except while you hold it." Style="{StaticResource Hint}" TextWrapping="Wrap"/></StackPanel>
+                </DockPanel>
+              </Border>
+            </StackPanel>
+          </Border>
+
+          <Border Style="{StaticResource Card}">
+            <StackPanel>
+              <Border Style="{StaticResource RowFirst}">
+                <DockPanel>
+                  <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" IsChecked="{Binding Indicator, Mode=TwoWay}" AutomationProperties.Name="Show a pill on screen while muted"/>
+                  <StackPanel Margin="0,0,12,0"><TextBlock Text="Show a pill on screen while muted" Style="{StaticResource CardTitle}"/><TextBlock Text="A small &#x201C;Microphone off&#x201D; label on your main screen. Clicks go straight through it." Style="{StaticResource Hint}" TextWrapping="Wrap"/></StackPanel>
+                </DockPanel>
+              </Border>
+              <Border Style="{StaticResource Row}" Visibility="{Binding Indicator, Converter={StaticResource Vis}}">
+                <DockPanel>
+                  <Border DockPanel.Dock="Right" Style="{StaticResource SegmentBox}">
+                    <StackPanel Orientation="Horizontal">
+                      <RadioButton Style="{StaticResource Seg}" GroupName="MicPlace" Content="Top" IsChecked="{Binding PlaceTop, Mode=TwoWay}"/>
+                      <RadioButton Style="{StaticResource Seg}" GroupName="MicPlace" Content="Bottom" IsChecked="{Binding PlaceBottom, Mode=TwoWay}"/>
+                    </StackPanel>
+                  </Border>
+                  <TextBlock Text="Where" Style="{StaticResource Label}" VerticalAlignment="Center"/>
+                </DockPanel>
+              </Border>
+              <Border Style="{StaticResource Row}">
+                <DockPanel>
+                  <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" IsChecked="{Binding Sound, Mode=TwoWay}" AutomationProperties.Name="Play a sound"/>
+                  <StackPanel Margin="0,0,12,0"><TextBlock Text="Play a sound" Style="{StaticResource Label}"/><TextBlock Text="A soft click down when you mute, up when you unmute." Style="{StaticResource Hint}"/></StackPanel>
+                </DockPanel>
+              </Border>
+              <Border Style="{StaticResource Row}">
+                <DockPanel>
+                  <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" IsChecked="{Binding ShowTray, Mode=TwoWay}" AutomationProperties.Name="Microphone icon in the tray"/>
+                  <StackPanel Margin="0,0,12,0"><TextBlock Text="Microphone icon in the tray" Style="{StaticResource Label}"/><TextBlock Text="Green when it's on, red when it's off. Click it to switch. New icons start under the ^ arrow; drag it onto the taskbar to keep it in sight." Style="{StaticResource Hint}"/></StackPanel>
+                </DockPanel>
+              </Border>
+              <Border Style="{StaticResource Row}">
+                <DockPanel>
+                  <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" IsChecked="{Binding StartMuted, Mode=TwoWay}" AutomationProperties.Name="Start muted"/>
+                  <StackPanel Margin="0,0,12,0"><TextBlock Text="Start muted" Style="{StaticResource Label}"/><TextBlock Text="Your microphone is off each time you sign in." Style="{StaticResource Hint}"/></StackPanel>
+                </DockPanel>
+              </Border>
+            </StackPanel>
+          </Border>
+          <TextBlock Style="{StaticResource Hint}" TextWrapping="Wrap" Margin="4,14,0,0" Text="Mic Mute uses the same microphone switch as Windows Settings, so apps hear nothing even if their own mute button still shows on. A microphone you plug in while muted is muted too. It never records or listens to anything."/>
         </StackPanel>
         </Border>
 

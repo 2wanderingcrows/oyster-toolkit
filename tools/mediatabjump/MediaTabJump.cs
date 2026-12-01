@@ -1,4 +1,4 @@
-// Media Tab Jump  (version 7.3)
+// Media Tab Jump  (version 7.5)
 // ---------------------------------------------------------------------------
 // Click the "now playing" card in the Windows volume / Quick Settings flyout
 // and this jumps you to the browser tab that is playing it.
@@ -296,7 +296,7 @@ namespace MediaTabJump
     public static class Program
     {
         private const string AppName = "MediaTabJump";
-        private const string Version = "7.4";
+        private const string Version = "7.5";
 
         // ---------------------------------------------------------------- Win32
 
@@ -488,6 +488,7 @@ namespace MediaTabJump
             worker.SetApartmentState(ApartmentState.MTA);
             worker.Start();
 
+            MediaManners.Start(logDir);
             GlowLayer.Start();
             Thread hover = new Thread(HoverLoop);
             hover.IsBackground = true;
@@ -2666,6 +2667,328 @@ namespace MediaTabJump
         {
             if (room <= 0) return 0;
             return Math.Max(0, Math.Min(1, offset / (double)room));
+        }
+    }
+    // ======================================================================
+    // Media keys and media manners (settings.ini, all optional):
+    //   MediaKeys=true          play/pause, next and previous keys go to what's playing now, or to what
+    //                           played last, instead of whichever app Windows picked
+    //   PauseOnHeadphones=true  pause when headphones or a headset disconnect, instead of playing out loud
+    //   PauseOthers=false       when something starts playing, pause anything else that was playing
+    //
+    // Uses the same media controls Windows shows in the volume flyout. For MediaKeys it watches the
+    // keyboard, but only acts on the four media keys; every other key goes straight through untouched
+    // and isn't recorded. The keyboard isn't watched at all while MediaKeys is off.
+    // Built only when the installer can reach Windows' media controls (Windows 10 1809 or later);
+    // otherwise Media Tab Jump works as before without these.
+    // ======================================================================
+
+    [ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")]
+    internal class MMDeviceEnumeratorCom { }
+
+    [ComImport, Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    internal interface IMMDeviceEnumerator
+    {
+        [PreserveSig] int EnumAudioEndpoints(int dataFlow, int stateMask, out IntPtr devices);
+        [PreserveSig] int GetDefaultAudioEndpoint(int dataFlow, int role, out IMMDevice device);
+        [PreserveSig] int GetDevice([MarshalAs(UnmanagedType.LPWStr)] string id, out IMMDevice device);
+    }
+
+    [ComImport, Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    internal interface IMMDevice
+    {
+        [PreserveSig] int Activate(ref Guid iid, int clsCtx, IntPtr activationParams, [MarshalAs(UnmanagedType.IUnknown)] out object iface);
+        [PreserveSig] int OpenPropertyStore(int access, out IntPtr store);
+        [PreserveSig] int GetId([MarshalAs(UnmanagedType.LPWStr)] out string id);
+        [PreserveSig] int GetState(out int state);
+    }
+
+    internal static class MediaManners
+    {
+        [StructLayout(LayoutKind.Sequential)]
+        private struct KBDLLHOOKSTRUCT { public uint vkCode; public uint scanCode; public uint flags; public uint time; public IntPtr extra; }
+        [StructLayout(LayoutKind.Sequential)]
+        private struct MSG { public IntPtr hwnd; public uint message; public IntPtr wParam; public IntPtr lParam; public uint time; public int x, y; }
+        private delegate IntPtr KeyboardProc(int nCode, IntPtr wParam, IntPtr lParam);
+        [DllImport("user32.dll", SetLastError = true)] private static extern IntPtr SetWindowsHookEx(int idHook, KeyboardProc proc, IntPtr hMod, uint threadId);
+        [DllImport("user32.dll")] private static extern IntPtr CallNextHookEx(IntPtr hhk, int nCode, IntPtr wParam, IntPtr lParam);
+        [DllImport("user32.dll")] private static extern bool UnhookWindowsHookEx(IntPtr hhk);
+        [DllImport("user32.dll")] private static extern int GetMessage(out MSG msg, IntPtr hwnd, uint min, uint max);
+        [DllImport("user32.dll")] private static extern bool PostThreadMessage(uint threadId, uint msg, IntPtr wParam, IntPtr lParam);
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr GetModuleHandle(string name);
+        [DllImport("kernel32.dll")] private static extern uint GetCurrentThreadId();
+
+        private const int WH_KEYBOARD_LL = 13;
+        private const uint WM_QUIT = 0x12;
+        private const int VK_MEDIA_NEXT = 0xB0, VK_MEDIA_PREV = 0xB1, VK_MEDIA_STOP = 0xB2, VK_MEDIA_PLAY_PAUSE = 0xB3;
+
+        private static volatile bool mediaKeys, pauseOnHeadphones = true, pauseOthers, ready;
+        private static string settingsPath = "";
+        private static DateTime stamp = DateTime.MinValue;
+        private static readonly Queue<int> keys = new Queue<int>();
+        private static readonly AutoResetEvent wake = new AutoResetEvent(false);
+        private static KeyboardProc hookProc;
+        private static IntPtr hook = IntPtr.Zero;
+        private static uint hookThread;
+
+        public static void Start(string dir)
+        {
+            settingsPath = Path.Combine(dir, "settings.ini");
+            Thread t = new Thread(Run);
+            t.IsBackground = true;
+            t.Name = "MediaTabJump media";
+            t.SetApartmentState(ApartmentState.MTA);
+            t.Start();
+        }
+
+        private static void ReadSettings()
+        {
+            DateTime now;
+            try { now = File.Exists(settingsPath) ? File.GetLastWriteTimeUtc(settingsPath) : DateTime.MinValue; } catch { return; }
+            if (now == stamp) return;
+            stamp = now;
+            bool keysOn = false, headphones = true, others = false;
+            try
+            {
+                if (File.Exists(settingsPath))
+                    foreach (string raw in File.ReadAllLines(settingsPath))
+                    {
+                        string line = raw.Trim();
+                        int eq = line.IndexOf('=');
+                        if (line.StartsWith("#") || eq < 0) continue;
+                        string k = line.Substring(0, eq).Trim().ToLowerInvariant(), v = line.Substring(eq + 1).Trim().ToLowerInvariant();
+                        bool on = v == "true" || v == "1" || v == "yes" || v == "on";
+                        if (k == "mediakeys") keysOn = on;
+                        else if (k == "pauseonheadphones") headphones = on;
+                        else if (k == "pauseothers") others = on;
+                    }
+            }
+            catch { }
+            if (keysOn != mediaKeys || headphones != pauseOnHeadphones || others != pauseOthers)
+                Program.Log("Media: keys follow what's playing " + (keysOn ? "on" : "off") + ", pause on headphones " + (headphones ? "on" : "off") + ", pause others " + (others ? "on" : "off") + ".");
+            mediaKeys = keysOn; pauseOnHeadphones = headphones; pauseOthers = others;
+            if (mediaKeys && ready) StartHook();
+            if (!mediaKeys) StopHook();
+        }
+
+        // ---- keyboard: only while MediaKeys is on
+
+        private static void StartHook()
+        {
+            if (hookThread != 0) return;
+            Thread t = new Thread(delegate()
+            {
+                hookThread = GetCurrentThreadId();
+                hookProc = OnKey;
+                hook = SetWindowsHookEx(WH_KEYBOARD_LL, hookProc, GetModuleHandle(null), 0);
+                if (hook == IntPtr.Zero) { Program.Log("Media: couldn't watch the media keys (error " + Marshal.GetLastWin32Error() + ")."); hookThread = 0; return; }
+                MSG msg;
+                while (GetMessage(out msg, IntPtr.Zero, 0, 0) > 0) { }
+                UnhookWindowsHookEx(hook);
+                hook = IntPtr.Zero;
+            });
+            t.IsBackground = true;
+            t.Name = "MediaTabJump media keys";
+            t.Start();
+        }
+
+        private static void StopHook()
+        {
+            uint id = hookThread;
+            if (id == 0) return;
+            hookThread = 0;
+            PostThreadMessage(id, WM_QUIT, IntPtr.Zero, IntPtr.Zero);
+        }
+
+        private static IntPtr OnKey(int nCode, IntPtr wParam, IntPtr lParam)
+        {
+            if (nCode >= 0 && mediaKeys && ready)
+            {
+                KBDLLHOOKSTRUCT k = (KBDLLHOOKSTRUCT)Marshal.PtrToStructure(lParam, typeof(KBDLLHOOKSTRUCT));
+                int vk = (int)k.vkCode;
+                if (vk >= VK_MEDIA_NEXT && vk <= VK_MEDIA_PLAY_PAUSE)
+                {
+                    int msg = (int)wParam.ToInt64();
+                    if (msg == 0x100 || msg == 0x104) { lock (keys) keys.Enqueue(vk); wake.Set(); } // key down
+                    return new IntPtr(1); // handled here, so Windows doesn't also send it to another app
+                }
+            }
+            return CallNextHookEx(IntPtr.Zero, nCode, wParam, lParam);
+        }
+
+#if MEDIAKEYS
+        private static Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager manager;
+        private static readonly Dictionary<string, DateTime> lastPlayed = new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
+        private static readonly Dictionary<string, bool> wasPlaying = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+
+        private static void Run()
+        {
+            try
+            {
+                manager = Wait(Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager.RequestAsync(), 5000);
+                ready = manager != null;
+            }
+            catch (Exception ex) { Program.Log("Media: Windows' media controls aren't available (" + ex.Message + ")."); }
+            string device = DefaultOutput();
+            DateTime nextSettings = DateTime.MinValue, nextDevice = DateTime.MinValue;
+            while (true)
+            {
+                try
+                {
+                    if (DateTime.Now >= nextSettings) { nextSettings = DateTime.Now.AddSeconds(2); ReadSettings(); }
+                    if (ready) Watch();
+                    if (DateTime.Now >= nextDevice)
+                    {
+                        nextDevice = DateTime.Now.AddMilliseconds(700);
+                        string now = DefaultOutput();
+                        if (now != device)
+                        {
+                            if (pauseOnHeadphones && ready && device != null && !Active(device))
+                            {
+                                int n = PauseAll(null);
+                                if (n > 0) Program.Log("Media: sound output was disconnected; paused " + n + (n == 1 ? " player." : " players."));
+                            }
+                            device = now;
+                        }
+                    }
+                    int vk = 0;
+                    lock (keys) if (keys.Count > 0) vk = keys.Dequeue();
+                    if (vk != 0) { Press(vk); continue; }
+                }
+                catch (Exception ex) { Program.Log("Media: " + ex.Message); Thread.Sleep(1000); }
+                wake.WaitOne(300);
+            }
+        }
+
+        // Waits for a Windows Runtime call without the Task helpers (they need the Windows SDK to build).
+        private static T Wait<T>(Windows.Foundation.IAsyncOperation<T> op, int ms)
+        {
+            var until = DateTime.Now.AddMilliseconds(ms);
+            while (op.Status == Windows.Foundation.AsyncStatus.Started && DateTime.Now < until) Thread.Sleep(5);
+            return op.Status == Windows.Foundation.AsyncStatus.Completed ? op.GetResults() : default(T);
+        }
+
+        private static bool Playing(Windows.Media.Control.GlobalSystemMediaTransportControlsSession s)
+        {
+            try
+            {
+                var info = s.GetPlaybackInfo();
+                return info != null && info.PlaybackStatus == Windows.Media.Control.GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing;
+            }
+            catch { return false; }
+        }
+
+        // Notes what's playing, and pauses the others when something new starts (PauseOthers).
+        private static void Watch()
+        {
+            var sessions = manager.GetSessions();
+            string started = null;
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var s in sessions)
+            {
+                string id = s.SourceAppUserModelId ?? "";
+                seen.Add(id);
+                bool on = Playing(s);
+                bool before;
+                wasPlaying.TryGetValue(id, out before);
+                if (on) lastPlayed[id] = DateTime.Now;
+                if (on && !before) started = id;
+                wasPlaying[id] = on;
+            }
+            foreach (var id in new List<string>(wasPlaying.Keys)) if (!seen.Contains(id)) wasPlaying.Remove(id);
+            if (started != null && pauseOthers)
+            {
+                int n = PauseAll(started);
+                if (n > 0) Program.Log("Media: something started playing; paused " + n + " other" + (n == 1 ? " player." : " players."));
+            }
+        }
+
+        private static int PauseAll(string except)
+        {
+            int n = 0;
+            foreach (var s in manager.GetSessions())
+            {
+                if (except != null && string.Equals(s.SourceAppUserModelId, except, StringComparison.OrdinalIgnoreCase)) continue;
+                if (!Playing(s)) continue;
+                try { Wait(s.TryPauseAsync(), 1500); n++; } catch { }
+                wasPlaying[s.SourceAppUserModelId ?? ""] = false;
+            }
+            return n;
+        }
+
+        // The player a media key is for: the one playing now (the most recently started if several),
+        // or the one that played last, or whatever Windows would pick.
+        private static Windows.Media.Control.GlobalSystemMediaTransportControlsSession Target()
+        {
+            Windows.Media.Control.GlobalSystemMediaTransportControlsSession best = null, recent = null;
+            DateTime bestAt = DateTime.MinValue, recentAt = DateTime.MinValue;
+            foreach (var s in manager.GetSessions())
+            {
+                string id = s.SourceAppUserModelId ?? "";
+                DateTime at;
+                lastPlayed.TryGetValue(id, out at);
+                if (Playing(s) && (best == null || at > bestAt)) { best = s; bestAt = at; }
+                if (at > recentAt) { recent = s; recentAt = at; }
+            }
+            if (best != null) return best;
+            if (recent != null) return recent;
+            return manager.GetCurrentSession();
+        }
+
+        private static void Press(int vk)
+        {
+            var s = Target();
+            if (s == null) return;
+            string id = s.SourceAppUserModelId ?? "";
+            if (vk == VK_MEDIA_PLAY_PAUSE) Wait(s.TryTogglePlayPauseAsync(), 1500);
+            else if (vk == VK_MEDIA_NEXT) Wait(s.TrySkipNextAsync(), 1500);
+            else if (vk == VK_MEDIA_PREV) Wait(s.TrySkipPreviousAsync(), 1500);
+            else if (vk == VK_MEDIA_STOP) Wait(s.TryStopAsync(), 1500);
+            lastPlayed[id] = DateTime.Now;
+            Program.Log("Media: " + (vk == VK_MEDIA_PLAY_PAUSE ? "play/pause" : vk == VK_MEDIA_NEXT ? "next" : vk == VK_MEDIA_PREV ? "previous" : "stop") + " sent to " + id + ".");
+        }
+#else
+        private static void Run()
+        {
+            Program.Log("Media: this copy was built without Windows' media controls, so media keys and pause-on-headphones are off.");
+            while (true) { ReadSettings(); Thread.Sleep(5000); }
+        }
+#endif
+
+        // ---- sound output (Core Audio)
+
+        private static string DefaultOutput()
+        {
+            IMMDeviceEnumerator en = null;
+            try
+            {
+                en = (IMMDeviceEnumerator)new MMDeviceEnumeratorCom();
+                IMMDevice dev;
+                if (en.GetDefaultAudioEndpoint(0, 1, out dev) != 0 || dev == null) return null; // render, multimedia
+                string id;
+                dev.GetId(out id);
+                Marshal.ReleaseComObject(dev);
+                return id;
+            }
+            catch { return null; }
+            finally { if (en != null) Marshal.ReleaseComObject(en); }
+        }
+
+        private static bool Active(string id)
+        {
+            IMMDeviceEnumerator en = null;
+            try
+            {
+                en = (IMMDeviceEnumerator)new MMDeviceEnumeratorCom();
+                IMMDevice dev;
+                if (en.GetDevice(id, out dev) != 0 || dev == null) return false;
+                int state;
+                dev.GetState(out state);
+                Marshal.ReleaseComObject(dev);
+                return state == 1; // DEVICE_STATE_ACTIVE
+            }
+            catch { return false; }
+            finally { if (en != null) Marshal.ReleaseComObject(en); }
         }
     }
 }

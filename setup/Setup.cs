@@ -792,6 +792,8 @@ namespace UnlockedToolkitSetup
                 case "leanback": return Gradient("#3B6CF6", "#7C5CFF");
                 case "mediatabjump": return Gradient("#FF8A5B", "#E5487A");
                 case "autozoom": return Gradient("#D98E04", "#B5452A");
+                case "startupminimizer": return Gradient("#16A37B", "#0B5F6E");
+                case "micmute": return Gradient("#FF5E7E", "#B5245A");
                 case "toolkit": return Gradient("#0E8FA3", "#16A37B");
             }
             return Gradient("#5B6472", "#2A2F3A");

@@ -1,8 +1,8 @@
 {
   "id": "mediatabjump",
   "name": "Media Tab Jump",
-  "version": "7.4",
-  "summary": "Click the now-playing card in the Windows volume flyout to jump straight to the browser tab that is playing it.",
+  "version": "7.5",
+  "summary": "Click the now-playing card in the Windows volume flyout to jump straight to the browser tab that is playing it. Media keys go to what is actually playing.",
   "install": "Install.ps1",
   "uninstall": "Uninstall.ps1",
   "detect": "%LOCALAPPDATA%\\MediaTabJump\\MediaTabJump.exe",

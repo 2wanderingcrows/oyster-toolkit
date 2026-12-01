@@ -7,7 +7,8 @@ One icon in the system tray for the whole toolkit.
 
 - **Click the icon** for quick switches: Leanback mode or desktop mode, and
   on/off tiles for Leanback Mode, the controller mouse, Media Tab Jump, its
-  hover glow, and AutoZoom. There's also **Pause everything for 1 hour**.
+  hover glow, and AutoZoom, plus a Mic Mute tile that mutes and unmutes your
+  microphone. There's also **Pause everything for 1 hour**.
 - **Open settings** for a page per tool:
   - **Leanback Mode:** when to use Leanback mode, which screen gets bigger (with
     more than one), how big everything gets, pointer size,
@@ -16,9 +17,14 @@ One icon in the system tray for the whole toolkit.
     record your own key combo, or open an app), holding LT for volume and window switching (with
     its own set of buttons), and which controllers count.
   - **Media Tab Jump:** the hover glow's colour, brightness and size, with a live preview,
-    and (with more than one screen) whether the tab comes to the screen you're on.
+    (with more than one screen) whether the tab comes to the screen you're on, media keys
+    that follow what's playing, pausing when headphones disconnect, and one thing at a time.
   - **AutoZoom:** which apps it zooms, and how many steps each one gets when maximized and when not,
     on every screen or on one screen in particular.
+  - **Startup Minimizer:** each app that opens when you sign in, set to open as usual, minimized,
+    later, or later and minimized; other apps to minimize; and how long "later" is.
+  - **Mic Mute:** mute or unmute, the shortcut, press to mute or hold to talk, the on-screen pill,
+    the click sound, the tray icon and starting muted.
   - **Appearance:** light or dark, an accent colour (or your Windows accent), and the tray icon's style.
   - **Updates and about:** check for updates, **Update automatically** (on by default),
     start with Windows, the website, source code and logs.

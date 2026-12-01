@@ -21,6 +21,7 @@ Every file in the tool's folder except tool.json is embedded in the installer.
 import base64
 import datetime
 import html
+import re
 import json
 import os
 import shutil
@@ -174,6 +175,8 @@ def build_site(tools, build):
         f"      <li><b>{html.escape(u['name'])}</b><span>{html.escape(u.get('note', ''))}</span></li>"
         for u in upcoming
     )
+    if not upcoming:  # nothing announced: drop the "Coming later" block
+        template = re.sub(r"\s*<!--UPCOMING-->.*?<!--/UPCOMING-->", "", template, flags=re.S)
     return (template.replace("{{TOOLS}}", cards)
                     .replace("{{UPCOMING}}", soon)
                     .replace("{{TOOL_COUNT}}", str(len(tools)))
