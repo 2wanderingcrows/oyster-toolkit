@@ -229,7 +229,7 @@
           <Border Style="{StaticResource Card}" Padding="0" ClipToBounds="True">
             <Grid>
               <Grid.ColumnDefinitions><ColumnDefinition Width="300"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-              <Border Grid.Column="0" CornerRadius="13,0,0,13" Background="{Binding HeroBrush}" MinHeight="196" Padding="20,22,20,0">
+              <Border Grid.Column="0" CornerRadius="15,0,0,15" Background="{Binding HeroBrush}" MinHeight="196" Padding="20,22,20,0">
                 <Border Width="236" Height="146" VerticalAlignment="Bottom" CornerRadius="10,10,0,0" Background="#16161C" Padding="8,8,8,0">
                   <Border CornerRadius="4,4,0,0" Background="{Binding ScreenBrush}" ClipToBounds="True">
                     <StackPanel VerticalAlignment="Center" Margin="14,0">
