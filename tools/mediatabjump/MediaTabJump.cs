@@ -1675,7 +1675,7 @@ namespace MediaTabJump
 
         // ---------------------------------------------------------------- hover glow
 
-        // settings.ini next to the log (written by the Windows Unlocked Toolkit app, or by hand):
+        // settings.ini next to the log (written by the Oyster Toolkit app, or by hand):
         //   GlowStyle=Shift|Accent|Sunset|Ocean|White   GlowColor=#3B6CF6   GlowBrightness=100   GlowSize=100
         //   BringToMyScreen=true|false   move the browser window to the screen you clicked on (several screens)
         private static DateTime glowSettingsStamp = DateTime.MinValue;

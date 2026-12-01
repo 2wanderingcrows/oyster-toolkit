@@ -1,4 +1,4 @@
-// Windows Unlocked Toolkit  (tray app)
+// Oyster Toolkit  (tray app)
 // ---------------------------------------------------------------------------
 // One icon in the system tray for every tool in the toolkit:
 //   - left-click: a small menu with quick switches (Leanback mode, controller mouse, Media Tab Jump, glow, AutoZoom, microphone, Focus Guard, Sound Mixer)
@@ -14,7 +14,7 @@
 //   Focus Guard      %LOCALAPPDATA%\FocusGuard\settings.ini (it reloads on save), recent.txt (it writes)
 //   Sound Mixer      %LOCALAPPDATA%\SoundMixer\settings.ini (it reloads on save), status.ini (it writes); also the microphone switch (it was Mic Mute)
 //   Window Tabs      %LOCALAPPDATA%\WindowTabs\settings.ini (it reloads on save), groups.ini (saved groups, both edit), status.ini (it writes)
-// Its own settings and log are in %LOCALAPPDATA%\WindowsUnlockedToolkit.
+// Its own settings and log are in %LOCALAPPDATA%\OysterToolkit.
 // Automatic updates (on unless you turn them off): every few hours it downloads the small manifest.ini
 // from the toolkit's website to compare versions. When a tool you have is newer there, it downloads
 // install.ps1 from the same site and runs it quietly while you're away from the PC (see Updater).
@@ -59,18 +59,18 @@ using Microsoft.Win32;
 using WF = System.Windows.Forms;
 using SD = System.Drawing;
 
-namespace UnlockedToolkit
+namespace OysterToolkit
 {
     // ------------------------------------------------------------------ entry point
 
     static class Program
     {
         public const string Version = "1.22";
-        public const string Site = "https://2wanderingcrows.github.io/windows-unlocked-toolkit/";
-        public const string Repo = "https://github.com/2wanderingcrows/windows-unlocked-toolkit";
-        public const string ShowEventName = "Local\\WindowsUnlockedToolkit_Show";
-        public const string ExitEventName = "Local\\WindowsUnlockedToolkit_Exit";
-        public const string ProfileEventName = "Local\\WindowsUnlockedToolkit_Profile";
+        public const string Site = "https://2wanderingcrows.github.io/oyster-toolkit/";
+        public const string Repo = "https://github.com/2wanderingcrows/oyster-toolkit";
+        public const string ShowEventName = "Local\\OysterToolkit_Show";
+        public const string ExitEventName = "Local\\OysterToolkit_Exit";
+        public const string ProfileEventName = "Local\\OysterToolkit_Profile";
         public static string StartProfile; // "--profile Couch": switch to it once started
         public static string StartPage;    // "--settings --page sound": open settings on that page
         public static string PageRequest { get { return Path.Combine(P.Data, "open-page.txt"); } }
@@ -88,7 +88,7 @@ namespace UnlockedToolkit
             for (int i = 0; i + 1 < args.Length; i++) if (args[i].ToLowerInvariant() == "--page") StartPage = args[i + 1].ToLowerInvariant();
 
             bool created;
-            var mutex = new Mutex(true, "Local\\WindowsUnlockedToolkit", out created);
+            var mutex = new Mutex(true, "Local\\OysterToolkit", out created);
             if (!created && StartProfile != null)
             {
                 // already running: hand it the profile's name
@@ -119,7 +119,7 @@ namespace UnlockedToolkit
             catch (Exception ex)
             {
                 Log.Write("fatal: " + ex);
-                WF.MessageBox.Show("Windows Unlocked Toolkit couldn't start:\n\n" + ex.Message, "Windows Unlocked Toolkit");
+                WF.MessageBox.Show("Oyster Toolkit couldn't start:\n\n" + ex.Message, "Oyster Toolkit");
                 return 1;
             }
             finally { GC.KeepAlive(mutex); }
@@ -144,7 +144,7 @@ namespace UnlockedToolkit
             while (DateTime.Now < deadline)
             {
                 bool any = false;
-                foreach (var p in Process.GetProcessesByName("WindowsUnlockedToolkit"))
+                foreach (var p in Process.GetProcessesByName("OysterToolkit"))
                 {
                     if (p.Id != self) any = true;
                     p.Dispose();
@@ -161,7 +161,7 @@ namespace UnlockedToolkit
     static class P
     {
         public static readonly string Local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-        public static string Data { get { return Path.Combine(Local, "WindowsUnlockedToolkit"); } }
+        public static string Data { get { return Path.Combine(Local, "OysterToolkit"); } }
         public static string Settings { get { return Path.Combine(Data, "settings.ini"); } }
         public static string LogFile { get { return Path.Combine(Data, "log.txt"); } }
         public static string Parked { get { return Path.Combine(Data, "turned-off"); } } // startup entries of tools you turned off
@@ -364,7 +364,7 @@ namespace UnlockedToolkit
         }
     }
 
-    // Turning a tool off parks its startup entry in %LOCALAPPDATA%\WindowsUnlockedToolkit\turned-off,
+    // Turning a tool off parks its startup entry in %LOCALAPPDATA%\OysterToolkit\turned-off,
     // so it stays off after a restart; turning it on puts the entry back. Uninstall.ps1 puts all of them back.
     static class Startup
     {
@@ -3310,7 +3310,7 @@ namespace UnlockedToolkit
     {
         public static readonly HashSet<string> NotApps = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
-            "WindowsUnlockedToolkit", "ApplicationFrameHost", "TextInputHost", "ShellExperienceHost", "StartMenuExperienceHost",
+            "OysterToolkit", "ApplicationFrameHost", "TextInputHost", "ShellExperienceHost", "StartMenuExperienceHost",
             "SearchHost", "LockApp", "SystemSettings", "explorer", "AutoZoom", "LeanbackMode", "MediaTabJump", "MicMute", "StartupMinimizer", "FocusGuard", "SoundMixer", "WindowTabs"
         };
 
@@ -3711,7 +3711,7 @@ namespace UnlockedToolkit
         // The toolkit's own startup entries aren't listed: they're managed on their own pages.
         static readonly HashSet<string> Ours = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
-            "WindowsUnlockedToolkit", "MediaTabJump", "AutoZoom", "StartupMinimizer", "MicMute", "FocusGuard", "SoundMixer", "WindowTabs", "Leanback Mode.lnk", "AntiMicroX (controller mouse).lnk", "desktop.ini"
+            "OysterToolkit", "MediaTabJump", "AutoZoom", "StartupMinimizer", "MicMute", "FocusGuard", "SoundMixer", "WindowTabs", "Leanback Mode.lnk", "AntiMicroX (controller mouse).lnk", "desktop.ini"
         };
         static readonly string[][] Tiles =
         {
@@ -4449,7 +4449,7 @@ namespace UnlockedToolkit
 
     // ------------------------------------------------------------------ Profiles
     // A profile is a snapshot of which tools are on and of each tool's settings file, kept as a small text file:
-    //   %LOCALAPPDATA%\WindowsUnlockedToolkit\profiles\<name>.wutprofile
+    //   %LOCALAPPDATA%\OysterToolkit\profiles\<name>.wutprofile
     //     Name=Couch   Color=#3B6CF6   Order=2   On.leanback=true   On.micmute=false ...
     //     [[leanback]]  then the lines of LeanbackMode\settings.ini as they were, and so on for each tool
     // Switching writes those files back (every tool reloads its settings file when it changes) and turns
@@ -4591,7 +4591,7 @@ namespace UnlockedToolkit
         {
             if (Shell.Demo) return true;
             var sb = new StringBuilder();
-            sb.AppendLine("# Windows Unlocked Toolkit profile: which tools are on, and their settings.");
+            sb.AppendLine("# Oyster Toolkit profile: which tools are on, and their settings.");
             sb.AppendLine("# Import it on the Profiles page of the toolkit's settings.");
             sb.AppendLine("Name=" + p.Name);
             sb.AppendLine("Color=" + p.Color);
@@ -5780,7 +5780,7 @@ namespace UnlockedToolkit
 
     // ------------------------------------------------------------------ automatic updates
     // Every few hours: download manifest.ini from the website (a few hundred bytes) and compare each
-    // tool's version with %LOCALAPPDATA%\WindowsUnlockedToolkit\installed.ini (written by the installer).
+    // tool's version with %LOCALAPPDATA%\OysterToolkit\installed.ini (written by the installer).
     // When something you have is newer, and you've been away from the PC for 10 minutes, it downloads
     // install.ps1 from the same site and runs it hidden with WUT_MODE=update. That reinstalls only the
     // tools that changed and keeps their settings. The installer writes update-status.ini when it's done.
@@ -6025,7 +6025,7 @@ namespace UnlockedToolkit
             ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
             using (var wc = new WebClient())
             {
-                wc.Headers[HttpRequestHeader.UserAgent] = "WindowsUnlockedToolkit/" + Program.Version;
+                wc.Headers[HttpRequestHeader.UserAgent] = "OysterToolkit/" + Program.Version;
                 wc.Headers[HttpRequestHeader.CacheControl] = "no-cache";
                 wc.Encoding = Encoding.UTF8;
                 return wc.DownloadString(url);
@@ -6064,13 +6064,13 @@ namespace UnlockedToolkit
 
     class AboutVm : Obs
     {
-        const string RunName = "WindowsUnlockedToolkit";
+        const string RunName = "OysterToolkit";
         public AboutVm()
         {
             Updater.Changed += delegate { RaiseAll(); };
         }
 
-        public string VersionTitle { get { return "Windows Unlocked Toolkit " + Program.Version; } }
+        public string VersionTitle { get { return "Oyster Toolkit " + Program.Version; } }
         public string VersionHint
         {
             get
@@ -6626,7 +6626,7 @@ namespace UnlockedToolkit
             Fx.Menu(profileItem.DropDown);
 
             tray = new WF.NotifyIcon();
-            tray.Text = "Windows Unlocked Toolkit";
+            tray.Text = "Oyster Toolkit";
             tray.MouseUp += delegate(object s, WF.MouseEventArgs e)
             {
                 if (e.Button == WF.MouseButtons.Left) ToggleFlyout();
@@ -6806,7 +6806,7 @@ namespace UnlockedToolkit
             fvm.Refresh();
             if (s.Tv != lastTv) { lastTv = s.Tv; UpdateIcon(); }
             if (tray != null)
-                tray.Text = Paused ? "Windows Unlocked Toolkit (paused)" : s.LeanRunning ? "Windows Unlocked Toolkit: " + (s.Tv ? "Leanback mode" : "desktop mode") : "Windows Unlocked Toolkit";
+                tray.Text = Paused ? "Oyster Toolkit (paused)" : s.LeanRunning ? "Oyster Toolkit: " + (s.Tv ? "Leanback mode" : "desktop mode") : "Oyster Toolkit";
         }
 
         // ---- actions
@@ -6909,7 +6909,7 @@ namespace UnlockedToolkit
                 try
                 {
                     if (on) { if (File.Exists(P.MtjGlowOff)) File.Delete(P.MtjGlowOff); }
-                    else { Directory.CreateDirectory(P.MtjDir); File.WriteAllText(P.MtjGlowOff, "Hover glow turned off from Windows Unlocked Toolkit. Delete this file to turn it back on." + Environment.NewLine); }
+                    else { Directory.CreateDirectory(P.MtjDir); File.WriteAllText(P.MtjGlowOff, "Hover glow turned off from Oyster Toolkit. Delete this file to turn it back on." + Environment.NewLine); }
                 }
                 catch (Exception ex) { Log.Write("couldn't change the hover glow: " + ex.Message); }
             }

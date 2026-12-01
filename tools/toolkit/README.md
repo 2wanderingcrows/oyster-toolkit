@@ -1,6 +1,6 @@
 # Toolkit tray app
 
-> Part of [Windows Unlocked Toolkit](../../README.md). Pick **Toolkit tray app**
+> Part of [Oyster Toolkit](../../README.md). Pick **Toolkit tray app**
 > in the toolkit's one-file installer, or install it on its own from this folder.
 
 One icon in the system tray for the whole toolkit.
@@ -55,17 +55,17 @@ switch from the tray menu (click the icon, or right-click > **Profile**).
   **Save current setup here** updates it.
 - Controller buttons, Startup Minimizer and Appearance are the same in every
   profile.
-- Profiles are text files in `%LOCALAPPDATA%\WindowsUnlockedToolkit\profiles`.
+- Profiles are text files in `%LOCALAPPDATA%\OysterToolkit\profiles`.
   **Export** saves a copy anywhere; **Import** adds one, for example from another PC.
 - To switch from a shortcut or a scheduled task, run
-  `WindowsUnlockedToolkit.exe --profile Couch` (it's in
-  `%LOCALAPPDATA%\WindowsUnlockedToolkit\App`).
+  `OysterToolkit.exe --profile Couch` (it's in
+  `%LOCALAPPDATA%\OysterToolkit\App`).
 
 ## Install
 
 Double-click `Install.cmd`. It builds the app on your PC and starts it with the
 settings window open. It then starts each time you sign in, and it's in the
-Start menu as **Windows Unlocked Toolkit** (that opens the settings window).
+Start menu as **Oyster Toolkit** (that opens the settings window).
 
 The icon may land in the tray's overflow (the **^** next to the clock). Drag it
 onto the taskbar to keep it in view.
@@ -87,7 +87,7 @@ at sign-in, and Leanback Mode shows its own tray icon again.
   - Media Tab Jump: `%LOCALAPPDATA%\MediaTabJump\settings.ini` and `glow-off.txt`
   - AutoZoom: `%LOCALAPPDATA%\AutoZoom\settings.ini`
 - Turning a tool off stops it and moves its sign-in entry to
-  `%LOCALAPPDATA%\WindowsUnlockedToolkit\turned-off`, so it stays off after a
+  `%LOCALAPPDATA%\OysterToolkit\turned-off`, so it stays off after a
   restart. Turning it on puts the entry back.
 - While it runs, Leanback Mode hides its own tray icon so there's just one.
 - **Automatic updates.** A couple of minutes after it starts, and then every few
@@ -101,19 +101,19 @@ at sign-in, and Leanback Mode shows its own tray icon again.
 - Turn off **Update automatically** and it never goes online by itself; it only
   checks when you press **Check for updates**. The website and GitHub buttons
   just open your browser.
-- It's built on your PC from `WindowsUnlockedToolkit.cs` and the `.xaml`
+- It's built on your PC from `OysterToolkit.cs` and the `.xaml`
   layout files (readable source) with the C# compiler that comes with Windows.
   No admin rights needed.
-- It lives in `%LOCALAPPDATA%\WindowsUnlockedToolkit\App`, with its settings
+- It lives in `%LOCALAPPDATA%\OysterToolkit\App`, with its settings
   and a small log (`log.txt`) one folder up.
 
 ## If it doesn't work
 
 - **No icon:** check the tray overflow (**^**). If it isn't running, open
-  **Windows Unlocked Toolkit** from the Start menu.
+  **Oyster Toolkit** from the Start menu.
 - **A tool says "Not installed":** press its **Install** button (or use the
   toolkit's one-file installer). Updates only update tools you already have, so
   new tools wait for you to install them.
 - **Something else:** open **Updates and about > Open logs folder** and look at
-  `log.txt`, or [open an issue](https://github.com/2wanderingcrows/windows-unlocked-toolkit/issues)
+  `log.txt`, or [open an issue](https://github.com/2wanderingcrows/oyster-toolkit/issues)
   with the last few lines.

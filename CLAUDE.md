@@ -1,4 +1,4 @@
-# Windows Unlocked Toolkit: rules for Claude sessions
+# Oyster Toolkit: rules for Claude sessions
 
 This repo is the single home for Windows tools Max built with Claude. It is
 public. Any Claude session that creates or changes one of these tools, in any
@@ -51,7 +51,7 @@ Create `tools/<id>/` (lowercase id, no spaces) with:
   They must be safe to re-run silently, because automatic updates re-run them
   in a hidden window: never prompt (no `Read-Host`, no `pause`), keep the
   user's settings, and if the tool was turned off in the tray app (its startup
-  entry is in `%LOCALAPPDATA%\WindowsUnlockedToolkit\turned-off`), keep it off.
+  entry is in `%LOCALAPPDATA%\OysterToolkit\turned-off`), keep it off.
   When `WUT_QUIET=1` is set (setup app and updates), don't open windows.
 - `Install.cmd` and `Uninstall.cmd` wrappers so the folder works on its own.
 - `README.md` written for a non-technical user: what it does, install, use,
@@ -74,7 +74,7 @@ names, or settings that only make sense on Max's PC. Use `%LOCALAPPDATA%`,
 
 ## Setup app and automatic updates
 
-- `setup/` holds the setup app (`WindowsUnlockedToolkitSetup.exe`, WPF, C# 5).
+- `setup/` holds the setup app (`OysterToolkitSetup.exe`, WPF, C# 5).
   `scripts/build-setup.ps1` compiles it on Windows around `dist/install.ps1`
   and `dist/manifest.ini`; CI publishes it to the website and, when a tool's
   version changes on `main`, to a GitHub Release.

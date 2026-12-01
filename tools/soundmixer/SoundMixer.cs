@@ -1,4 +1,4 @@
-// Sound Mixer  (part of Windows Unlocked Toolkit)
+// Sound Mixer  (part of Oyster Toolkit)
 // ---------------------------------------------------------------------------
 // A volume mixer that lives in the tray. Click the speaker icon to set the volume of each app on its
 // own, send an app to different speakers or headphones, switch the output for everything, and see
@@ -349,7 +349,7 @@ namespace SoundMixer
         // Reads the toolkit's Theme (System, Light, Dark) and Accent (Windows or #RRGGBB).
         public static void FromToolkit()
         {
-            var d = Ini.Read(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "WindowsUnlockedToolkit", "settings.ini"));
+            var d = Ini.Read(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "OysterToolkit", "settings.ini"));
             string mode = Ini.Get(d, "Theme", "System");
             string accent = Ini.Get(d, "Accent", "Windows");
             Motion = Ini.Bool(d, "Motion", true);
@@ -1042,7 +1042,7 @@ namespace SoundMixer
             {
                 // Turned off in the toolkit: give Windows its volume icon back. Updates stop it the same way
                 // but start it again right after, so they leave the icon as it is.
-                if (File.Exists(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "WindowsUnlockedToolkit\\turned-off\\SoundMixer.run.txt")))
+                if (File.Exists(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "OysterToolkit\\turned-off\\SoundMixer.run.txt")))
                     SystemIcon.Apply(false);
                 Quit();
             });
@@ -1285,7 +1285,7 @@ namespace SoundMixer
         public void OpenToolkit()
         {
             Hide();
-            string exe = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "WindowsUnlockedToolkit", "App", "WindowsUnlockedToolkit.exe");
+            string exe = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "OysterToolkit", "App", "OysterToolkit.exe");
             try
             {
                 if (File.Exists(exe)) Process.Start(exe, "--settings --page sound");

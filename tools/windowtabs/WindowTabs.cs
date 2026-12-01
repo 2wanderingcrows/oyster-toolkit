@@ -1,4 +1,4 @@
-// Window Tabs  (part of Windows Unlocked Toolkit)
+// Window Tabs  (part of Oyster Toolkit)
 // ---------------------------------------------------------------------------
 // Drag one window onto the top of another and they become tabs, like tabs in a browser: one window
 // on screen, one button on the taskbar, a row of tabs floating just above it. Click a tab (or scroll
@@ -192,7 +192,7 @@ namespace WindowTabs
         static readonly HashSet<string> BadProcs = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
             "ApplicationFrameHost", "TextInputHost", "ShellExperienceHost", "StartMenuExperienceHost", "SearchHost", "SearchApp",
-            "LockApp", "WindowsUnlockedToolkit", "LeanbackMode", "MediaTabJump", "AutoZoom", "MicMute", "StartupMinimizer",
+            "LockApp", "OysterToolkit", "LeanbackMode", "MediaTabJump", "AutoZoom", "MicMute", "StartupMinimizer",
             "FocusGuard", "WindowTabs", "antimicrox", "Taskmgr", "ScreenClippingHost", "SnippingTool_Overlay"
         };
 

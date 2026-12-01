@@ -1,5 +1,5 @@
 ##WUT-POWERSHELL-BELOW##
-# Windows Unlocked Toolkit - all-in-one installer
+# Oyster Toolkit - all-in-one installer
 # Build: __BUILD__
 # Source: __REPO_URL__
 #
@@ -8,12 +8,12 @@
 #
 # Every tool's complete source is inside this file, base64-encoded so it
 # survives being downloaded or pasted. A tool you
-# pick is unpacked to %LOCALAPPDATA%\WindowsUnlockedToolkit\<tool>, and then
+# pick is unpacked to %LOCALAPPDATA%\OysterToolkit\<tool>, and then
 # that tool's own installer runs from there. You can read each tool's source
 # in the repo above before running this. The only download any tool makes is
 # Leanback Mode installing AntiMicroX with winget, if it isn't already there.
 #
-# Run it with no settings for a menu. The setup app (WindowsUnlockedToolkitSetup.exe)
+# Run it with no settings for a menu. The setup app (OysterToolkitSetup.exe)
 # and the tray app's automatic updates run it without the menu, using:
 #   WUT_MODE   install | uninstall | update
 #   WUT_TOOLS  tool ids, like leanback,toolkit (install and uninstall)
@@ -22,10 +22,10 @@
 
 & {
 $ErrorActionPreference = 'Stop'
-$ToolkitName  = 'Windows Unlocked Toolkit'
+$ToolkitName  = 'Oyster Toolkit'
 $ToolkitBuild = '__BUILD__'
 $RepoUrl      = '__REPO_URL__'
-$Root         = Join-Path $env:LOCALAPPDATA 'WindowsUnlockedToolkit'
+$Root         = Join-Path $env:LOCALAPPDATA 'OysterToolkit'
 $VersionFile  = Join-Path $Root 'installed.ini'
 $StatusFile   = Join-Path $Root 'update-status.ini'
 $WinPS        = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
@@ -59,7 +59,7 @@ function Set-InstalledVersion([string]$Id, [string]$Version) {
     $d = Get-InstalledVersions
     if ($Version) { $d[$Id] = $Version } else { $d.Remove($Id) }
     New-Item -ItemType Directory -Force -Path $Root | Out-Null
-    $lines = @('# Tools installed by the Windows Unlocked Toolkit installer, and their versions.')
+    $lines = @('# Tools installed by the Oyster Toolkit installer, and their versions.')
     foreach ($k in ($d.Keys | Sort-Object)) { $lines += "$k=$($d[$k])" }
     [IO.File]::WriteAllLines($VersionFile, [string[]]$lines)
 }
@@ -130,7 +130,7 @@ $quiet = $mode -ne ''
 if ($quiet) { $env:WUT_QUIET = '1' } # tools' installers then skip opening windows when they finish
 
 # One install at a time (the setup app, an automatic update and this menu could overlap).
-$lock = New-Object Threading.Mutex($false, 'Local\WindowsUnlockedToolkitInstaller')
+$lock = New-Object Threading.Mutex($false, 'Local\OysterToolkitInstaller')
 $haveLock = $false
 try { $haveLock = $lock.WaitOne([TimeSpan]::FromMinutes(10)) } catch [Threading.AbandonedMutexException] { $haveLock = $true }
 if (-not $haveLock) { Say 'Another toolkit install is still running. Try again in a few minutes.' 'Yellow'; Mark 'done fail'; return }
@@ -188,7 +188,7 @@ else {
     Say '  [U] Uninstall something'
     Say '  [Q] Quit'
     Say
-    Say 'Tip: WindowsUnlockedToolkitSetup.exe on the website does the same thing with buttons.' 'DarkGray'
+    Say 'Tip: OysterToolkitSetup.exe on the website does the same thing with buttons.' 'DarkGray'
     Say
 
     $mode = 'install'

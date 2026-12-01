@@ -3,9 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Windows Unlocked Toolkit</title>
+<title>Oyster Toolkit</title>
 <meta name="description" content="Free, open-source tools that fix the small annoyances in Windows. Couch mode for your controller, one-click jump to the tab that's playing, and more. Install them all from one file.">
-<meta property="og:title" content="Windows Unlocked Toolkit">
+<meta property="og:title" content="Oyster Toolkit">
 <meta property="og:description" content="Free, open-source tools that fix the small annoyances in Windows. Install them all from one file.">
 <meta name="theme-color" content="#3b6cf6">
 <link rel="icon" href="assets/logo.svg" type="image/svg+xml">
@@ -186,7 +186,7 @@
 
 <nav>
   <div class="wrap">
-    <a class="brand" href="#top"><img src="assets/logo.svg" alt="">Windows Unlocked</a>
+    <a class="brand" href="#top"><img src="assets/logo.svg" alt="">Oyster</a>
     <div class="links">
       <a class="hide-sm" href="#tools">Tools</a>
       <a class="hide-sm" href="#install">Install</a>
@@ -208,7 +208,7 @@
     <h1>The little Windows fixes<br><span class="grad">you've been missing.</span></h1>
     <p class="lede">Small, free tools that fix everyday annoyances in Windows. Install the ones you want, skip the rest.</p>
     <div class="cta">
-      <a class="btn" href="WindowsUnlockedToolkitSetup.exe" download>
+      <a class="btn" href="OysterToolkitSetup.exe" download>
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v12m0 0l-5-5m5 5l5-5M5 20h14"/></svg>
         Download the toolkit
       </a>
@@ -275,7 +275,7 @@
       <p>One setup app holds every tool and keeps them up to date.</p>
     </div>
     <div class="steps">
-      <div class="step"><h3>Download</h3><p>Get <a href="WindowsUnlockedToolkitSetup.exe" download>the setup app</a>.</p></div>
+      <div class="step"><h3>Download</h3><p>Get <a href="OysterToolkitSetup.exe" download>the setup app</a>.</p></div>
       <div class="step"><h3>Open it</h3><p>If Windows says it "protected your PC", choose <b>More info</b>, then <b>Run anyway</b>.</p></div>
       <div class="step"><h3>Pick and install</h3><p>Switch on what you want and press <b>Install</b>.</p></div>
     </div>
@@ -289,7 +289,7 @@
     <div class="alt">
       <div>
         <h3>Prefer the terminal?</h3>
-        <p>Paste this into PowerShell for a text menu, or grab <a href="WindowsUnlockedToolkit.cmd" download>the same menu as a .cmd file</a>:</p>
+        <p>Paste this into PowerShell for a text menu, or grab <a href="OysterToolkit.cmd" download>the same menu as a .cmd file</a>:</p>
         <div class="cmdline"><code id="oneliner">irm {{SITE_URL}}/install.ps1 | iex</code><button type="button" onclick="copyCmd(this)">Copy</button></div>
       </div>
       <div>
@@ -309,7 +309,7 @@
       <details><summary>Is it safe?</summary><p>Everything is open source and built on your own PC, nothing is pre-compiled. The tools only use standard Windows features and don't go online. The tray app's update check downloads a version list from this website, and the installer when there's something new. Nothing about you is sent.</p></details>
       <details><summary>Why does Windows warn me about the file?</summary><p>It warns about any app without a paid signing certificate. This is a free hobby project.</p></details>
       <details><summary>How do updates work?</summary><p>The tray app checks every few hours and installs new versions while you're away from your PC. Your settings, buttons and turned-off tools stay as they are. Switch it off under <b>Updates and about</b>. Every version is on the <a href="{{REPO_URL}}/releases">releases page</a>.</p></details>
-      <details><summary>How do I remove a tool?</summary><p><b>Settings &gt; Apps &gt; Windows Unlocked Toolkit &gt; Uninstall</b>, then pick what goes. Settings a tool changed, like display scaling, go back to how they were.</p></details>
+      <details><summary>How do I remove a tool?</summary><p><b>Settings &gt; Apps &gt; Oyster Toolkit &gt; Uninstall</b>, then pick what goes. Settings a tool changed, like display scaling, go back to how they were.</p></details>
       <details><summary>Will it slow my PC down?</summary><p>No. They're small helpers that sleep until needed.</p></details>
       <details><summary>What does the installer download?</summary><p>Only AntiMicroX, through Windows' own <code>winget</code>, and only if you pick Leanback Mode and don't have it. Everything else is inside the setup as source code and built on your PC, so antivirus or Smart App Control may ask about it the first time.</p></details>
       <details><summary>Which Windows versions work?</summary><p>Made on Windows 11. Windows 10 should work too.</p></details>

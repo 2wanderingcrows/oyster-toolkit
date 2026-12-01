@@ -38,18 +38,18 @@ jobs:
             else { Write-Host "OK  $($f.FullName)" }
           }
           # The .cmd runs the part of itself after the marker; check that part too.
-          $t = [IO.File]::ReadAllText("dist/WindowsUnlockedToolkit.cmd")
+          $t = [IO.File]::ReadAllText("dist/OysterToolkit.cmd")
           $ps = $t.Substring($t.IndexOf('##WUT-POWERSHELL-BELOW##'))
           $errors = $null
           [System.Management.Automation.Language.Parser]::ParseInput($ps, [ref]$null, [ref]$errors) | Out-Null
           if ($errors) { $bad++; $errors | ForEach-Object { Write-Host "::error::cmd payload: $($_.Message)" } }
-          else { Write-Host "OK  dist/WindowsUnlockedToolkit.cmd (PowerShell part)" }
+          else { Write-Host "OK  dist/OysterToolkit.cmd (PowerShell part)" }
           if ($bad) { exit 1 }
 
       - name: Keep the built files with this run (for testing a pull request)
         uses: actions/upload-artifact@v4
         with:
-          name: windows-unlocked-toolkit
+          name: oyster-toolkit
           path: dist/
 
   compile:
@@ -104,7 +104,7 @@ jobs:
       - name: Render the tray app's pages with sample data (fails on layout or binding errors)
         shell: powershell
         run: |
-          $exe = Join-Path $env:RUNNER_TEMP 'bin\WindowsUnlockedToolkit.exe'
+          $exe = Join-Path $env:RUNNER_TEMP 'bin\OysterToolkit.exe'
           $shots = Join-Path $env:RUNNER_TEMP 'screenshots'
           $layout = (Resolve-Path 'tools\leanback\controller-mouse.amgp').Path
           $p = Start-Process -FilePath $exe -ArgumentList '--selftest', "`"$shots`"", "`"$layout`"" -Wait -PassThru
@@ -176,7 +176,7 @@ jobs:
           if-no-files-found: ignore
 
   setup:
-    # Builds WindowsUnlockedToolkitSetup.exe (the installer with buttons) around the installer the build job made.
+    # Builds OysterToolkitSetup.exe (the installer with buttons) around the installer the build job made.
     needs: build
     runs-on: windows-latest
     steps:
@@ -184,7 +184,7 @@ jobs:
 
       - uses: actions/download-artifact@v4
         with:
-          name: windows-unlocked-toolkit
+          name: oyster-toolkit
           path: dist/
 
       - name: Build the setup app and render its screens (fails on layout or binding errors)
@@ -196,7 +196,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: setup-unsigned
-          path: dist/WindowsUnlockedToolkitSetup.exe
+          path: dist/OysterToolkitSetup.exe
 
       # Code signing through SignPath Foundation (see CODE_SIGNING_POLICY.md). Runs on pushes to main once
       # the repository has the SIGNPATH_ORGANIZATION_ID variable and SIGNPATH_API_TOKEN secret. Each request
@@ -207,7 +207,7 @@ jobs:
         with:
           api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
           organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
-          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG || 'windows-unlocked-toolkit' }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG || 'oyster-toolkit' }}
           signing-policy-slug: ${{ vars.SIGNPATH_POLICY_SLUG || 'release-signing' }}
           github-artifact-id: ${{ steps.unsigned.outputs.artifact-id }}
           wait-for-completion: true
@@ -216,15 +216,15 @@ jobs:
       - name: Use the signed copy if there is one
         shell: powershell
         run: |
-          $signed = Get-ChildItem -Path dist/signed -Recurse -Filter WindowsUnlockedToolkitSetup.exe -ErrorAction SilentlyContinue | Select-Object -First 1
-          if ($signed) { Copy-Item $signed.FullName dist/WindowsUnlockedToolkitSetup.exe -Force; Write-Host 'Using the signed setup app' }
+          $signed = Get-ChildItem -Path dist/signed -Recurse -Filter OysterToolkitSetup.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+          if ($signed) { Copy-Item $signed.FullName dist/OysterToolkitSetup.exe -Force; Write-Host 'Using the signed setup app' }
           else { Write-Host 'Setup app is unsigned' }
 
       - name: Keep the setup app with this run
         uses: actions/upload-artifact@v4
         with:
           name: setup
-          path: dist/WindowsUnlockedToolkitSetup.exe
+          path: dist/OysterToolkitSetup.exe
 
       - name: Keep the screenshots with this run
         if: always()
@@ -247,7 +247,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: windows-unlocked-toolkit
+          name: oyster-toolkit
           path: dist/
 
       - uses: actions/download-artifact@v4
@@ -274,7 +274,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: windows-unlocked-toolkit
+          name: oyster-toolkit
           path: dist/
 
       - uses: actions/download-artifact@v4
@@ -297,7 +297,7 @@ jobs:
           fi
           tag="v$(date -u +%Y.%m.%d).${GITHUB_RUN_NUMBER}"
           {
-            echo "Download **WindowsUnlockedToolkitSetup.exe** below and open it. Pick your tools and press Install."
+            echo "Download **OysterToolkitSetup.exe** below and open it. Pick your tools and press Install."
             echo
             echo "| Tool | Version |"
             echo "| --- | --- |"
@@ -329,5 +329,5 @@ jobs:
             echo
             echo "<!-- versions-fingerprint: $fp -->"
           } > notes.md
-          gh release create "$tag" dist/WindowsUnlockedToolkitSetup.exe dist/install.ps1 dist/WindowsUnlockedToolkit.cmd \
-            --title "Windows Unlocked Toolkit $(date -u +%Y-%m-%d)" --notes-file notes.md --target "$GITHUB_SHA"
+          gh release create "$tag" dist/OysterToolkitSetup.exe dist/install.ps1 dist/OysterToolkit.cmd \
+            --title "Oyster Toolkit $(date -u +%Y-%m-%d)" --notes-file notes.md --target "$GITHUB_SHA"

@@ -156,7 +156,7 @@ try {
     if (Test-Path -LiteralPath $oldShortcut) { Remove-Item -LiteralPath $oldShortcut -Force }
     # Something you turned off in the toolkit tray app keeps its shortcut in its "turned-off"
     # folder. It's refreshed there, so it stays off (updates included).
-    $parked = Join-Path $local 'WindowsUnlockedToolkit\turned-off'
+    $parked = Join-Path $local 'OysterToolkit\turned-off'
     $amxLnk = 'AntiMicroX (controller mouse).lnk'
     $leanLnk = 'Leanback Mode.lnk'
     $amxOff = Test-Path -LiteralPath (Join-Path $parked $amxLnk)

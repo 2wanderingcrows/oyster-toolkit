@@ -1,4 +1,4 @@
-// Startup Minimizer  (part of Windows Unlocked Toolkit)
+// Startup Minimizer  (part of Oyster Toolkit)
 // ---------------------------------------------------------------------------
 // Sign in to a calm desktop. For a few minutes after you sign in, it watches for the apps you picked
 // and minimizes each one the first time its window shows up. It can also open chosen startup apps a

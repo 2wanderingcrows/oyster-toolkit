@@ -1,4 +1,4 @@
-// Windows Unlocked Toolkit Setup
+// Oyster Toolkit Setup
 // ---------------------------------------------------------------------------
 // A small window for installing, updating and removing the toolkit's tools, so nobody has to answer
 // prompts in a command window. It holds the same all-in-one installer as the website (install.ps1,
@@ -6,8 +6,8 @@
 //   WUT_MODE=install|uninstall  WUT_TOOLS=leanback,toolkit,...
 // It reads the "##WUT begin/end <tool>" lines the installer prints to show progress.
 //
-// After an install it copies itself to %LOCALAPPDATA%\WindowsUnlockedToolkit\Setup and adds
-// "Windows Unlocked Toolkit" to Settings > Apps (for this user only, no admin rights), so the toolkit
+// After an install it copies itself to %LOCALAPPDATA%\OysterToolkit\Setup and adds
+// "Oyster Toolkit" to Settings > Apps (for this user only, no admin rights), so the toolkit
 // can be changed or removed from there.
 //
 // Built by scripts/build-setup.ps1 (in GitHub Actions) with the C# compiler that ships with Windows.
@@ -44,27 +44,27 @@ using System.Windows.Threading;
 using Microsoft.Win32;
 using SD = System.Drawing;
 
-[assembly: AssemblyTitle("Windows Unlocked Toolkit Setup")]
-[assembly: AssemblyDescription("Installs, updates and removes the Windows Unlocked Toolkit tools")]
-[assembly: AssemblyCompany("Windows Unlocked Toolkit (open source)")]
-[assembly: AssemblyProduct("Windows Unlocked Toolkit")]
-[assembly: AssemblyCopyright("MIT License. Source: github.com/2wanderingcrows/windows-unlocked-toolkit")]
+[assembly: AssemblyTitle("Oyster Toolkit Setup")]
+[assembly: AssemblyDescription("Installs, updates and removes the Oyster Toolkit tools")]
+[assembly: AssemblyCompany("Oyster Toolkit (open source)")]
+[assembly: AssemblyProduct("Oyster Toolkit")]
+[assembly: AssemblyCopyright("MIT License. Source: github.com/2wanderingcrows/oyster-toolkit")]
 [assembly: AssemblyVersion("1.0.0.0")]
 [assembly: AssemblyFileVersion("1.0.0.0")]
 
-namespace UnlockedToolkitSetup
+namespace OysterToolkitSetup
 {
     static class Program
     {
-        public const string Site = "https://2wanderingcrows.github.io/windows-unlocked-toolkit/";
-        public const string Repo = "https://github.com/2wanderingcrows/windows-unlocked-toolkit";
-        public const string UninstallKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\WindowsUnlockedToolkit";
+        public const string Site = "https://2wanderingcrows.github.io/oyster-toolkit/";
+        public const string Repo = "https://github.com/2wanderingcrows/oyster-toolkit";
+        public const string UninstallKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\OysterToolkit";
 
         public static string Local { get { return Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData); } }
-        public static string Root { get { return Path.Combine(Local, "WindowsUnlockedToolkit"); } }
+        public static string Root { get { return Path.Combine(Local, "OysterToolkit"); } }
         public static string SetupDir { get { return Path.Combine(Root, "Setup"); } }
-        public static string SetupCopy { get { return Path.Combine(SetupDir, "WindowsUnlockedToolkitSetup.exe"); } }
-        public static string TrayExe { get { return Path.Combine(Root, @"App\WindowsUnlockedToolkit.exe"); } }
+        public static string SetupCopy { get { return Path.Combine(SetupDir, "OysterToolkitSetup.exe"); } }
+        public static string TrayExe { get { return Path.Combine(Root, @"App\OysterToolkit.exe"); } }
 
         [STAThread]
         static int Main(string[] args)
@@ -80,7 +80,7 @@ namespace UnlockedToolkitSetup
                 app.ShutdownMode = ShutdownMode.OnMainWindowClose;
                 app.DispatcherUnhandledException += delegate(object s, DispatcherUnhandledExceptionEventArgs e)
                 {
-                    MessageBox.Show("Something went wrong:\n\n" + e.Exception.Message, "Windows Unlocked Toolkit Setup");
+                    MessageBox.Show("Something went wrong:\n\n" + e.Exception.Message, "Oyster Toolkit Setup");
                     e.Handled = true;
                 };
                 Ui.LoadTheme(app);
@@ -91,7 +91,7 @@ namespace UnlockedToolkitSetup
             }
             catch (Exception ex)
             {
-                MessageBox.Show("Windows Unlocked Toolkit Setup couldn't start:\n\n" + ex.Message, "Windows Unlocked Toolkit Setup");
+                MessageBox.Show("Oyster Toolkit Setup couldn't start:\n\n" + ex.Message, "Oyster Toolkit Setup");
                 return 1;
             }
         }
@@ -103,7 +103,7 @@ namespace UnlockedToolkitSetup
             var log = new StringBuilder();
             int rc = Runner.RunBlocking("install", ids, log);
             if (rc == 0) Registration.Register(m);
-            try { File.WriteAllText(Path.Combine(Path.GetTempPath(), "WindowsUnlockedToolkitSetup.log"), log.ToString()); } catch { }
+            try { File.WriteAllText(Path.Combine(Path.GetTempPath(), "OysterToolkitSetup.log"), log.ToString()); } catch { }
             return rc;
         }
 
@@ -231,9 +231,9 @@ namespace UnlockedToolkitSetup
                 using (var k = Registry.CurrentUser.CreateSubKey(Program.UninstallKey))
                 {
                     string exe = "\"" + Program.SetupCopy + "\"";
-                    k.SetValue("DisplayName", "Windows Unlocked Toolkit");
+                    k.SetValue("DisplayName", "Oyster Toolkit");
                     k.SetValue("DisplayVersion", DisplayVersion(m.Build));
-                    k.SetValue("Publisher", "Windows Unlocked Toolkit (open source)");
+                    k.SetValue("Publisher", "Oyster Toolkit (open source)");
                     k.SetValue("DisplayIcon", Program.SetupCopy + ",0");
                     k.SetValue("InstallLocation", Program.Root);
                     k.SetValue("UninstallString", exe + " --uninstall");
@@ -277,7 +277,7 @@ namespace UnlockedToolkitSetup
     {
         static string ScriptPath()
         {
-            string dir = Path.Combine(Path.GetTempPath(), "WindowsUnlockedToolkitSetup");
+            string dir = Path.Combine(Path.GetTempPath(), "OysterToolkitSetup");
             Directory.CreateDirectory(dir);
             string path = Path.Combine(dir, "install.ps1");
             File.WriteAllText(path, Manifest.Resource("install.ps1"), Encoding.ASCII);
@@ -826,7 +826,7 @@ namespace UnlockedToolkitSetup
                 if (vm.Busy)
                 {
                     e.Cancel = true;
-                    MessageBox.Show(w, "Setup is still working. It closes by itself if you wait a moment.", "Windows Unlocked Toolkit Setup");
+                    MessageBox.Show(w, "Setup is still working. It closes by itself if you wait a moment.", "Oyster Toolkit Setup");
                 }
             };
             return w;

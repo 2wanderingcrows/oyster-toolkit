@@ -1,11 +1,11 @@
-# Windows Unlocked Toolkit
+# Oyster Toolkit
 
 Small, free tools that fix everyday annoyances in Windows. Install the ones you
 want, skip the rest.
 
-**[Website](https://2wanderingcrows.github.io/windows-unlocked-toolkit/)** ·
-**[Download the setup](https://2wanderingcrows.github.io/windows-unlocked-toolkit/WindowsUnlockedToolkitSetup.exe)** ·
-[Releases](https://github.com/2wanderingcrows/windows-unlocked-toolkit/releases)
+**[Website](https://2wanderingcrows.github.io/oyster-toolkit/)** ·
+**[Download the setup](https://2wanderingcrows.github.io/oyster-toolkit/OysterToolkitSetup.exe)** ·
+[Releases](https://github.com/2wanderingcrows/oyster-toolkit/releases)
 
 ## Tools
 
@@ -136,7 +136,7 @@ Every tool behind one tray icon, with quick switches and a settings page for eac
 
 ## Install
 
-1. Download [`WindowsUnlockedToolkitSetup.exe`](https://2wanderingcrows.github.io/windows-unlocked-toolkit/WindowsUnlockedToolkitSetup.exe).
+1. Download [`OysterToolkitSetup.exe`](https://2wanderingcrows.github.io/oyster-toolkit/OysterToolkitSetup.exe).
 2. Open it. If Windows says it protected your PC, choose **More info**, then **Run anyway**.
    That warning is a false alarm: the setup app isn't digitally signed yet. A
    signed version is coming in an update, through SignPath Foundation's free
@@ -157,10 +157,10 @@ turn that off in the tray app under **Updates and about**.
 From PowerShell:
 
 ```powershell
-irm https://2wanderingcrows.github.io/windows-unlocked-toolkit/install.ps1 | iex
+irm https://2wanderingcrows.github.io/oyster-toolkit/install.ps1 | iex
 ```
 
-Or download [`WindowsUnlockedToolkit.cmd`](https://2wanderingcrows.github.io/windows-unlocked-toolkit/WindowsUnlockedToolkit.cmd).
+Or download [`OysterToolkit.cmd`](https://2wanderingcrows.github.io/oyster-toolkit/OysterToolkit.cmd).
 To install a single tool, open its folder under [`tools/`](tools) and run `Install.cmd`.
 </details>
 
@@ -186,7 +186,7 @@ Smart App Control may ask about them the first time.
 <details>
 <summary>How do I remove a tool?</summary>
 
-Go to **Settings > Apps > Windows Unlocked Toolkit > Uninstall** and pick what
+Go to **Settings > Apps > Oyster Toolkit > Uninstall** and pick what
 to remove. Settings a tool changed, like display scaling, are put back.
 </details>
 
@@ -194,7 +194,7 @@ to remove. Settings a tool changed, like display scaling, are put back.
 <summary>Something isn't working</summary>
 
 Each tool keeps a small log in its folder (its README says where).
-[Open an issue](https://github.com/2wanderingcrows/windows-unlocked-toolkit/issues)
+[Open an issue](https://github.com/2wanderingcrows/oyster-toolkit/issues)
 with the last few lines.
 </details>
 

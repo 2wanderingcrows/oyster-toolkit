@@ -74,4 +74,4 @@
 ## 1.5
 - The toolkit's padlock icon on the taskbar.
 
-Earlier versions: see the [releases page](https://github.com/2wanderingcrows/windows-unlocked-toolkit/releases).
+Earlier versions: see the [releases page](https://github.com/2wanderingcrows/oyster-toolkit/releases).

@@ -35,4 +35,4 @@
 ## 1.3
 - Hold LT for smooth volume and window switching, and record your own key combos.
 
-Earlier versions: see the [releases page](https://github.com/2wanderingcrows/windows-unlocked-toolkit/releases).
+Earlier versions: see the [releases page](https://github.com/2wanderingcrows/oyster-toolkit/releases).
