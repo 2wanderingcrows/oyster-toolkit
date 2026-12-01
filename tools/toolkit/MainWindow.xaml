@@ -140,7 +140,18 @@
 
     <!-- Pages -->
     <ScrollViewer Grid.Column="1" x:Name="Scroller" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
-      <Grid Margin="40,30,40,40" MaxWidth="880" HorizontalAlignment="Stretch">
+      <StackPanel Margin="40,30,40,40" MaxWidth="880" HorizontalAlignment="Stretch">
+        <!-- A tool's page when the tool isn't on this PC yet -->
+        <Border Style="{StaticResource Card}" Padding="20,16" Margin="0,0,0,18" Visibility="{Binding ShowInstallBanner, Converter={StaticResource Vis}}">
+          <DockPanel DataContext="{Binding PageCard}">
+            <Button DockPanel.Dock="Right" Style="{StaticResource Primary}" Content="{Binding InstallText}" Command="{Binding Install}" IsEnabled="{Binding CanInstall}" AutomationProperties.Name="{Binding InstallName}" VerticalAlignment="Center" Margin="16,0,0,0"/>
+            <StackPanel VerticalAlignment="Center">
+              <TextBlock Style="{StaticResource CardTitle}"><Run Text="{Binding Name, Mode=OneWay}"/><Run Text=" isn't installed on this PC yet"/></TextBlock>
+              <TextBlock Text="Install adds it in the background in about a minute. The settings below work once it's in." Style="{StaticResource Hint}" TextWrapping="Wrap"/>
+            </StackPanel>
+          </DockPanel>
+        </Border>
+      <Grid>
 
         <!-- All tools -->
         <StackPanel Visibility="{Binding IsHome, Converter={StaticResource Vis}}">
@@ -218,9 +229,7 @@
                     </DockPanel>
                     <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal">
                       <Button Style="{StaticResource Secondary}" Content="Settings" Command="{Binding Open}" Visibility="{Binding Installed, Converter={StaticResource Vis}}"/>
-                      <Border CornerRadius="13" Background="{DynamicResource Soft}" Padding="10,4" Visibility="{Binding NotInstalled, Converter={StaticResource Vis}}">
-                        <TextBlock Text="{Binding Badge}" Style="{StaticResource Hint}" Margin="0"/>
-                      </Border>
+                      <Button Style="{StaticResource Primary}" Height="36" Content="{Binding InstallText}" Command="{Binding Install}" IsEnabled="{Binding CanInstall}" Visibility="{Binding NotInstalled, Converter={StaticResource Vis}}" AutomationProperties.Name="{Binding InstallName}"/>
                     </StackPanel>
                     <TextBlock Text="{Binding Blurb}" Style="{StaticResource Label}" Foreground="{DynamicResource Ink2}" Margin="0,14,0,16"/>
                   </DockPanel>
@@ -1720,6 +1729,7 @@
         </StackPanel>
         </Border>
       </Grid>
+      </StackPanel>
     </ScrollViewer>
   </Grid>
 </Window>

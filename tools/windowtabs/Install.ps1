@@ -49,7 +49,7 @@ try {
             '# Exclude=<program name> keeps an app out of tabs (one line per app).',
             'DragToGroup=true',
             'HoldShift=false',
-            'DropDelayMs=350',
+            'DropDelayMs=0',
             'NextTab=Win+Alt+PageDown',
             'PrevTab=Win+Alt+PageUp',
             'TopTabs=Hover',
