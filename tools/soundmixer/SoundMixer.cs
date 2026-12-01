@@ -28,6 +28,7 @@
 //   NextOutput=Ctrl+Alt+Insert    switch everything to the next output
 //   OpenMixer=                    open the mixer
 //   ShowOsd=true                  show a small panel when a shortcut changes something
+//   VolumeSound=true              play Windows' volume sound when you change the main volume, like Windows does
 //   SliderColors=Accent           slider colours: Accent, Ocean, Sunset, Aurora, Forest, Graphite or #RRGGBB
 //   SliderGlow=false              a soft glow around the sliders' filled part
 //   PreferredOutputs=             pinned outputs, best first (device ids joined with |)
@@ -236,7 +237,7 @@ namespace SoundMixer
 
     class Settings
     {
-        public bool ShowTray = true, ReplaceWindows = false, ShowMic = true, Remember = true, ScrollOnTray = true, MiddleMutes = true, Osd = true, SliderGlow = false;
+        public bool ShowTray = true, ReplaceWindows = false, ShowMic = true, Remember = true, ScrollOnTray = true, MiddleMutes = true, Osd = true, SliderGlow = false, VolumeSound = true;
         public string SliderColors = "Accent";
         public int ScrollStep = 2, HotkeyStep = 5;
         public string AppUp = "Ctrl+Alt+PageUp", AppDown = "Ctrl+Alt+PageDown", AppMute = "Ctrl+Alt+End", NextOutput = "Ctrl+Alt+Insert", OpenMixer = "";
@@ -258,6 +259,7 @@ namespace SoundMixer
             s.ScrollOnTray = Ini.Bool(d, "ScrollOnTray", true);
             s.MiddleMutes = Ini.Bool(d, "MiddleClickMutes", true);
             s.Osd = Ini.Bool(d, "ShowOsd", true);
+            s.VolumeSound = Ini.Bool(d, "VolumeSound", true);
             s.SliderColors = Ini.Get(d, "SliderColors", "Accent");
             s.SliderGlow = Ini.Bool(d, "SliderGlow", false);
             s.ScrollStep = Ini.Int(d, "ScrollStep", 2, 1, 20);
@@ -734,7 +736,7 @@ namespace SoundMixer
         {
             if (Endpoint == null) return;
             try { Guid g = Audio.Context; Endpoint.SetMasterVolumeLevelScalar((float)v01, ref g); } catch { }
-            if (owner != null) owner.OutputChanged();
+            if (owner != null) { owner.OutputChanged(); if (IsDefault && !muted) owner.VolumeFeedback(); }
         }
 
         protected override void ApplyMute(bool on)
@@ -1547,6 +1549,9 @@ namespace SoundMixer
 
         public void OutputChanged() { ReadMaster(); }
 
+        // Windows' own volume sound, played once you let go of the slider (or stop scrolling), like Windows does.
+        public void VolumeFeedback() { if (cfg.VolumeSound) VolumeTone.Request(); }
+
         public void UseOutput(string id)
         {
             if (string.IsNullOrEmpty(id)) return;
@@ -1686,6 +1691,7 @@ namespace SoundMixer
             }
             catch { }
             ReadMaster();
+            if (!masterMuted) VolumeFeedback();
             if (panel.IsVisible) Vm.Output.Load(masterVol, masterMuted);
         }
 
@@ -2120,6 +2126,30 @@ namespace SoundMixer
     }
 
     // A short, soft two-note click: down when the microphone goes off, up when it comes back on.
+    // The "Default Beep" from the Windows sound scheme, which is what Windows plays after a volume change.
+    // It goes to the default output, follows the user's sound scheme (silent with "No Sounds"),
+    // and waits until the mouse button is up so a drag plays it once, on release.
+    static class VolumeTone
+    {
+        static DispatcherTimer wait;
+
+        public static void Request()
+        {
+            if (wait == null)
+            {
+                wait = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(180) };
+                wait.Tick += delegate
+                {
+                    if (Mouse.LeftButton == MouseButtonState.Pressed) return; // still dragging: check again soon
+                    wait.Stop();
+                    try { System.Media.SystemSounds.Beep.Play(); } catch { }
+                };
+            }
+            wait.Stop();
+            wait.Start();
+        }
+    }
+
     static class MicTone
     {
         static byte[] up, down;

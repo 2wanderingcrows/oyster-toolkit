@@ -1,5 +1,8 @@
 # Toolkit tray app changelog
 
+## 1.31
+- Sound page: new switch to play a sound when the main volume changes.
+
 ## 1.30
 - New Sliders section on the Sound page: choose Sound Mixer slider colours (gradients or one colour) and a glow, with a live preview.
 
