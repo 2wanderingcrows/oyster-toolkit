@@ -1,5 +1,9 @@
 # Toolkit tray app changelog
 
+## 1.16
+- A Sound Mixer page: pin the speakers and headphones sound should follow, pick the shortcuts for the app in front, and choose how the mixer behaves.
+- Sound Mixer on All tools, in the tray menu (with where sound is playing) and in profiles.
+
 ## 1.15
 - A fresh look. Every tool has its own colour and icon, in the sidebar, on All tools, at the top of its page and in the tray menu.
 - All tools opens with a greeting, how many tools are on, your profile, and a button to pause everything for an hour.
