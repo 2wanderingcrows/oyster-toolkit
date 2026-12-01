@@ -2636,14 +2636,15 @@ namespace WindowTabs
                 Check(Settings.ParseHotkey("Ctrl+Alt+PageDown", out mods, out vk) && mods == 3 && vk == (int)Keys.PageDown, "shortcuts are read");
 
                 // Real mouse drags (the way people use it), if this desktop takes simulated input.
-                N.SetWindowPos(live[1], N.HWND_TOP, 1000, 520, 640, 420, N.SWP_NOACTIVATE);
-                N.SetWindowPos(live[0], IntPtr.Zero, 300, 300, 640, 420, N.SWP_NOACTIVATE | N.SWP_NOZORDER);
+                // (CI screens can be as small as 1024 x 768, so both windows fit on it.)
+                N.SetWindowPos(live[1], N.HWND_TOP, 540, 380, 440, 320, N.SWP_NOACTIVATE);
+                N.SetWindowPos(live[0], IntPtr.Zero, 40, 80, 440, 320, N.SWP_NOACTIVATE | N.SWP_NOZORDER);
                 Pump(300);
                 var fb = W.Frame(live[1]);
                 fa = W.Frame(live[0]);
                 Program.Log("test: screen " + Screen.PrimaryScreen.Bounds + ", dragging from " + new Point(fb.Left + 120, fb.Top + 14) + ", window under it " + W.Title(N.GetAncestor(WindowAt(new Point(fb.Left + 120, fb.Top + 14)), N.GA_ROOT)) + ", foreground " + W.Title(N.GetForegroundWindow()));
                 int hintsBefore = m.HintsShown;
-                Drag(new Point(fb.Left + 120, fb.Top + 14), new Point(fa.Left + 260, fa.Top + 14), 700, null);
+                Drag(new Point(fb.Left + 120, fb.Top + 14), new Point(fa.Left + 220, fa.Top + 14), 700, null);
                 Pump(800);
                 Check(m.HintsShown > hintsBefore, "dragging a window by its title bar over another lights it up");
                 Check(m.Groups.Count == 1 && m.Groups[0].Tabs.Count == 2, "letting go there makes them tabs");
