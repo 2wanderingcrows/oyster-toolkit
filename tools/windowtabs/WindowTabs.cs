@@ -17,7 +17,7 @@
 //   settings.ini   the toolkit tray app edits it; you can too; changes apply within a second
 //     DragToGroup=true        drop a window on another window's title bar to make tabs
 //     HoldShift=false         only group while Shift is held during the drop
-//     DropDelayMs=350         how long a window has to hover over a title bar before it can be dropped
+//     DropDelayMs=0           how long a window has to hover over a title bar before it can be dropped
 //     NextTab=Win+Alt+PageDown   PrevTab=Win+Alt+PageUp   shortcuts for the group in front
 //     TopTabs=Hover|Always    for windows touching the top of the screen (maximized): tabs show
 //                             when you point at the top edge, or always, inside the title bar
@@ -157,6 +157,7 @@ namespace WindowTabs
         [DllImport("gdi32.dll")] public static extern bool DeleteDC(IntPtr dc);
         [DllImport("gdi32.dll")] public static extern IntPtr SelectObject(IntPtr dc, IntPtr obj);
         [DllImport("gdi32.dll")] public static extern bool DeleteObject(IntPtr obj);
+        [DllImport("dwmapi.dll")] public static extern int DwmSetWindowAttribute(IntPtr h, int attr, ref int value, int size);
         [DllImport("dwmapi.dll")] public static extern int DwmGetWindowAttribute(IntPtr h, int attr, out RECT value, int size);
         [DllImport("dwmapi.dll")] public static extern int DwmGetWindowAttribute(IntPtr h, int attr, out int value, int size);
         [DllImport("kernel32.dll")] public static extern IntPtr OpenProcess(int access, bool inherit, int pid);
@@ -407,7 +408,7 @@ namespace WindowTabs
     class Settings
     {
         public bool DragToGroup = true, HoldShift = false;
-        public int DropDelayMs = 350, MaxTabWidth = 220;
+        public int DropDelayMs = 0, MaxTabWidth = 220;
         public string NextTab = "Win+Alt+PageDown", PrevTab = "Win+Alt+PageUp";
         public string Theme = "Auto", Accent = "Auto", TopTabs = "Hover";
         public HashSet<string> Exclude = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -428,7 +429,7 @@ namespace WindowTabs
                 {
                     case "dragtogroup": s.DragToGroup = Bool(v, true); break;
                     case "holdshift": s.HoldShift = Bool(v, false); break;
-                    case "dropdelayms": s.DropDelayMs = Math.Max(0, Math.Min(3000, Int(v, 350))); break;
+                    case "dropdelayms": { int dd = Math.Max(0, Math.Min(3000, Int(v, 0))); s.DropDelayMs = dd == 350 ? 0 : dd; break; } // 350 was the old default
                     case "maxtabwidth": s.MaxTabWidth = Math.Max(100, Math.Min(400, Int(v, 220))); break;
                     case "nexttab": s.NextTab = v; break;
                     case "prevtab": s.PrevTab = v; break;
@@ -1040,69 +1041,251 @@ namespace WindowTabs
             if (onClose) mgr.CloseTab(G, i); else mgr.Activate(G, i, true);
         }
 
+        PopupMenu openMenu;
+
         void ShowMenu(int i)
         {
             if (i < 0 || i >= G.Tabs.Count) return;
             IntPtr h = G.Tabs[i].H;
-            var menu = new ContextMenuStrip();
-            menu.ShowImageMargin = false;
-            menu.Font = new Font("Segoe UI", 9f);
-            menu.Items.Add("Take out of the group", null, delegate { mgr.TakeOut(G, h); });
-            menu.Items.Add("Close this tab", null, delegate { int k = G.IndexOf(h); if (k >= 0) mgr.CloseTab(G, k); });
-            menu.Items.Add(new ToolStripSeparator());
+            if (openMenu != null && !openMenu.IsDisposed) openMenu.Close();
+            var m = new List<MenuSpec>();
+            m.Add(new MenuSpec { Text = "Take out of the group", Icon = "\uE8A7", Click = delegate { mgr.TakeOut(G, h); } });
+            m.Add(new MenuSpec { Text = "Close this tab", Icon = "\uE711", Click = delegate { int k = G.IndexOf(h); if (k >= 0) mgr.CloseTab(G, k); } });
+            m.Add(new MenuSpec { Separator = true });
             if (G.Saved.Length > 0)
             {
                 var sg = mgr.FindSaved(G.Saved);
-                var saved = new ToolStripMenuItem("Saved as \u201C" + G.Saved + "\u201D");
-                saved.Enabled = false;
-                menu.Items.Add(saved);
+                m.Add(new MenuSpec { Header = true, Text = "Saved as \u201C" + G.Saved + "\u201D" });
                 if (sg != null)
-                {
-                    var keep = new ToolStripMenuItem("Keep these apps together");
-                    keep.Checked = sg.Keep;
-                    keep.Click += delegate { mgr.SetKeep(sg.Name, !sg.Keep); };
-                    menu.Items.Add(keep);
-                }
-                menu.Items.Add("Update the saved group", null, delegate { mgr.SaveGroup(G, G.Saved, sg != null && sg.Keep); });
+                    m.Add(new MenuSpec { Text = "Keep these apps together", Icon = "\uE840", Checked = sg.Keep, Click = delegate { mgr.SetKeep(sg.Name, !sg.Keep); } });
+                m.Add(new MenuSpec { Text = "Update the saved group", Icon = "\uE72C", Click = delegate { mgr.SaveGroup(G, G.Saved, sg != null && sg.Keep); } });
             }
-            else menu.Items.Add("Save group\u2026", null, delegate { mgr.AskSave(G); });
-            var color = new ToolStripMenuItem("Color");
-            var auto = new ToolStripMenuItem("Windows accent");
-            auto.Checked = G.Color.Length == 0;
-            auto.Click += delegate { mgr.SetColor(G, ""); };
-            color.DropDownItems.Add(auto);
-            foreach (var sw in Look.Swatches)
-            {
-                string hex = sw[1];
-                Color c; Look.TryParse(hex, out c);
-                var item = new ToolStripMenuItem(sw[0], Swatch(c));
-                item.Checked = string.Equals(G.Color, hex, StringComparison.OrdinalIgnoreCase);
-                item.Click += delegate { mgr.SetColor(G, hex); };
-                color.DropDownItems.Add(item);
-            }
-            menu.Items.Add(color);
-            menu.Items.Add(new ToolStripSeparator());
-            menu.Items.Add("Ungroup these tabs", null, delegate { mgr.Ungroup(G); });
-            menu.Closed += delegate { BeginInvoke(new MethodInvoker(menu.Dispose)); };
-            menu.Show(Cursor.Position);
-        }
-
-        static Bitmap Swatch(Color c)
-        {
-            var b = new Bitmap(14, 14, PixelFormat.Format32bppArgb);
-            using (var g = Graphics.FromImage(b))
-            {
-                g.SmoothingMode = SmoothingMode.AntiAlias;
-                g.Clear(Color.Transparent);
-                using (var br = new SolidBrush(c)) g.FillEllipse(br, 1, 1, 12, 12);
-            }
-            return b;
+            else m.Add(new MenuSpec { Text = "Save group\u2026", Icon = "\uE74E", Click = delegate { mgr.AskSave(G); } });
+            m.Add(new MenuSpec { Separator = true });
+            m.Add(new MenuSpec { ColorRow = true });
+            m.Add(new MenuSpec { Separator = true });
+            m.Add(new MenuSpec { Text = "Ungroup these tabs", Icon = "\uE7A7", Click = delegate { mgr.Ungroup(G); } });
+            bool dark = Look.Dark(mgr.S);
+            openMenu = new PopupMenu(m, dark, Look.Accent(mgr.S, G.Color), G.Color, delegate(string hex) { mgr.SetColor(G, hex); }, s);
+            openMenu.ShowAtCursor();
         }
 
         protected override void Dispose(bool disposing)
         {
             if (disposing && fontReg != null) { fontReg.Dispose(); fontBold.Dispose(); fontReg = null; }
             base.Dispose(disposing);
+        }
+    }
+
+    // ======================================================================
+    // The right-click menu: a clean rounded popup in the Windows 11 style
+    // ======================================================================
+
+    class MenuSpec
+    {
+        public string Text = "", Icon = "";
+        public Action Click;
+        public bool Checked, Enabled = true, Separator, Header, ColorRow;
+        public Rectangle Bounds;
+    }
+
+    class PopupMenu : Form
+    {
+        readonly List<MenuSpec> items;
+        readonly bool dark;
+        readonly Color accent;
+        readonly string current;      // the group's color ("" = Windows accent)
+        readonly Action<string> pickColor;
+        readonly float sc;
+        readonly Font font, small, icons;
+        int hover = -1, hoverSwatch = -2;
+        readonly System.Windows.Forms.Timer watch = new System.Windows.Forms.Timer();
+
+        public PopupMenu(List<MenuSpec> items, bool dark, Color accent, string current, Action<string> pickColor, double scale)
+        {
+            this.items = items; this.dark = dark; this.accent = accent; this.current = current ?? ""; this.pickColor = pickColor;
+            sc = (float)Math.Max(1.0, scale);
+            FormBorderStyle = FormBorderStyle.None;
+            ShowInTaskbar = false;
+            StartPosition = FormStartPosition.Manual;
+            KeyPreview = true;
+            DoubleBuffered = true;
+            Text = "Window Tabs menu";
+            BackColor = dark ? Color.FromArgb(44, 44, 44) : Color.FromArgb(249, 249, 249);
+            font = new Font("Segoe UI", 9.5f, FontStyle.Regular, GraphicsUnit.Point);
+            small = new Font("Segoe UI", 8.5f, FontStyle.Regular, GraphicsUnit.Point);
+            string iconFace = "Segoe MDL2 Assets";
+            foreach (var f in FontFamily.Families) if (f.Name == "Segoe Fluent Icons") { iconFace = f.Name; break; }
+            icons = new Font(iconFace, 10f, FontStyle.Regular, GraphicsUnit.Point);
+            LayoutItems();
+            watch.Interval = 150;
+            watch.Tick += delegate { if (!IsDisposed && N.GetForegroundWindow() != Handle) Close(); };
+        }
+
+        protected override CreateParams CreateParams
+        {
+            get
+            {
+                var cp = base.CreateParams;
+                cp.ExStyle |= N.WS_EX_TOOLWINDOW;
+                cp.ClassStyle |= 0x00020000; // drop shadow
+                return cp;
+            }
+        }
+
+        int S(double v) { return (int)Math.Round(v * sc); }
+
+        void LayoutItems()
+        {
+            int w = S(272), pad = S(6), y = pad;
+            foreach (var it in items)
+            {
+                int h = it.Separator ? S(9) : it.Header ? S(28) : it.ColorRow ? S(58) : S(34);
+                it.Bounds = new Rectangle(pad, y, w - pad * 2, h);
+                y += h;
+            }
+            ClientSize = new Size(w, y + pad);
+        }
+
+        public void ShowAtCursor()
+        {
+            var p = Cursor.Position;
+            var area = Screen.FromPoint(p).WorkingArea;
+            int x = p.X, y = p.Y;
+            if (x + Width > area.Right) x = area.Right - Width - 4;
+            if (y + Height > area.Bottom) y = Math.Max(area.Top, p.Y - Height);
+            Location = new Point(Math.Max(area.Left, x), y);
+            Show();
+            N.SetForegroundWindow(Handle);
+            Activate();
+            watch.Start();
+        }
+
+        protected override void OnShown(EventArgs e)
+        {
+            base.OnShown(e);
+            try { int round = 2; N.DwmSetWindowAttribute(Handle, 33, ref round, 4); } catch { }
+            try { int d = dark ? 1 : 0; N.DwmSetWindowAttribute(Handle, 20, ref d, 4); } catch { }
+        }
+
+        protected override void OnDeactivate(EventArgs e) { base.OnDeactivate(e); if (!IsDisposed) Close(); }
+        protected override bool ProcessCmdKey(ref Message m, Keys k) { if (k == Keys.Escape) { Close(); return true; } return base.ProcessCmdKey(ref m, k); }
+
+        protected override void OnFormClosed(FormClosedEventArgs e)
+        {
+            watch.Stop(); watch.Dispose();
+            base.OnFormClosed(e);
+            font.Dispose(); small.Dispose(); icons.Dispose();
+            BeginInvoke(new MethodInvoker(Dispose));
+        }
+
+        int SwatchAt(MenuSpec it, Point p)
+        {
+            int n = Look.Swatches.Length + 1, step = S(23), x0 = it.Bounds.Left + S(8);
+            if (p.Y < it.Bounds.Top + S(26) || p.Y > it.Bounds.Bottom) return -2;
+            int i = (p.X - x0) / step;
+            return i >= 0 && i < n && p.X >= x0 ? i - 1 : -2; // -1 = Windows accent
+        }
+
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            base.OnMouseMove(e);
+            int h = -1, sw = -2;
+            for (int i = 0; i < items.Count; i++)
+            {
+                var it = items[i];
+                if (it.Separator || it.Header || !it.Bounds.Contains(e.Location)) continue;
+                if (it.ColorRow) { sw = SwatchAt(it, e.Location); h = i; }
+                else if (it.Enabled) h = i;
+                break;
+            }
+            if (h != hover || sw != hoverSwatch) { hover = h; hoverSwatch = sw; Invalidate(); }
+            Cursor = (h >= 0 && (!items[h].ColorRow || sw > -2)) ? Cursors.Hand : Cursors.Default;
+        }
+
+        protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); hover = -1; hoverSwatch = -2; Invalidate(); }
+
+        protected override void OnMouseUp(MouseEventArgs e)
+        {
+            base.OnMouseUp(e);
+            if (e.Button != MouseButtons.Left || hover < 0) return;
+            var it = items[hover];
+            Action run = null;
+            if (it.ColorRow)
+            {
+                if (hoverSwatch == -2) return;
+                string hex = hoverSwatch < 0 ? "" : Look.Swatches[hoverSwatch][1];
+                run = delegate { pickColor(hex); };
+            }
+            else if (it.Enabled && it.Click != null) run = it.Click;
+            if (run == null) return;
+            Close();
+            var go = run;
+            System.Windows.Forms.Timer t = new System.Windows.Forms.Timer { Interval = 10 };
+            t.Tick += delegate { t.Stop(); t.Dispose(); try { go(); } catch (Exception ex) { Program.Log("Menu: " + ex.Message); } };
+            t.Start();
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+            Color text = dark ? Color.White : Color.FromArgb(27, 27, 27);
+            Color dim = dark ? Color.FromArgb(165, 165, 165) : Color.FromArgb(100, 100, 100);
+            Color hot = dark ? Color.FromArgb(62, 62, 62) : Color.FromArgb(235, 235, 235);
+            Color line = dark ? Color.FromArgb(66, 66, 66) : Color.FromArgb(226, 226, 226);
+            using (var pen = new Pen(dark ? Color.FromArgb(70, 70, 70) : Color.FromArgb(215, 215, 215)))
+                g.DrawRectangle(pen, 0, 0, Width - 1, Height - 1);
+            var sf = new StringFormat { LineAlignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap };
+            for (int i = 0; i < items.Count; i++)
+            {
+                var it = items[i]; var r = it.Bounds;
+                if (it.Separator)
+                {
+                    using (var p = new Pen(line)) g.DrawLine(p, r.Left + S(6), r.Top + r.Height / 2, r.Right - S(6), r.Top + r.Height / 2);
+                    continue;
+                }
+                if (it.Header)
+                {
+                    using (var b = new SolidBrush(dim)) g.DrawString(it.Text, small, b, new RectangleF(r.Left + S(10), r.Top, r.Width - S(20), r.Height), sf);
+                    continue;
+                }
+                if (it.ColorRow)
+                {
+                    string label = "Color";
+                    if (hover == i && hoverSwatch > -2) label = "Color: " + (hoverSwatch < 0 ? "Windows accent" : Look.Swatches[hoverSwatch][0]);
+                    using (var b = new SolidBrush(text)) g.DrawString(label, font, b, new RectangleF(r.Left + S(10), r.Top, r.Width - S(20), S(28)), sf);
+                    int step = S(23), d = S(18), x0 = r.Left + S(8), y0 = r.Top + S(30);
+                    for (int k = -1; k < Look.Swatches.Length; k++)
+                    {
+                        Color c = accent;
+                        if (k >= 0) Look.TryParse(Look.Swatches[k][1], out c);
+                        var rc = new Rectangle(x0 + (k + 1) * step + S(2), y0, d, d);
+                        bool sel = k < 0 ? current.Length == 0 : string.Equals(current, Look.Swatches[k][1], StringComparison.OrdinalIgnoreCase);
+                        if (hover == i && hoverSwatch == k) { var ring = Rectangle.Inflate(rc, S(3), S(3)); using (var pn = new Pen(dim, 1.5f)) g.DrawEllipse(pn, ring); }
+                        using (var b = new SolidBrush(c)) g.FillEllipse(b, rc);
+                        if (k < 0) using (var pn = new Pen(dark ? Color.White : Color.Black, 1.2f)) { var inner = Rectangle.Inflate(rc, -S(5), -S(5)); g.DrawEllipse(pn, inner); }
+                        if (sel)
+                        {
+                            Color on = Look.Light(c) ? Color.Black : Color.White;
+                            using (var pn = new Pen(on, 2f) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
+                                g.DrawLines(pn, new[] { new PointF(rc.Left + d * 0.27f, rc.Top + d * 0.53f), new PointF(rc.Left + d * 0.43f, rc.Top + d * 0.69f), new PointF(rc.Left + d * 0.74f, rc.Top + d * 0.33f) });
+                        }
+                    }
+                    continue;
+                }
+                if (hover == i && it.Enabled)
+                    using (var path = Look.Round(new RectangleF(r.Left, r.Top + S(1), r.Width, r.Height - S(2)), S(4)))
+                    using (var b = new SolidBrush(hot)) g.FillPath(b, path);
+                Color fg = it.Enabled ? text : dim;
+                if (it.Icon.Length > 0)
+                    using (var b = new SolidBrush(fg)) g.DrawString(it.Icon, icons, b, new RectangleF(r.Left + S(10), r.Top, S(24), r.Height), sf);
+                using (var b = new SolidBrush(fg)) g.DrawString(it.Text, font, b, new RectangleF(r.Left + S(40), r.Top, r.Width - S(40) - S(30), r.Height), sf);
+                if (it.Checked)
+                    using (var b = new SolidBrush(fg)) g.DrawString("", icons, b, new RectangleF(r.Right - S(30), r.Top, S(24), r.Height), sf);
+            }
+            sf.Dispose();
         }
     }
 
@@ -1329,7 +1512,7 @@ namespace WindowTabs
             tick.Interval = 100;
             tick.Tick += delegate { Safe(Tick); };
             dragTimer = new System.Windows.Forms.Timer();
-            dragTimer.Interval = 30;
+            dragTimer.Interval = 10;
             dragTimer.Tick += delegate { Safe(DragTick); };
             followTimer = new System.Windows.Forms.Timer();
             followTimer.Interval = 15;
@@ -1906,7 +2089,7 @@ namespace WindowTabs
             N.GetCursorPos(out p);
             Rectangle band;
             IntPtr target = FindTarget(new Point(p.X, p.Y), dragged, out band);
-            if (target != candidate) { candidate = target; candidateSince = DateTime.UtcNow; hint.HideHint(); return; }
+            if (target != candidate) { candidate = target; candidateSince = DateTime.UtcNow; if (S.DropDelayMs > 0) { hint.HideHint(); return; } }
             if (target == IntPtr.Zero) return;
             if ((DateTime.UtcNow - candidateSince).TotalMilliseconds >= S.DropDelayMs)
             {

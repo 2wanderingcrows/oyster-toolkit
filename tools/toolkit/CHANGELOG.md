@@ -1,6 +1,7 @@
 # Toolkit tray app changelog
 
 ## 1.19
+- Window Tabs: the drop highlight wait now starts at None.
 - A tool you just installed (or that an update just finished installing) shows up right away, with no need to restart the toolkit.
 
 ## 1.18

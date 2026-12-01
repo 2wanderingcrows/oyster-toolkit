@@ -1359,7 +1359,6 @@ namespace UnlockedToolkit
         public static bool Dark;
         public static Color Accent = Color.FromRgb(0x3B, 0x6C, 0xF6);
         public static event Action Changed;
-        public static event Action Finished;   // an install or update just ended: re-read what's on the PC
 
         public static readonly string[][] Swatches =
         {
@@ -5443,7 +5442,7 @@ namespace UnlockedToolkit
         }
         public double DropDelay
         {
-            get { return Math.Max(0, Math.Min(1500, Ini.Num(values, "DropDelayMs", 350))); }
+            get { double dd = Math.Max(0, Math.Min(1500, Ini.Num(values, "DropDelayMs", 0))); return dd == 350 ? 0 : dd; }
             set { Put("DropDelayMs", ((int)(Math.Round(value / 50) * 50)).ToString(CultureInfo.InvariantCulture)); }
         }
         public string DropDelayText { get { return DropDelay < 1 ? "None" : (DropDelay / 1000).ToString("0.0#", CultureInfo.CurrentCulture) + " s"; } }
@@ -5640,6 +5639,7 @@ namespace UnlockedToolkit
         public static string InstallingId = "";    // the tool an Install button is installing right now
         public static DateTime LastCheck;
         public static event Action Changed;
+        public static event Action Finished;   // an install or update just ended: re-read what's on the PC
 
         static string pendingBuild, installerUrl;
         static DateTime nextCheck, lastAttempt;

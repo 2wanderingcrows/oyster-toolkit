@@ -2,6 +2,8 @@
 
 ## 1.1
 - The tab row now stays on top of its window while you drag or resize it, instead of slipping behind other windows.
+- The blue "let go to add as a tab" highlight now appears the instant you reach a title bar (the wait is 0 by default; the slider in the toolkit still lets you add one).
+- A new, cleaner right-click menu: rounded, with icons and a row of color dots. It closes when you click elsewhere, switch apps, or press Esc.
 
 ## 1.0
 - First version (beta): drag a window onto the top of another to make browser-style tabs, with one taskbar button per group.
