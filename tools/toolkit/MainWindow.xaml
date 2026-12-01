@@ -109,6 +109,12 @@
               <TextBlock Text="Window Tabs" Margin="12,0,0,0" VerticalAlignment="Center"/>
             </StackPanel>
           </RadioButton>
+          <RadioButton Style="{StaticResource Nav}" GroupName="Nav" IsChecked="{Binding IsGame, Mode=TwoWay}" AutomationProperties.Name="Game Mode">
+            <StackPanel Orientation="Horizontal">
+              <Border Style="{StaticResource NavBadge}" Background="{DynamicResource ToolLime}"><Path Style="{StaticResource NavGlyph}" Data="M 13.5,2.5 L 5,13.5 H 11.5 L 10.5,21.5 L 19,10.5 H 12.5 Z"/></Border>
+              <TextBlock Text="Game Mode" Margin="12,0,0,0" VerticalAlignment="Center"/>
+            </StackPanel>
+          </RadioButton>
           <TextBlock Text="Toolkit" Style="{StaticResource Section}"/>
           <RadioButton Style="{StaticResource Nav}" GroupName="Nav" IsChecked="{Binding IsProfiles, Mode=TwoWay}" AutomationProperties.Name="Profiles">
             <StackPanel Orientation="Horizontal">
@@ -1522,6 +1528,254 @@
             </StackPanel>
           </Border>
           <TextBlock Style="{StaticResource Hint}" TextWrapping="Wrap" Margin="4,14,0,0" Text="Tabs you aren't looking at are hidden windows in the same place and size. If Window Tabs stops or updates, every one of them is shown again first. To take a window out, drag its tab down off the row. Window Tabs reads window titles and icons to draw the tabs and never goes online."/>
+        </StackPanel>
+        </Border>
+
+        <!-- Game Mode -->
+        <Border Visibility="{Binding IsGame, Converter={StaticResource Vis}}">
+        <StackPanel DataContext="{Binding Game}">
+          <StackPanel.Resources>
+            <!-- Rows fade in softly when a list changes. -->
+            <Style x:Key="GmFade" TargetType="Border" BasedOn="{StaticResource Row}">
+              <Setter Property="Opacity" Value="0"/>
+              <Style.Triggers>
+                <EventTrigger RoutedEvent="FrameworkElement.Loaded">
+                  <BeginStoryboard>
+                    <Storyboard>
+                      <DoubleAnimation Storyboard.TargetProperty="Opacity" From="0" To="1" Duration="0:0:0.22">
+                        <DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction>
+                      </DoubleAnimation>
+                    </Storyboard>
+                  </BeginStoryboard>
+                </EventTrigger>
+              </Style.Triggers>
+            </Style>
+            <!-- A mode you can pick: a tile in the mode's colour, its name and what it does. -->
+            <Style x:Key="GmModeCard" TargetType="Button">
+              <Setter Property="Cursor" Value="Hand"/>
+              <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+              <Setter Property="Margin" Value="0,0,10,10"/>
+              <Setter Property="Template">
+                <Setter.Value>
+                  <ControlTemplate TargetType="Button">
+                    <Border x:Name="Bg" Width="190" CornerRadius="14" Padding="12,11" BorderThickness="1.5" BorderBrush="{DynamicResource Line}" Background="{DynamicResource BgCard}">
+                      <DockPanel>
+                        <Border DockPanel.Dock="Left" Width="34" Height="34" CornerRadius="10" Background="{Binding Swatch}" VerticalAlignment="Center">
+                          <TextBlock Text="{Binding Mono}" Foreground="#FFFFFF" FontWeight="Bold" FontSize="14" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <StackPanel Margin="10,0,0,0" VerticalAlignment="Center">
+                          <TextBlock Text="{Binding Name}" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource Ink}" TextTrimming="CharacterEllipsis"/>
+                          <StackPanel Orientation="Horizontal">
+                            <Ellipse Width="7" Height="7" Fill="{DynamicResource Good}" Margin="0,1,5,0" VerticalAlignment="Center" Visibility="{Binding IsActive, Converter={StaticResource Vis}}"/>
+                            <TextBlock Text="{Binding Meta}" FontSize="12" Foreground="{DynamicResource Mut}" TextTrimming="CharacterEllipsis"/>
+                          </StackPanel>
+                        </StackPanel>
+                      </DockPanel>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                      <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Bg" Property="BorderBrush" Value="{DynamicResource Mut}"/></Trigger>
+                      <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                        <Setter TargetName="Bg" Property="BorderBrush" Value="{DynamicResource Accent}"/>
+                        <Setter TargetName="Bg" Property="Background" Value="{DynamicResource Soft}"/>
+                      </DataTrigger>
+                      <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Bg" Property="BorderBrush" Value="{DynamicResource Ink}"/></Trigger>
+                    </ControlTemplate.Triggers>
+                  </ControlTemplate>
+                </Setter.Value>
+              </Setter>
+            </Style>
+            <DataTemplate x:Key="GmAppTemplate">
+              <Border Style="{StaticResource GmFade}">
+                <DockPanel Opacity="{Binding RowOpacity}">
+                  <Button DockPanel.Dock="Right" Style="{StaticResource Link}" Content="Remove" Command="{Binding Remove}" VerticalAlignment="Center" Margin="10,0,0,0" AutomationProperties.Name="Remove from this mode"/>
+                  <Border DockPanel.Dock="Right" Style="{StaticResource SegmentBox}">
+                    <StackPanel Orientation="Horizontal">
+                      <RadioButton Style="{StaticResource Seg}" GroupName="{Binding GroupName}" Content="Freeze" IsChecked="{Binding IsFreeze, Mode=TwoWay}" ToolTip="Pause it completely and move its memory out of RAM"/>
+                      <RadioButton Style="{StaticResource Seg}" GroupName="{Binding GroupName}" Content="Calm" IsChecked="{Binding IsCalm, Mode=TwoWay}" ToolTip="Keep it running, slowly, with its memory trimmed"/>
+                      <RadioButton Style="{StaticResource Seg}" GroupName="{Binding GroupName}" Content="Close" IsChecked="{Binding IsClose, Mode=TwoWay}" ToolTip="Close it, and open it again afterwards"/>
+                    </StackPanel>
+                  </Border>
+                  <Border Width="36" Height="36" CornerRadius="10" Background="{Binding Tile}" VerticalAlignment="Center">
+                    <TextBlock Text="{Binding Mono}" Foreground="#FFFFFF" FontWeight="Bold" FontSize="14" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                  </Border>
+                  <StackPanel Margin="12,0,12,0" VerticalAlignment="Center">
+                    <TextBlock Text="{Binding NameText}" Style="{StaticResource Label}" TextTrimming="CharacterEllipsis"/>
+                    <TextBlock Text="{Binding Meta}" Style="{StaticResource Hint}" Margin="0" TextTrimming="CharacterEllipsis"/>
+                    <TextBlock Text="{Binding Caution}" Style="{StaticResource Hint}" Foreground="#C2410C" Margin="0,2,0,0" TextWrapping="Wrap" Visibility="{Binding HasCaution, Converter={StaticResource Vis}}"/>
+                  </StackPanel>
+                </DockPanel>
+              </Border>
+            </DataTemplate>
+          </StackPanel.Resources>
+
+          <DockPanel>
+            <Border DockPanel.Dock="Left" Style="{StaticResource BigBadge}" Background="{DynamicResource ToolLime}" Margin="0,0,14,0"><Path Style="{StaticResource BigGlyph}" Data="M 13.5,2.5 L 5,13.5 H 11.5 L 10.5,21.5 L 19,10.5 H 12.5 Z"/></Border>
+            <TextBlock Text="Game Mode" Style="{StaticResource H1}" VerticalAlignment="Center"/>
+          </DockPanel>
+          <TextBlock Text="One press pauses or slows down the apps you pick, so a game or a stream gets their memory and CPU. Press again and everything is back exactly as it was." Style="{StaticResource Lede}" Margin="0,6,0,20"/>
+          <TextBlock Text="{Binding Problem}" Style="{StaticResource Hint}" Foreground="#C2410C" Margin="0,0,0,14" Visibility="{Binding HasProblem, Converter={StaticResource Vis}}"/>
+          <Border CornerRadius="14" Margin="0,0,0,16" Padding="26,26,26,26" Background="{Binding HeroBrush}">
+            <DockPanel>
+              <Button DockPanel.Dock="Right" Style="{StaticResource Secondary}" Content="{Binding HeroCta}" Command="{Binding Toggle}" IsEnabled="{Binding CanToggle}" VerticalAlignment="Center" MinWidth="120" Margin="16,0,0,0"/>
+              <Border Width="52" Height="52" CornerRadius="26" Background="#33FFFFFF" VerticalAlignment="Center">
+                <Path Width="24" Height="24" Stretch="Uniform" Data="M 13.5,2.5 L 5,13.5 H 11.5 L 10.5,21.5 L 19,10.5 H 12.5 Z" Stroke="#FFFFFF" StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
+              </Border>
+              <StackPanel Margin="16,0,0,0" VerticalAlignment="Center">
+                <TextBlock Text="{Binding HeroTitle}" FontSize="19" FontWeight="SemiBold" Foreground="#FFFFFF"/>
+                <TextBlock Text="{Binding HeroSub}" FontSize="13" Foreground="#D9FFFFFF" TextWrapping="Wrap" Margin="0,3,0,0"/>
+              </StackPanel>
+            </DockPanel>
+          </Border>
+
+          <!-- Modes -->
+          <DockPanel Margin="2,6,0,10">
+            <Button DockPanel.Dock="Right" Style="{StaticResource Link}" Content="New mode" Command="{Binding NewMode}" VerticalAlignment="Center" AutomationProperties.Name="Make a new mode"/>
+            <TextBlock Text="Your modes" Style="{StaticResource CardTitle}" VerticalAlignment="Center"/>
+          </DockPanel>
+          <TextBlock Text="No modes yet. Add a recommended one below, or make your own." Style="{StaticResource Hint}" Margin="2,0,0,12" Visibility="{Binding NoModes, Converter={StaticResource Vis}}"/>
+          <ItemsControl ItemsSource="{Binding Rows}" Focusable="False" Margin="0,0,0,6">
+            <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate>
+                <Button Style="{StaticResource GmModeCard}" Command="{Binding Select}" AutomationProperties.Name="{Binding Name}"/>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+
+          <!-- The mode you picked -->
+          <Border Style="{StaticResource Card}" Visibility="{Binding HasSelected, Converter={StaticResource Vis}}">
+            <StackPanel>
+              <Border Style="{StaticResource RowFirst}">
+                <StackPanel>
+                  <DockPanel>
+                    <Button DockPanel.Dock="Right" Style="{StaticResource Primary}" Content="{Binding SelectedCta}" Command="{Binding ToggleSelected}" IsEnabled="{Binding CanToggle}" VerticalAlignment="Center" Margin="12,0,0,0" MinWidth="96"/>
+                    <Border CornerRadius="9" BorderThickness="1" BorderBrush="{DynamicResource Line}" Background="{DynamicResource BgCard}" Padding="10,0" Height="38" MaxWidth="320" HorizontalAlignment="Left">
+                      <TextBox Text="{Binding ModeName, Mode=TwoWay, UpdateSourceTrigger=LostFocus}" BorderThickness="0" Background="Transparent" Foreground="{DynamicResource Ink}" CaretBrush="{DynamicResource Ink}" FontSize="15" FontWeight="SemiBold" VerticalContentAlignment="Center" MaxLength="32" AutomationProperties.Name="Mode name"/>
+                    </Border>
+                  </DockPanel>
+                  <TextBlock Text="{Binding SelectedBlurb}" Style="{StaticResource Hint}" TextWrapping="Wrap" Margin="0,8,0,0"/>
+                  <ItemsControl ItemsSource="{Binding ColorChoices}" Focusable="False" Margin="0,12,0,-10">
+                    <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate>
+                        <RadioButton Style="{StaticResource Swatch}" GroupName="GmColor" Background="{Binding Swatch}" IsChecked="{Binding IsSelected, Mode=TwoWay}" AutomationProperties.Name="Mode colour"/>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </StackPanel>
+              </Border>
+              <Border Style="{StaticResource Row}">
+                <DockPanel>
+                  <Button DockPanel.Dock="Right" Style="{StaticResource Secondary}" Content="Add an app" Command="{Binding AddApp}" VerticalAlignment="Center" Margin="12,0,0,0" AutomationProperties.Name="Add an app to this mode"/>
+                  <StackPanel VerticalAlignment="Center">
+                    <TextBlock Text="{Binding OpenHeader}" Style="{StaticResource Label}"/>
+                    <TextBlock Text="Freeze pauses an app completely. Calm keeps it running slowly, so calls and downloads carry on. Close quits it and opens it again afterwards." Style="{StaticResource Hint}" TextWrapping="Wrap"/>
+                  </StackPanel>
+                </DockPanel>
+              </Border>
+              <ItemsControl ItemsSource="{Binding OpenApps}" ItemTemplate="{StaticResource GmAppTemplate}" Focusable="False"/>
+              <Border Style="{StaticResource Row}" Visibility="{Binding HasOtherApps, Converter={StaticResource Vis}}">
+                <DockPanel>
+                  <Button DockPanel.Dock="Right" Style="{StaticResource Link}" Content="{Binding OthersButton}" Command="{Binding ShowAllCmd}" VerticalAlignment="Center" Margin="12,0,0,0"/>
+                  <TextBlock Text="{Binding OthersText}" Style="{StaticResource Hint}" Margin="0" TextWrapping="Wrap" VerticalAlignment="Center"/>
+                </DockPanel>
+              </Border>
+              <ItemsControl ItemsSource="{Binding OtherApps}" ItemTemplate="{StaticResource GmAppTemplate}" Focusable="False" Visibility="{Binding ShowOthers, Converter={StaticResource Vis}}"/>
+              <Border Style="{StaticResource Row}">
+                <DockPanel>
+                  <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,0,0">
+                    <Button Style="{StaticResource Link}" Content="Unlink" Command="{Binding ClearGames}" Visibility="{Binding HasGames, Converter={StaticResource Vis}}" Margin="0,0,6,0"/>
+                    <Button Style="{StaticResource Secondary}" Content="Link a game" Command="{Binding AddGame}" AutomationProperties.Name="Link a game to this mode"/>
+                  </StackPanel>
+                  <StackPanel VerticalAlignment="Center">
+                    <TextBlock Text="Turn on by itself" Style="{StaticResource Label}"/>
+                    <TextBlock Text="{Binding GamesText}" Style="{StaticResource Hint}" TextWrapping="Wrap"/>
+                  </StackPanel>
+                </DockPanel>
+              </Border>
+              <Border Style="{StaticResource Row}">
+                <DockPanel>
+                  <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,0,0">
+                    <Button Style="{StaticResource Secondary}" Content="Save shortcut to desktop" Command="{Binding SaveShortcut}" AutomationProperties.Name="Save a desktop shortcut for this mode"/>
+                    <Button Style="{StaticResource Secondary}" Content="Use for the shortcut key" Command="{Binding UseForHotkey}" Margin="8,0,0,0" Visibility="{Binding SelectedNotHotkey, Converter={StaticResource Vis}}"/>
+                  </StackPanel>
+                  <StackPanel VerticalAlignment="Center">
+                    <TextBlock Text="Shortcuts" Style="{StaticResource Label}"/>
+                    <TextBlock Text="A desktop icon in this mode's colour that turns it on and off." Style="{StaticResource Hint}" TextWrapping="Wrap"/>
+                    <TextBlock Text="{Binding HotkeyBadge}" Style="{StaticResource Hint}" Foreground="{DynamicResource Accent}" Visibility="{Binding SelectedIsHotkey, Converter={StaticResource Vis}}"/>
+                  </StackPanel>
+                </DockPanel>
+              </Border>
+              <Border Style="{StaticResource Row}" Visibility="{Binding HasNote, Converter={StaticResource Vis}}">
+                <TextBlock Text="{Binding Note}" Style="{StaticResource Hint}" Foreground="{DynamicResource Ink2}" Margin="0" TextWrapping="Wrap"/>
+              </Border>
+              <Border Style="{StaticResource Row}">
+                <Button Style="{StaticResource Link}" Content="Delete this mode" Command="{Binding DeleteMode}" HorizontalAlignment="Left"/>
+              </Border>
+            </StackPanel>
+          </Border>
+
+          <!-- Recommended -->
+          <Border Style="{StaticResource Card}">
+            <StackPanel>
+              <Border Style="{StaticResource RowFirst}">
+                <StackPanel>
+                  <TextBlock Text="Recommended modes" Style="{StaticResource CardTitle}"/>
+                  <TextBlock Text="Ready-made modes with the safest choice for each app. Apps you don't have are skipped. Reset puts one of yours back to these apps." Style="{StaticResource Hint}" TextWrapping="Wrap"/>
+                </StackPanel>
+              </Border>
+              <ItemsControl ItemsSource="{Binding Presets}" Focusable="False">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate>
+                    <Border Style="{StaticResource Row}">
+                      <DockPanel>
+                        <Button DockPanel.Dock="Right" Style="{StaticResource Secondary}" Content="{Binding ActionText}" Command="{Binding Use}" VerticalAlignment="Center" MinWidth="72" Margin="16,0,0,0" AutomationProperties.Name="{Binding ActionName}"/>
+                        <Border Width="36" Height="36" CornerRadius="10" Background="{Binding Swatch}" VerticalAlignment="Top" Margin="0,2,0,0"/>
+                        <StackPanel Margin="12,0,0,0" VerticalAlignment="Center">
+                          <TextBlock Text="{Binding Name}" Style="{StaticResource Label}"/>
+                          <TextBlock Text="{Binding Blurb}" Style="{StaticResource Hint}" Margin="0" TextWrapping="Wrap"/>
+                          <TextBlock Text="{Binding Summary}" Style="{StaticResource Hint}" Foreground="{DynamicResource Ink2}" Margin="0,3,0,0" TextWrapping="Wrap"/>
+                        </StackPanel>
+                      </DockPanel>
+                    </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+          </Border>
+
+          <!-- Shortcut and behaviour -->
+          <Border Style="{StaticResource Card}">
+            <StackPanel>
+              <Border Style="{StaticResource RowFirst}">
+                <DockPanel>
+                  <Button DockPanel.Dock="Right" Style="{StaticResource Secondary}" Content="{Binding RecordText}" Command="{Binding Record}" VerticalAlignment="Center" Margin="12,0,0,0"/>
+                  <Border DockPanel.Dock="Right" CornerRadius="8" Background="{DynamicResource Soft}" Padding="12,6" VerticalAlignment="Center">
+                    <TextBlock Text="{Binding HotkeyText}" FontWeight="SemiBold"/>
+                  </Border>
+                  <StackPanel Margin="0,0,12,0">
+                    <TextBlock Text="Shortcut key" Style="{StaticResource CardTitle}"/>
+                    <TextBlock Text="{Binding HotkeyHint}" Style="{StaticResource Hint}" TextWrapping="Wrap"/>
+                    <TextBlock Text="{Binding TakenText}" Style="{StaticResource Hint}" Foreground="#C2410C" TextWrapping="Wrap" Margin="0,6,0,0" Visibility="{Binding HotkeyTaken, Converter={StaticResource Vis}}"/>
+                    <TextBlock Text="{Binding RecordNote}" Style="{StaticResource Hint}" Foreground="#C2410C" TextWrapping="Wrap" Margin="0,6,0,0" Visibility="{Binding HasRecordNote, Converter={StaticResource Vis}}"/>
+                  </StackPanel>
+                </DockPanel>
+              </Border>
+              <Border Style="{StaticResource Row}">
+                <DockPanel>
+                  <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" IsChecked="{Binding WakeOnSwitch, Mode=TwoWay}" AutomationProperties.Name="Wake an app when I switch to it"/>
+                  <StackPanel Margin="0,0,12,0"><TextBlock Text="Wake an app when I switch to it" Style="{StaticResource Label}"/><TextBlock Text="Click a paused app on the taskbar, or Alt+Tab to it, and it carries on straight away." Style="{StaticResource Hint}" TextWrapping="Wrap"/></StackPanel>
+                </DockPanel>
+              </Border>
+              <Border Style="{StaticResource Row}">
+                <DockPanel>
+                  <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" IsChecked="{Binding Indicator, Mode=TwoWay}" AutomationProperties.Name="Show a note on screen"/>
+                  <StackPanel Margin="0,0,12,0"><TextBlock Text="Show a note on screen" Style="{StaticResource Label}"/><TextBlock Text="A small note at the top says what was paused and how much memory it freed, then fades away." Style="{StaticResource Hint}" TextWrapping="Wrap"/></StackPanel>
+                </DockPanel>
+              </Border>
+            </StackPanel>
+          </Border>
+          <TextBlock Style="{StaticResource Hint}" TextWrapping="Wrap" Margin="4,14,0,0" Text="Windows itself, sound, antivirus, anti-cheat and the app you're using are never touched. If Game Mode stops unexpectedly, everything it paused wakes up. It looks only at which apps are running and never goes online."/>
         </StackPanel>
         </Border>
 

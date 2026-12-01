@@ -1,5 +1,10 @@
 # Toolkit tray app changelog
 
+## 1.23
+- New Game Mode page: turn a mode on or off, pick Freeze, Calm or Close for each app, add recommended modes, link a game, save a mode to the desktop, and change the shortcut.
+- A Game Mode tile in the tray menu turns your shortcut's mode on and off, and right-click > Game Mode lists every mode.
+- Profiles can turn Game Mode on or off, and pausing the toolkit wakes anything Game Mode paused.
+
 ## 1.22
 - Mic Mute is part of Sound Mixer now, so its page moved into the Sound Mixer page as a Microphone section. Click it to open; it slides open smoothly and stays out of the way otherwise.
 - The Mic Mute tile in the tray menu is now Microphone. It mutes and unmutes every microphone through Sound Mixer.
