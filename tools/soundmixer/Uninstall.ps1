@@ -1,5 +1,5 @@
 # Sound Mixer - uninstaller
-# Stops Sound Mixer, removes it from startup and deletes its folder (settings and remembered volumes included).
+# Turns the microphone back on, stops Sound Mixer, removes it from startup and deletes its folder (settings and remembered volumes included).
 # Apps you sent to another output stay there; set them back to Default in Sound Mixer first, or in
 # Settings > System > Sound > Volume mixer.
 
@@ -13,6 +13,11 @@ Write-Host ''
 Write-Host 'Sound Mixer - uninstall' -ForegroundColor Cyan
 Write-Host ''
 
+# Turn the microphone back on first, so removing it never leaves you muted without knowing why.
+try {
+    $h = $null
+    if ([System.Threading.EventWaitHandle]::TryOpenExisting('Local\SoundMixer_MicUnmute', [ref]$h)) { $h.Set() | Out-Null; $h.Dispose(); Start-Sleep -Milliseconds 400 }
+} catch { }
 if (Test-Path -LiteralPath $exe) { Start-Process -FilePath $exe -ArgumentList '--exit' -WindowStyle Hidden -ErrorAction SilentlyContinue; Start-Sleep -Milliseconds 900 }
 Get-Process -Name $AppName -ErrorAction SilentlyContinue | Stop-Process -Force
 Remove-ItemProperty -Path $runKey -Name $AppName -ErrorAction SilentlyContinue

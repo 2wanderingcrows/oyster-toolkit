@@ -65,10 +65,17 @@ function Set-InstalledVersion([string]$Id, [string]$Version) {
 }
 
 # The version on this PC: from installed.ini, or "?" when the tool is there but was
-# installed before versions were recorded. $null when it isn't installed.
+# installed before versions were recorded, or when a tool it replaced is there (so the
+# next update brings it in, and its installer moves the old tool's settings over).
+# $null when it isn't installed.
 function Get-ToolVersion($Tool, $Known) {
     if ($Known.ContainsKey($Tool.Id)) { return $Known[$Tool.Id] }
     if ($Tool.Detect -and (Test-Path -LiteralPath ([Environment]::ExpandEnvironmentVariables($Tool.Detect)))) { return '?' }
+    foreach ($r in @($Tool.Replaces)) {
+        if ($null -eq $r) { continue }
+        if ($Known.ContainsKey($r.Id)) { return '?' }
+        if ($r.Detect -and (Test-Path -LiteralPath ([Environment]::ExpandEnvironmentVariables($r.Detect)))) { return '?' }
+    }
     return $null
 }
 
@@ -209,7 +216,15 @@ foreach ($n in $picks) {
             $dir = Expand-Tool $t
             $code = Invoke-ToolScript $t $dir $t.Install
             $ok = ($null -eq $code -or $code -eq 0)
-            if ($ok) { Set-InstalledVersion $t.Id $t.Version }
+            if ($ok) {
+                Set-InstalledVersion $t.Id $t.Version
+                # Tools this one took over are gone now (its installer removed them).
+                foreach ($r in @($t.Replaces)) {
+                    if ($null -eq $r) { continue }
+                    Set-InstalledVersion $r.Id $null
+                    Remove-Item -LiteralPath (Join-Path $Root $r.Id) -Recurse -Force -ErrorAction SilentlyContinue
+                }
+            }
         }
         else {
             # Prefer the uninstaller that came with the installed version.

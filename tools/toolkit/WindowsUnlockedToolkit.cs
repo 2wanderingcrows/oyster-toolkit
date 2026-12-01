@@ -1,7 +1,7 @@
 // Windows Unlocked Toolkit  (tray app)
 // ---------------------------------------------------------------------------
 // One icon in the system tray for every tool in the toolkit:
-//   - left-click: a small menu with quick switches (Leanback mode, controller mouse, Media Tab Jump, glow, AutoZoom, Mic Mute, Focus Guard, Sound Mixer)
+//   - left-click: a small menu with quick switches (Leanback mode, controller mouse, Media Tab Jump, glow, AutoZoom, microphone, Focus Guard, Sound Mixer)
 //   - "Open settings": a window with a page per tool, plus appearance and updates
 //
 // The tools keep running as their own small background apps, so a problem in one can't take down the
@@ -11,9 +11,8 @@
 //   Media Tab Jump   %LOCALAPPDATA%\MediaTabJump\settings.ini and glow-off.txt
 //   AutoZoom         %LOCALAPPDATA%\AutoZoom\settings.ini (it reloads on save)
 //   Startup Minimizer %LOCALAPPDATA%\StartupMinimizer\settings.ini (read at sign-in; "--apply" updates Windows' startup list)
-//   Mic Mute         %LOCALAPPDATA%\MicMute\settings.ini (it reloads on save), status.ini (it writes)
 //   Focus Guard      %LOCALAPPDATA%\FocusGuard\settings.ini (it reloads on save), recent.txt (it writes)
-//   Sound Mixer      %LOCALAPPDATA%\SoundMixer\settings.ini (it reloads on save), status.ini (it writes)
+//   Sound Mixer      %LOCALAPPDATA%\SoundMixer\settings.ini (it reloads on save), status.ini (it writes); also the microphone switch (it was Mic Mute)
 //   Window Tabs      %LOCALAPPDATA%\WindowTabs\settings.ini (it reloads on save), groups.ini (saved groups, both edit), status.ini (it writes)
 // Its own settings and log are in %LOCALAPPDATA%\WindowsUnlockedToolkit.
 // Automatic updates (on unless you turn them off): every few hours it downloads the small manifest.ini
@@ -66,7 +65,7 @@ namespace UnlockedToolkit
 
     static class Program
     {
-        public const string Version = "1.21";
+        public const string Version = "1.22";
         public const string Site = "https://2wanderingcrows.github.io/windows-unlocked-toolkit/";
         public const string Repo = "https://github.com/2wanderingcrows/windows-unlocked-toolkit";
         public const string ShowEventName = "Local\\WindowsUnlockedToolkit_Show";
@@ -185,11 +184,6 @@ namespace UnlockedToolkit
         public static string SmDir { get { return Path.Combine(Local, "StartupMinimizer"); } }
         public static string SmExe { get { return Path.Combine(SmDir, "StartupMinimizer.exe"); } }
         public static string SmSettings { get { return Path.Combine(SmDir, "settings.ini"); } }
-
-        public static string MicDir { get { return Path.Combine(Local, "MicMute"); } }
-        public static string MicExe { get { return Path.Combine(MicDir, "MicMute.exe"); } }
-        public static string MicSettings { get { return Path.Combine(MicDir, "settings.ini"); } }
-        public static string MicStatus { get { return Path.Combine(MicDir, "status.ini"); } }
 
         public static string FgDir { get { return Path.Combine(Local, "FocusGuard"); } }
         public static string FgExe { get { return Path.Combine(FgDir, "FocusGuard.exe"); } }
@@ -737,29 +731,6 @@ namespace UnlockedToolkit
         public static void Restore() { Procs.RunAndWait(P.SmExe, "--restore", 15000); }
     }
 
-    static class Mic
-    {
-        public const string RunName = "MicMute";
-        public static bool Installed { get { return File.Exists(P.MicExe); } }
-        public static bool Enabled { get { return !Startup.RunParked(RunName); } }
-        public static void Start() { Procs.Start(P.MicExe, ""); }
-        public static void Stop() { Procs.RunAndWait(P.MicExe, "--exit", 3000); Thread.Sleep(600); Procs.Kill("MicMute"); }
-
-        public static bool Signal(string what)
-        {
-            if (Shell.Demo) return true;
-            try
-            {
-                EventWaitHandle h;
-                if (!EventWaitHandle.TryOpenExisting("Local\\MicMute_" + what, out h)) return false;
-                h.Set();
-                h.Dispose();
-                return true;
-            }
-            catch { return false; }
-        }
-    }
-
     static class Fg
     {
         public const string RunName = "FocusGuard";
@@ -779,6 +750,21 @@ namespace UnlockedToolkit
         // Opens the mixer panel of the running copy (or starts it, which opens it).
         public static void Open() { Procs.Start(P.SmxExe, "--open"); }
         public static void UseOutput(string id) { Procs.RunAndWait(P.SmxExe, "--set-output \"" + id + "\"", 5000); }
+
+        // The microphone switch (it was Mic Mute): "MicMute", "MicUnmute" or "MicToggle".
+        public static bool Signal(string what)
+        {
+            if (Shell.Demo) return true;
+            try
+            {
+                EventWaitHandle h;
+                if (!EventWaitHandle.TryOpenExisting("Local\\SoundMixer_" + what, out h)) return false;
+                h.Set();
+                h.Dispose();
+                return true;
+            }
+            catch { return false; }
+        }
     }
 
     static class Wt
@@ -804,7 +790,7 @@ namespace UnlockedToolkit
         public bool MtjInstalled, MtjRunning, MtjEnabled, GlowOn;
         public bool AzInstalled, AzRunning, AzEnabled;
         public bool SmInstalled, SmEnabled;
-        public bool MicInstalled, MicRunning, MicEnabled, MicMuted, MicHotkeyOk = true;
+        public bool MicMuted; // the microphone switch in Sound Mixer
         public bool FgInstalled, FgRunning, FgEnabled;
         public bool SmxInstalled, SmxRunning, SmxEnabled;
         public Dictionary<string, string> SmxStatus = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -820,7 +806,7 @@ namespace UnlockedToolkit
             sb.Append(LeanInstalled).Append(LeanRunning).Append(LeanEnabled).Append(AmxInstalled).Append(AmxRunning).Append(AmxEnabled)
               .Append(MtjInstalled).Append(MtjRunning).Append(MtjEnabled).Append(GlowOn)
               .Append(AzInstalled).Append(AzRunning).Append(AzEnabled)
-              .Append(SmInstalled).Append(SmEnabled).Append(MicInstalled).Append(MicRunning).Append(MicEnabled).Append(MicMuted).Append(MicHotkeyOk)
+              .Append(SmInstalled).Append(SmEnabled).Append(MicMuted)
               .Append(FgInstalled).Append(FgRunning).Append(FgEnabled).Append(SmxInstalled).Append(SmxRunning).Append(SmxEnabled)
               .Append(WtInstalled).Append(WtRunning).Append(WtEnabled);
             foreach (var kv in SmxStatus) sb.Append('|').Append(kv.Key).Append('=').Append(kv.Value);
@@ -1613,7 +1599,7 @@ namespace UnlockedToolkit
             new[] { "ToolCoral", "#FF8A5B", "#EC4C7C" },  // Media Tab Jump
             new[] { "ToolAmber", "#FFB938", "#F07B12" },  // AutoZoom
             new[] { "ToolGreen", "#2FC98E", "#0C8C7C" },  // Startup Minimizer
-            new[] { "ToolRed", "#FF5E6C", "#C9264F" },    // Mic Mute
+            new[] { "ToolRed", "#FF5E6C", "#C9264F" },    // the microphone tile
             new[] { "ToolCyan", "#22C3E6", "#2B6FE0" },   // Focus Guard
             new[] { "ToolPurple", "#B07CFF", "#7342E0" }, // Profiles
             new[] { "ToolPink", "#FF7AC6", "#D63A9A" },   // Appearance
@@ -1898,6 +1884,55 @@ namespace UnlockedToolkit
             };
         }
         static string lastPage;
+
+        // A section that slides open and closed (an eased height and a fade) instead of popping, with its
+        // chevron turning to match. Without motion, or before the window is on screen, it just shows or hides.
+        public static void Fold(Window w, FrameworkElement body, bool open, RotateTransform chevron, Func<bool> isOpen)
+        {
+            body.BeginAnimation(FrameworkElement.MaxHeightProperty, null);
+            body.BeginAnimation(UIElement.OpacityProperty, null);
+            bool animate = Theme.Motion && Fx.On && w != null && w.IsVisible;
+            var ease = new CubicEase();
+            ease.EasingMode = EasingMode.EaseOut;
+            if (chevron != null)
+            {
+                if (animate) chevron.BeginAnimation(RotateTransform.AngleProperty, new DoubleAnimation(open ? 180 : 0, TimeSpan.FromMilliseconds(220)) { EasingFunction = ease });
+                else { chevron.BeginAnimation(RotateTransform.AngleProperty, null); chevron.Angle = open ? 180 : 0; }
+            }
+            if (!animate)
+            {
+                body.Opacity = 1;
+                body.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
+                return;
+            }
+            if (open)
+            {
+                body.Visibility = Visibility.Visible;
+                var parent = VisualTreeHelper.GetParent(body) as FrameworkElement;
+                double width = parent != null && parent.ActualWidth > 0 ? parent.ActualWidth : 700;
+                body.Measure(new Size(width, double.PositiveInfinity));
+                double h = Math.Max(1, body.DesiredSize.Height - body.Margin.Top - body.Margin.Bottom);
+                var grow = new DoubleAnimation(0, h, TimeSpan.FromMilliseconds(260)) { EasingFunction = ease };
+                grow.Completed += delegate { if (isOpen()) body.BeginAnimation(FrameworkElement.MaxHeightProperty, null); };
+                body.BeginAnimation(FrameworkElement.MaxHeightProperty, grow);
+                body.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(220)) { EasingFunction = ease });
+            }
+            else
+            {
+                if (body.Visibility != Visibility.Visible) return;
+                var shrink = new DoubleAnimation(body.ActualHeight, 0, TimeSpan.FromMilliseconds(200)) { EasingFunction = ease };
+                shrink.Completed += delegate
+                {
+                    if (isOpen()) return; // opened again meanwhile
+                    body.Visibility = Visibility.Collapsed;
+                    body.BeginAnimation(FrameworkElement.MaxHeightProperty, null);
+                    body.BeginAnimation(UIElement.OpacityProperty, null);
+                    body.Opacity = 1;
+                };
+                body.BeginAnimation(FrameworkElement.MaxHeightProperty, shrink);
+                body.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(body.Opacity, 0, TimeSpan.FromMilliseconds(150)));
+            }
+        }
 
         // Runs the message loop for a while, so animations (like a switch's knob sliding over) finish (self-test).
         public static void Pump(int ms)
@@ -4083,162 +4118,6 @@ namespace UnlockedToolkit
         }
     }
 
-    // ------------------------------------------------------------------ Mic Mute page
-
-    class MicVm : Obs
-    {
-        readonly Shell shell;
-        readonly Debounce save;
-        Dictionary<string, string> cfg = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        bool recording;
-        public ICommand ToggleMute { get; private set; }
-        public ICommand Record { get; private set; }
-
-        public MicVm(Shell shell)
-        {
-            this.shell = shell;
-            save = new Debounce(250, Save);
-            ToggleMute = new Cmd(delegate { shell.SetMicMuted(!S.MicMuted); });
-            Record = new Cmd(delegate { Recording = !Recording; });
-        }
-
-        Snap S { get { return shell.State; } }
-
-        public void Load() { cfg = Ini.Read(P.MicSettings); RaiseAll(); }
-        public void Flush() { save.Flush(); }
-
-        void Put(string key, string value)
-        {
-            if (Ini.Get(cfg, key, null) == value) return;
-            cfg[key] = value;
-            save.Kick();
-            RaiseAll();
-        }
-
-        void Save()
-        {
-            if (!Mic.Installed && !Shell.Demo) return;
-            Ini.Update(P.MicSettings, Ini.Pairs("Hotkey", Hotkey, "Mode", Hold ? "HoldToTalk" : "Toggle", "Indicator", Indicator ? "true" : "false",
-                "IndicatorPlace", Bottom ? "Bottom" : "Top", "Sound", Sound ? "true" : "false", "ShowTrayIcon", ShowTray ? "true" : "false",
-                "StartMuted", StartMuted ? "true" : "false"));
-            shell.NoteOwnWrite(P.MicSettings);
-        }
-
-        public string Hotkey { get { return Ini.Get(cfg, "Hotkey", "Ctrl+Alt+M"); } }
-        public string HotkeyText { get { return recording ? "Press the new shortcut…" : Hotkey.Replace("+", " + "); } }
-        public string RecordText { get { return recording ? "Cancel" : "Change"; } }
-
-        public bool Recording
-        {
-            get { return recording; }
-            set { recording = value; recordNote = ""; RaiseAll(); }
-        }
-
-        // While recording, the settings window passes key presses here. A shortcut needs Ctrl or Alt,
-        // or is a function key, so ordinary typing can't trigger it.
-        public bool OfferKey(Key key, ModifierKeys mods)
-        {
-            if (!recording) return false;
-            if (key == Key.Escape) { Recording = false; return true; }
-            if (key == Key.LeftCtrl || key == Key.RightCtrl || key == Key.LeftAlt || key == Key.RightAlt || key == Key.LeftShift || key == Key.RightShift || key == Key.LWin || key == Key.RWin) return true;
-            bool fkey = key >= Key.F1 && key <= Key.F24;
-            bool pause = key == Key.Pause || key == Key.Scroll;
-            if ((mods & (ModifierKeys.Control | ModifierKeys.Alt)) == 0 && !fkey && !pause) return true;
-            int vk = KeyInterop.VirtualKeyFromKey(key);
-            var wf = (WF.Keys)vk;
-            var parts = new List<string>();
-            if ((mods & ModifierKeys.Control) != 0) parts.Add("Ctrl");
-            if ((mods & ModifierKeys.Alt) != 0) parts.Add("Alt");
-            if ((mods & ModifierKeys.Shift) != 0) parts.Add("Shift");
-            string name = wf.ToString();
-            if (wf >= WF.Keys.D0 && wf <= WF.Keys.D9) name = name.Substring(1);
-            parts.Add(name);
-            string combo = string.Join("+", parts.ToArray());
-            if (!combo.Equals(Hotkey, StringComparison.OrdinalIgnoreCase) && !Free(mods, vk))
-            {
-                recordNote = combo.Replace("+", " + ") + " is already used by another app. Try another.";
-                RaiseAll();
-                return true;
-            }
-            recordNote = "";
-            recording = false;
-            Put("Hotkey", combo);
-            Log.Write("Mic Mute shortcut set to " + Hotkey);
-            return true;
-        }
-
-        public bool Muted { get { return S.MicMuted; } }
-
-        // Mic Mute reports when another app already owns the shortcut.
-        public bool HotkeyTaken { get { return S.MicRunning && !S.MicHotkeyOk && !Hold; } }
-        public string TakenText { get { return Hotkey.Replace("+", " + ") + " is already used by another app, so it does nothing. Click Change and pick another shortcut."; } }
-        string recordNote = "";
-        public string RecordNote { get { return recordNote; } }
-        public bool HasRecordNote { get { return recordNote.Length > 0; } }
-
-        [DllImport("user32.dll")] static extern bool RegisterHotKey(IntPtr hwnd, int id, uint mods, uint vk);
-        [DllImport("user32.dll")] static extern bool UnregisterHotKey(IntPtr hwnd, int id);
-
-        // True if no other app holds this shortcut (tries it for a moment, then lets it go).
-        static bool Free(ModifierKeys mods, int vk)
-        {
-            if (Shell.Demo) return true;
-            uint m = 0x4000;
-            if ((mods & ModifierKeys.Alt) != 0) m |= 1;
-            if ((mods & ModifierKeys.Control) != 0) m |= 2;
-            if ((mods & ModifierKeys.Shift) != 0) m |= 4;
-            if (!RegisterHotKey(IntPtr.Zero, 0x5A17, m, (uint)vk)) return false;
-            UnregisterHotKey(IntPtr.Zero, 0x5A17);
-            return true;
-        }
-        public bool Hold { get { return Ini.Get(cfg, "Mode", "Toggle").Equals("HoldToTalk", StringComparison.OrdinalIgnoreCase); } }
-        public bool ModeToggle { get { return !Hold; } set { if (value) Put("Mode", "Toggle"); } }
-        public bool ModeHold { get { return Hold; } set { if (value) Put("Mode", "HoldToTalk"); } }
-        public bool Indicator { get { return Ini.Bool(cfg, "Indicator", true); } set { Put("Indicator", value ? "true" : "false"); } }
-        public bool Bottom { get { return Ini.Get(cfg, "IndicatorPlace", "Top").Equals("Bottom", StringComparison.OrdinalIgnoreCase); } }
-        public bool PlaceTop { get { return !Bottom; } set { if (value) Put("IndicatorPlace", "Top"); } }
-        public bool PlaceBottom { get { return Bottom; } set { if (value) Put("IndicatorPlace", "Bottom"); } }
-        public bool Sound { get { return Ini.Bool(cfg, "Sound", true); } set { Put("Sound", value ? "true" : "false"); } }
-        public bool ShowTray { get { return Ini.Bool(cfg, "ShowTrayIcon", true); } set { Put("ShowTrayIcon", value ? "true" : "false"); } }
-        public bool StartMuted { get { return Ini.Bool(cfg, "StartMuted", false); } set { Put("StartMuted", value ? "true" : "false"); } }
-
-        public bool CanToggle { get { return S.MicRunning && !Shell.Paused; } }
-        public string HeroTitle { get { return !S.MicRunning ? "Mic Mute isn't running" : Muted ? "Your microphone is off" : "Your microphone is on"; } }
-        public string HeroSub
-        {
-            get
-            {
-                if (!S.MicRunning) return "Turn it on from All tools to use the shortcut.";
-                string k = Hotkey.Replace("+", " + ");
-                if (HotkeyTaken) return (Muted ? "Every app hears nothing. " : "") + "Your shortcut isn't working: another app uses " + k + ".";
-                if (Hold) return Muted ? "Hold " + k + " to talk. Every app hears nothing until you do." : "Talking while you hold " + k + ".";
-                return Muted ? "Every app hears nothing. Press " + k + " anywhere to unmute." : "Press " + k + " anywhere to mute it in every app.";
-            }
-        }
-        public string HeroCta { get { return Muted ? "Unmute" : "Mute now"; } }
-        public Brush HeroBrush
-        {
-            get
-            {
-                if (!S.MicRunning) return Theme.Gradient(Theme.Parse("#5B6472", Colors.Gray), Theme.Parse("#2A2F3A", Colors.Black));
-                return Muted ? Theme.Gradient(Theme.Parse("#E53E52", Colors.Red), Theme.Parse("#7A1630", Colors.Black))
-                             : Theme.Gradient(Theme.Parse("#16A37B", Colors.Green), Theme.Parse("#0B4F5E", Colors.Black));
-            }
-        }
-
-        public string Problem
-        {
-            get
-            {
-                if (!S.MicInstalled) return ""; // the Install banner at the top of the page says so
-                if (Shell.Paused) return "The toolkit is paused. Mic Mute comes back when you resume.";
-                if (!S.MicEnabled) return "Mic Mute is turned off. Turn it on from All tools.";
-                return "";
-            }
-        }
-        public bool HasProblem { get { return Problem.Length > 0; } }
-    }
-
     // ------------------------------------------------------------------ Sound Mixer page
 
     // One of Sound Mixer's shortcuts, with its own Change button.
@@ -4311,14 +4190,19 @@ namespace UnlockedToolkit
             AddKey("AppMute", "Mute the app in front", "Press again to unmute it.", "Ctrl+Alt+End");
             AddKey("NextOutput", "Next output", "Everything switches to the next speakers or headphones.", "Ctrl+Alt+Insert");
             AddKey("OpenMixer", "Open the mixer", "The same as clicking the Sound Mixer icon in the tray.", "");
+            MicKey = MakeKey("MicHotkey", "Shortcut", "Mutes and unmutes every microphone, in every app. In Leanback Mode you can put it on a controller button too.", "Ctrl+Alt+M");
+            ToggleMic = new Cmd(delegate { MicOpen = !MicOpen; });
+            MuteMic = new Cmd(delegate { shell.SetMicMuted(!S.MicMuted); });
         }
 
-        void AddKey(string key, string label, string hint, string def)
+        void AddKey(string key, string label, string hint, string def) { Keys.Add(MakeKey(key, label, hint, def)); }
+
+        SoundKey MakeKey(string key, string label, string hint, string def)
         {
             var k = new SoundKey { Key = key, Label = label, Hint = hint, Default = def, Owner = this };
             k.Record = new Cmd(delegate { RecordingKey = RecordingKey == key ? null : key; });
             k.Clear = new Cmd(delegate { Put(key, ""); });
-            Keys.Add(k);
+            return k;
         }
 
         Snap S { get { return shell.State; } }
@@ -4360,6 +4244,7 @@ namespace UnlockedToolkit
         {
             RaiseAll();
             foreach (var k in Keys) k.RaiseAll();
+            MicKey.RaiseAll();
             foreach (var o in Outputs) o.RaiseAll();
         }
 
@@ -4434,7 +4319,7 @@ namespace UnlockedToolkit
             return false;
         }
 
-        // While recording, the settings window passes key presses here (same rules as Mic Mute's shortcut).
+        // While recording, the settings window passes key presses here (a shortcut needs Ctrl or Alt, or is a function key).
         public bool OfferKey(Key key, ModifierKeys mods)
         {
             if (recordingKey == null) return false;
@@ -4454,7 +4339,9 @@ namespace UnlockedToolkit
             if (wf == WF.Keys.Next) name = "PageDown";
             parts.Add(name);
             string combo = string.Join("+", parts.ToArray());
-            foreach (var k in Keys)
+            var all = new List<SoundKey>(Keys);
+            all.Add(MicKey);
+            foreach (var k in all)
                 if (k.Key != recordingKey && k.Combo.Equals(combo, StringComparison.OrdinalIgnoreCase))
                 {
                     recordNote = combo.Replace("+", " + ") + " is already the shortcut for “" + k.Label + "”.";
@@ -4484,6 +4371,37 @@ namespace UnlockedToolkit
             set { Put("HotkeyStep", ((int)Math.Round(value)).ToString(CultureInfo.InvariantCulture)); }
         }
         public string StepText { get { return Step.ToString("0", CultureInfo.InvariantCulture) + "%"; } }
+
+        // ---- the microphone (it was the Mic Mute tool): its own section, folded away until opened
+
+        public SoundKey MicKey { get; private set; }
+        public ICommand ToggleMic { get; private set; }
+        public ICommand MuteMic { get; private set; }
+        bool micOpen;
+        public bool MicOpen { get { return micOpen; } set { if (micOpen == value) return; micOpen = value; Raise(); } }
+        bool MicHoldOn { get { return Get("MicMode", "Toggle").Equals("HoldToTalk", StringComparison.OrdinalIgnoreCase); } }
+        public bool MicPress { get { return !MicHoldOn; } set { if (value) Put("MicMode", "Toggle"); } }
+        public bool MicHold { get { return MicHoldOn; } set { if (value) Put("MicMode", "HoldToTalk"); } }
+        public bool MicPill { get { return Ini.Bool(cfg, "MicIndicator", true); } set { Put("MicIndicator", value ? "true" : "false"); } }
+        bool MicBottom { get { return Get("MicIndicatorPlace", "Top").Equals("Bottom", StringComparison.OrdinalIgnoreCase); } }
+        public bool MicTop { get { return !MicBottom; } set { if (value) Put("MicIndicatorPlace", "Top"); } }
+        public bool MicBottomPlace { get { return MicBottom; } set { if (value) Put("MicIndicatorPlace", "Bottom"); } }
+        public bool MicSound { get { return Ini.Bool(cfg, "MicSound", true); } set { Put("MicSound", value ? "true" : "false"); } }
+        public bool MicTray { get { return Ini.Bool(cfg, "MicTrayIcon", false); } set { Put("MicTrayIcon", value ? "true" : "false"); } }
+        public bool MicStartMuted { get { return Ini.Bool(cfg, "MicStartMuted", false); } set { Put("MicStartMuted", value ? "true" : "false"); } }
+        public bool MicMuted { get { return S.MicMuted; } }
+        public bool CanMuteMic { get { return S.SmxRunning && !Shell.Paused; } }
+        public string MicMuteText { get { return S.MicMuted ? "Unmute" : "Mute now"; } }
+        public string MicSummary
+        {
+            get
+            {
+                string k = MicKey.Combo.Replace("+", " + ");
+                string how = k.Length == 0 ? "No shortcut" : MicHoldOn ? "Hold " + k + " to talk" : k + " mutes every app";
+                if (!S.SmxRunning) return how;
+                return how + (S.MicMuted ? " \u00B7 muted now" : " \u00B7 on now");
+            }
+        }
 
         // ---- the banner
 
@@ -4563,7 +4481,6 @@ namespace UnlockedToolkit
             new Part { Id = "leanback", PathOf = delegate { return P.LeanSettings; }, Keep = new[] { "AntiMicroXPath", "AntiMicroXProfile", "ShowTrayIcon" } },
             new Part { Id = "mediatabjump", PathOf = delegate { return P.MtjSettings; }, Keep = new string[0] },
             new Part { Id = "autozoom", PathOf = delegate { return P.AzSettings; }, Keep = new string[0] },
-            new Part { Id = "micmute", PathOf = delegate { return P.MicSettings; }, Keep = new string[0] },
             new Part { Id = "focusguard", PathOf = delegate { return P.FgSettings; }, Keep = new string[0] },
             new Part { Id = "soundmixer", PathOf = delegate { return P.SmxSettings; }, Keep = new[] { "ReplaceWindowsIcon" } },
             new Part { Id = "windowtabs", PathOf = delegate { return P.WtSettings; }, Keep = new string[0] },
@@ -4578,7 +4495,6 @@ namespace UnlockedToolkit
             new Switch { Id = "mediatabjump", Label = "Media Tab Jump", Installed = s => s.MtjInstalled, Get = s => s.MtjEnabled, Set = (sh, on) => sh.SetMtj(on) },
             new Switch { Id = "glow", Label = null, Installed = s => s.MtjInstalled, Get = s => s.GlowOn, Set = (sh, on) => sh.SetGlowFile(on) },
             new Switch { Id = "autozoom", Label = "AutoZoom", Installed = s => s.AzInstalled, Get = s => s.AzEnabled, Set = (sh, on) => sh.SetAz(on) },
-            new Switch { Id = "micmute", Label = "Mic Mute", Installed = s => s.MicInstalled, Get = s => s.MicEnabled, Set = (sh, on) => sh.SetMic(on) },
             new Switch { Id = "focusguard", Label = "Focus Guard", Installed = s => s.FgInstalled, Get = s => s.FgEnabled, Set = (sh, on) => sh.SetFocusGuard(on) },
             new Switch { Id = "soundmixer", Label = "Sound Mixer", Installed = s => s.SmxInstalled, Get = s => s.SmxEnabled, Set = (sh, on) => sh.SetSoundMixer(on) },
             new Switch { Id = "windowtabs", Label = "Window Tabs", Installed = s => s.WtInstalled, Get = s => s.WtEnabled, Set = (sh, on) => sh.SetWindowTabs(on) },
@@ -4847,7 +4763,7 @@ namespace UnlockedToolkit
             return sb.ToString();
         }
 
-        // "Leanback Mode, Media Tab Jump and Mic Mute on · always Leanback"
+        // "Leanback Mode, Media Tab Jump and Sound Mixer on · always Leanback"
         public static string Describe(Profile p)
         {
             var on = new List<string>();
@@ -4879,7 +4795,7 @@ namespace UnlockedToolkit
         {
             var p = new Profile();
             p.Name = name; p.Color = color; p.Order = order;
-            p.On["leanback"] = lean; p.On["mouse"] = lean; p.On["mediatabjump"] = true; p.On["glow"] = true; p.On["autozoom"] = !lean; p.On["micmute"] = mic;
+            p.On["leanback"] = lean; p.On["mouse"] = lean; p.On["mediatabjump"] = true; p.On["glow"] = true; p.On["autozoom"] = !lean; p.On["soundmixer"] = mic;
             p.Parts["leanback"] = new List<string> { "Mode=" + mode };
             return p;
         }
@@ -5996,7 +5912,7 @@ namespace UnlockedToolkit
                         if (mine.Length == 0)
                         {
                             string detect = Ini.Get(m, id + ".detect", "");
-                            if (detect.Length == 0 || !File.Exists(Environment.ExpandEnvironmentVariables(detect)))
+                            if ((detect.Length == 0 || !File.Exists(Environment.ExpandEnvironmentVariables(detect))) && !Replaces(m, id, have))
                             {
                                 fresh.Add(Ini.Get(m, id + ".name", id)); // not installed: updates leave it alone, but say it's there
                                 continue;
@@ -6026,6 +5942,20 @@ namespace UnlockedToolkit
                 }
                 Raise();
             });
+        }
+
+        // True when a tool this one took over is on the PC (Sound Mixer took over Mic Mute): the update
+        // brings the new one in, and its installer moves the old one's settings over and removes it.
+        static bool Replaces(Dictionary<string, string> m, string id, Dictionary<string, string> have)
+        {
+            foreach (var pair in Ini.Get(m, id + ".replaces", "").Split(','))
+            {
+                var f = pair.Split('|');
+                if (f[0].Trim().Length == 0) continue;
+                if (Ini.Get(have, f[0].Trim(), "").Length > 0) return true;
+                if (f.Length > 1 && f[1].Trim().Length > 0 && File.Exists(Environment.ExpandEnvironmentVariables(f[1].Trim()))) return true;
+            }
+            return false;
         }
 
         static void Install()
@@ -6195,7 +6125,6 @@ namespace UnlockedToolkit
         public MtjVm Mtj { get; private set; }
         public AzVm Az { get; private set; }
         public SmVm Sm { get; private set; }
-        public MicVm Mic { get; private set; }
         public FocusVm Focus { get; private set; }
         public SoundVm Sound { get; private set; }
         public TabsVm WinTabs { get; private set; }
@@ -6216,7 +6145,6 @@ namespace UnlockedToolkit
             Mtj = new MtjVm(shell);
             Az = new AzVm(shell);
             Sm = new SmVm(shell);
-            Mic = new MicVm(shell);
             Focus = new FocusVm(shell);
             Sound = new SoundVm(shell);
             WinTabs = new TabsVm(shell);
@@ -6267,17 +6195,6 @@ namespace UnlockedToolkit
             sm.SetOn = shell.SetSm;
             sm.Open = new Cmd(delegate { Page = "sm"; });
             Tools.Add(sm);
-
-            var mic = new ToolCard();
-            mic.Id = "micmute"; mic.NameText = "Mic Mute"; mic.MonoText = "Mic";
-            mic.TileBrush = Theme.Tool("ToolRed"); mic.GlyphData = Glyphs.Mic;
-            mic.BlurbText = "One shortcut mutes your microphone in every app, with a pill on screen while it\u2019s off.";
-            mic.GetInstalled = delegate { return shell.State.MicInstalled; };
-            mic.GetOn = delegate { return shell.State.MicEnabled; };
-            mic.GetRunning = delegate { return shell.State.MicRunning; };
-            mic.SetOn = shell.SetMic;
-            mic.Open = new Cmd(delegate { Page = "mic"; });
-            Tools.Add(mic);
 
             var fg = new ToolCard();
             fg.Id = "focusguard"; fg.NameText = "Focus Guard"; fg.MonoText = "F";
@@ -6330,7 +6247,6 @@ namespace UnlockedToolkit
                     case "mtj": id = "mediatabjump"; break;
                     case "az": id = "autozoom"; break;
                     case "sm": id = "startupminimizer"; break;
-                    case "mic": id = "micmute"; break;
                     case "focus": id = "focusguard"; break;
                     case "sound": id = "soundmixer"; break;
                     case "tabs": id = "windowtabs"; break;
@@ -6347,7 +6263,6 @@ namespace UnlockedToolkit
         public bool IsMtj { get { return page == "mtj"; } set { if (value) Page = "mtj"; } }
         public bool IsAz { get { return page == "az"; } set { if (value) Page = "az"; } }
         public bool IsSm { get { return page == "sm"; } set { if (value) Page = "sm"; } }
-        public bool IsMic { get { return page == "mic"; } set { if (value) Page = "mic"; } }
         public bool IsFocus { get { return page == "focus"; } set { if (value) Page = "focus"; } }
         public bool IsSound { get { return page == "sound"; } set { if (value) Page = "sound"; } }
         public bool IsWinTabs { get { return page == "tabs"; } set { if (value) Page = "tabs"; } }
@@ -6398,7 +6313,7 @@ namespace UnlockedToolkit
         // Saves edits still waiting on a short delay (sliders), so a profile sees them.
         public void FlushAll()
         {
-            Lean.Flush(); Mtj.Flush(); Az.Flush(); Sm.Flush(); Mic.Flush(); Focus.Flush(); Sound.Flush(); WinTabs.Flush();
+            Lean.Flush(); Mtj.Flush(); Az.Flush(); Sm.Flush(); Focus.Flush(); Sound.Flush(); WinTabs.Flush();
         }
 
         public void Refresh()
@@ -6408,7 +6323,6 @@ namespace UnlockedToolkit
             Mtj.RaiseAll();
             Az.RaiseAll();
             Sm.RaiseAll();
-            Mic.RaiseAll();
             Focus.RaiseAll();
             Sound.StatusChanged();
             RaiseAll();
@@ -6479,19 +6393,19 @@ namespace UnlockedToolkit
                 delegate { return S.AzRunning ? AzSummary() : "Starting\u2026"; },
                 shell.SetAz));
 
-            // Mic Mute's tile mutes and unmutes the microphone (turn the tool itself off in settings).
+            // The microphone tile mutes and unmutes every microphone, through Sound Mixer (which used to be Mic Mute's job).
             var mic = new Tile();
-            mic.Label = "Mic Mute";
+            mic.Label = "Microphone";
             mic.GlyphData = Glyphs.Mic; mic.ColorKey = "ToolRed";
-            mic.GetEnabled = delegate { return S.MicInstalled && S.MicEnabled && S.MicRunning && !Shell.Paused; };
-            mic.GetOn = delegate { return S.MicInstalled && S.MicRunning && S.MicMuted && !Shell.Paused; };
+            mic.GetEnabled = delegate { return S.SmxInstalled && S.SmxEnabled && S.SmxRunning && !Shell.Paused; };
+            mic.GetOn = delegate { return S.SmxInstalled && S.SmxRunning && S.MicMuted && !Shell.Paused; };
             mic.GetSub = delegate
             {
-                if (!S.MicInstalled) return "Not installed";
+                if (!S.SmxInstalled) return "Needs Sound Mixer";
                 if (Shell.Paused) return "Paused";
-                if (!S.MicEnabled) return "Off";
-                if (!S.MicRunning) return "Starting\u2026";
-                return S.MicMuted ? "Microphone off" : "Microphone on";
+                if (!S.SmxEnabled) return "Sound Mixer is off";
+                if (!S.SmxRunning) return "Starting\u2026";
+                return S.MicMuted ? "Muted in every app" : "On";
             };
             mic.SetOn = shell.SetMicMuted;
             Tiles.Add(mic);
@@ -6644,7 +6558,7 @@ namespace UnlockedToolkit
         Window main, flyout;
         DispatcherTimer poll;
         string lastKey;
-        DateTime statusStamp, leanStamp, mtjStamp, azStamp, smStamp, micStamp, fgStamp, fgRecentStamp, smxStamp, wtStamp, wtGroupsStamp, wtStatusStamp, flyoutHidden;
+        DateTime statusStamp, leanStamp, mtjStamp, azStamp, smStamp, fgStamp, fgRecentStamp, smxStamp, wtStamp, wtGroupsStamp, wtStatusStamp, flyoutHidden;
         readonly List<string> pausedWhat = new List<string>();
         SD.Icon currentIcon;
         bool lastTv;
@@ -6671,8 +6585,6 @@ namespace UnlockedToolkit
             azStamp = Stamp(P.AzSettings);
             vm.Sm.Load();
             smStamp = Stamp(P.SmSettings);
-            vm.Mic.Load();
-            micStamp = Stamp(P.MicSettings);
             vm.Focus.Load();
             fgStamp = Stamp(P.FgSettings);
             fgRecentStamp = Stamp(P.FgRecent);
@@ -6790,7 +6702,6 @@ namespace UnlockedToolkit
             if (path == P.LeanSettings) leanStamp = Stamp(path);
             if (path == P.AzSettings) azStamp = Stamp(path);
             if (path == P.SmSettings) smStamp = Stamp(path);
-            if (path == P.MicSettings) micStamp = Stamp(path);
             if (path == P.FgSettings) fgStamp = Stamp(path);
             if (path == P.SmxSettings) smxStamp = Stamp(path);
             if (path == P.WtSettings) wtStamp = Stamp(path);
@@ -6839,12 +6750,6 @@ namespace UnlockedToolkit
             s.AzEnabled = Az.Enabled;
             s.SmInstalled = Sm.Installed;
             s.SmEnabled = Sm.Enabled;
-            s.MicInstalled = Mic.Installed;
-            s.MicRunning = s.MicInstalled && Procs.Running("MicMute");
-            s.MicEnabled = Mic.Enabled;
-            var micStatus = s.MicRunning ? Ini.Read(P.MicStatus) : new Dictionary<string, string>();
-            s.MicMuted = Ini.Bool(micStatus, "Muted", false);
-            s.MicHotkeyOk = Ini.Bool(micStatus, "HotkeyOk", true);
             s.FgInstalled = Fg.Installed;
             s.FgRunning = s.FgInstalled && Procs.Running("FocusGuard");
             s.FgEnabled = Fg.Enabled;
@@ -6852,6 +6757,7 @@ namespace UnlockedToolkit
             s.SmxRunning = s.SmxInstalled && Procs.Running("SoundMixer");
             s.SmxEnabled = Smx.Enabled;
             if (s.SmxRunning) s.SmxStatus = Ini.Read(P.SmxStatus);
+            s.MicMuted = s.SmxRunning && Ini.Bool(s.SmxStatus, "MicMuted", false);
             s.WtInstalled = Wt.Installed;
             s.WtRunning = s.WtInstalled && Procs.Running("WindowTabs");
             s.WtEnabled = Wt.Enabled;
@@ -6875,8 +6781,6 @@ namespace UnlockedToolkit
                 if (zs != azStamp) { azStamp = zs; vm.Az.Flush(); vm.Az.Load(); }
                 var ss = Stamp(P.SmSettings);
                 if (ss != smStamp) { smStamp = ss; vm.Sm.Flush(); vm.Sm.Load(); }
-                var cs = Stamp(P.MicSettings);
-                if (cs != micStamp) { micStamp = cs; vm.Mic.Flush(); vm.Mic.Load(); }
                 var fs = Stamp(P.FgSettings);
                 if (fs != fgStamp) { fgStamp = fs; vm.Focus.Flush(); vm.Focus.Load(); fgRecentStamp = Stamp(P.FgRecent); }
                 var fr = Stamp(P.FgRecent);
@@ -6958,14 +6862,6 @@ namespace UnlockedToolkit
             Refresh();
         }
 
-        public void SetMic(bool on)
-        {
-            if (Paused) Resume();
-            Startup.SetRun(Mic.RunName, on);
-            Log.Write("Mic Mute turned " + (on ? "on" : "off"));
-            Procs.Background(delegate { if (on) Mic.Start(); else Mic.Stop(); }, Refresh);
-        }
-
         public void SetFocusGuard(bool on)
         {
             if (Paused) Resume();
@@ -6992,8 +6888,8 @@ namespace UnlockedToolkit
 
         public void SetMicMuted(bool muted)
         {
-            if (!State.MicRunning) { if (State.MicInstalled && !State.MicEnabled) SetMic(true); return; }
-            if (!Mic.Signal(muted ? "Mute" : "Unmute")) Log.Write("couldn't reach Mic Mute");
+            if (!State.SmxRunning) { if (State.SmxInstalled && !State.SmxEnabled) SetSoundMixer(true); return; }
+            if (!Smx.Signal(muted ? "MicMute" : "MicUnmute")) Log.Write("couldn't reach Sound Mixer's microphone switch");
             Thread.Sleep(120);
             Refresh();
         }
@@ -7031,7 +6927,6 @@ namespace UnlockedToolkit
             if (s.AmxRunning) pausedWhat.Add("amx");
             if (s.MtjRunning) pausedWhat.Add("mtj");
             if (s.AzRunning) pausedWhat.Add("az");
-            if (s.MicRunning) pausedWhat.Add("mic");
             if (s.FgRunning) pausedWhat.Add("fg");
             if (s.SmxRunning) pausedWhat.Add("smx");
             if (s.WtRunning) pausedWhat.Add("wt");
@@ -7043,7 +6938,6 @@ namespace UnlockedToolkit
                 if (what.Contains("amx")) Amx.Stop();
                 if (what.Contains("mtj")) Mtj.Stop();
                 if (what.Contains("az")) Az.Stop();
-                if (what.Contains("mic")) Mic.Stop();
                 if (what.Contains("fg")) Fg.Stop();
                 if (what.Contains("smx")) Smx.Stop();
                 if (what.Contains("wt")) Wt.Stop();
@@ -7066,7 +6960,6 @@ namespace UnlockedToolkit
                 if (what.Contains("lean")) Leanback.Start();
                 if (what.Contains("mtj")) Mtj.Start();
                 if (what.Contains("az")) Az.Start();
-                if (what.Contains("mic")) Mic.Start();
                 if (what.Contains("fg")) Fg.Start();
                 if (what.Contains("smx")) Smx.Start();
                 if (what.Contains("wt")) Wt.Start();
@@ -7079,7 +6972,7 @@ namespace UnlockedToolkit
         public void Quit()
         {
             Log.Write("quit");
-            try { vm.Lean.Flush(); vm.Mtj.Flush(); vm.Az.Flush(); vm.Sm.Flush(); vm.Mic.Flush(); vm.Focus.Flush(); vm.Sound.Flush(); vm.WinTabs.Flush(); } catch { }
+            try { vm.Lean.Flush(); vm.Mtj.Flush(); vm.Az.Flush(); vm.Sm.Flush(); vm.Focus.Flush(); vm.Sound.Flush(); vm.WinTabs.Flush(); } catch { }
             if (Paused) Resume(); // never leave tools stopped behind
             Leanback.ShowOwnIcon(true); // Leanback Mode shows its own icon again while the toolkit is closed
             if (tray != null) { tray.Visible = false; tray.Dispose(); }
@@ -7095,10 +6988,20 @@ namespace UnlockedToolkit
             w.Icon = IconImage();
             w.SourceInitialized += delegate { Theme.Dress(w); };
             Ui.AnimatePages(w, vm);
+            // Sound Mixer's page: the microphone section folds open and closed.
+            var micFold = w.FindName("MicFold") as FrameworkElement;
+            var micChevron = w.FindName("MicChevron") as RotateTransform;
+            bool micShown = false;
+            if (micFold != null)
+                vm.Sound.PropertyChanged += delegate
+                {
+                    if (vm.Sound.MicOpen == micShown) return;
+                    micShown = vm.Sound.MicOpen;
+                    Ui.Fold(w, micFold, micShown, micChevron, delegate { return micShown; });
+                };
             w.PreviewKeyDown += delegate(object s, KeyEventArgs e)
             {
                 Key k = e.Key == Key.System ? e.SystemKey : e.Key;
-                if (vm.Mic.OfferKey(k, Keyboard.Modifiers)) { e.Handled = true; return; }
                 if (vm.Sound.OfferKey(k, Keyboard.Modifiers)) { e.Handled = true; return; }
                 if (vm.Lean.OfferKey(k, Keyboard.Modifiers)) e.Handled = true;
             };
@@ -7110,8 +7013,8 @@ namespace UnlockedToolkit
                 vm.Mtj.Flush();
                 vm.Az.Flush();
                 vm.Sm.Flush();
-                vm.Mic.Recording = false;
-                vm.Mic.Flush();
+                vm.Sound.RecordingKey = null;
+                vm.Sound.Flush();
                 if (!Demo) { e.Cancel = true; w.Hide(); }
             };
             return w;
@@ -7121,6 +7024,7 @@ namespace UnlockedToolkit
         {
             HideFlyout();
             if (main == null) main = BuildMain();
+            if (page == "mic") { page = "sound"; vm.Sound.MicOpen = true; } // Mic Mute's page moved into Sound Mixer's
             if (page != null) vm.Page = page;
             Refresh();
             main.Show();
@@ -7412,13 +7316,14 @@ namespace UnlockedToolkit
                 s.MtjInstalled = s.MtjRunning = s.MtjEnabled = s.GlowOn = true;
                 s.AzInstalled = s.AzRunning = s.AzEnabled = true;
                 s.SmInstalled = s.SmEnabled = true;
-                s.MicInstalled = s.MicRunning = s.MicEnabled = s.MicMuted = true;
+                s.MicMuted = true;
                 s.FgInstalled = s.FgRunning = s.FgEnabled = true;
                 s.SmxInstalled = s.SmxRunning = s.SmxEnabled = true;
                 s.SmxStatus = Ini.Pairs("Output", "Speakers", "Volume", "64", "Muted", "false", "PerAppOutput", "true", "Outputs", "3",
                     "Output1", "{0.0.0.00000000}.{a1}|Speakers (Realtek(R) Audio)|Speakers|default",
                     "Output2", "{0.0.0.00000000}.{b2}|Headphones (WH-1000XM5 Stereo)|Headphones",
-                    "Output3", "{0.0.0.00000000}.{c3}|LG TV SSCR2 (NVIDIA High Definition Audio)|Screen", "TakenHotkeys", "Ctrl+Alt+Insert");
+                    "Output3", "{0.0.0.00000000}.{c3}|LG TV SSCR2 (NVIDIA High Definition Audio)|Screen", "TakenHotkeys", "Ctrl+Alt+Insert",
+                    "MicMuted", "true", "MicCount", "1", "MicHotkey", "Ctrl+Alt+M", "MicMode", "Toggle", "MicHotkeyOk", "true");
                 s.WtInstalled = s.WtRunning = s.WtEnabled = true;
                 shell.RefreshScreens();
                 shell.Vm.Sm.Sample();
@@ -7434,11 +7339,15 @@ namespace UnlockedToolkit
                 report.AppendLine("controller layout " + (layoutPath != null && File.Exists(layoutPath) ? "loaded: " + shell.Vm.Lean.ActionLabel("A") + " on A" : "not given"));
 
                 var main = Detach(shell.BuildMain());
-                foreach (var page in new[] { "home", "lean", "mtj", "az", "sm", "mic", "focus", "sound", "tabs", "profiles", "look", "about" })
+                foreach (var page in new[] { "home", "lean", "mtj", "az", "sm", "focus", "sound", "tabs", "profiles", "look", "about" })
                 {
                     shell.Vm.Page = page;
                     Save(main, 1100, Path.Combine(outDir, "settings-" + page + ".png"), report);
                 }
+                shell.Vm.Page = "sound";
+                shell.Vm.Sound.MicOpen = true;
+                Save(main, 1100, Path.Combine(outDir, "settings-sound-mic.png"), report);
+                shell.Vm.Sound.MicOpen = false;
                 shell.Vm.Page = "az";
                 foreach (var tab in shell.Vm.Az.ScreenTabs) if (tab.Key == "LG TV SSCR2") tab.IsSelected = true;
                 Save(main, 1100, Path.Combine(outDir, "settings-az-screen.png"), report);
