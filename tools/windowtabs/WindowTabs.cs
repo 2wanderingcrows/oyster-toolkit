@@ -887,7 +887,6 @@ namespace WindowTabs
             Text = "Window Tabs";
             Bounds = new Rectangle(-32000, -32000, 10, 10);
             CreateHandle();
-            ApplyGlass();
         }
 
         protected override CreateParams CreateParams
@@ -1032,22 +1031,45 @@ namespace WindowTabs
             hover = -1;
         }
 
-        public void Redraw() { drawn = ""; ApplyGlass(); }
+        public void Redraw() { drawn = ""; shapeKey = ""; }
 
         // Glass: Windows blurs what is behind the row (the see-through parts of the drawing), and the row is
         // painted a little translucent over it, with a soft light along the top edge.
         [StructLayout(LayoutKind.Sequential)] struct AccentPolicy { public int State, Flags, Color, Anim; }
         [StructLayout(LayoutKind.Sequential)] struct CompositionData { public int Attribute; public IntPtr Data; public int Size; }
         [DllImport("user32.dll")] static extern int SetWindowCompositionAttribute(IntPtr h, ref CompositionData d);
-        int glassApplied = -1;
+        [DllImport("user32.dll")] static extern int SetWindowRgn(IntPtr h, IntPtr rgn, bool redraw);
+        string shapeKey = "";
 
-        double GlassLevel { get { return Math.Max(0, Math.Min(100, mgr.S.Glass)) / 100.0; } }
-
-        void ApplyGlass()
+        // The blur follows the row's own rounded shape exactly (a window region), so nothing glassy
+        // shows around it. While the row is tucked or sliding (hover bar), there's no blur.
+        void ApplyShape()
         {
-            int want = mgr.S.Glass > 0 ? 3 : 0; // 3 = ACCENT_ENABLE_BLURBEHIND, 0 = off
-            if (want == glassApplied || !IsHandleCreated) return;
-            var accent = new AccentPolicy(); accent.State = want;
+            if (!IsHandleCreated) return;
+            bool on = mgr.S.Glass > 0 && (!hoverMode || open >= 1) && tabW > 0;
+            int capW = 2 * pad + Math.Max(1, G.Tabs.Count) * tabW + (Math.Max(1, G.Tabs.Count) - 1) * gap, capH = tabH + 2 * pad;
+            string k = on ? "on|" + capW + "x" + capH + "|" + Inside + "|" + s : "off";
+            if (k == shapeKey) return;
+            shapeKey = k;
+            try
+            {
+                if (on)
+                {
+                    var cap = new RectangleF(margin, margin, capW, capH);
+                    using (var path = Inside ? Look.Round(cap, R(10)) : TopRound(cap, R(10), R(8)))
+                    using (var rg = new Region(path))
+                    using (var g = Graphics.FromHwnd(Handle))
+                        SetWindowRgn(Handle, rg.GetHrgn(g), true); // Windows owns the region from here
+                }
+                else SetWindowRgn(Handle, IntPtr.Zero, true);
+                SetAccent(on ? 3 : 0); // 3 = ACCENT_ENABLE_BLURBEHIND, 0 = off
+            }
+            catch (Exception ex) { Program.Log("Glass: " + ex.Message); }
+        }
+
+        void SetAccent(int state)
+        {
+            var accent = new AccentPolicy(); accent.State = state;
             int size = Marshal.SizeOf(typeof(AccentPolicy));
             IntPtr mem = Marshal.AllocHGlobal(size);
             try
@@ -1055,9 +1077,7 @@ namespace WindowTabs
                 Marshal.StructureToPtr(accent, mem, false);
                 var d = new CompositionData(); d.Attribute = 19; d.Data = mem; d.Size = size; // WCA_ACCENT_POLICY
                 SetWindowCompositionAttribute(Handle, ref d);
-                glassApplied = want;
             }
-            catch (Exception ex) { Program.Log("Glass: " + ex.Message); glassApplied = want; }
             finally { Marshal.FreeHGlobal(mem); }
         }
 
@@ -1123,6 +1143,7 @@ namespace WindowTabs
         // Draws the row (or, in hover mode, the handle and the part of the row that has slid down) and puts it on screen.
         void Render()
         {
+            ApplyShape();
             using (var full = Draw(lastDark, lastAccent))
             {
                 if (!hoverMode || open >= 1) { Look.Present(Handle, full, origin, level); return; }
@@ -1217,8 +1238,9 @@ namespace WindowTabs
                 var cap = new RectangleF(margin, margin, capW, capH);
                 float radius = R(10);
 
-                // soft shadow
-                if (!Inside)
+                // soft shadow (not with glass: the row is cut to its own shape then)
+                if (GlassLevel > 0) { }
+                else if (!Inside)
                     for (int i = 1; i <= 3; i++)
                     {
                         float grow = margin * i / 7f;
