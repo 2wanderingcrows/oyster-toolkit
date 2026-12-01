@@ -66,7 +66,7 @@ namespace UnlockedToolkit
 
     static class Program
     {
-        public const string Version = "1.27";
+        public const string Version = "1.28";
         public const string Site = "https://2wanderingcrows.github.io/windows-unlocked-toolkit/";
         public const string Repo = "https://github.com/2wanderingcrows/windows-unlocked-toolkit";
         public const string ShowEventName = "Local\\WindowsUnlockedToolkit_Show";
@@ -7120,6 +7120,7 @@ namespace UnlockedToolkit
         {
             this.shell = shell;
             PauseCommand = new Cmd(delegate { if (Shell.Paused) shell.Resume(); else shell.PauseAll(); });
+            AllOffCommand = new Cmd(shell.ToggleAllOff);
             Updater.Changed += delegate { if (Tools != null) foreach (var t in Tools) t.RaiseAll(); RaiseAll(); };
             Profiles = new ProfilesVm(shell);
             Lean = new LeanVm(shell);
@@ -7268,6 +7269,9 @@ namespace UnlockedToolkit
         // ---- the banner at the top of All tools
 
         public ICommand PauseCommand { get; private set; }
+        public ICommand AllOffCommand { get; private set; }
+        public bool AllOff { get { return shell.IsAllOff; } }
+        public string AllOffText { get { return shell.IsAllOff ? "Turn everything back on" : "Turn off all tools"; } }
         public string PauseText { get { return Shell.Paused ? "Resume" : "Pause for an hour"; } }
 
         public string Greeting
@@ -7287,7 +7291,7 @@ namespace UnlockedToolkit
                 int installed = 0, on = 0;
                 foreach (var t in Tools) { if (!t.Installed) continue; installed++; if (t.GetOn()) on++; }
                 if (installed == 0) return "No tools installed yet. Pick one below to get started.";
-                if (on == 0) return "Every tool is off right now.";
+                if (on == 0) return shell.IsAllOff ? "Every tool is off, and stays off after a restart, until you turn them back on." : "Every tool is off right now.";
                 string n = on == installed ? (on == 1 ? "Your tool is" : "All " + on + " tools are") : on + " of " + installed + " tools are";
                 return n + " on, working quietly in the background.";
             }
@@ -7351,6 +7355,10 @@ namespace UnlockedToolkit
         public ObservableCollection<Tile> Tiles { get; private set; }
         public ICommand ToggleTv { get; private set; }
         public ICommand Pause { get; private set; }
+        public ICommand AllOffCommand { get; private set; }
+        public bool AllOff { get { return shell.IsAllOff; } }
+        public string AllOffText { get { return shell.IsAllOff ? "Turn everything back on" : "Turn off all tools"; } }
+        public string AllOffHint { get { return shell.IsAllOff ? "All tools are off, even after a restart" : "Stops every tool until you turn them on"; } }
         public ICommand OpenSettings { get; private set; }
         public ICommand Quit { get; private set; }
 
@@ -7359,6 +7367,7 @@ namespace UnlockedToolkit
             this.shell = shell;
             ToggleTv = new Cmd(shell.ToggleTv);
             Pause = new Cmd(delegate { if (Shell.Paused) shell.Resume(); else shell.PauseAll(); });
+            AllOffCommand = new Cmd(shell.ToggleAllOff);
             OpenSettings = new Cmd(delegate { shell.ShowSettings(null); });
             Quit = new Cmd(shell.Quit);
             Tiles = new ObservableCollection<Tile>();
@@ -7538,6 +7547,7 @@ namespace UnlockedToolkit
             get
             {
                 if (Shell.Paused) return "Paused until " + Shell.PausedUntil.ToString("t", CultureInfo.CurrentCulture);
+                if (shell.IsAllOff) return "All tools are off";
                 int installed = 0, on = 0;
                 foreach (var t in shell.Vm.Tools) { if (!t.Installed) continue; installed++; if (t.GetOn()) on++; }
                 string text = installed == 0 ? "No tools installed" : on == installed ? (on == 1 ? "1 tool on" : "All " + on + " tools on") : on + " of " + installed + " tools on";
@@ -7620,6 +7630,7 @@ namespace UnlockedToolkit
             gmStamp = Stamp(P.GmSettings);
             gmModesStamp = Stamp(P.GmModes);
             vm.Profiles.Load();
+            LoadAllOff();
             Leanback.ShowOwnIcon(false); // one tray icon for everything
 
             trayMenu = new WF.ContextMenuStrip();
@@ -7631,12 +7642,15 @@ namespace UnlockedToolkit
             trayMenu.Items.Add(gameItem);
             var pauseItem = new WF.ToolStripMenuItem("Pause everything for 1 hour", null, delegate { if (Paused) Resume(); else PauseAll(); });
             trayMenu.Items.Add(pauseItem);
+            var offItem = new WF.ToolStripMenuItem("Turn off all tools", null, delegate { ToggleAllOff(); });
+            trayMenu.Items.Add(offItem);
             trayMenu.Items.Add(new WF.ToolStripSeparator());
             trayMenu.Items.Add("Quit toolkit", null, delegate { Quit(); });
             trayMenu.Opening += delegate
             {
                 Fx.Off = !Theme.Motion;
                 pauseItem.Text = Paused ? "Resume everything" : "Pause everything for 1 hour";
+                offItem.Text = IsAllOff ? "Turn everything back on" : "Turn off all tools";
                 profileItem.DropDownItems.Clear();
                 foreach (var row in vm.Profiles.Rows)
                 {
@@ -7850,7 +7864,7 @@ namespace UnlockedToolkit
             if (Paused && DateTime.Now >= PausedUntil) Resume();
             vm.Profiles.Check();
 
-            string key = s.Key() + Paused;
+            string key = s.Key() + Paused + IsAllOff;
             if (key == lastKey) return;
             lastKey = key;
             vm.Refresh();
@@ -7990,6 +8004,66 @@ namespace UnlockedToolkit
                 catch (Exception ex) { Log.Write("couldn't change the hover glow: " + ex.Message); }
             }
         }
+
+        // ---- turn everything off (stays off after a restart until you turn it back on)
+        // Every tool that is on is turned off the same way its own switch does it (stopped, startup entry parked).
+        // The list of what was on is kept in all-off.txt so "Turn everything back on" restores exactly that.
+
+        static string AllOffFile { get { return Path.Combine(P.Data, "all-off.txt"); } }
+        bool allOffSaved;
+
+        public bool IsAllOff
+        {
+            get
+            {
+                if (!allOffSaved) return false;
+                foreach (var t in vm.Tools) if (t.Installed && t.GetOn()) return false;
+                return !State.AmxEnabled;
+            }
+        }
+
+        public void LoadAllOff() { allOffSaved = !Demo && File.Exists(AllOffFile); }
+
+        public void TurnOffAll()
+        {
+            if (Paused) { Paused = false; pausedWhat.Clear(); } // pause and off are separate; off wins
+            var ids = new List<string>();
+            foreach (var t in vm.Tools)
+                if (t.Installed && t.GetOn() && t.SetOn != null) { ids.Add(t.Id); t.SetOn(false); }
+            if (State.AmxInstalled && State.AmxEnabled) { ids.Add("mouse"); SetMouse(false); }
+            if (!Demo)
+            {
+                try
+                {
+                    Directory.CreateDirectory(P.Data);
+                    if (ids.Count > 0 || !File.Exists(AllOffFile)) File.WriteAllText(AllOffFile, string.Join("\n", ids.ToArray()));
+                }
+                catch (Exception ex) { Log.Write("couldn't save the turned-off list: " + ex.Message); }
+            }
+            allOffSaved = true;
+            Log.Write("turned off all tools: " + string.Join(", ", ids.ToArray()));
+            lastKey = null;
+            Refresh();
+        }
+
+        public void TurnOnAll()
+        {
+            var ids = new List<string>();
+            try { if (!Demo && File.Exists(AllOffFile)) ids.AddRange(File.ReadAllLines(AllOffFile)); } catch { }
+            allOffSaved = false;
+            foreach (var id in ids)
+            {
+                if (id == "mouse") { SetMouse(true); continue; }
+                foreach (var t in vm.Tools)
+                    if (t.Id == id && t.Installed && t.SetOn != null) t.SetOn(true);
+            }
+            try { if (!Demo && File.Exists(AllOffFile)) File.Delete(AllOffFile); } catch { }
+            Log.Write("turned everything back on");
+            lastKey = null;
+            Refresh();
+        }
+
+        public void ToggleAllOff() { if (IsAllOff) TurnOnAll(); else TurnOffAll(); }
 
         // Stops what's running for an hour (startup entries stay as they are). Comes back on its own.
         public void PauseAll()
