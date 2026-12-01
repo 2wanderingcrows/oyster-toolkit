@@ -488,6 +488,10 @@ namespace SoundMixer
         DateTime touched = DateTime.MinValue;
         public ICommand ToggleMute { get; protected set; }
 
+        // The live level, as a transform the slider's fill uses (cheaper than a binding per frame).
+        public readonly ScaleTransform PeakScale = new ScaleTransform(0, 1);
+        public ScaleTransform PeakTransform { get { return PeakScale; } }
+
         protected LevelVm() { ToggleMute = new Cmd(delegate { Touch(); SetMuted(!muted); }); }
 
         string name = "";
@@ -528,6 +532,7 @@ namespace SoundMixer
                 if (p < 0.01) p = 0;
                 if (Math.Abs(p - peak) < 0.004) return;
                 peak = p;
+                PeakScale.ScaleX = p;
                 Raise("Peak");
             }
         }
@@ -2016,6 +2021,9 @@ namespace SoundMixer
             w.Resources = new ResourceDictionary();
             root.Resources.MergedDictionaries.Add(res);
             root.DataContext = data;
+            var names = new NameScope();
+            names.RegisterName(root.Name.Length > 0 ? root.Name : "Root", root);
+            NameScope.SetNameScope(root, names);
             TextElement.SetFontFamily(root, new FontFamily("Segoe UI Variable Text, Segoe UI"));
             TextElement.SetFontSize(root, 14);
             root.SetResourceReference(TextElement.ForegroundProperty, "Ink");
@@ -2030,7 +2038,7 @@ namespace SoundMixer
             {
                 Settle();
                 root.Measure(new Size(width0, double.PositiveInfinity));
-                root.Arrange(new Rect(new Point(0, 0), root.DesiredSize));
+                root.Arrange(new Rect(0, 0, width0, root.DesiredSize.Height));
                 root.UpdateLayout();
             }
             int width = (int)Math.Ceiling(root.ActualWidth), height = (int)Math.Ceiling(root.ActualHeight);
