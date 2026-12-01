@@ -779,6 +779,8 @@ namespace UnlockedToolkit
         // Opens the mixer panel of the running copy (or starts it, which opens it).
         public static void Open() { Procs.Start(P.SmxExe, "--open"); }
         public static void UseOutput(string id) { Procs.RunAndWait(P.SmxExe, "--set-output \"" + id + "\"", 5000); }
+    }
+
     static class Wt
     {
         public const string RunName = "WindowTabs";

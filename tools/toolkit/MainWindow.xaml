@@ -107,6 +107,8 @@
             <StackPanel Orientation="Horizontal">
               <Border Style="{StaticResource NavBadge}" Background="{DynamicResource ToolTeal}"><Path Style="{StaticResource NavGlyph}" Data="M 3.5,9 H 7.5 L 12.5,4.5 V 19.5 L 7.5,15 H 3.5 Z M 15.5,9.5 A 3.5,3.5 0 0 1 15.5,14.5 M 18,6.5 A 7.5,7.5 0 0 1 18,17.5"/></Border>
               <TextBlock Text="Sound Mixer" Margin="12,0,0,0" VerticalAlignment="Center"/>
+            </StackPanel>
+          </RadioButton>
           <RadioButton Style="{StaticResource Nav}" GroupName="Nav" IsChecked="{Binding IsWinTabs, Mode=TwoWay}" AutomationProperties.Name="Window Tabs">
             <StackPanel Orientation="Horizontal">
               <Border Style="{StaticResource NavBadge}" Background="{DynamicResource ToolIndigo}"><Path Style="{StaticResource NavGlyph}" Data="M 3,9 V 6.5 A 1.5,1.5 0 0 1 4.5,5 H 9.5 A 1.5,1.5 0 0 1 11,6.5 V 9 M 11,9 V 6.5 A 1.5,1.5 0 0 1 12.5,5 H 17.5 A 1.5,1.5 0 0 1 19,6.5 V 9 M 3,9 H 21 V 18.5 A 1.5,1.5 0 0 1 19.5,20 H 4.5 A 1.5,1.5 0 0 1 3,18.5 Z"/></Border>
