@@ -1898,6 +1898,8 @@ namespace SoundMixer
                 vm.ShowDevices = false;
                 vm.Apps[1].Expanded = false;
 
+                SaveSite(root, Path.Combine(outDir, "site-soundmixer.png"), report);
+
                 Look.Apply(true, Color.FromRgb(0x7C, 0x5C, 0xFF));
                 Save(root, 396, Path.Combine(outDir, "mixer-dark.png"), report);
 
@@ -2030,6 +2032,48 @@ namespace SoundMixer
             return root;
         }
 
+        // The picture on the website: the mixer beside a little screen, on a soft background.
+        static void SaveSite(FrameworkElement panel, string file, StringBuilder report)
+        {
+            const double W = 1200, H = 640;
+            var shot = Snapshot(panel, 396);
+            var stage = new Grid { Width = W, Height = H };
+            stage.Background = new LinearGradientBrush(Color.FromRgb(0xD9, 0xF7, 0xF2), Color.FromRgb(0xE4, 0xEC, 0xFF), 30);
+            double h = H - 24, w = h * shot.PixelWidth / shot.PixelHeight;
+            var img = new Image { Source = shot, Width = w, Height = h, Stretch = Stretch.Fill, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 120, 0) };
+            stage.Children.Add(img);
+            var words = new StackPanel { HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(96, 0, 0, 0), Width = 520 };
+            var big = new TextBlock { Text = "A volume for every app.", FontSize = 44, FontWeight = FontWeights.SemiBold, Foreground = new SolidColorBrush(Color.FromRgb(0x1B, 0x1B, 0x21)), TextWrapping = TextWrapping.Wrap };
+            big.FontFamily = new FontFamily("Segoe UI Variable Display, Segoe UI");
+            var small = new TextBlock { Text = "Music on the headphones, the game on the speakers, the call a little louder. All from the tray.", FontSize = 20, Foreground = new SolidColorBrush(Color.FromRgb(0x4B, 0x4B, 0x55)), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 16, 0, 0) };
+            small.FontFamily = new FontFamily("Segoe UI Variable Text, Segoe UI");
+            words.Children.Add(big);
+            words.Children.Add(small);
+            stage.Children.Add(words);
+            for (int i = 0; i < 3; i++) { Settle(); stage.Measure(new Size(W, H)); stage.Arrange(new Rect(0, 0, W, H)); stage.UpdateLayout(); }
+            var rtb = new RenderTargetBitmap((int)W, (int)H, 96, 96, PixelFormats.Pbgra32);
+            rtb.Render(stage);
+            var enc = new PngBitmapEncoder();
+            enc.Frames.Add(BitmapFrame.Create(rtb));
+            using (var f = File.Create(file)) enc.Save(f);
+            report.AppendLine("rendered " + Path.GetFileName(file) + " " + W + "x" + H);
+        }
+
+        static BitmapSource Snapshot(FrameworkElement root, double width)
+        {
+            for (int i = 0; i < 3; i++)
+            {
+                Settle();
+                root.Measure(new Size(width, double.PositiveInfinity));
+                root.Arrange(new Rect(0, 0, width, root.DesiredSize.Height));
+                root.UpdateLayout();
+            }
+            var rtb = new RenderTargetBitmap((int)Math.Ceiling(width * 2), (int)Math.Ceiling(root.DesiredSize.Height * 2), 192, 192, PixelFormats.Pbgra32);
+            rtb.Render(root);
+            rtb.Freeze();
+            return rtb;
+        }
+
         static void Settle() { Dispatcher.CurrentDispatcher.Invoke(DispatcherPriority.ApplicationIdle, new Action(delegate { })); }
 
         static void Save(FrameworkElement root, double width0, string file, StringBuilder report)
@@ -2041,7 +2085,8 @@ namespace SoundMixer
                 root.Arrange(new Rect(0, 0, width0, root.DesiredSize.Height));
                 root.UpdateLayout();
             }
-            int width = (int)Math.Ceiling(root.ActualWidth), height = (int)Math.Ceiling(root.ActualHeight);
+            // The whole box, margins included (the panel's shadow lives in its margin).
+            int width = (int)Math.Ceiling(width0), height = (int)Math.Ceiling(root.DesiredSize.Height);
             var rtb = new RenderTargetBitmap(Math.Max(1, width * 2), Math.Max(1, height * 2), 192, 192, PixelFormats.Pbgra32);
             rtb.Render(root);
             var enc = new PngBitmapEncoder();
