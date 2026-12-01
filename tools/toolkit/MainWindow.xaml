@@ -420,6 +420,38 @@
             </StackPanel>
           </Border>
 
+          <!-- Quick menu, and sound / HDR following Leanback mode -->
+          <Border Style="{StaticResource Card}">
+            <StackPanel>
+              <Border Style="{StaticResource RowFirst}">
+                <DockPanel>
+                  <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" IsChecked="{Binding QuickMenuOn, Mode=TwoWay}" AutomationProperties.Name="Hold the Home button for the quick menu"/>
+                  <StackPanel Margin="0,0,12,0"><TextBlock Text="Quick menu" Style="{StaticResource CardTitle}"/><TextBlock Text="{Binding QuickMenuHint}" Style="{StaticResource Hint}" TextWrapping="Wrap"/></StackPanel>
+                </DockPanel>
+              </Border>
+            </StackPanel>
+          </Border>
+
+          <Border Style="{StaticResource Card}">
+            <StackPanel>
+              <Border Style="{StaticResource RowFirst}">
+                <StackPanel>
+                  <TextBlock Text="Sound in Leanback mode" Style="{StaticResource CardTitle}"/>
+                  <TextBlock Text="{Binding SoundHint}" Style="{StaticResource Hint}" TextWrapping="Wrap" Margin="0,2,0,10"/>
+                  <ItemsControl ItemsSource="{Binding SoundChips}" ItemTemplate="{StaticResource ScreenChipTemplate}" Focusable="False">
+                    <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                  </ItemsControl>
+                </StackPanel>
+              </Border>
+              <Border Style="{StaticResource Row}">
+                <DockPanel>
+                  <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" IsChecked="{Binding TvHdr, Mode=TwoWay}" AutomationProperties.Name="Turn on HDR in Leanback mode"/>
+                  <StackPanel Margin="0,0,12,0"><TextBlock Text="HDR in Leanback mode" Style="{StaticResource Label}"/><TextBlock Text="Turns on HDR for the Leanback screen, and off again on the desk. Only screens that support HDR." Style="{StaticResource Hint}" TextWrapping="Wrap"/></StackPanel>
+                </DockPanel>
+              </Border>
+            </StackPanel>
+          </Border>
+
           <Border Style="{StaticResource Card}">
             <StackPanel>
               <Border Style="{StaticResource RowFirst}">
@@ -600,7 +632,7 @@
                 </StackPanel>
               </Border>
               <Border Style="{StaticResource Row}" Visibility="{Binding NoApps, Converter={StaticResource Vis}}">
-                <TextBlock Text="No apps yet. Open the app you want, then click Add an app." Style="{StaticResource Hint}" Margin="0"/>
+                <TextBlock Text="No apps yet. Click Add an app: pick one that's open, click its window, or choose a popular app with ready-made levels." Style="{StaticResource Hint}" Margin="0" TextWrapping="Wrap"/>
               </Border>
               <ItemsControl ItemsSource="{Binding Apps}" Focusable="False">
                 <ItemsControl.ItemTemplate>

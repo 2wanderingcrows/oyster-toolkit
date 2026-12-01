@@ -148,6 +148,48 @@ Volume and window switching need an Xbox-style controller (XInput). Most
 8BitDo pads and 2.4 GHz dongles have an X-input mode. With other controllers,
 turn this off in the toolkit app so LT presses Space again.
 
+### Hold Home for the quick menu
+
+Hold the Home (Xbox) button for half a second and a round menu opens over the
+screen. Point the left stick (or the D-pad) at an item and press **A**:
+
+| Item | Does |
+| --- | --- |
+| Desktop mode / Leanback | Switches between Leanback and desktop mode |
+| Sound | Plays sound on the next output (TV, speakers, headphones). The menu stays open so you can keep going |
+| Keyboard | Opens the Windows touch keyboard, for typing in a search box or a password |
+| Windows | Shows all open windows (Task view) |
+| Sleep | Puts the PC to sleep. Press A twice, so it never happens by accident |
+| Close | Closes the app in front. Press A twice; the app can still ask to save |
+| Show desktop | Minimizes everything |
+| Mute | Mutes or unmutes the sound |
+
+While it's open, the right stick changes the volume (the ring in the middle
+shows it), **X** mutes, and **B** or Home closes the menu. It also shows the
+time, where the sound is playing, and the controller's battery when the
+controller reports it. It closes by itself after 20 seconds without input.
+
+A quick tap of Home works as before. If your controller layout opened an app
+on Home (Playnite, say), Leanback Mode now opens it on a quick tap instead, so
+holding Home doesn't open it too. Turn the menu off, or pick other items
+(`QuickMenuItems`, also `Screenshot`, `Lock` or `Run:` an app) in the toolkit
+app or the settings file.
+
+The menu needs an Xbox-style controller (XInput), because only those report the
+Home button to Windows.
+
+### Sound on the TV
+
+With a separate Leanback screen (a TV), Leanback mode also sends sound to the
+TV's speakers, and going back to desktop mode puts your usual output back. If
+the TV is still turning on, the sound follows as soon as Windows sees it. Pick
+another output, or leave sound alone, in the toolkit app's Leanback Mode page
+(`TvAudio`). If you switch the output yourself while in Leanback mode, it's
+left as you set it.
+
+**HDR:** turn on "HDR in Leanback mode" (`TvHdr`) and Leanback mode switches
+HDR on for the Leanback screen, and off again on the desk.
+
 ### Your own buttons and key combos
 
 In the toolkit app's Leanback Mode page, click any button's action to pick
@@ -180,6 +222,10 @@ as you save. The file explains each option. The main ones:
 - `IgnoreControllers`: devices that should never count as a controller.
 - `LayerTap`: what a quick tap of the layer button presses (default `Space`). Keys like `Ctrl+Shift+T`, `BrowserBack` or `MediaPlayPause`.
 - `VolumeSpeed`: how fast the volume moves with the right stick tilted all the way, in percent per second (default 50).
+- `QuickMenu`, `QuickMenuItems`: hold Home for the quick menu, and which items it has (up to 8, clockwise from the top, separated by `;`).
+- `HomeTap`: what a quick tap of Home does, like `LayerTap`, or `Run:C:\path\to\app.exe`.
+- `TvAudio`: sound in Leanback mode. `Auto` (the Leanback screen's speakers), `Off`, or an output's name (part of it is enough).
+- `TvHdr`: turn HDR on for the Leanback screen in Leanback mode.
 
 Pointer speed and button mapping live in the AntiMicroX layout
 (`%LOCALAPPDATA%\antimicrox\profiles\controller-mouse.amgp`). The easiest way
