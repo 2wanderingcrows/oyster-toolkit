@@ -1,5 +1,8 @@
 # Sound Mixer changelog
 
+## 1.4
+- No more number above the knob while you drag; the volume next to each slider is now bolder and darker, so it's easier to read.
+
 ## 1.3
 - Mic Mute is part of Sound Mixer now. Ctrl+Alt+M mutes every microphone in every app, with the small "Microphone off" pill on screen, hold to talk, the soft click and an optional microphone icon in the tray.
 - If you had Mic Mute, your shortcut and settings come along and the old tool is removed. Your microphone stays muted or on as it was.
