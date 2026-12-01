@@ -1,4 +1,4 @@
-// Windows Unlocked Toolkit Setup
+// Oyster Toolkit Setup
 // ---------------------------------------------------------------------------
 // A small window for installing, updating and removing the toolkit's tools, so nobody has to answer
 // prompts in a command window. It holds the same all-in-one installer as the website (install.ps1,
@@ -6,8 +6,8 @@
 //   WUT_MODE=install|uninstall  WUT_TOOLS=leanback,toolkit,...
 // It reads the "##WUT begin/end <tool>" lines the installer prints to show progress.
 //
-// After an install it copies itself to %LOCALAPPDATA%\WindowsUnlockedToolkit\Setup and adds
-// "Windows Unlocked Toolkit" to Settings > Apps (for this user only, no admin rights), so the toolkit
+// After an install it copies itself to %LOCALAPPDATA%\OysterToolkit\Setup and adds
+// "Oyster Toolkit" to Settings > Apps (for this user only, no admin rights), so the toolkit
 // can be changed or removed from there.
 //
 // Built by scripts/build-setup.ps1 (in GitHub Actions) with the C# compiler that ships with Windows.
@@ -44,32 +44,36 @@ using System.Windows.Threading;
 using Microsoft.Win32;
 using SD = System.Drawing;
 
-[assembly: AssemblyTitle("Windows Unlocked Toolkit Setup")]
-[assembly: AssemblyDescription("Installs, updates and removes the Windows Unlocked Toolkit tools")]
-[assembly: AssemblyCompany("Windows Unlocked Toolkit (open source)")]
-[assembly: AssemblyProduct("Windows Unlocked Toolkit")]
-[assembly: AssemblyCopyright("MIT License. Source: github.com/2wanderingcrows/windows-unlocked-toolkit")]
+[assembly: AssemblyTitle("Oyster Toolkit Setup")]
+[assembly: AssemblyDescription("Installs, updates and removes the Oyster Toolkit tools")]
+[assembly: AssemblyCompany("Oyster Toolkit (open source)")]
+[assembly: AssemblyProduct("Oyster Toolkit")]
+[assembly: AssemblyCopyright("MIT License. Source: github.com/2wanderingcrows/oyster-toolkit")]
 [assembly: AssemblyVersion("1.0.0.0")]
 [assembly: AssemblyFileVersion("1.0.0.0")]
 
-namespace UnlockedToolkitSetup
+namespace OysterToolkitSetup
 {
     static class Program
     {
-        public const string Site = "https://2wanderingcrows.github.io/windows-unlocked-toolkit/";
-        public const string Repo = "https://github.com/2wanderingcrows/windows-unlocked-toolkit";
-        public const string UninstallKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\WindowsUnlockedToolkit";
+        public const string Site = "https://2wanderingcrows.github.io/oyster-toolkit/";
+        public const string Repo = "https://github.com/2wanderingcrows/oyster-toolkit";
+        public const string UninstallKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\OysterToolkit";
 
         public static string Local { get { return Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData); } }
-        public static string Root { get { return Path.Combine(Local, "WindowsUnlockedToolkit"); } }
+        public static string Root { get { return Path.Combine(Local, "OysterToolkit"); } }
         public static string SetupDir { get { return Path.Combine(Root, "Setup"); } }
-        public static string SetupCopy { get { return Path.Combine(SetupDir, "WindowsUnlockedToolkitSetup.exe"); } }
-        public static string TrayExe { get { return Path.Combine(Root, @"App\WindowsUnlockedToolkit.exe"); } }
+        public static string SetupCopy { get { return Path.Combine(SetupDir, "OysterToolkitSetup.exe"); } }
+        public static string TrayExe { get { return Path.Combine(Root, @"App\OysterToolkit.exe"); } }
+        // The toolkit's folder and Settings > Apps entry before it was renamed from Windows Unlocked Toolkit.
+        public const string LegacyName = "WindowsUnlockedToolkit";
+        public static string LegacyRoot { get { return Path.Combine(Local, LegacyName); } }
 
         [STAThread]
         static int Main(string[] args)
         {
             string first = args.Length > 0 ? args[0].ToLowerInvariant() : "";
+            CopyLegacySettings();
             try
             {
                 if (first == "--make-icon") return MakeIcon(args.Length > 1 ? args[1] : "setup.ico");
@@ -80,7 +84,7 @@ namespace UnlockedToolkitSetup
                 app.ShutdownMode = ShutdownMode.OnMainWindowClose;
                 app.DispatcherUnhandledException += delegate(object s, DispatcherUnhandledExceptionEventArgs e)
                 {
-                    MessageBox.Show("Something went wrong:\n\n" + e.Exception.Message, "Windows Unlocked Toolkit Setup");
+                    MessageBox.Show("Something went wrong:\n\n" + e.Exception.Message, "Oyster Toolkit Setup");
                     e.Handled = true;
                 };
                 Ui.LoadTheme(app);
@@ -91,7 +95,7 @@ namespace UnlockedToolkitSetup
             }
             catch (Exception ex)
             {
-                MessageBox.Show("Windows Unlocked Toolkit Setup couldn't start:\n\n" + ex.Message, "Windows Unlocked Toolkit Setup");
+                MessageBox.Show("Oyster Toolkit Setup couldn't start:\n\n" + ex.Message, "Oyster Toolkit Setup");
                 return 1;
             }
         }
@@ -103,8 +107,39 @@ namespace UnlockedToolkitSetup
             var log = new StringBuilder();
             int rc = Runner.RunBlocking("install", ids, log);
             if (rc == 0) Registration.Register(m);
-            try { File.WriteAllText(Path.Combine(Path.GetTempPath(), "WindowsUnlockedToolkitSetup.log"), log.ToString()); } catch { }
+            try { File.WriteAllText(Path.Combine(Path.GetTempPath(), "OysterToolkitSetup.log"), log.ToString()); } catch { }
             return rc;
+        }
+
+        // Bring settings and installed versions over from the old Windows Unlocked Toolkit folder, so this
+        // shows what's on the PC. Never overwrites. The installer does the same; the tray app removes the old folder.
+        static void CopyLegacySettings()
+        {
+            try
+            {
+                if (!Directory.Exists(LegacyRoot)) return;
+                Directory.CreateDirectory(Root);
+                foreach (var f in Directory.GetFiles(LegacyRoot))
+                {
+                    string to = Path.Combine(Root, Path.GetFileName(f));
+                    if (!File.Exists(to)) try { File.Copy(f, to); } catch { }
+                }
+                foreach (var d in Directory.GetDirectories(LegacyRoot))
+                {
+                    string n = Path.GetFileName(d);
+                    if (n.Equals("App", StringComparison.OrdinalIgnoreCase) || n.Equals("updates", StringComparison.OrdinalIgnoreCase) || n.Equals("Setup", StringComparison.OrdinalIgnoreCase)) continue;
+                    CopyTree(d, Path.Combine(Root, n));
+                }
+            }
+            catch { }
+        }
+
+        static void CopyTree(string from, string to)
+        {
+            if (Directory.Exists(to)) return;
+            Directory.CreateDirectory(to);
+            foreach (var f in Directory.GetFiles(from)) try { File.Copy(f, Path.Combine(to, Path.GetFileName(f))); } catch { }
+            foreach (var d in Directory.GetDirectories(from)) CopyTree(d, Path.Combine(to, Path.GetFileName(d)));
         }
 
         static int MakeIcon(string path)
@@ -231,9 +266,9 @@ namespace UnlockedToolkitSetup
                 using (var k = Registry.CurrentUser.CreateSubKey(Program.UninstallKey))
                 {
                     string exe = "\"" + Program.SetupCopy + "\"";
-                    k.SetValue("DisplayName", "Windows Unlocked Toolkit");
+                    k.SetValue("DisplayName", "Oyster Toolkit");
                     k.SetValue("DisplayVersion", DisplayVersion(m.Build));
-                    k.SetValue("Publisher", "Windows Unlocked Toolkit (open source)");
+                    k.SetValue("Publisher", "Oyster Toolkit (open source)");
                     k.SetValue("DisplayIcon", Program.SetupCopy + ",0");
                     k.SetValue("InstallLocation", Program.Root);
                     k.SetValue("UninstallString", exe + " --uninstall");
@@ -244,6 +279,8 @@ namespace UnlockedToolkitSetup
                     k.SetValue("EstimatedSize", 2048, RegistryValueKind.DWord);
                     k.SetValue("InstallDate", DateTime.Now.ToString("yyyyMMdd", CultureInfo.InvariantCulture));
                 }
+                // The entry from before the rename.
+                Registry.CurrentUser.DeleteSubKeyTree(Program.UninstallKey.Replace("OysterToolkit", Program.LegacyName), false);
             }
             catch { }
         }
@@ -277,7 +314,7 @@ namespace UnlockedToolkitSetup
     {
         static string ScriptPath()
         {
-            string dir = Path.Combine(Path.GetTempPath(), "WindowsUnlockedToolkitSetup");
+            string dir = Path.Combine(Path.GetTempPath(), "OysterToolkitSetup");
             Directory.CreateDirectory(dir);
             string path = Path.Combine(dir, "install.ps1");
             File.WriteAllText(path, Manifest.Resource("install.ps1"), Encoding.ASCII);
@@ -440,7 +477,7 @@ namespace UnlockedToolkitSetup
         int Count { get { int n = 0; foreach (var t in Tools) if (t.Selected && t.Listed) n++; return n; } }
 
         // ---------------- header
-        public Brush LogoBrush { get { return Ui.Gradient("#3B6CF6", "#7C5CFF"); } }
+        public Brush LogoBrush { get { return Ui.Gradient("#2459E0", "#13A3B4"); } }
         public string Tagline { get { return "Free, open-source fixes for the small annoyances in Windows."; } }
 
         // ---------------- pick pages
@@ -827,7 +864,7 @@ namespace UnlockedToolkitSetup
                 if (vm.Busy)
                 {
                     e.Cancel = true;
-                    MessageBox.Show(w, "Setup is still working. It closes by itself if you wait a moment.", "Windows Unlocked Toolkit Setup");
+                    MessageBox.Show(w, "Setup is still working. It closes by itself if you wait a moment.", "Oyster Toolkit Setup");
                 }
             };
             return w;
@@ -840,7 +877,7 @@ namespace UnlockedToolkitSetup
             if (box != null) box.ScrollToEnd();
         }
 
-        // The app icon: an accent tile with an open padlock (the same mark as the website and tray app).
+        // The app icon: an open oyster with its pearl on a deep-sea tile (the same mark as the website and tray app).
         public static SD.Bitmap DrawLogo(int size)
         {
             var bmp = new SD.Bitmap(size, size, SD.Imaging.PixelFormat.Format32bppArgb);
@@ -850,17 +887,32 @@ namespace UnlockedToolkitSetup
                 g.Clear(SD.Color.Transparent);
                 float s = size / 64f;
                 using (var path = Rounded(1 * s, 1 * s, 62 * s, 62 * s, 15 * s))
-                using (var fill = new SD.Drawing2D.LinearGradientBrush(new SD.PointF(0, 0), new SD.PointF(size, size), SD.Color.FromArgb(0x3B, 0x6C, 0xF6), SD.Color.FromArgb(0x7C, 0x5C, 0xFF)))
+                using (var fill = new SD.Drawing2D.LinearGradientBrush(new SD.PointF(0, 0), new SD.PointF(size, size), SD.Color.FromArgb(0x24, 0x59, 0xE0), SD.Color.FromArgb(0x13, 0xA3, 0xB4)))
                     g.FillPath(fill, path);
-                float stroke = Math.Max(1.5f, 4.2f * s);
-                using (var pen = new SD.Pen(SD.Color.White, stroke))
-                using (var body = Rounded(17 * s, 29 * s, 30 * s, 22 * s, 4 * s))
                 using (var white = new SD.SolidBrush(SD.Color.White))
+                using (var pen = new SD.Pen(SD.Color.White, 2 * s))
+                using (var lid = new SD.Drawing2D.GraphicsPath())
+                using (var bowl = new SD.Drawing2D.GraphicsPath())
+                using (var pearl = new SD.Drawing2D.GraphicsPath())
                 {
-                    pen.StartCap = pen.EndCap = SD.Drawing2D.LineCap.Round;
-                    g.FillPath(white, body);
-                    g.DrawArc(pen, 22 * s, 12 * s, 18 * s, 20 * s, 180, 150); // open shackle
-                    g.DrawLine(pen, 22 * s, 22 * s, 22 * s, 29.5f * s);
+                    pen.LineJoin = SD.Drawing2D.LineJoin.Round;
+                    lid.AddBezier(11 * s, 31 * s, 12 * s, 17 * s, 33 * s, 7 * s, 52 * s, 13 * s);
+                    lid.AddLine(52 * s, 13 * s, 11 * s, 31 * s);
+                    lid.CloseFigure();
+                    bowl.AddLine(11 * s, 37 * s, 54 * s, 39 * s);
+                    bowl.AddBezier(54 * s, 39 * s, 51 * s, 53 * s, 20 * s, 56 * s, 11 * s, 37 * s);
+                    bowl.CloseFigure();
+                    g.FillPath(white, lid); g.DrawPath(pen, lid);
+                    g.FillPath(white, bowl); g.DrawPath(pen, bowl);
+                    float r = 6.4f * s;
+                    pearl.AddEllipse(37 * s - r, 29.5f * s - r, 2 * r, 2 * r);
+                    using (var shine = new SD.Drawing2D.PathGradientBrush(pearl))
+                    {
+                        shine.CenterPoint = new SD.PointF(35 * s, 27.5f * s);
+                        shine.CenterColor = SD.Color.White;
+                        shine.SurroundColors = new[] { SD.Color.FromArgb(0xD3, 0xDE, 0xEE) };
+                        g.FillPath(shine, pearl);
+                    }
                 }
             }
             return bmp;

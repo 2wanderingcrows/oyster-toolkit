@@ -6,7 +6,7 @@ $AppName = 'GameMode'
 $target  = Join-Path $env:LOCALAPPDATA $AppName
 $exe     = Join-Path $target "$AppName.exe"
 $runKey  = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
-$parked  = Join-Path $env:LOCALAPPDATA 'WindowsUnlockedToolkit\turned-off\GameMode.run.txt'
+$parked  = Join-Path $env:LOCALAPPDATA 'OysterToolkit\turned-off\GameMode.run.txt'
 
 Write-Host ''
 Write-Host 'Game Mode - uninstall' -ForegroundColor Cyan

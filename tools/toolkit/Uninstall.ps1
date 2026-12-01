@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    Removes the Windows Unlocked Toolkit tray app. The tools themselves (Leanback Mode, Media Tab Jump, ...) stay.
+    Removes the Oyster Toolkit tray app. The tools themselves (Leanback Mode, Media Tab Jump, ...) stay.
 
 .DESCRIPTION
     1. Closes the app.
@@ -13,9 +13,9 @@ param()
 
 $ErrorActionPreference = 'Stop'
 
-$dataDir = Join-Path $env:LOCALAPPDATA 'WindowsUnlockedToolkit'
+$dataDir = Join-Path $env:LOCALAPPDATA 'OysterToolkit'
 $appDir  = Join-Path $dataDir 'App'
-$exe     = Join-Path $appDir 'WindowsUnlockedToolkit.exe'
+$exe     = Join-Path $appDir 'OysterToolkit.exe'
 $parked  = Join-Path $dataDir 'turned-off'
 $runKey  = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
 $startup = [Environment]::GetFolderPath('Startup')
@@ -26,13 +26,13 @@ function Write-Info([string]$text) { Write-Host "    $text" }
 
 try {
     Write-Host ''
-    Write-Host 'Windows Unlocked Toolkit tray app - uninstall' -ForegroundColor Cyan
+    Write-Host 'Oyster Toolkit tray app - uninstall' -ForegroundColor Cyan
     Write-Host ''
 
     Write-Step 'Closing the app'
-    if (Get-Process -Name 'WindowsUnlockedToolkit' -ErrorAction SilentlyContinue) {
+    if (Get-Process -Name 'OysterToolkit' -ErrorAction SilentlyContinue) {
         if (Test-Path -LiteralPath $exe) { Start-Process -FilePath $exe -ArgumentList '--exit' -Wait -WindowStyle Hidden }
-        Get-Process -Name 'WindowsUnlockedToolkit' -ErrorAction SilentlyContinue | Stop-Process -Force
+        Get-Process -Name 'OysterToolkit' -ErrorAction SilentlyContinue | Stop-Process -Force
         Start-Sleep -Milliseconds 500
     }
     Write-Info 'closed'
@@ -61,8 +61,10 @@ try {
     }
 
     Write-Step 'Removing the app'
-    Remove-ItemProperty -Path $runKey -Name 'WindowsUnlockedToolkit' -ErrorAction SilentlyContinue
-    $menuLink = Join-Path ([Environment]::GetFolderPath('Programs')) 'Windows Unlocked Toolkit.lnk'
+    Remove-ItemProperty -Path $runKey -Name 'OysterToolkit' -ErrorAction SilentlyContinue
+    Remove-ItemProperty -Path $runKey -Name 'WindowsUnlockedToolkit' -ErrorAction SilentlyContinue # the old name
+    Remove-Item -LiteralPath (Join-Path ([Environment]::GetFolderPath('Programs')) 'Windows Unlocked Toolkit.lnk') -Force -ErrorAction SilentlyContinue
+    $menuLink = Join-Path ([Environment]::GetFolderPath('Programs')) 'Oyster Toolkit.lnk'
     if (Test-Path -LiteralPath $menuLink) { Remove-Item -LiteralPath $menuLink -Force }
     foreach ($p in $appDir, (Join-Path $dataDir 'settings.ini'), (Join-Path $dataDir 'log.txt'), (Join-Path $dataDir 'log.txt.old'),
                 (Join-Path $dataDir 'updates'), (Join-Path $dataDir 'update-log.txt'), (Join-Path $dataDir 'update-status.ini')) {

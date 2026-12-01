@@ -1,5 +1,8 @@
 # Game Mode changelog
 
+## 1.1
+- Part of Oyster Toolkit now, the new name for Windows Unlocked Toolkit. Your settings, and whether it's turned on or off, carry over.
+
 ## 1.0
 - First version: modes that pause (Freeze), slow down (Calm) or close the apps you pick, and put them back when you turn the mode off.
 - Four recommended modes to start with: Gaming, Streaming, Focus and Battery saver.

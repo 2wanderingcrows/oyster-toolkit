@@ -1,7 +1,7 @@
 MEDIA TAB JUMP
 ==============
 
-> Part of [Windows Unlocked Toolkit](../../README.md). The easiest way to
+> Part of [Oyster Toolkit](../../README.md). The easiest way to
 > install it is the toolkit's one-file installer, which lets you pick this tool
 > from a menu. The steps below are for installing it on its own from this folder.
 
@@ -36,7 +36,7 @@ and pulses briefly when you click. It switches off over the play/pause buttons
 is off, the glow stays still. To turn the glow off or back on, double-click
 Toggle-Glow.cmd.
 
-The glow's look is adjustable. The easy way is the Windows Unlocked Toolkit
+The glow's look is adjustable. The easy way is the Oyster Toolkit
 tray app (Media Tab Jump page), which previews it as you go. Or create
 %LOCALAPPDATA%\MediaTabJump\settings.ini yourself; changes apply within a
 couple of seconds:

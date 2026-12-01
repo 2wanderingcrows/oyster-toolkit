@@ -1,7 +1,7 @@
 FOCUS GUARD
 ===========
 
-> Part of [Windows Unlocked Toolkit](../../README.md). The easiest way to
+> Part of [Oyster Toolkit](../../README.md). The easiest way to
 > install it is the toolkit's setup app, which lets you pick this tool from a
 > list. The steps below are for installing it on its own from this folder.
 
@@ -34,7 +34,7 @@ goes through:
 - shortcuts with Ctrl, Alt or the Windows key, and function keys
 - new windows and dialogs from the app you're typing in
 
-On the Focus Guard page of the Windows Unlocked Toolkit tray app you can:
+On the Focus Guard page of the Oyster Toolkit tray app you can:
 
 - Change how long after your last keystroke counts as typing (2 seconds to
   start with).

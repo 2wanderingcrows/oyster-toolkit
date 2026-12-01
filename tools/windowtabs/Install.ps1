@@ -71,7 +71,7 @@ try {
     }
 
     Say '3/4  Setting it to start automatically when you sign in...'
-    $parked = Join-Path $env:LOCALAPPDATA 'WindowsUnlockedToolkit\turned-off\WindowTabs.run.txt'
+    $parked = Join-Path $env:LOCALAPPDATA 'OysterToolkit\turned-off\WindowTabs.run.txt'
     if (Test-Path -LiteralPath $parked) {
         [System.IO.File]::WriteAllText($parked, '"' + $exe + '"')
         Say '     It is turned off in the toolkit, so it stays off. Turn it on from the toolkit when you want it.'

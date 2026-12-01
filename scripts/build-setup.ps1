@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    Builds dist\WindowsUnlockedToolkitSetup.exe, the setup app with buttons instead of command-line prompts.
+    Builds dist\OysterToolkitSetup.exe, the setup app with buttons instead of command-line prompts.
 
 .DESCRIPTION
     Run on Windows after "python scripts/build.py" (GitHub Actions does both). It compiles setup\Setup.cs
@@ -24,7 +24,7 @@ $fw   = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319'
 $csc  = Join-Path $fw 'csc.exe'
 $wpf  = Join-Path $fw 'WPF'
 $work = Join-Path ([IO.Path]::GetTempPath()) 'wut-setup-build'
-$exe  = Join-Path $dist 'WindowsUnlockedToolkitSetup.exe'
+$exe  = Join-Path $dist 'OysterToolkitSetup.exe'
 $ico  = Join-Path $work 'setup.ico'
 
 foreach ($f in (Join-Path $dist 'install.ps1'), (Join-Path $dist 'manifest.ini')) {

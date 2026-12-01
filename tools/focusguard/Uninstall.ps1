@@ -5,7 +5,7 @@ $AppName = 'FocusGuard'
 $target  = Join-Path $env:LOCALAPPDATA $AppName
 $exe     = Join-Path $target "$AppName.exe"
 $runKey  = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
-$parked  = Join-Path $env:LOCALAPPDATA 'WindowsUnlockedToolkit\turned-off\FocusGuard.run.txt'
+$parked  = Join-Path $env:LOCALAPPDATA 'OysterToolkit\turned-off\FocusGuard.run.txt'
 
 Write-Host ''
 Write-Host 'Focus Guard - uninstall' -ForegroundColor Cyan
