@@ -1041,6 +1041,8 @@ namespace WindowTabs
         [DllImport("user32.dll")] static extern int SetWindowRgn(IntPtr h, IntPtr rgn, bool redraw);
         string shapeKey = "";
 
+        double GlassLevel { get { return Math.Max(0, Math.Min(100, mgr.S.Glass)) / 100.0; } }
+
         // The blur follows the row's own rounded shape exactly (a window region), so nothing glassy
         // shows around it. While the row is tucked or sliding (hover bar), there's no blur.
         void ApplyShape()
