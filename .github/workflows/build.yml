@@ -111,6 +111,26 @@ jobs:
           Get-Content (Join-Path $shots 'selftest.txt') -ErrorAction SilentlyContinue
           if ($p.ExitCode -ne 0) { Write-Host "::error::tray app self-test failed (exit $($p.ExitCode))"; exit 1 }
 
+      - name: TEMP print renders for review
+        if: always()
+        shell: powershell
+        run: |
+          $shots = Join-Path $env:RUNNER_TEMP 'screenshots'
+          Add-Type -AssemblyName System.Drawing
+          foreach ($n in 'settings-home','settings-look','tray-menu','settings-home-dark','settings-look-dark','tray-menu-dark','settings-home-coral-rich','settings-lean','settings-profiles','site-toolkit') {
+            $f = Join-Path $shots "$n.png"
+            if (-not (Test-Path $f)) { Write-Host "MISSING $n"; continue }
+            $img = [System.Drawing.Image]::FromFile($f)
+            $w = [int]($img.Width / 2); $h = [int]($img.Height / 2)
+            $bmp = New-Object System.Drawing.Bitmap $w, $h
+            $g = [System.Drawing.Graphics]::FromImage($bmp); $g.InterpolationMode = 'HighQualityBicubic'; $g.DrawImage($img, 0, 0, $w, $h); $g.Dispose()
+            $ms = New-Object System.IO.MemoryStream; $bmp.Save($ms, [System.Drawing.Imaging.ImageFormat]::Png)
+            $b = [Convert]::ToBase64String($ms.ToArray())
+            Write-Host "BEGIN64 $n"
+            for ($i = 0; $i -lt $b.Length; $i += 8000) { Write-Host ("B64 " + $b.Substring($i, [Math]::Min(8000, $b.Length - $i))) }
+            Write-Host "END64 $n"
+          }
+
       - name: Check Leanback Mode finds the controller layer in the layouts
         shell: powershell
         run: |

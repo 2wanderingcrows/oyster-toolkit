@@ -1304,6 +1304,8 @@ namespace UnlockedToolkit
         public static string Mode = "System";   // System | Light | Dark
         public static string AccentKey = "Windows"; // Windows | #RRGGBB
         public static string Icon = "Lock";     // Lock | Dot | Mode
+        public static string Tint = "Soft";     // Off | Soft | Rich: how much of the accent colours the window
+        public static bool Mica = true;         // Windows 11 see-through window material
         public static bool Motion = true;
         public static bool Dark;
         public static Color Accent = Color.FromRgb(0x3B, 0x6C, 0xF6);
@@ -1311,8 +1313,27 @@ namespace UnlockedToolkit
 
         public static readonly string[][] Swatches =
         {
-            new[] { "Windows accent", "Windows" }, new[] { "Blue", "#3B6CF6" }, new[] { "Violet", "#7C5CFF" }, new[] { "Rose", "#E5487A" },
-            new[] { "Coral", "#F2643D" }, new[] { "Amber", "#D98E04" }, new[] { "Mint", "#16A37B" }, new[] { "Teal", "#0E8FA3" }, new[] { "Graphite", "#4B5563" }
+            new[] { "Windows accent", "Windows" }, new[] { "Blue", "#3B6CF6" }, new[] { "Indigo", "#5B5BF0" }, new[] { "Violet", "#7C5CFF" },
+            new[] { "Orchid", "#B14FD8" }, new[] { "Rose", "#E5487A" }, new[] { "Coral", "#F2643D" }, new[] { "Amber", "#D98E04" },
+            new[] { "Lime", "#5E9E1A" }, new[] { "Mint", "#16A37B" }, new[] { "Teal", "#0E8FA3" }, new[] { "Sky", "#1F8FE0" }, new[] { "Graphite", "#4B5563" }
+        };
+
+        // Each tool's own colour: a small gradient used for its icon in the sidebar, its card and its tray tile.
+        // Pages refer to these as {DynamicResource ToolBlue} and so on. They stay the same in light and dark.
+        public static readonly string[][] ToolColors =
+        {
+            new[] { "ToolBlue", "#4F86FF", "#6A4DF4" },   // Leanback Mode
+            new[] { "ToolCoral", "#FF8A5B", "#EC4C7C" },  // Media Tab Jump
+            new[] { "ToolAmber", "#FFB938", "#F07B12" },  // AutoZoom
+            new[] { "ToolGreen", "#2FC98E", "#0C8C7C" },  // Startup Minimizer
+            new[] { "ToolRed", "#FF5E6C", "#C9264F" },    // Mic Mute
+            new[] { "ToolCyan", "#22C3E6", "#2B6FE0" },   // Focus Guard
+            new[] { "ToolPurple", "#B07CFF", "#7342E0" }, // Profiles
+            new[] { "ToolPink", "#FF7AC6", "#D63A9A" },   // Appearance
+            new[] { "ToolGray", "#98A2B5", "#5D6679" },   // Updates and about
+            new[] { "ToolTeal", "#2DD4BF", "#0E8A9E" },   // spare: sound and volume
+            new[] { "ToolIndigo", "#7C8CFF", "#4747D6" }, // spare: windows and tabs
+            new[] { "ToolLime", "#A3D93B", "#3E9B2A" }    // spare
         };
 
         public static void Load()
@@ -1321,17 +1342,30 @@ namespace UnlockedToolkit
             Mode = Ini.Get(d, "Theme", "System");
             AccentKey = Ini.Get(d, "Accent", "Windows");
             Icon = Ini.Get(d, "TrayIcon", "Lock");
+            Tint = Ini.Get(d, "Tint", "Soft");
+            Mica = Ini.Bool(d, "Mica", true);
             Motion = Ini.Bool(d, "Motion", true);
         }
 
         public static void Save()
         {
-            Ini.Update(P.Settings, Ini.Pairs("Theme", Mode, "Accent", AccentKey, "TrayIcon", Icon, "Motion", Motion ? "true" : "false"));
+            Ini.Update(P.Settings, Ini.Pairs("Theme", Mode, "Accent", AccentKey, "TrayIcon", Icon, "Tint", Tint,
+                "Mica", Mica ? "true" : "false", "Motion", Motion ? "true" : "false"));
         }
 
         public static Color Parse(string hex, Color fallback)
         {
             try { return (Color)ColorConverter.ConvertFromString(hex); } catch { return fallback; }
+        }
+
+        // "#abc", "abc", "#AABBCC" or "aabbcc" -> "#AABBCC", or null when it isn't a colour.
+        public static string CleanHex(string text)
+        {
+            if (text == null) return null;
+            string t = text.Trim().TrimStart('#');
+            if (Regex.IsMatch(t, "^[0-9a-fA-F]{3}$")) t = new string(new[] { t[0], t[0], t[1], t[1], t[2], t[2] });
+            if (!Regex.IsMatch(t, "^[0-9a-fA-F]{6}$")) return null;
+            return "#" + t.ToUpperInvariant();
         }
 
         public static string Hex(Color c) { return "#" + c.R.ToString("X2") + c.G.ToString("X2") + c.B.ToString("X2"); }
@@ -1393,6 +1427,44 @@ namespace UnlockedToolkit
             return Color.FromRgb((byte)(a.R + (b.R - a.R) * t), (byte)(a.G + (b.G - a.G) * t), (byte)(a.B + (b.B - a.B) * t));
         }
 
+        // Turns the hue a little (degrees), for a gradient partner that sits next to a colour.
+        public static Color Shift(Color c, double degrees, double light)
+        {
+            double r = c.R / 255.0, g = c.G / 255.0, b = c.B / 255.0;
+            double max = Math.Max(r, Math.Max(g, b)), min = Math.Min(r, Math.Min(g, b)), l = (max + min) / 2, h = 0, s = 0;
+            if (max != min)
+            {
+                double d = max - min;
+                s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+                if (max == r) h = (g - b) / d + (g < b ? 6 : 0);
+                else if (max == g) h = (b - r) / d + 2;
+                else h = (r - g) / d + 4;
+                h *= 60;
+            }
+            h = ((h + degrees) % 360 + 360) % 360;
+            l = Math.Max(0, Math.Min(1, l + light));
+            Func<double, double, double, double> f = delegate(double p, double q, double t)
+            {
+                if (t < 0) t += 1; if (t > 1) t -= 1;
+                if (t < 1.0 / 6) return p + (q - p) * 6 * t;
+                if (t < 0.5) return q;
+                if (t < 2.0 / 3) return p + (q - p) * (2.0 / 3 - t) * 6;
+                return p;
+            };
+            if (s == 0) { byte v = (byte)Math.Round(l * 255); return Color.FromRgb(v, v, v); }
+            double qq = l < 0.5 ? l * (1 + s) : l + s - l * s, pp = 2 * l - qq, hh = h / 360;
+            return Color.FromRgb((byte)Math.Round(f(pp, qq, hh + 1.0 / 3) * 255), (byte)Math.Round(f(pp, qq, hh) * 255), (byte)Math.Round(f(pp, qq, hh - 1.0 / 3) * 255));
+        }
+
+        public static Brush Tool(string key)
+        {
+            foreach (var t in ToolColors) if (t[0] == key) return Gradient(Parse(t[1], Colors.Gray), Parse(t[2], Colors.Gray));
+            return Brush("#8A93A6");
+        }
+
+        // True when the settings window can use Windows 11's Mica material (Windows 11 22H2 and later).
+        public static bool MicaSupported { get { return Environment.OSVersion.Version.Major >= 10 && Environment.OSVersion.Version.Build >= 22621; } }
+
         public static void Apply()
         {
             Dark = Mode == "Dark" || (Mode == "System" && SystemDark());
@@ -1400,12 +1472,81 @@ namespace UnlockedToolkit
             if (Dark && Luma(Accent) < 0.18) Accent = Mix(Accent, Colors.White, 0.3); // keep dark accents visible on dark
             var r = Application.Current.Resources;
             string[] keys = { "BgPage", "BgWin", "BgSide", "BgCard", "Line", "Ink", "Ink2", "Mut", "Soft", "Off" };
-            string[] light = { "#F9F9FB", "#F4F4F7", "#ECECF1", "#FFFFFF", "#E3E3EA", "#1B1B21", "#3B3B45", "#6B6B76", "#EEEEF3", "#C9C9D2" };
-            string[] dark = { "#26262D", "#1C1C21", "#222228", "#2B2B32", "#3A3A43", "#F2F2F5", "#D2D2DA", "#9C9CA8", "#35353D", "#56565F" };
-            for (int i = 0; i < keys.Length; i++) r[keys[i]] = Brush(Dark ? dark[i] : light[i]);
+            string[] light = { "#FAFAFC", "#F3F3F7", "#F3F3F7", "#FFFFFF", "#E4E4EC", "#17171D", "#3A3A46", "#6A6A78", "#ECECF2", "#C6C6D0" };
+            string[] dark = { "#25252C", "#1B1B20", "#1B1B20", "#28282F", "#36363F", "#F3F3F6", "#D4D4DC", "#9C9CA9", "#33333B", "#585862" };
+            // How much of the accent goes into each surface, for Soft (Rich is twice as much).
+            double[] tint = { 0.03, 0.05, 0.05, 0.0, 0.06, 0, 0, 0, 0.07, 0.05 };
+            double amount = Tint == "Off" ? 0 : Tint == "Rich" ? 2.2 : 1;
+            for (int i = 0; i < keys.Length; i++)
+            {
+                Color c = Parse(Dark ? dark[i] : light[i], Colors.Gray);
+                double t = tint[i] * amount * (Dark ? 1.3 : 1);
+                if (keys[i] == "BgCard" && Tint == "Rich") t = Dark ? 0.05 : 0.025;
+                if (t > 0) c = Mix(c, Accent, t);
+                r[keys[i]] = Brush(c);
+            }
             r["Accent"] = Brush(Accent);
             r["AccentInk"] = Brush(Luma(Accent) > 0.62 ? "#1B1B21" : "#FFFFFF");
+            Color card = Parse(Dark ? dark[3] : light[3], Colors.White);
+            r["AccentSoft"] = Brush(Mix(card, Accent, Dark ? 0.22 : 0.12));
+            r["AccentText"] = Brush(Dark ? Mix(Accent, Colors.White, 0.35) : Luma(Accent) > 0.55 ? Mix(Accent, Colors.Black, 0.35) : Accent);
+            r["AccentGrad"] = Gradient(Shift(Accent, -14, 0.06), Shift(Accent, 22, -0.08));
+            r["HeroGrad"] = HeroGradient();
+            r["Good"] = Brush(Dark ? "#3DD68C" : "#16A37B");
+            r["Warn"] = Brush(Dark ? "#F5B045" : "#C2410C");
+            foreach (var t in ToolColors) r[t[0]] = Tool(t[0]);
             if (Changed != null) Changed();
+        }
+
+        // The big banner on the home page: the accent, deepened toward the corner.
+        static Brush HeroGradient()
+        {
+            var g = new LinearGradientBrush();
+            g.StartPoint = new Point(0, 0); g.EndPoint = new Point(1, 1);
+            g.GradientStops.Add(new GradientStop(Shift(Accent, -18, 0.05), 0));
+            g.GradientStops.Add(new GradientStop(Accent, 0.45));
+            g.GradientStops.Add(new GradientStop(Shift(Accent, 34, -0.16), 1));
+            g.Freeze();
+            return g;
+        }
+
+        // ---- Windows 11 window material and title bar
+
+        [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
+        [StructLayout(LayoutKind.Sequential)] struct MARGINS { public int L, R, T, B; }
+        [DllImport("dwmapi.dll")] static extern int DwmExtendFrameIntoClientArea(IntPtr hwnd, ref MARGINS m);
+
+        // Dark title bar in dark theme, and Mica behind the window when it's on. Returns true when Mica is showing.
+        public static bool Dress(Window w)
+        {
+            IntPtr hwnd = new System.Windows.Interop.WindowInteropHelper(w).Handle;
+            if (hwnd == IntPtr.Zero) return false;
+            var src = System.Windows.Interop.HwndSource.FromHwnd(hwnd);
+            try
+            {
+                int dark = Dark ? 1 : 0;
+                if (DwmSetWindowAttribute(hwnd, 20, ref dark, 4) != 0) DwmSetWindowAttribute(hwnd, 19, ref dark, 4); // immersive dark mode
+                bool mica = Mica && MicaSupported;
+                int backdrop = mica ? 2 : 1;  // 2 = Mica, 1 = none
+                bool ok = DwmSetWindowAttribute(hwnd, 38, ref backdrop, 4) == 0 && mica;
+                var m = ok ? new MARGINS { L = -1, R = -1, T = -1, B = -1 } : new MARGINS();
+                DwmExtendFrameIntoClientArea(hwnd, ref m);
+                if (src != null && src.CompositionTarget != null)
+                    src.CompositionTarget.BackgroundColor = ok ? Colors.Transparent : ((SolidColorBrush)Application.Current.Resources["BgWin"]).Color;
+                // Let the material show through the window and sidebar; cards stay solid.
+                if (ok)
+                {
+                    w.Resources["BgWin"] = Brushes.Transparent;
+                    w.Resources["BgSide"] = Brushes.Transparent;
+                }
+                else
+                {
+                    w.Resources.Remove("BgWin");
+                    w.Resources.Remove("BgSide");
+                }
+                return ok;
+            }
+            catch { return false; }
         }
     }
 
@@ -1426,6 +1567,31 @@ namespace UnlockedToolkit
             app.Resources.MergedDictionaries.Add((ResourceDictionary)LoadXaml("Theme.xaml"));
             Theme.Apply();
         }
+
+        // A quick fade and rise when you switch pages (when Motion is on), and back to the top of the page.
+        public static void AnimatePages(Window w, MainVm vm)
+        {
+            vm.PropertyChanged += delegate(object sender, PropertyChangedEventArgs e)
+            {
+                if (!string.IsNullOrEmpty(e.PropertyName) && e.PropertyName != "Page") return;
+                if (vm.Page == lastPage) return;
+                lastPage = vm.Page;
+                var scroller = w.FindName("Scroller") as ScrollViewer;
+                if (scroller == null) return;
+                scroller.ScrollToTop();
+                var content = scroller.Content as FrameworkElement;
+                if (content == null || !Theme.Motion || !w.IsVisible) return;
+                var move = new TranslateTransform(0, 10);
+                content.RenderTransform = move;
+                var ease = new CubicEase();
+                ease.EasingMode = EasingMode.EaseOut;
+                var rise = new DoubleAnimation(10, 0, TimeSpan.FromMilliseconds(220));
+                rise.EasingFunction = ease;
+                move.BeginAnimation(TranslateTransform.YProperty, rise);
+                content.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(180)));
+            };
+        }
+        static string lastPage;
 
         // Lets queued layout and rendering finish (used by the self-test).
         public static void Settle()
@@ -1534,15 +1700,41 @@ namespace UnlockedToolkit
 
     // ------------------------------------------------------------------ All tools page
 
+    // Each tool's outline icon (24 by 24, drawn with a stroke). The sidebar in MainWindow.xaml has its own copies.
+    static class Glyphs
+    {
+        public const string Home = "M 3,3 H 10.5 V 10.5 H 3 Z M 13.5,3 H 21 V 10.5 H 13.5 Z M 3,13.5 H 10.5 V 21 H 3 Z M 13.5,13.5 H 21 V 21 H 13.5 Z";
+        public const string Lean = "M 6.5,8 H 17.5 A 4,4 0 0 1 21.4,12.9 L 20.4,17.2 A 2.3,2.3 0 0 1 16.4,18.1 L 14.8,16 H 9.2 L 7.6,18.1 A 2.3,2.3 0 0 1 3.6,17.2 L 2.6,12.9 A 4,4 0 0 1 6.5,8 Z M 7.5,11 V 14 M 6,12.5 H 9";
+        public const string Mouse = "M 12,3 A 6,6 0 0 1 18,9 V 15 A 6,6 0 0 1 6,15 V 9 A 6,6 0 0 1 12,3 Z M 12,7 V 10";
+        public const string Mtj = "M 5,5 H 19 A 2.5,2.5 0 0 1 21.5,7.5 V 16.5 A 2.5,2.5 0 0 1 19,19 H 5 A 2.5,2.5 0 0 1 2.5,16.5 V 7.5 A 2.5,2.5 0 0 1 5,5 Z M 10,9.5 V 14.5 L 14.5,12 Z";
+        public const string Glow = "M 12,3 V 5 M 12,19 V 21 M 3,12 H 5 M 19,12 H 21 M 5.6,5.6 L 7,7 M 17,17 L 18.4,18.4 M 5.6,18.4 L 7,17 M 17,7 L 18.4,5.6 M 8,12 A 4,4 0 1 0 16,12 A 4,4 0 1 0 8,12 Z";
+        public const string Az = "M 3.5,10.5 A 7,7 0 1 0 17.5,10.5 A 7,7 0 1 0 3.5,10.5 Z M 15.5,15.5 L 21,21 M 10.5,7.5 V 13.5 M 7.5,10.5 H 13.5";
+        public const string Sm = "M 4,4 H 20 A 1.5,1.5 0 0 1 21.5,5.5 V 16 A 1.5,1.5 0 0 1 20,17.5 H 4 A 1.5,1.5 0 0 1 2.5,16 V 5.5 A 1.5,1.5 0 0 1 4,4 Z M 8,13.5 H 16 M 9,21 H 15";
+        public const string Mic = "M 9,6 A 3,3 0 0 1 15,6 V 11 A 3,3 0 0 1 9,11 Z M 5.5,10.5 A 6.5,6.5 0 0 0 18.5,10.5 M 12,17 V 21";
+        public const string Focus = "M 12,2.5 L 19.5,5.5 V 11 C 19.5,15.6 16.4,19.3 12,21.5 C 7.6,19.3 4.5,15.6 4.5,11 V 5.5 Z M 8.8,11.6 L 11,13.8 L 15.4,9.4";
+        public const string Profiles = "M 12,3 L 21,7.5 L 12,12 L 3,7.5 Z M 3,12 L 12,16.5 L 21,12 M 3,16.5 L 12,21 L 21,16.5";
+
+        static readonly Dictionary<string, Geometry> cache = new Dictionary<string, Geometry>();
+        public static Geometry Get(string data)
+        {
+            if (string.IsNullOrEmpty(data)) return Geometry.Empty;
+            Geometry g;
+            if (!cache.TryGetValue(data, out g)) { g = Geometry.Parse(data); g.Freeze(); cache[data] = g; }
+            return g;
+        }
+    }
+
     class ToolCard : Obs
     {
         public string Id, NameText, MonoText, BlurbText, BadgeText;
         public Brush TileBrush;
+        public string GlyphData;
         public Func<bool> GetInstalled, GetOn, GetRunning;
         public Action<bool> SetOn;
         public string Name { get { return NameText; } }
         public string Mono { get { return MonoText; } }
         public Brush Tile { get { return TileBrush; } }
+        public Geometry Glyph { get { return Glyphs.Get(GlyphData); } }
         public string Blurb { get { return BlurbText; } }
         public bool Installed { get { return GetInstalled != null && GetInstalled(); } }
         public bool NotInstalled { get { return !Installed; } }
@@ -1567,7 +1759,7 @@ namespace UnlockedToolkit
             get
             {
                 if (!Installed || Shell.Paused || !GetOn()) return (Brush)Application.Current.Resources["Off"];
-                return GetRunning() ? Theme.Brush("#16A37B") : Theme.Brush("#D98E04");
+                return (Brush)Application.Current.Resources[GetRunning() ? "Good" : "Warn"];
             }
         }
 
@@ -4326,7 +4518,10 @@ namespace UnlockedToolkit
     class LookVm : Obs
     {
         readonly Shell shell;
+        string custom;
         public ObservableCollection<Choice> Swatches { get; private set; }
+        public ICommand UseCustom { get; private set; }
+        public ICommand Surprise { get; private set; }
 
         public LookVm(Shell shell)
         {
@@ -4336,26 +4531,70 @@ namespace UnlockedToolkit
             {
                 Brush b = s[1] == "Windows" ? Theme.Brush(Theme.WindowsAccent()) : Theme.Brush(s[1]);
                 var c = new Choice(s[1], s[0], b, delegate(Choice picked) { Theme.AccentKey = picked.Key; Changed(); });
-                c.Mark(string.Equals(s[1], Theme.AccentKey, StringComparison.OrdinalIgnoreCase));
                 Swatches.Add(c);
             }
+            custom = Theme.Hex(Theme.AccentFor(Theme.AccentKey));
+            MarkSwatches();
+            UseCustom = new Cmd(delegate
+            {
+                string hex = Theme.CleanHex(custom);
+                if (hex == null) { CustomProblem = "Type a colour like #3B6CF6."; Raise("CustomProblem"); Raise("HasCustomProblem"); return; }
+                CustomProblem = "";
+                Theme.AccentKey = hex;
+                Changed();
+            });
+            // Picks a random accent that isn't the current one, from a wide range of hues.
+            Surprise = new Cmd(delegate
+            {
+                var rnd = new Random();
+                Color c;
+                do { c = Theme.Shift(Color.FromRgb(0x3B, 0x6C, 0xF6), rnd.Next(0, 360), (rnd.NextDouble() - 0.5) * 0.12); }
+                while (Theme.Luma(c) > 0.6 || Theme.Hex(c) == Theme.Hex(Theme.Accent));
+                Theme.AccentKey = Theme.Hex(c);
+                Changed();
+            });
+        }
+
+        void MarkSwatches()
+        {
+            foreach (var c in Swatches) c.Mark(string.Equals(c.Key, Theme.AccentKey, StringComparison.OrdinalIgnoreCase));
         }
 
         void Changed()
         {
             Theme.Save();
             Theme.Apply();
+            custom = Theme.Hex(Theme.AccentFor(Theme.AccentKey));
+            MarkSwatches();
             shell.UpdateIcon();
             RaiseAll();
         }
 
+        public string CustomHex { get { return custom; } set { custom = value; Raise("CustomHex"); Raise("CustomBrush"); } }
+        public Brush CustomBrush { get { string h = Theme.CleanHex(custom); return h == null ? (Brush)Brushes.Transparent : Theme.Brush(h); } }
+        public string CustomProblem { get; private set; }
+        public bool HasCustomProblem { get { return !string.IsNullOrEmpty(CustomProblem); } }
+
         public bool ThemeSystem { get { return Theme.Mode == "System"; } set { if (value) { Theme.Mode = "System"; Changed(); } } }
         public bool ThemeLight { get { return Theme.Mode == "Light"; } set { if (value) { Theme.Mode = "Light"; Changed(); } } }
         public bool ThemeDark { get { return Theme.Mode == "Dark"; } set { if (value) { Theme.Mode = "Dark"; Changed(); } } }
+        public bool TintOff { get { return Theme.Tint == "Off"; } set { if (value) { Theme.Tint = "Off"; Changed(); } } }
+        public bool TintSoft { get { return Theme.Tint == "Soft"; } set { if (value) { Theme.Tint = "Soft"; Changed(); } } }
+        public bool TintRich { get { return Theme.Tint == "Rich"; } set { if (value) { Theme.Tint = "Rich"; Changed(); } } }
         public bool IconLock { get { return Theme.Icon == "Lock"; } set { if (value) { Theme.Icon = "Lock"; Changed(); } } }
         public bool IconDot { get { return Theme.Icon == "Dot"; } set { if (value) { Theme.Icon = "Dot"; Changed(); } } }
         public bool IconMode { get { return Theme.Icon == "Mode"; } set { if (value) { Theme.Icon = "Mode"; Changed(); } } }
         public bool Motion { get { return Theme.Motion; } set { Theme.Motion = value; Changed(); } }
+        public bool Mica { get { return Theme.Mica; } set { Theme.Mica = value; Changed(); } }
+        public bool MicaSupported { get { return Theme.MicaSupported; } }
+        public string MicaHint
+        {
+            get
+            {
+                return Theme.MicaSupported ? "Lets your desktop colours show softly through the settings window, like Windows 11’s own apps."
+                                           : "Needs Windows 11 (version 22H2 or later).";
+            }
+        }
     }
 
     // ------------------------------------------------------------------ automatic updates
@@ -4665,8 +4904,12 @@ namespace UnlockedToolkit
         public ProfilesVm Profiles { get; private set; }
         public ObservableCollection<ToolCard> Tools { get; private set; }
 
+        readonly Shell shell;
+
         public MainVm(Shell shell)
         {
+            this.shell = shell;
+            PauseCommand = new Cmd(delegate { if (Shell.Paused) shell.Resume(); else shell.PauseAll(); });
             Profiles = new ProfilesVm(shell);
             Lean = new LeanVm(shell);
             Mtj = new MtjVm(shell);
@@ -4680,7 +4923,7 @@ namespace UnlockedToolkit
 
             var lean = new ToolCard();
             lean.Id = "leanback"; lean.NameText = "Leanback Mode"; lean.MonoText = "L";
-            lean.TileBrush = Theme.Gradient(Theme.Parse("#3B6CF6", Colors.Blue), Theme.Parse("#7C5CFF", Colors.Blue));
+            lean.TileBrush = Theme.Tool("ToolBlue"); lean.GlyphData = Glyphs.Lean;
             lean.BlurbText = "Turn on a controller and your PC gets big and couch-friendly. Turn it off and everything goes back.";
             lean.GetInstalled = delegate { return shell.State.LeanInstalled; };
             lean.GetOn = delegate { return shell.State.LeanEnabled; };
@@ -4691,7 +4934,7 @@ namespace UnlockedToolkit
 
             var mtj = new ToolCard();
             mtj.Id = "mediatabjump"; mtj.NameText = "Media Tab Jump"; mtj.MonoText = "M";
-            mtj.TileBrush = Theme.Gradient(Theme.Parse("#FF8A5B", Colors.Orange), Theme.Parse("#E5487A", Colors.Red));
+            mtj.TileBrush = Theme.Tool("ToolCoral"); mtj.GlyphData = Glyphs.Mtj;
             mtj.BlurbText = "Click what\u2019s playing in the volume flyout to jump straight to its browser tab.";
             mtj.GetInstalled = delegate { return shell.State.MtjInstalled; };
             mtj.GetOn = delegate { return shell.State.MtjEnabled; };
@@ -4702,7 +4945,7 @@ namespace UnlockedToolkit
 
             var az = new ToolCard();
             az.Id = "autozoom"; az.NameText = "AutoZoom"; az.MonoText = "Z";
-            az.TileBrush = Theme.Gradient(Theme.Parse("#D98E04", Colors.Orange), Theme.Parse("#B5452A", Colors.Red));
+            az.TileBrush = Theme.Tool("ToolAmber"); az.GlyphData = Glyphs.Az;
             az.BlurbText = "Pick how big each app is when its window is maximized, and when it isn\u2019t.";
             az.GetInstalled = delegate { return shell.State.AzInstalled; };
             az.GetOn = delegate { return shell.State.AzEnabled; };
@@ -4713,7 +4956,7 @@ namespace UnlockedToolkit
 
             var sm = new ToolCard();
             sm.Id = "startupminimizer"; sm.NameText = "Startup Minimizer"; sm.MonoText = "S";
-            sm.TileBrush = Theme.Gradient(Theme.Parse("#16A37B", Colors.Green), Theme.Parse("#0B5F6E", Colors.Teal));
+            sm.TileBrush = Theme.Tool("ToolGreen"); sm.GlyphData = Glyphs.Sm;
             sm.BlurbText = "Sign in to a calm desktop: chosen apps open minimized, or a minute later.";
             sm.GetInstalled = delegate { return shell.State.SmInstalled; };
             sm.GetOn = delegate { return shell.State.SmEnabled; };
@@ -4724,7 +4967,7 @@ namespace UnlockedToolkit
 
             var mic = new ToolCard();
             mic.Id = "micmute"; mic.NameText = "Mic Mute"; mic.MonoText = "Mic";
-            mic.TileBrush = Theme.Gradient(Theme.Parse("#FF5E7E", Colors.Red), Theme.Parse("#B5245A", Colors.Red));
+            mic.TileBrush = Theme.Tool("ToolRed"); mic.GlyphData = Glyphs.Mic;
             mic.BlurbText = "One shortcut mutes your microphone in every app, with a pill on screen while it\u2019s off.";
             mic.GetInstalled = delegate { return shell.State.MicInstalled; };
             mic.GetOn = delegate { return shell.State.MicEnabled; };
@@ -4735,7 +4978,7 @@ namespace UnlockedToolkit
 
             var fg = new ToolCard();
             fg.Id = "focusguard"; fg.NameText = "Focus Guard"; fg.MonoText = "F";
-            fg.TileBrush = Theme.Gradient(Theme.Parse("#BC82F3", Colors.Purple), Theme.Parse("#7B4DFF", Colors.Purple));
+            fg.TileBrush = Theme.Tool("ToolCyan"); fg.GlyphData = Glyphs.Focus;
             fg.BlurbText = "Windows that open by themselves wait behind yours while you type.";
             fg.GetInstalled = delegate { return shell.State.FgInstalled; };
             fg.GetOn = delegate { return shell.State.FgEnabled; };
@@ -4762,6 +5005,44 @@ namespace UnlockedToolkit
         public bool IsLook { get { return page == "look"; } set { if (value) Page = "look"; } }
         public bool IsAbout { get { return page == "about"; } set { if (value) Page = "about"; } }
         public string VersionText { get { return "Version " + Program.Version; } }
+        // ---- the banner at the top of All tools
+
+        public ICommand PauseCommand { get; private set; }
+        public string PauseText { get { return Shell.Paused ? "Resume" : "Pause for an hour"; } }
+
+        public string Greeting
+        {
+            get
+            {
+                int h = DateTime.Now.Hour;
+                return h < 5 ? "Good evening" : h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening";
+            }
+        }
+
+        public string HeroLine
+        {
+            get
+            {
+                if (Shell.Paused) return "Everything is paused until " + Shell.PausedUntil.ToString("t", CultureInfo.CurrentCulture) + ".";
+                int installed = 0, on = 0;
+                foreach (var t in Tools) { if (!t.Installed) continue; installed++; if (t.GetOn()) on++; }
+                if (installed == 0) return "No tools installed yet. Pick one below to get started.";
+                if (on == 0) return "Every tool is off right now.";
+                string n = on == installed ? (on == 1 ? "Your tool is" : "All " + on + " tools are") : on + " of " + installed + " tools are";
+                return n + " on, working quietly in the background.";
+            }
+        }
+
+        public string HeroProfile
+        {
+            get
+            {
+                var a = Profiles.ActiveName;
+                return string.IsNullOrEmpty(a) ? "" : "Profile: " + a;
+            }
+        }
+        public bool HasHeroProfile { get { return HeroProfile.Length > 0; } }
+
         public string FooterText { get { return Shell.Paused ? "Paused until " + Shell.PausedUntil.ToString("t", CultureInfo.CurrentCulture) : "Free and open source"; } }
 
         // Saves edits still waiting on a short delay (sliders), so a profile sees them.
@@ -4788,6 +5069,9 @@ namespace UnlockedToolkit
     class Tile : Obs
     {
         public string Label { get; set; }
+        public string GlyphData, ColorKey;
+        public Geometry Glyph { get { return Glyphs.Get(GlyphData); } }
+        public Brush Badge { get { return Theme.Tool(ColorKey); } }
         public Func<string> GetSub;
         public Func<bool> GetOn, GetEnabled;
         public Action<bool> SetOn;
@@ -4818,27 +5102,27 @@ namespace UnlockedToolkit
             Quit = new Cmd(shell.Quit);
             Tiles = new ObservableCollection<Tile>();
 
-            Tiles.Add(MakeTile("Leanback Mode",
+            Tiles.Add(MakeTile("Leanback Mode", Glyphs.Lean, "ToolBlue",
                 delegate { return S.LeanInstalled; },
                 delegate { return S.LeanEnabled; },
                 delegate { return S.LeanRunning ? "Follows controller" : "Starting\u2026"; },
                 shell.SetLeanback));
-            Tiles.Add(MakeTile("Controller mouse",
+            Tiles.Add(MakeTile("Controller mouse", Glyphs.Mouse, "ToolIndigo",
                 delegate { return S.AmxInstalled; },
                 delegate { return S.AmxEnabled; },
                 delegate { return S.Mouse.StartsWith("paused") ? "Paused for a game" : S.AmxRunning ? "Left stick moves" : "Starting\u2026"; },
                 shell.SetMouse));
-            Tiles.Add(MakeTile("Media Tab Jump",
+            Tiles.Add(MakeTile("Media Tab Jump", Glyphs.Mtj, "ToolCoral",
                 delegate { return S.MtjInstalled; },
                 delegate { return S.MtjEnabled; },
                 delegate { return S.MtjRunning ? "Edge, Chrome, Brave" : "Starting\u2026"; },
                 shell.SetMtj));
-            Tiles.Add(MakeTile("Hover glow",
+            Tiles.Add(MakeTile("Hover glow", Glyphs.Glow, "ToolPink",
                 delegate { return S.MtjInstalled; },
                 delegate { return S.GlowOn && S.MtjEnabled; },
                 delegate { return GlowName(); },
                 shell.SetGlow));
-            Tiles.Add(MakeTile("AutoZoom",
+            Tiles.Add(MakeTile("AutoZoom", Glyphs.Az, "ToolAmber",
                 delegate { return S.AzInstalled; },
                 delegate { return S.AzEnabled; },
                 delegate { return S.AzRunning ? AzSummary() : "Starting\u2026"; },
@@ -4847,6 +5131,7 @@ namespace UnlockedToolkit
             // Mic Mute's tile mutes and unmutes the microphone (turn the tool itself off in settings).
             var mic = new Tile();
             mic.Label = "Mic Mute";
+            mic.GlyphData = Glyphs.Mic; mic.ColorKey = "ToolRed";
             mic.GetEnabled = delegate { return S.MicInstalled && S.MicEnabled && S.MicRunning && !Shell.Paused; };
             mic.GetOn = delegate { return S.MicInstalled && S.MicRunning && S.MicMuted && !Shell.Paused; };
             mic.GetSub = delegate
@@ -4859,7 +5144,7 @@ namespace UnlockedToolkit
             };
             mic.SetOn = shell.SetMicMuted;
             Tiles.Add(mic);
-            Tiles.Add(MakeTile("Focus Guard",
+            Tiles.Add(MakeTile("Focus Guard", Glyphs.Focus, "ToolCyan",
                 delegate { return S.FgInstalled; },
                 delegate { return S.FgEnabled; },
                 delegate { return S.FgRunning ? "Guarding your typing" : "Starting\u2026"; },
@@ -4887,10 +5172,11 @@ namespace UnlockedToolkit
             }
         }
 
-        static Tile MakeTile(string label, Func<bool> installed, Func<bool> on, Func<string> sub, Action<bool> set)
+        static Tile MakeTile(string label, string glyph, string color, Func<bool> installed, Func<bool> on, Func<string> sub, Action<bool> set)
         {
             var t = new Tile();
             t.Label = label;
+            t.GlyphData = glyph; t.ColorKey = color;
             t.GetEnabled = delegate { return installed() && !Shell.Paused; };
             t.GetOn = delegate { return installed() && on() && !Shell.Paused; };
             t.GetSub = delegate
@@ -4951,6 +5237,20 @@ namespace UnlockedToolkit
         }
 
         public string PauseText { get { return Shell.Paused ? "Resume everything" : "Pause everything for 1 hour"; } }
+
+        // Under the title: how many tools are on, and the profile in use.
+        public string HeaderSub
+        {
+            get
+            {
+                if (Shell.Paused) return "Paused until " + Shell.PausedUntil.ToString("t", CultureInfo.CurrentCulture);
+                int installed = 0, on = 0;
+                foreach (var t in shell.Vm.Tools) { if (!t.Installed) continue; installed++; if (t.GetOn()) on++; }
+                string text = installed == 0 ? "No tools installed" : on == installed ? (on == 1 ? "1 tool on" : "All " + on + " tools on") : on + " of " + installed + " tools on";
+                string profile = shell.Vm.Profiles.ActiveName;
+                return string.IsNullOrEmpty(profile) ? text : text + ", " + profile;
+            }
+        }
 
         public void Refresh()
         {
@@ -5046,7 +5346,7 @@ namespace UnlockedToolkit
             UpdateIcon();
             tray.Visible = true;
 
-            Theme.Changed += delegate { UpdateIcon(); vm.Refresh(); fvm.Refresh(); };
+            Theme.Changed += delegate { UpdateIcon(); vm.Refresh(); fvm.Refresh(); if (main != null) Theme.Dress(main); };
             SystemEvents.UserPreferenceChanged += delegate(object s, UserPreferenceChangedEventArgs e)
             {
                 if (e.Category == UserPreferenceCategory.General || e.Category == UserPreferenceCategory.Color || e.Category == UserPreferenceCategory.VisualStyle)
@@ -5365,6 +5665,8 @@ namespace UnlockedToolkit
             var w = (Window)Ui.LoadXaml("MainWindow.xaml");
             w.DataContext = vm;
             w.Icon = IconImage();
+            w.SourceInitialized += delegate { Theme.Dress(w); };
+            Ui.AnimatePages(w, vm);
             w.PreviewKeyDown += delegate(object s, KeyEventArgs e)
             {
                 Key k = e.Key == Key.System ? e.SystemKey : e.Key;
@@ -5678,6 +5980,17 @@ namespace UnlockedToolkit
                 Theme.Mode = "Dark"; Theme.AccentKey = "#7C5CFF"; Theme.Apply();
                 shell.Vm.Page = "lean";
                 Save(main, 1100, Path.Combine(outDir, "settings-lean-dark.png"), report);
+                shell.Vm.Page = "home";
+                Save(main, 1100, Path.Combine(outDir, "settings-home-dark.png"), report);
+                shell.Vm.Page = "look";
+                Save(main, 1100, Path.Combine(outDir, "settings-look-dark.png"), report);
+                var flyDark = Detach(shell.BuildFlyout());
+                shell.Fvm.Refresh();
+                Save(flyDark, 360, Path.Combine(outDir, "tray-menu-dark.png"), report);
+                Theme.Mode = "Light"; Theme.AccentKey = "#F2643D"; Theme.Tint = "Rich"; Theme.Apply();
+                shell.Vm.Page = "home";
+                Save(main, 1100, Path.Combine(outDir, "settings-home-coral-rich.png"), report);
+                Theme.Tint = "Soft";
                 Theme.Mode = "Light"; Theme.AccentKey = "#3B6CF6"; Theme.Apply();
                 shell.Vm.Lean.ShowLayer = true;
                 Save(main, 1100, Path.Combine(outDir, "settings-lean-layer.png"), report);
