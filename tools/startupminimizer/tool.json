@@ -1,0 +1,10 @@
+{
+  "id": "startupminimizer",
+  "name": "Startup Minimizer",
+  "version": "2.0",
+  "summary": "Sign in to a calm desktop: pick which startup apps open minimized, and which open a minute later.",
+  "install": "Install.ps1",
+  "uninstall": "Uninstall.ps1",
+  "detect": "%LOCALAPPDATA%\\StartupMinimizer\\StartupMinimizer.exe",
+  "admin": false
+}

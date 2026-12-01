@@ -54,6 +54,29 @@ BringToMyScreen=true) and it moves to the screen you clicked the card on,
 keeping its size and maximized state.
 
 
+MEDIA KEYS AND HEADPHONES
+-------------------------
+Windows sends your keyboard's play/pause, next and previous keys to whichever
+app it thinks is "current", which is often a paused tab or a chat app instead
+of the music you're listening to. With "Media keys follow what's playing" on,
+they go to what's playing now, or to what played last if nothing is.
+
+It also pauses playback when your headphones or headset disconnect, so a video
+doesn't carry on out loud through your speakers. And if you like, "One thing at
+a time" pauses whatever was playing when something else starts.
+
+All three are on the Media Tab Jump page of the tray app, or in settings.ini:
+
+    MediaKeys=true          media keys go to what's playing (on for new installs)
+    PauseOnHeadphones=true  pause when the sound output disconnects
+    PauseOthers=false       when something starts, pause anything else playing
+
+These use the same media controls Windows shows in the volume flyout, so they
+work with browsers, Spotify, media players and anything else listed there. They
+need Windows 10 (1809) or later; on an older PC the installer builds Media Tab
+Jump without them.
+
+
 REMOVE
 ------
 Double-click Uninstall.cmd. It stops the helper, removes it from startup, and
@@ -64,8 +87,12 @@ Task Manager > Startup apps ("MediaTabJump").
 WHAT IT DOES (AND DOESN'T DO)
 -----------------------------
 - It notices mouse clicks and pointer movement so it can tell when you're on
-  the media card. It ignores everything that isn't on the Windows panel, never
-  changes or blocks a click, and never looks at the keyboard.
+  the media card. It ignores everything that isn't on the Windows panel and
+  never changes or blocks a click.
+- With "Media keys follow what's playing" on, it watches the keyboard for the
+  four media keys only (play/pause, next, previous, stop) and sends them to
+  the right player itself. Every other key goes straight through and isn't
+  looked at or recorded. With it off, the keyboard isn't watched at all.
 - The glow is its own see-through window that clicks pass straight through.
 - If keyboard focus lands on a browser tab after switching (which makes Edge
   show the tab's hover preview), it moves focus to the page, as a real click

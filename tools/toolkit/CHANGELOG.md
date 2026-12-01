@@ -1,5 +1,10 @@
 # Toolkit tray app changelog
 
+## 1.9
+- New Startup Minimizer page: pick which startup apps open minimized or a little later.
+- New Mic Mute page, plus a Mic Mute tile in the tray menu to mute and unmute.
+- Media Tab Jump page: media keys, pause when headphones disconnect, one thing at a time.
+
 ## 1.8
 - Every controller button is mappable, including Home, D-pad and extras the controller reports. Back is now called Select.
 

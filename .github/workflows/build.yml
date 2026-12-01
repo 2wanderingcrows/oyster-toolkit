@@ -84,6 +84,23 @@ jobs:
           }
           if ($bad) { exit 1 }
 
+      - name: Compile Media Tab Jump with Windows' media controls (as its installer does)
+        shell: powershell
+        run: |
+          $fw = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319'
+          $meta = Join-Path $env:WINDIR 'System32\WinMetadata'
+          Get-ChildItem $meta -Filter 'Windows.*.winmd' | Select-Object -ExpandProperty Name | Out-String | Write-Host
+          $refs = @((Join-Path $fw 'System.Runtime.WindowsRuntime.dll'), (Join-Path $fw 'System.Runtime.dll'),
+                    (Join-Path $fw 'System.Runtime.InteropServices.WindowsRuntime.dll'), (Join-Path $fw 'System.Threading.Tasks.dll'),
+                    (Join-Path $meta 'Windows.Foundation.winmd'), (Join-Path $meta 'Windows.Media.winmd'))
+          $cscArgs = @('/nologo', '/target:winexe', '/define:MEDIAKEYS')
+          foreach ($r in $refs) { if (Test-Path -LiteralPath $r) { $cscArgs += "/r:$r" } else { Write-Host "missing: $r" } }
+          $cscArgs += "/out:$(Join-Path $env:RUNNER_TEMP 'MediaTabJump-media.exe')"
+          $cscArgs += (Resolve-Path 'tools\mediatabjump\MediaTabJump.cs').Path
+          $log = & (Join-Path $fw 'csc.exe') @cscArgs 2>&1
+          $log | Write-Host
+          if ($LASTEXITCODE -ne 0) { Write-Host "::error::Media Tab Jump didn't build with media controls"; exit 1 }
+
       - name: Render the tray app's pages with sample data (fails on layout or binding errors)
         shell: powershell
         run: |

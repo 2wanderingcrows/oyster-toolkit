@@ -28,6 +28,8 @@
         "Jumps to the exact tab, even in another window or screen",
         "Edge, Chrome, Brave, Firefox, Opera and Vivaldi",
         "A soft glow shows the card is clickable",
+        "**Media keys go to what's playing**, not some app in the background",
+        "Pauses when your headphones disconnect",
         "Play, pause and skip work like always",
         "No browser extension, nothing to sign in to"
       ],
@@ -65,16 +67,37 @@
       "alt": "The toolkit's tray menu: a Leanback mode card, tiles for Leanback Mode, Controller mouse, Media Tab Jump and Hover glow, and a Pause everything button",
       "mockup": true,
       "accent": "#3b6cf6"
+    },
+    "startupminimizer": {
+      "tagline": "Sign in to a calm desktop.",
+      "problem": "Sign in and a dozen apps throw their windows at you. Pick which ones open minimized, and which wait a minute.",
+      "bullets": [
+        "Lists the apps that open when you sign in, the same ones Task Manager shows",
+        "**Per app**: as usual, minimized, later, or later and minimized",
+        "Later apps open a minute after sign-in, so your PC is usable right away",
+        "Works with web apps from Edge and Chrome, and apps that start themselves",
+        "Minimizes again if an app pops itself back up"
+      ],
+      "image": "assets/startupminimizer.svg",
+      "alt": "A list of startup apps, each set to open as usual, minimized, or later",
+      "mockup": true,
+      "accent": "#16a37b"
+    },
+    "micmute": {
+      "tagline": "One shortcut mutes your mic everywhere.",
+      "problem": "Every call app has its own mute button. Press one shortcut and your microphone is off in all of them.",
+      "bullets": [
+        "**Ctrl+Alt+M** mutes and unmutes, or pick your own shortcut",
+        "A small pill on screen while you're muted, clicks go through it",
+        "Hold to talk, if you'd rather stay muted by default",
+        "Mutes every microphone, including ones you plug in later",
+        "A red tray icon and a soft click, both optional"
+      ],
+      "image": "assets/micmute.svg",
+      "alt": "A small Microphone off pill at the top of the screen, and a red microphone icon in the tray",
+      "mockup": true,
+      "accent": "#e53e52"
     }
   },
-  "upcoming": [
-    {
-      "name": "Window Tab Organizer",
-      "note": "Organize lots of open windows"
-    },
-    {
-      "name": "Startup Minimizer",
-      "note": "Start Windows with apps minimized"
-    }
-  ]
+  "upcoming": []
 }

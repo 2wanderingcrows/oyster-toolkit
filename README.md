@@ -36,6 +36,8 @@ Something's playing in one of thirty tabs. Click the player in the volume flyout
 - Jumps to the exact tab, even in another window or screen
 - Edge, Chrome, Brave, Firefox, Opera and Vivaldi
 - A soft glow shows the card is clickable
+- **Media keys go to what's playing**, not some app in the background
+- Pauses when your headphones disconnect
 - Play, pause and skip work like always
 - No browser extension, nothing to sign in to
 
@@ -57,6 +59,34 @@ Set how zoomed in each app is when maximized and when not. AutoZoom switches as 
 </details>
 
 <details>
+<summary><b>Startup Minimizer</b>: sign in to a calm desktop.</summary>
+
+Sign in and a dozen apps throw their windows at you. Pick which ones open minimized, and which wait a minute.
+
+- Lists the apps that open when you sign in, the same ones Task Manager shows
+- **Per app**: as usual, minimized, later, or later and minimized
+- Later apps open a minute after sign-in, so your PC is usable right away
+- Works with web apps from Edge and Chrome, and apps that start themselves
+- Minimizes again if an app pops itself back up
+
+[More about Startup Minimizer](tools/startupminimizer)
+</details>
+
+<details>
+<summary><b>Mic Mute</b>: one shortcut mutes your mic everywhere.</summary>
+
+Every call app has its own mute button. Press one shortcut and your microphone is off in all of them.
+
+- **Ctrl+Alt+M** mutes and unmutes, or pick your own shortcut
+- A small pill on screen while you're muted, clicks go through it
+- Hold to talk, if you'd rather stay muted by default
+- Mutes every microphone, including ones you plug in later
+- A red tray icon and a soft click, both optional
+
+[More about Mic Mute](tools/micmute)
+</details>
+
+<details>
 <summary><b>Tray app</b>: one tray icon with switches and settings for every tool.</summary>
 
 Every tool behind one tray icon, with quick switches and a settings page for each.
@@ -69,8 +99,6 @@ Every tool behind one tray icon, with quick switches and a settings page for eac
 
 [More about Tray app](tools/toolkit)
 </details>
-
-Coming later: Window Tab Organizer, Startup Minimizer.
 
 ## Install
 

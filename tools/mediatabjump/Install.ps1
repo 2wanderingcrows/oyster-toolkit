@@ -31,11 +31,43 @@ try {
     # Start each version with a fresh log (older versions could record more than they needed to).
     Remove-Item -LiteralPath (Join-Path $target 'log.txt'), (Join-Path $target 'log.old.txt') -Force -ErrorAction SilentlyContinue
 
+    # New installs get media keys that follow what's playing. Existing settings are left as they are.
+    $settings = Join-Path $target 'settings.ini'
+    if (-not (Test-Path -LiteralPath $settings)) {
+        [System.IO.File]::WriteAllLines($settings, @(
+            '# Media Tab Jump settings. The toolkit tray app edits this file; you can too.',
+            'MediaKeys=true',
+            'PauseOnHeadphones=true',
+            'PauseOthers=false'))
+    }
+
     Say '2/4  Building it with the compiler built into Windows...'
-    $code = [System.IO.File]::ReadAllText($source)
     if (Test-Path -LiteralPath $exe) { Remove-Item -LiteralPath $exe -Force }
-    Add-Type -TypeDefinition $code -Language CSharp `
-             -OutputAssembly $exe -OutputType WindowsApplication -IgnoreWarnings
+    # First with Windows' media controls (media keys, pause on headphones); if this PC can't build
+    # that part, without it, so the tab jump still works.
+    $fw  = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319'
+    if (-not (Test-Path -LiteralPath $fw)) { $fw = Join-Path $env:WINDIR 'Microsoft.NET\Framework\v4.0.30319' }
+    $csc = Join-Path $fw 'csc.exe'
+    $meta = Join-Path $env:WINDIR 'System32\WinMetadata'
+    $refs = @((Join-Path $fw 'System.Runtime.WindowsRuntime.dll'), (Join-Path $fw 'System.Runtime.dll'),
+              (Join-Path $fw 'System.Runtime.InteropServices.WindowsRuntime.dll'), (Join-Path $fw 'System.Threading.Tasks.dll'),
+              (Join-Path $meta 'Windows.Foundation.winmd'), (Join-Path $meta 'Windows.Media.winmd'))
+    $built = $false
+    if ((Test-Path -LiteralPath $csc) -and (Test-Path -LiteralPath (Join-Path $meta 'Windows.Media.winmd'))) {
+        $cscArgs = @('/nologo', '/target:winexe', '/optimize+', '/define:MEDIAKEYS')
+        foreach ($r in $refs) { if (Test-Path -LiteralPath $r) { $cscArgs += "/r:$r" } }
+        $cscArgs += "/out:$exe"
+        $cscArgs += $source
+        $buildOutput = & $csc @cscArgs 2>&1
+        $built = ($LASTEXITCODE -eq 0) -and (Test-Path -LiteralPath $exe)
+        if (-not $built) { Say '     Building without media keys (this PC is missing part of Windows'' media controls).' 'Yellow' }
+    }
+    if (-not $built) {
+        if (Test-Path -LiteralPath $exe) { Remove-Item -LiteralPath $exe -Force }
+        $code = [System.IO.File]::ReadAllText($source)
+        Add-Type -TypeDefinition $code -Language CSharp `
+                 -OutputAssembly $exe -OutputType WindowsApplication -IgnoreWarnings
+    }
     if (-not (Test-Path -LiteralPath $exe)) { throw 'The build finished but MediaTabJump.exe was not created.' }
 
     Say '3/4  Setting it to start automatically when you sign in...'

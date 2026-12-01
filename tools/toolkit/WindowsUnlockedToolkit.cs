@@ -1,7 +1,7 @@
 // Windows Unlocked Toolkit  (tray app)
 // ---------------------------------------------------------------------------
 // One icon in the system tray for every tool in the toolkit:
-//   - left-click: a small menu with quick switches (Leanback mode, controller mouse, Media Tab Jump, glow, AutoZoom)
+//   - left-click: a small menu with quick switches (Leanback mode, controller mouse, Media Tab Jump, glow, AutoZoom, Mic Mute)
 //   - "Open settings": a window with a page per tool, plus appearance and updates
 //
 // The tools keep running as their own small background apps, so a problem in one can't take down the
@@ -10,6 +10,8 @@
 //   Controller mouse %LOCALAPPDATA%\antimicrox\profiles\controller-mouse.amgp (AntiMicroX layout)
 //   Media Tab Jump   %LOCALAPPDATA%\MediaTabJump\settings.ini and glow-off.txt
 //   AutoZoom         %LOCALAPPDATA%\AutoZoom\settings.ini (it reloads on save)
+//   Startup Minimizer %LOCALAPPDATA%\StartupMinimizer\settings.ini (read at sign-in; "--apply" updates Windows' startup list)
+//   Mic Mute         %LOCALAPPDATA%\MicMute\settings.ini (it reloads on save), status.ini (it writes)
 // Its own settings and log are in %LOCALAPPDATA%\WindowsUnlockedToolkit.
 // Automatic updates (on unless you turn them off): every few hours it downloads the small manifest.ini
 // from the toolkit's website to compare versions. When a tool you have is newer there, it downloads
@@ -60,7 +62,7 @@ namespace UnlockedToolkit
 
     static class Program
     {
-        public const string Version = "1.8";
+        public const string Version = "1.9";
         public const string Site = "https://2wanderingcrows.github.io/windows-unlocked-toolkit/";
         public const string Repo = "https://github.com/2wanderingcrows/windows-unlocked-toolkit";
         public const string ShowEventName = "Local\\WindowsUnlockedToolkit_Show";
@@ -158,6 +160,15 @@ namespace UnlockedToolkit
         public static string AzDir { get { return Path.Combine(Local, "AutoZoom"); } }
         public static string AzExe { get { return Path.Combine(AzDir, "AutoZoom.exe"); } }
         public static string AzSettings { get { return Path.Combine(AzDir, "settings.ini"); } }
+
+        public static string SmDir { get { return Path.Combine(Local, "StartupMinimizer"); } }
+        public static string SmExe { get { return Path.Combine(SmDir, "StartupMinimizer.exe"); } }
+        public static string SmSettings { get { return Path.Combine(SmDir, "settings.ini"); } }
+
+        public static string MicDir { get { return Path.Combine(Local, "MicMute"); } }
+        public static string MicExe { get { return Path.Combine(MicDir, "MicMute.exe"); } }
+        public static string MicSettings { get { return Path.Combine(MicDir, "settings.ini"); } }
+        public static string MicStatus { get { return Path.Combine(MicDir, "status.ini"); } }
     }
 
     static class Log
@@ -680,6 +691,39 @@ namespace UnlockedToolkit
         public static void Stop() { Procs.Kill("AutoZoom"); }
     }
 
+    static class Sm
+    {
+        public const string RunName = "StartupMinimizer";
+        public static bool Installed { get { return File.Exists(P.SmExe); } }
+        public static bool Enabled { get { return !Startup.RunParked(RunName); } }
+        // Makes Windows' startup list match the apps set to open later (or switches them all back on).
+        public static void Apply() { Procs.RunAndWait(P.SmExe, "--apply", 15000); }
+        public static void Restore() { Procs.RunAndWait(P.SmExe, "--restore", 15000); }
+    }
+
+    static class Mic
+    {
+        public const string RunName = "MicMute";
+        public static bool Installed { get { return File.Exists(P.MicExe); } }
+        public static bool Enabled { get { return !Startup.RunParked(RunName); } }
+        public static void Start() { Procs.Start(P.MicExe, ""); }
+        public static void Stop() { Procs.RunAndWait(P.MicExe, "--exit", 3000); Thread.Sleep(600); Procs.Kill("MicMute"); }
+
+        public static bool Signal(string what)
+        {
+            if (Shell.Demo) return true;
+            try
+            {
+                EventWaitHandle h;
+                if (!EventWaitHandle.TryOpenExisting("Local\\MicMute_" + what, out h)) return false;
+                h.Set();
+                h.Dispose();
+                return true;
+            }
+            catch { return false; }
+        }
+    }
+
     // What the tools are doing right now. Built by Shell.Refresh about once a second.
     class Snap
     {
@@ -687,6 +731,8 @@ namespace UnlockedToolkit
         public bool AmxInstalled, AmxRunning, AmxEnabled;
         public bool MtjInstalled, MtjRunning, MtjEnabled, GlowOn;
         public bool AzInstalled, AzRunning, AzEnabled;
+        public bool SmInstalled, SmEnabled;
+        public bool MicInstalled, MicRunning, MicEnabled, MicMuted;
         public Dictionary<string, string> Status = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
         public bool Tv { get { return LeanRunning && Ini.Get(Status, "Mode", "") == "TV"; } }
@@ -697,7 +743,8 @@ namespace UnlockedToolkit
             var sb = new StringBuilder();
             sb.Append(LeanInstalled).Append(LeanRunning).Append(LeanEnabled).Append(AmxInstalled).Append(AmxRunning).Append(AmxEnabled)
               .Append(MtjInstalled).Append(MtjRunning).Append(MtjEnabled).Append(GlowOn)
-              .Append(AzInstalled).Append(AzRunning).Append(AzEnabled);
+              .Append(AzInstalled).Append(AzRunning).Append(AzEnabled)
+              .Append(SmInstalled).Append(SmEnabled).Append(MicInstalled).Append(MicRunning).Append(MicEnabled).Append(MicMuted);
             foreach (var kv in Status) sb.Append('|').Append(kv.Key).Append('=').Append(kv.Value);
             return sb.ToString();
         }
@@ -2259,8 +2306,13 @@ namespace UnlockedToolkit
             if (!Mtj.Installed && !Shell.Demo) return;
             Ini.Update(P.MtjSettings, Ini.Pairs("GlowStyle", Style, "GlowColor", Ini.Get(cfg, "GlowColor", Theme.Hex(Theme.Accent)),
                 "GlowBrightness", Brightness.ToString("0", CultureInfo.InvariantCulture), "GlowSize", Size.ToString("0", CultureInfo.InvariantCulture),
-                "BringToMyScreen", BringHere ? "true" : "false"));
+                "BringToMyScreen", BringHere ? "true" : "false", "MediaKeys", MediaKeys ? "true" : "false",
+                "PauseOnHeadphones", PauseOnHeadphones ? "true" : "false", "PauseOthers", PauseOthers ? "true" : "false"));
         }
+
+        public bool MediaKeys { get { return Ini.Bool(cfg, "MediaKeys", false); } set { Put("MediaKeys", value ? "true" : "false"); } }
+        public bool PauseOnHeadphones { get { return Ini.Bool(cfg, "PauseOnHeadphones", true); } set { Put("PauseOnHeadphones", value ? "true" : "false"); } }
+        public bool PauseOthers { get { return Ini.Bool(cfg, "PauseOthers", false); } set { Put("PauseOthers", value ? "true" : "false"); } }
 
         static Brush StyleBrush(string key)
         {
@@ -2442,10 +2494,10 @@ namespace UnlockedToolkit
 
     class AzVm : Obs
     {
-        static readonly HashSet<string> NotApps = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        public static readonly HashSet<string> NotApps = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
             "WindowsUnlockedToolkit", "ApplicationFrameHost", "TextInputHost", "ShellExperienceHost", "StartMenuExperienceHost",
-            "SearchHost", "LockApp", "SystemSettings", "explorer", "AutoZoom", "LeanbackMode", "MediaTabJump"
+            "SearchHost", "LockApp", "SystemSettings", "explorer", "AutoZoom", "LeanbackMode", "MediaTabJump", "MicMute", "StartupMinimizer"
         };
 
         readonly Shell shell;
@@ -2649,7 +2701,7 @@ namespace UnlockedToolkit
             menu.IsOpen = true;
         }
 
-        static string FriendlyName(string proc)
+        public static string FriendlyName(string proc)
         {
             foreach (var p in Process.GetProcessesByName(proc))
             {
@@ -2659,7 +2711,7 @@ namespace UnlockedToolkit
             return Describe(null, proc);
         }
 
-        static string Describe(Process p, string proc)
+        public static string Describe(Process p, string proc)
         {
             if (p != null)
             {
@@ -2683,6 +2735,588 @@ namespace UnlockedToolkit
                 if (!S.AzInstalled) return "AutoZoom isn't installed on this PC. Get it from the toolkit website (Updates and about).";
                 if (Shell.Paused) return "The toolkit is paused. AutoZoom comes back when you resume.";
                 if (!S.AzEnabled) return "AutoZoom is turned off. Turn it on from All tools.";
+                return "";
+            }
+        }
+        public bool HasProblem { get { return Problem.Length > 0; } }
+    }
+
+    // ------------------------------------------------------------------ Startup Minimizer page
+
+    // One app that opens when you sign in, and what Startup Minimizer does with it.
+    class SmEntry : Obs
+    {
+        readonly SmVm owner;
+        string mode = "normal"; // normal | min | later | latermin
+        public string Kind { get; set; }      // run | startup (yours: can open later) | machine (for everyone: minimize only)
+        public string Key { get; set; }       // Run value name, or the shortcut's file name
+        public string Name { get; set; }
+        public string ProcName { get; set; }
+        public string Title { get; set; }     // window title pattern for web apps, else ""
+
+        public SmEntry(SmVm owner) { this.owner = owner; Title = ""; }
+
+        public bool CanLater { get { return Kind == "run" || Kind == "startup"; } }
+        public string LaterKey { get { return Kind + "|" + Key; } }
+        public string Mode { get { return mode; } }
+        public void SetMode(string m) { mode = m; }
+
+        void Pick(string m) { if (m == mode) return; mode = m; RaiseAll(); owner.Changed(); }
+        public bool IsNormal { get { return mode == "normal"; } set { if (value) Pick("normal"); } }
+        public bool IsMin { get { return mode == "min"; } set { if (value) Pick("min"); } }
+        public bool IsLater { get { return mode == "later"; } set { if (value) Pick("later"); } }
+        public bool IsLaterMin { get { return mode == "latermin"; } set { if (value) Pick("latermin"); } }
+        public bool Minimizes { get { return mode == "min" || mode == "latermin"; } }
+        public bool Later { get { return mode == "later" || mode == "latermin"; } }
+
+        public string Meta
+        {
+            get
+            {
+                string m = ProcName.Length > 0 ? ProcName + ".exe" : "Startup app";
+                if (Title.Length > 0) m += " · web app";
+                if (!CanLater) m += " · for everyone on this PC";
+                return m;
+            }
+        }
+        public string Mono { get { return Name.Length > 0 ? Name.Substring(0, 1).ToUpperInvariant() : "?"; } }
+        public Brush Tile { get { return SmVm.TileFor(ProcName.Length > 0 ? ProcName : Name); } }
+        public string LaterTip { get { return CanLater ? "Open this app a little after you sign in" : "This app starts for everyone on this PC, so it can only be minimized"; } }
+    }
+
+    // An app to minimize that isn't in the startup list (it starts itself, like Phone Link).
+    class SmRule : Obs
+    {
+        public string ProcName { get; set; }
+        public string Title { get; set; }
+        public string Name { get; set; }
+        public ICommand Remove { get; set; }
+        public string Meta { get { return ProcName + ".exe" + (Title.Length > 0 ? " · window “" + SmVm.Plain(Title) + "”" : ""); } }
+        public string Mono { get { return Name.Length > 0 ? Name.Substring(0, 1).ToUpperInvariant() : "?"; } }
+        public Brush Tile { get { return SmVm.TileFor(ProcName); } }
+    }
+
+    class SmVm : Obs
+    {
+        const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
+        const string RunKey32 = @"Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Run";
+        const string ApprovedRun = @"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
+        const string ApprovedRun32 = @"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run32";
+        const string ApprovedFolder = @"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\StartupFolder";
+        static readonly string[] Browsers = { "msedge", "chrome", "brave", "vivaldi", "opera" };
+        // The toolkit's own startup entries aren't listed: they're managed on their own pages.
+        static readonly HashSet<string> Ours = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "WindowsUnlockedToolkit", "MediaTabJump", "AutoZoom", "StartupMinimizer", "MicMute", "Leanback Mode.lnk", "AntiMicroX (controller mouse).lnk", "desktop.ini"
+        };
+        static readonly string[][] Tiles =
+        {
+            new[] { "#D98E04", "#B5452A" }, new[] { "#3B6CF6", "#7C5CFF" }, new[] { "#16A37B", "#0B5F6E" },
+            new[] { "#FF8A5B", "#E5487A" }, new[] { "#5AB8FF", "#3B6CF6" }, new[] { "#BC82F3", "#7B4DFF" }
+        };
+
+        readonly Shell shell;
+        readonly Debounce save;
+        readonly List<string> other = new List<string>(); // comments and other settings, kept as they are
+        Dictionary<string, string> values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        public ObservableCollection<SmEntry> Entries { get; private set; }
+        public ObservableCollection<SmRule> Others { get; private set; }
+        public ICommand AddApp { get; private set; }
+
+        public SmVm(Shell shell)
+        {
+            this.shell = shell;
+            save = new Debounce(400, Save);
+            Entries = new ObservableCollection<SmEntry>();
+            Others = new ObservableCollection<SmRule>();
+            AddApp = new Cmd(PickApp);
+        }
+
+        Snap S { get { return shell.State; } }
+
+        public static Brush TileFor(string key)
+        {
+            int h = 0;
+            foreach (char c in key.ToLowerInvariant()) h = (h * 31 + c) & 0x7FFFFFFF;
+            var t = Tiles[h % Tiles.Length];
+            return Theme.Gradient(Theme.Parse(t[0], Colors.Gray), Theme.Parse(t[1], Colors.Black));
+        }
+
+        // "^Google Keep$" -> "Google Keep" (for showing a title pattern)
+        public static string Plain(string pattern)
+        {
+            string t = pattern.TrimStart('^').TrimEnd('$');
+            return Regex.Unescape(t);
+        }
+
+        public void Load()
+        {
+            Entries.Clear();
+            Others.Clear();
+            other.Clear();
+            values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            var rules = new List<string[]>(); // proc, title
+            var later = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            string[] lines = new string[0];
+            try { if (File.Exists(P.SmSettings)) lines = File.ReadAllLines(P.SmSettings); } catch { }
+            foreach (var raw in lines)
+            {
+                string line = raw.Trim();
+                int eq = line.IndexOf('=');
+                if (eq > 0 && !line.StartsWith("#"))
+                {
+                    string key = line.Substring(0, eq).Trim(), value = line.Substring(eq + 1).Trim();
+                    if (key.Equals("App", StringComparison.OrdinalIgnoreCase))
+                    {
+                        int bar = value.IndexOf('|');
+                        string proc = bar >= 0 ? value.Substring(0, bar).Trim() : value, title = bar >= 0 ? value.Substring(bar + 1).Trim() : "";
+                        if (proc.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) proc = proc.Substring(0, proc.Length - 4);
+                        if (proc.Length > 0) rules.Add(new[] { proc, title });
+                        continue;
+                    }
+                    if (key.Equals("Later", StringComparison.OrdinalIgnoreCase)) { later.Add(value); continue; }
+                    values[key] = value;
+                }
+                other.Add(raw);
+            }
+
+            var claimed = new HashSet<int>();
+            foreach (var e in ListStartupApps(later))
+            {
+                for (int i = 0; i < rules.Count; i++)
+                    if (rules[i][0].Equals(e.ProcName, StringComparison.OrdinalIgnoreCase) && rules[i][1] == e.Title) claimed.Add(i);
+                bool min = false;
+                foreach (var r in rules) if (r[0].Equals(e.ProcName, StringComparison.OrdinalIgnoreCase) && r[1] == e.Title) min = true;
+                bool lat = e.CanLater && later.Contains(e.LaterKey);
+                e.SetMode(lat ? (min ? "latermin" : "later") : (min ? "min" : "normal"));
+                Entries.Add(e);
+            }
+            for (int i = 0; i < rules.Count; i++)
+                if (!claimed.Contains(i)) Others.Add(MakeRule(rules[i][0], rules[i][1], null));
+            RaiseAll();
+        }
+
+        SmRule MakeRule(string proc, string title, string name)
+        {
+            var r = new SmRule();
+            r.ProcName = proc;
+            r.Title = title;
+            r.Name = name ?? (title.Length > 0 ? Plain(title) : AzVm.FriendlyName(proc));
+            r.Remove = new Cmd(delegate { Others.Remove(r); Changed(); });
+            return r;
+        }
+
+        // Sample list for the self-test screenshots.
+        public void Sample()
+        {
+            Entries.Clear();
+            Others.Clear();
+            Func<string, string, string, string, string, string, SmEntry> make = delegate(string kind, string key, string name, string proc, string title, string mode)
+            {
+                var e = new SmEntry(this);
+                e.Kind = kind; e.Key = key; e.Name = name; e.ProcName = proc; e.Title = title;
+                e.SetMode(mode);
+                return e;
+            };
+            Entries.Add(make("run", "Discord", "Discord", "Discord", "", "latermin"));
+            Entries.Add(make("run", "Steam", "Steam", "steam", "", "min"));
+            Entries.Add(make("run", "Docker Desktop", "Docker Desktop", "Docker Desktop", "", "later"));
+            Entries.Add(make("startup", "Google Keep.lnk", "Google Keep", "msedge", "^Google Keep", "min"));
+            Entries.Add(make("run", "Spotify", "Spotify", "Spotify", "", "normal"));
+            Entries.Add(make("machine", "Logitech G HUB", "Logitech G HUB", "lghub", "", "normal"));
+            Others.Add(MakeRule("PhoneExperienceHost", "^Phone Link$", "Phone Link"));
+            RaiseAll();
+        }
+
+        public void Flush() { save.Flush(); }
+        public void Changed() { save.Kick(); RaiseAll(); }
+
+        void Save()
+        {
+            if (Shell.Demo || !Sm.Installed) return;
+            var lines = new List<string>(other);
+            int at = 0;
+            while (at < lines.Count && (lines[at].Trim().StartsWith("#") || lines[at].Trim().StartsWith(";"))) at++;
+            var add = new List<string>();
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            Action<string, string> rule = delegate(string proc, string title)
+            {
+                string line = "App=" + proc + (title.Length > 0 ? "|" + title : "");
+                if (seen.Add(line)) add.Add(line);
+            };
+            foreach (var e in Entries) if (e.Minimizes && e.ProcName.Length > 0) rule(e.ProcName, e.Title);
+            foreach (var r in Others) rule(r.ProcName, r.Title);
+            foreach (var e in Entries) if (e.Later && e.CanLater) add.Add("Later=" + e.LaterKey);
+            lines.InsertRange(at, add);
+            for (int attempt = 0; attempt < 6; attempt++)
+            {
+                try
+                {
+                    Directory.CreateDirectory(P.SmDir);
+                    File.WriteAllText(P.SmSettings, string.Join(Environment.NewLine, lines) + Environment.NewLine);
+                    shell.NoteOwnWrite(P.SmSettings);
+                    break;
+                }
+                catch (IOException) { Thread.Sleep(80); }
+                catch (UnauthorizedAccessException) { Thread.Sleep(80); }
+            }
+            if (S.SmEnabled) Procs.Background(Sm.Apply, null);
+        }
+
+        void PutValue(string key, string value)
+        {
+            values[key] = value;
+            bool found = false;
+            for (int i = 0; i < other.Count; i++)
+            {
+                string t = other[i].Trim();
+                int eq = t.IndexOf('=');
+                if (eq > 0 && !t.StartsWith("#") && t.Substring(0, eq).Trim().Equals(key, StringComparison.OrdinalIgnoreCase)) { other[i] = key + "=" + value; found = true; }
+            }
+            if (!found) other.Add(key + "=" + value);
+            Changed();
+        }
+
+        public double LaterSeconds
+        {
+            get { return Math.Max(15, Math.Min(300, Ini.Num(values, "LaterSeconds", 60))); }
+            set { PutValue("LaterSeconds", (Math.Round(value / 15.0) * 15).ToString("0", CultureInfo.InvariantCulture)); }
+        }
+        public string LaterText
+        {
+            get
+            {
+                int s = (int)LaterSeconds;
+                return s < 60 ? s + " sec" : s % 60 == 0 ? (s / 60) + " min" : (s / 60) + " min " + (s % 60) + " sec";
+            }
+        }
+
+        public double WatchMinutes
+        {
+            get { return Math.Max(1, Math.Min(10, Ini.Num(values, "WatchMinutes", 3))); }
+            set { PutValue("WatchMinutes", Math.Round(value).ToString("0", CultureInfo.InvariantCulture)); }
+        }
+        public string WatchText { get { return WatchMinutes.ToString("0", CultureInfo.InvariantCulture) + " min"; } }
+
+        public bool HasEntries { get { return Entries.Count > 0; } }
+        public bool NoEntries { get { return Entries.Count == 0; } }
+        public bool HasOthers { get { return Others.Count > 0; } }
+
+        public string Summary
+        {
+            get
+            {
+                int min = 0, later = 0;
+                foreach (var e in Entries) { if (e.Minimizes) min++; if (e.Later) later++; }
+                min += Others.Count;
+                if (min == 0 && later == 0) return "Every app opens as usual. Pick the ones that should open minimized or a little later.";
+                var parts = new List<string>();
+                if (min > 0) parts.Add(min + (min == 1 ? " app opens" : " apps open") + " minimized");
+                if (later > 0) parts.Add(later + (later == 1 ? " app opens " : " apps open ") + LaterText + " after you sign in");
+                return string.Join(", ", parts.ToArray()) + ".";
+            }
+        }
+
+        public string Problem
+        {
+            get
+            {
+                if (!S.SmInstalled) return "Startup Minimizer isn't installed on this PC. Get it from the toolkit website (Updates and about).";
+                if (!S.SmEnabled) return "Startup Minimizer is turned off, so every app opens as usual. Turn it on from All tools.";
+                return "";
+            }
+        }
+        public bool HasProblem { get { return Problem.Length > 0; } }
+
+        // ---- the startup list (the same places Task Manager reads)
+
+        List<SmEntry> ListStartupApps(HashSet<string> later)
+        {
+            var list = new List<SmEntry>();
+            if (Shell.Demo) return list;
+            ReadRun(Registry.CurrentUser, RunKey, "run", ApprovedRun, Registry.CurrentUser, later, list);
+            ReadRun(Registry.LocalMachine, RunKey, "machine", ApprovedRun, Registry.LocalMachine, later, list);
+            ReadRun(Registry.LocalMachine, RunKey32, "machine", ApprovedRun32, Registry.LocalMachine, later, list);
+            ReadFolder(Environment.GetFolderPath(Environment.SpecialFolder.Startup), "startup", later, list);
+            ReadFolder(Environment.GetFolderPath(Environment.SpecialFolder.CommonStartup), "machine", later, list);
+            list.Sort(delegate(SmEntry a, SmEntry b) { return string.Compare(a.Name, b.Name, StringComparison.CurrentCultureIgnoreCase); });
+            return list;
+        }
+
+        // Entries you switched off yourself (in Task Manager or Settings) aren't listed, unless Startup Minimizer did it.
+        static bool SwitchedOff(RegistryKey hive, string approvedKey, string name)
+        {
+            try
+            {
+                using (var k = hive.OpenSubKey(approvedKey))
+                {
+                    var data = k == null ? null : k.GetValue(name) as byte[];
+                    return data != null && data.Length > 0 && (data[0] & 1) == 1;
+                }
+            }
+            catch { return false; }
+        }
+
+        void ReadRun(RegistryKey hive, string path, string kind, string approvedKey, RegistryKey approvedHive, HashSet<string> later, List<SmEntry> list)
+        {
+            try
+            {
+                using (var k = hive.OpenSubKey(path))
+                {
+                    if (k == null) return;
+                    foreach (var name in k.GetValueNames())
+                    {
+                        if (name.Length == 0 || Ours.Contains(name)) continue;
+                        var cmd = k.GetValue(name) as string;
+                        if (string.IsNullOrEmpty(cmd)) continue;
+                        if (SwitchedOff(approvedHive, approvedKey, name) && !(kind == "run" && later.Contains("run|" + name))) continue;
+                        var e = new SmEntry(this);
+                        e.Kind = kind; e.Key = name; e.Name = name;
+                        string exe, args;
+                        SplitCommand(Environment.ExpandEnvironmentVariables(cmd), out exe, out args);
+                        e.ProcName = ProcFor(exe, args);
+                        e.Title = "";
+                        list.Add(e);
+                    }
+                }
+            }
+            catch (Exception ex) { Log.Write("couldn't read startup apps in " + path + ": " + ex.Message); }
+        }
+
+        void ReadFolder(string folder, string kind, HashSet<string> later, List<SmEntry> list)
+        {
+            try
+            {
+                if (string.IsNullOrEmpty(folder) || !Directory.Exists(folder)) return;
+                RegistryKey hive = kind == "startup" ? Registry.CurrentUser : Registry.LocalMachine;
+                foreach (var file in Directory.GetFiles(folder))
+                {
+                    string name = Path.GetFileName(file);
+                    if (Ours.Contains(name) || name.StartsWith(".")) continue;
+                    if (SwitchedOff(hive, ApprovedFolder, name) && !(kind == "startup" && later.Contains("startup|" + name))) continue;
+                    var e = new SmEntry(this);
+                    e.Kind = kind; e.Key = name; e.Name = Path.GetFileNameWithoutExtension(file);
+                    e.Title = "";
+                    string target = file, args = "";
+                    if (name.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase)) ReadShortcut(file, out target, out args);
+                    e.ProcName = ProcFor(target, args);
+                    foreach (var b in Browsers)
+                        if (e.ProcName.Equals(b, StringComparison.OrdinalIgnoreCase) && (args.Contains("--app-id") || args.Contains("--app=")))
+                            e.Title = "^" + Regex.Escape(e.Name);
+                    list.Add(e);
+                }
+            }
+            catch (Exception ex) { Log.Write("couldn't read startup folder " + folder + ": " + ex.Message); }
+        }
+
+        static void ReadShortcut(string lnk, out string target, out string args)
+        {
+            target = lnk; args = "";
+            try
+            {
+                var t = Type.GetTypeFromProgID("WScript.Shell");
+                object sh = Activator.CreateInstance(t);
+                object sc = t.InvokeMember("CreateShortcut", BindingFlags.InvokeMethod, null, sh, new object[] { lnk });
+                target = (sc.GetType().InvokeMember("TargetPath", BindingFlags.GetProperty, null, sc, null) as string) ?? lnk;
+                args = (sc.GetType().InvokeMember("Arguments", BindingFlags.GetProperty, null, sc, null) as string) ?? "";
+                Marshal.ReleaseComObject(sc);
+                Marshal.ReleaseComObject(sh);
+            }
+            catch { }
+        }
+
+        // The process an entry ends up as. Apps that start through an updater ("Update.exe --processStart Discord.exe")
+        // are named after the app.
+        static string ProcFor(string exe, string args)
+        {
+            var m = Regex.Match(args ?? "", @"--processStart\s+""?([^""\s]+)", RegexOptions.IgnoreCase);
+            if (m.Success) exe = m.Groups[1].Value;
+            string name = Path.GetFileName(exe ?? "");
+            if (name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) return name.Substring(0, name.Length - 4);
+            return "";
+        }
+
+        static void SplitCommand(string cmd, out string exe, out string rest)
+        {
+            cmd = cmd.Trim();
+            if (cmd.StartsWith("\""))
+            {
+                int close = cmd.IndexOf('"', 1);
+                if (close > 0) { exe = cmd.Substring(1, close - 1); rest = cmd.Substring(close + 1).Trim(); return; }
+            }
+            int e = cmd.IndexOf(".exe", StringComparison.OrdinalIgnoreCase);
+            if (e > 0) { exe = cmd.Substring(0, e + 4); rest = cmd.Substring(e + 4).Trim(); return; }
+            int space = cmd.IndexOf(' ');
+            exe = space > 0 ? cmd.Substring(0, space) : cmd;
+            rest = space > 0 ? cmd.Substring(space + 1) : "";
+        }
+
+        // A menu of the windows open right now: pick one to minimize at sign-in.
+        void PickApp()
+        {
+            var found = new SortedDictionary<string, string[]>(StringComparer.CurrentCultureIgnoreCase); // label -> proc, title
+            var have = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var r in Others) have.Add(r.ProcName + "|" + r.Title);
+            foreach (var p in Process.GetProcesses())
+            {
+                try
+                {
+                    if (p.MainWindowHandle == IntPtr.Zero || p.MainWindowTitle.Length == 0) continue;
+                    string proc = p.ProcessName;
+                    if (AzVm.NotApps.Contains(proc)) continue;
+                    bool browser = Array.IndexOf(Browsers, proc.ToLowerInvariant()) >= 0;
+                    string title = browser ? "^" + Regex.Escape(p.MainWindowTitle) + "$" : "";
+                    if (have.Contains(proc + "|" + title)) continue;
+                    string label = browser ? p.MainWindowTitle + " (" + AzVm.Describe(p, proc) + ")" : AzVm.Describe(p, proc);
+                    if (found.ContainsKey(label)) continue;
+                    found[label] = new[] { proc, title, browser ? p.MainWindowTitle : label };
+                }
+                catch { }
+                finally { p.Dispose(); }
+            }
+            var menu = new ContextMenu();
+            foreach (var kv in found)
+            {
+                var item = new MenuItem();
+                item.Header = kv.Key;
+                var v = kv.Value;
+                item.Click += delegate
+                {
+                    Others.Add(MakeRule(v[0], v[1], v[2]));
+                    Log.Write("Startup Minimizer: added " + v[0]);
+                    Changed();
+                };
+                menu.Items.Add(item);
+            }
+            if (found.Count == 0)
+            {
+                var none = new MenuItem();
+                none.Header = "Open the app first, then add it here";
+                none.IsEnabled = false;
+                menu.Items.Add(none);
+            }
+            menu.Placement = System.Windows.Controls.Primitives.PlacementMode.MousePoint;
+            menu.IsOpen = true;
+        }
+    }
+
+    // ------------------------------------------------------------------ Mic Mute page
+
+    class MicVm : Obs
+    {
+        readonly Shell shell;
+        readonly Debounce save;
+        Dictionary<string, string> cfg = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        bool recording;
+        public ICommand ToggleMute { get; private set; }
+        public ICommand Record { get; private set; }
+
+        public MicVm(Shell shell)
+        {
+            this.shell = shell;
+            save = new Debounce(250, Save);
+            ToggleMute = new Cmd(delegate { shell.SetMicMuted(!S.MicMuted); });
+            Record = new Cmd(delegate { Recording = !Recording; });
+        }
+
+        Snap S { get { return shell.State; } }
+
+        public void Load() { cfg = Ini.Read(P.MicSettings); RaiseAll(); }
+        public void Flush() { save.Flush(); }
+
+        void Put(string key, string value)
+        {
+            if (Ini.Get(cfg, key, null) == value) return;
+            cfg[key] = value;
+            save.Kick();
+            RaiseAll();
+        }
+
+        void Save()
+        {
+            if (!Mic.Installed && !Shell.Demo) return;
+            Ini.Update(P.MicSettings, Ini.Pairs("Hotkey", Hotkey, "Mode", Hold ? "HoldToTalk" : "Toggle", "Indicator", Indicator ? "true" : "false",
+                "IndicatorPlace", Bottom ? "Bottom" : "Top", "Sound", Sound ? "true" : "false", "ShowTrayIcon", ShowTray ? "true" : "false",
+                "StartMuted", StartMuted ? "true" : "false"));
+            shell.NoteOwnWrite(P.MicSettings);
+        }
+
+        public string Hotkey { get { return Ini.Get(cfg, "Hotkey", "Ctrl+Alt+M"); } }
+        public string HotkeyText { get { return recording ? "Press the new shortcut…" : Hotkey.Replace("+", " + "); } }
+        public string RecordText { get { return recording ? "Cancel" : "Change"; } }
+
+        public bool Recording
+        {
+            get { return recording; }
+            set { recording = value; RaiseAll(); }
+        }
+
+        // While recording, the settings window passes key presses here. A shortcut needs Ctrl or Alt,
+        // or is a function key, so ordinary typing can't trigger it.
+        public bool OfferKey(Key key, ModifierKeys mods)
+        {
+            if (!recording) return false;
+            if (key == Key.Escape) { Recording = false; return true; }
+            if (key == Key.LeftCtrl || key == Key.RightCtrl || key == Key.LeftAlt || key == Key.RightAlt || key == Key.LeftShift || key == Key.RightShift || key == Key.LWin || key == Key.RWin) return true;
+            bool fkey = key >= Key.F1 && key <= Key.F24;
+            bool pause = key == Key.Pause || key == Key.Scroll;
+            if ((mods & (ModifierKeys.Control | ModifierKeys.Alt)) == 0 && !fkey && !pause) return true;
+            var wf = (WF.Keys)KeyInterop.VirtualKeyFromKey(key);
+            var parts = new List<string>();
+            if ((mods & ModifierKeys.Control) != 0) parts.Add("Ctrl");
+            if ((mods & ModifierKeys.Alt) != 0) parts.Add("Alt");
+            if ((mods & ModifierKeys.Shift) != 0) parts.Add("Shift");
+            string name = wf.ToString();
+            if (wf >= WF.Keys.D0 && wf <= WF.Keys.D9) name = name.Substring(1);
+            parts.Add(name);
+            recording = false;
+            Put("Hotkey", string.Join("+", parts.ToArray()));
+            Log.Write("Mic Mute shortcut set to " + Hotkey);
+            return true;
+        }
+
+        public bool Muted { get { return S.MicMuted; } }
+        public bool Hold { get { return Ini.Get(cfg, "Mode", "Toggle").Equals("HoldToTalk", StringComparison.OrdinalIgnoreCase); } }
+        public bool ModeToggle { get { return !Hold; } set { if (value) Put("Mode", "Toggle"); } }
+        public bool ModeHold { get { return Hold; } set { if (value) Put("Mode", "HoldToTalk"); } }
+        public bool Indicator { get { return Ini.Bool(cfg, "Indicator", true); } set { Put("Indicator", value ? "true" : "false"); } }
+        public bool Bottom { get { return Ini.Get(cfg, "IndicatorPlace", "Top").Equals("Bottom", StringComparison.OrdinalIgnoreCase); } }
+        public bool PlaceTop { get { return !Bottom; } set { if (value) Put("IndicatorPlace", "Top"); } }
+        public bool PlaceBottom { get { return Bottom; } set { if (value) Put("IndicatorPlace", "Bottom"); } }
+        public bool Sound { get { return Ini.Bool(cfg, "Sound", true); } set { Put("Sound", value ? "true" : "false"); } }
+        public bool ShowTray { get { return Ini.Bool(cfg, "ShowTrayIcon", true); } set { Put("ShowTrayIcon", value ? "true" : "false"); } }
+        public bool StartMuted { get { return Ini.Bool(cfg, "StartMuted", false); } set { Put("StartMuted", value ? "true" : "false"); } }
+
+        public bool CanToggle { get { return S.MicRunning && !Shell.Paused; } }
+        public string HeroTitle { get { return !S.MicRunning ? "Mic Mute isn't running" : Muted ? "Your microphone is off" : "Your microphone is on"; } }
+        public string HeroSub
+        {
+            get
+            {
+                if (!S.MicRunning) return "Turn it on from All tools to use the shortcut.";
+                string k = Hotkey.Replace("+", " + ");
+                if (Hold) return Muted ? "Hold " + k + " to talk. Every app hears nothing until you do." : "Talking while you hold " + k + ".";
+                return Muted ? "Every app hears nothing. Press " + k + " anywhere to unmute." : "Press " + k + " anywhere to mute it in every app.";
+            }
+        }
+        public string HeroCta { get { return Muted ? "Unmute" : "Mute now"; } }
+        public Brush HeroBrush
+        {
+            get
+            {
+                if (!S.MicRunning) return Theme.Gradient(Theme.Parse("#5B6472", Colors.Gray), Theme.Parse("#2A2F3A", Colors.Black));
+                return Muted ? Theme.Gradient(Theme.Parse("#E53E52", Colors.Red), Theme.Parse("#7A1630", Colors.Black))
+                             : Theme.Gradient(Theme.Parse("#16A37B", Colors.Green), Theme.Parse("#0B4F5E", Colors.Black));
+            }
+        }
+
+        public string Problem
+        {
+            get
+            {
+                if (!S.MicInstalled) return "Mic Mute isn't installed on this PC. Get it from the toolkit website (Updates and about).";
+                if (Shell.Paused) return "The toolkit is paused. Mic Mute comes back when you resume.";
+                if (!S.MicEnabled) return "Mic Mute is turned off. Turn it on from All tools.";
                 return "";
             }
         }
@@ -3025,6 +3659,8 @@ namespace UnlockedToolkit
         public LeanVm Lean { get; private set; }
         public MtjVm Mtj { get; private set; }
         public AzVm Az { get; private set; }
+        public SmVm Sm { get; private set; }
+        public MicVm Mic { get; private set; }
         public LookVm Look { get; private set; }
         public AboutVm About { get; private set; }
         public ObservableCollection<ToolCard> Tools { get; private set; }
@@ -3034,6 +3670,8 @@ namespace UnlockedToolkit
             Lean = new LeanVm(shell);
             Mtj = new MtjVm(shell);
             Az = new AzVm(shell);
+            Sm = new SmVm(shell);
+            Mic = new MicVm(shell);
             Look = new LookVm(shell);
             About = new AboutVm();
             Tools = new ObservableCollection<ToolCard>();
@@ -3071,19 +3709,27 @@ namespace UnlockedToolkit
             az.Open = new Cmd(delegate { Page = "az"; });
             Tools.Add(az);
 
-            string[][] soon =
-            {
-                new[] { "Window Tab Organizer", "W", "#16A37B", "#0B5F6E" },
-                new[] { "Startup Minimizer", "S", "#5B6472", "#2A2F3A" }
-            };
-            foreach (var s in soon)
-            {
-                var c = new ToolCard();
-                c.NameText = s[0]; c.MonoText = s[1]; c.BadgeText = "Coming soon";
-                c.TileBrush = Theme.Gradient(Theme.Parse(s[2], Colors.Gray), Theme.Parse(s[3], Colors.Black));
-                c.BlurbText = "Being added to the toolkit.";
-                Tools.Add(c);
-            }
+            var sm = new ToolCard();
+            sm.Id = "startupminimizer"; sm.NameText = "Startup Minimizer"; sm.MonoText = "S";
+            sm.TileBrush = Theme.Gradient(Theme.Parse("#16A37B", Colors.Green), Theme.Parse("#0B5F6E", Colors.Teal));
+            sm.BlurbText = "Sign in to a calm desktop: chosen apps open minimized, or a minute later.";
+            sm.GetInstalled = delegate { return shell.State.SmInstalled; };
+            sm.GetOn = delegate { return shell.State.SmEnabled; };
+            sm.GetRunning = delegate { return true; }; // it only runs for a few minutes after sign-in
+            sm.SetOn = shell.SetSm;
+            sm.Open = new Cmd(delegate { Page = "sm"; });
+            Tools.Add(sm);
+
+            var mic = new ToolCard();
+            mic.Id = "micmute"; mic.NameText = "Mic Mute"; mic.MonoText = "Mic";
+            mic.TileBrush = Theme.Gradient(Theme.Parse("#FF5E7E", Colors.Red), Theme.Parse("#B5245A", Colors.Red));
+            mic.BlurbText = "One shortcut mutes your microphone in every app, with a pill on screen while it\u2019s off.";
+            mic.GetInstalled = delegate { return shell.State.MicInstalled; };
+            mic.GetOn = delegate { return shell.State.MicEnabled; };
+            mic.GetRunning = delegate { return shell.State.MicRunning; };
+            mic.SetOn = shell.SetMic;
+            mic.Open = new Cmd(delegate { Page = "mic"; });
+            Tools.Add(mic);
         }
 
         public string Page
@@ -3096,6 +3742,8 @@ namespace UnlockedToolkit
         public bool IsLean { get { return page == "lean"; } set { if (value) Page = "lean"; } }
         public bool IsMtj { get { return page == "mtj"; } set { if (value) Page = "mtj"; } }
         public bool IsAz { get { return page == "az"; } set { if (value) Page = "az"; } }
+        public bool IsSm { get { return page == "sm"; } set { if (value) Page = "sm"; } }
+        public bool IsMic { get { return page == "mic"; } set { if (value) Page = "mic"; } }
         public bool IsLook { get { return page == "look"; } set { if (value) Page = "look"; } }
         public bool IsAbout { get { return page == "about"; } set { if (value) Page = "about"; } }
         public string VersionText { get { return "Version " + Program.Version; } }
@@ -3107,6 +3755,8 @@ namespace UnlockedToolkit
             Lean.StatusChanged();
             Mtj.RaiseAll();
             Az.RaiseAll();
+            Sm.RaiseAll();
+            Mic.RaiseAll();
             RaiseAll();
         }
     }
@@ -3171,6 +3821,22 @@ namespace UnlockedToolkit
                 delegate { return S.AzEnabled; },
                 delegate { return S.AzRunning ? AzSummary() : "Starting\u2026"; },
                 shell.SetAz));
+
+            // Mic Mute's tile mutes and unmutes the microphone (turn the tool itself off in settings).
+            var mic = new Tile();
+            mic.Label = "Mic Mute";
+            mic.GetEnabled = delegate { return S.MicInstalled && S.MicEnabled && S.MicRunning && !Shell.Paused; };
+            mic.GetOn = delegate { return S.MicInstalled && S.MicRunning && S.MicMuted && !Shell.Paused; };
+            mic.GetSub = delegate
+            {
+                if (!S.MicInstalled) return "Not installed";
+                if (Shell.Paused) return "Paused";
+                if (!S.MicEnabled) return "Off";
+                if (!S.MicRunning) return "Starting\u2026";
+                return S.MicMuted ? "Microphone off" : "Microphone on";
+            };
+            mic.SetOn = shell.SetMicMuted;
+            Tiles.Add(mic);
         }
 
         string AzSummary()
@@ -3282,7 +3948,7 @@ namespace UnlockedToolkit
         Window main, flyout;
         DispatcherTimer poll;
         string lastKey;
-        DateTime statusStamp, leanStamp, mtjStamp, azStamp, flyoutHidden;
+        DateTime statusStamp, leanStamp, mtjStamp, azStamp, smStamp, micStamp, flyoutHidden;
         readonly List<string> pausedWhat = new List<string>();
         SD.Icon currentIcon;
         bool lastTv;
@@ -3307,6 +3973,10 @@ namespace UnlockedToolkit
             vm.Mtj.Load();
             vm.Az.Load();
             azStamp = Stamp(P.AzSettings);
+            vm.Sm.Load();
+            smStamp = Stamp(P.SmSettings);
+            vm.Mic.Load();
+            micStamp = Stamp(P.MicSettings);
             Leanback.ShowOwnIcon(false); // one tray icon for everything
 
             trayMenu = new WF.ContextMenuStrip();
@@ -3377,7 +4047,13 @@ namespace UnlockedToolkit
             try { return File.Exists(path) ? File.GetLastWriteTimeUtc(path) : DateTime.MinValue; } catch { return DateTime.MinValue; }
         }
 
-        public void NoteOwnWrite(string path) { if (path == P.LeanSettings) leanStamp = Stamp(path); if (path == P.AzSettings) azStamp = Stamp(path); }
+        public void NoteOwnWrite(string path)
+        {
+            if (path == P.LeanSettings) leanStamp = Stamp(path);
+            if (path == P.AzSettings) azStamp = Stamp(path);
+            if (path == P.SmSettings) smStamp = Stamp(path);
+            if (path == P.MicSettings) micStamp = Stamp(path);
+        }
 
         // The connected screens. Checked every second (cheap), so plugging in a screen or switching a TV on shows up.
         public void RefreshScreens()
@@ -3419,6 +4095,12 @@ namespace UnlockedToolkit
             s.AzInstalled = Az.Installed;
             s.AzRunning = s.AzInstalled && Procs.Running("AutoZoom");
             s.AzEnabled = Az.Enabled;
+            s.SmInstalled = Sm.Installed;
+            s.SmEnabled = Sm.Enabled;
+            s.MicInstalled = Mic.Installed;
+            s.MicRunning = s.MicInstalled && Procs.Running("MicMute");
+            s.MicEnabled = Mic.Enabled;
+            s.MicMuted = s.MicRunning && Ini.Bool(Ini.Read(P.MicStatus), "Muted", false);
             s.Status = s.LeanRunning ? Ini.Read(P.LeanStatus) : new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             State = s;
 
@@ -3434,6 +4116,10 @@ namespace UnlockedToolkit
             if (ms != mtjStamp) { mtjStamp = ms; vm.Mtj.Load(); }
             var zs = Stamp(P.AzSettings);
             if (zs != azStamp) { azStamp = zs; vm.Az.Flush(); vm.Az.Load(); }
+            var ss = Stamp(P.SmSettings);
+            if (ss != smStamp) { smStamp = ss; vm.Sm.Flush(); vm.Sm.Load(); }
+            var cs = Stamp(P.MicSettings);
+            if (cs != micStamp) { micStamp = cs; vm.Mic.Flush(); vm.Mic.Load(); }
 
             if (Paused && DateTime.Now >= PausedUntil) Resume();
 
@@ -3491,6 +4177,31 @@ namespace UnlockedToolkit
             Procs.Background(delegate { if (on) Az.Start(); else Az.Stop(); }, Refresh);
         }
 
+        public void SetSm(bool on)
+        {
+            Startup.SetRun(Sm.RunName, on);
+            Log.Write("Startup Minimizer turned " + (on ? "on" : "off"));
+            // Off: apps it was opening later go back in Windows' own startup list. On: it holds them again.
+            Procs.Background(delegate { if (on) Sm.Apply(); else Sm.Restore(); }, Refresh);
+            Refresh();
+        }
+
+        public void SetMic(bool on)
+        {
+            if (Paused) Resume();
+            Startup.SetRun(Mic.RunName, on);
+            Log.Write("Mic Mute turned " + (on ? "on" : "off"));
+            Procs.Background(delegate { if (on) Mic.Start(); else Mic.Stop(); }, Refresh);
+        }
+
+        public void SetMicMuted(bool muted)
+        {
+            if (!State.MicRunning) { if (State.MicInstalled && !State.MicEnabled) SetMic(true); return; }
+            if (!Mic.Signal(muted ? "Mute" : "Unmute")) Log.Write("couldn't reach Mic Mute");
+            Thread.Sleep(120);
+            Refresh();
+        }
+
         public void SetGlow(bool on)
         {
             if (!Demo)
@@ -3518,6 +4229,7 @@ namespace UnlockedToolkit
             if (s.AmxRunning) pausedWhat.Add("amx");
             if (s.MtjRunning) pausedWhat.Add("mtj");
             if (s.AzRunning) pausedWhat.Add("az");
+            if (s.MicRunning) pausedWhat.Add("mic");
             Log.Write("paused everything until " + PausedUntil.ToString("HH:mm", CultureInfo.InvariantCulture));
             var what = new List<string>(pausedWhat);
             Procs.Background(delegate
@@ -3526,6 +4238,7 @@ namespace UnlockedToolkit
                 if (what.Contains("amx")) Amx.Stop();
                 if (what.Contains("mtj")) Mtj.Stop();
                 if (what.Contains("az")) Az.Stop();
+                if (what.Contains("mic")) Mic.Stop();
             }, Refresh);
             lastKey = null;
             UpdateIcon();
@@ -3545,6 +4258,7 @@ namespace UnlockedToolkit
                 if (what.Contains("lean")) Leanback.Start();
                 if (what.Contains("mtj")) Mtj.Start();
                 if (what.Contains("az")) Az.Start();
+                if (what.Contains("mic")) Mic.Start();
             }, Refresh);
             lastKey = null;
             UpdateIcon();
@@ -3554,7 +4268,7 @@ namespace UnlockedToolkit
         public void Quit()
         {
             Log.Write("quit");
-            try { vm.Lean.Flush(); vm.Mtj.Flush(); vm.Az.Flush(); } catch { }
+            try { vm.Lean.Flush(); vm.Mtj.Flush(); vm.Az.Flush(); vm.Sm.Flush(); vm.Mic.Flush(); } catch { }
             if (Paused) Resume(); // never leave tools stopped behind
             Leanback.ShowOwnIcon(true); // Leanback Mode shows its own icon again while the toolkit is closed
             if (tray != null) { tray.Visible = false; tray.Dispose(); }
@@ -3571,6 +4285,7 @@ namespace UnlockedToolkit
             w.PreviewKeyDown += delegate(object s, KeyEventArgs e)
             {
                 Key k = e.Key == Key.System ? e.SystemKey : e.Key;
+                if (vm.Mic.OfferKey(k, Keyboard.Modifiers)) { e.Handled = true; return; }
                 if (vm.Lean.OfferKey(k, Keyboard.Modifiers)) e.Handled = true;
             };
             w.Closing += delegate(object s, CancelEventArgs e)
@@ -3580,6 +4295,9 @@ namespace UnlockedToolkit
                 vm.Lean.Flush();
                 vm.Mtj.Flush();
                 vm.Az.Flush();
+                vm.Sm.Flush();
+                vm.Mic.Recording = false;
+                vm.Mic.Flush();
                 if (!Demo) { e.Cancel = true; w.Hide(); }
             };
             return w;
@@ -3850,7 +4568,10 @@ namespace UnlockedToolkit
                 s.AmxInstalled = s.AmxRunning = s.AmxEnabled = true;
                 s.MtjInstalled = s.MtjRunning = s.MtjEnabled = s.GlowOn = true;
                 s.AzInstalled = s.AzRunning = s.AzEnabled = true;
+                s.SmInstalled = s.SmEnabled = true;
+                s.MicInstalled = s.MicRunning = s.MicEnabled = s.MicMuted = true;
                 shell.RefreshScreens();
+                shell.Vm.Sm.Sample();
                 shell.Vm.Az.Sample();
                 s.Status = Ini.Pairs("Mode", "TV", "Why", "controller on", "Controller", "8BitDo (2DC8:301A)", "LastController", "8BitDo (2DC8:301A)", "Mouse", "on", "Hotkey", "Ctrl+Alt+T");
                 shell.Vm.Lean.LoadSettings();
@@ -3860,7 +4581,7 @@ namespace UnlockedToolkit
                 report.AppendLine("controller layout " + (layoutPath != null && File.Exists(layoutPath) ? "loaded: " + shell.Vm.Lean.ActionLabel("A") + " on A" : "not given"));
 
                 var main = Detach(shell.BuildMain());
-                foreach (var page in new[] { "home", "lean", "mtj", "az", "look", "about" })
+                foreach (var page in new[] { "home", "lean", "mtj", "az", "sm", "mic", "look", "about" })
                 {
                     shell.Vm.Page = page;
                     Save(main, 1100, Path.Combine(outDir, "settings-" + page + ".png"), report);
