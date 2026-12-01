@@ -64,13 +64,32 @@ try {
             '# One line per app:  App.<process name>=<steps when maximized>,<steps when not maximized>',
             '# A step is one press of Ctrl+= (positive) or Ctrl+- (negative), counted from the app''s 100%.',
             '# Saved changes apply within a second.',
-            "App.claude=$max,$normal",
+            "App.claude=$max,$normal"
+        )
+        # Ready-made levels for popular apps that are installed, so AutoZoom is useful straight away.
+        $ready = @(
+            @('Discord',  (Join-Path $env:LOCALAPPDATA 'Discord\Update.exe')),
+            @('slack',    (Join-Path $env:LOCALAPPDATA 'slack\slack.exe')),
+            @('Code',     (Join-Path $env:LOCALAPPDATA 'Programs\Microsoft VS Code\Code.exe')),
+            @('Code',     (Join-Path $env:ProgramFiles 'Microsoft VS Code\Code.exe')),
+            @('Cursor',   (Join-Path $env:LOCALAPPDATA 'Programs\cursor\Cursor.exe')),
+            @('Spotify',  (Join-Path $env:APPDATA 'Spotify\Spotify.exe')),
+            @('Obsidian', (Join-Path $env:LOCALAPPDATA 'Programs\Obsidian\Obsidian.exe')),
+            @('Notion',   (Join-Path $env:LOCALAPPDATA 'Programs\Notion\Notion.exe')),
+            @('Signal',   (Join-Path $env:LOCALAPPDATA 'Programs\signal-desktop\Signal.exe'))
+        )
+        $added = @()
+        foreach ($r in $ready) {
+            if ($added -notcontains $r[0] -and (Test-Path -LiteralPath $r[1])) { $lines += "App.$($r[0])=2,0"; $added += $r[0] }
+        }
+        $lines += @(
             'PollMs=10',
             'KeyGapMs=0',
             'Log=true'
         )
         [System.IO.File]::WriteAllLines($settings, $lines)
         Say "     Created settings.ini with Claude as a starting example ($max steps maximized, $normal not)."
+        if ($added.Count -gt 0) { Say "     Also added ready-made levels for: $($added -join ', ')." }
     } else {
         Say '     Keeping your settings.ini.'
     }

@@ -18,6 +18,8 @@ Pick up a controller and Windows rearranges itself for the couch. Put it down an
 - Bigger text and a pointer you can see across the room
 - **Hold Y for a fast pointer** that crosses a big TV in a blink
 - Hold LT and tilt the right stick for volume or window switching
+- **Hold Home for a quick menu**: sound output, volume, keyboard, sleep, close app
+- Sound moves to the TV in Leanback mode, and back to your speakers after
 - **Plays nice with Playnite, Steam Big Picture and Kodi**, handing them the controls while they're in front
 - **Map any button** to a key combo, or to open an app
 - **Finds every button on your controller**: Home, D-pad, paddles and extras
@@ -53,6 +55,7 @@ Set how zoomed in each app is when maximized and when not. AutoZoom switches as 
 - Each window keeps its own zoom
 - Different levels per screen, switching as you drag across
 - Set it all from the tray app, applied instantly
+- Ready-made levels for popular apps, or click any window to add it
 - Only presses the app's own zoom keys, never reads the screen
 
 [More about AutoZoom](tools/autozoom)
@@ -84,6 +87,20 @@ Every call app has its own mute button. Press one shortcut and your microphone i
 - A red tray icon and a soft click, both optional
 
 [More about Mic Mute](tools/micmute)
+</details>
+
+<details>
+<summary><b>Focus Guard</b>: windows stop jumping in front while you type.</summary>
+
+You're halfway through a sentence and some app grabs the focus, and your words land in the wrong window. Focus Guard keeps you where you are.
+
+- Windows that open by themselves **wait behind yours** while you type
+- Their taskbar button flashes, so you can go there when ready
+- Clicks, Alt+Tab, Enter and shortcuts always go through
+- **Always allow** or **never in front**, per app
+- Never records what you type
+
+[More about Focus Guard](tools/focusguard)
 </details>
 
 <details>

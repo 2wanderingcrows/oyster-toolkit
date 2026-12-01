@@ -1,5 +1,16 @@
 # Toolkit tray app changelog
 
+## 1.14
+- Leanback Mode page: turn the quick menu (hold Home) on or off, pick where sound plays in Leanback mode, and turn on HDR for the Leanback screen.
+- Leanback Mode page: pick an app to open when Leanback mode starts (Steam Big Picture, Playnite, Kodi or any app).
+- Choose what goes in the quick menu (up to 8 items).
+- The Home button shows what a quick tap does; holding it opens the quick menu.
+- AutoZoom page: Add an app also offers "Click a window to add it" and popular apps with ready-made levels.
+
+## 1.12
+- New Focus Guard page: how long counts as typing, the flashing taskbar button, windows it held back recently, and apps that may always or never come to the front.
+- Focus Guard switch in the tray menu and on All tools, and profiles include whether it is on.
+
 ## 1.11
 - Profiles: save how your tools are set up (Desk, Couch, Work) and switch everything at once from the tray menu.
 - Each profile keeps which tools are on and their settings. Undo puts things back right after a switch.

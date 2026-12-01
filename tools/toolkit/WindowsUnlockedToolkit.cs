@@ -1,7 +1,7 @@
 // Windows Unlocked Toolkit  (tray app)
 // ---------------------------------------------------------------------------
 // One icon in the system tray for every tool in the toolkit:
-//   - left-click: a small menu with quick switches (Leanback mode, controller mouse, Media Tab Jump, glow, AutoZoom, Mic Mute)
+//   - left-click: a small menu with quick switches (Leanback mode, controller mouse, Media Tab Jump, glow, AutoZoom, Mic Mute, Focus Guard)
 //   - "Open settings": a window with a page per tool, plus appearance and updates
 //
 // The tools keep running as their own small background apps, so a problem in one can't take down the
@@ -12,6 +12,7 @@
 //   AutoZoom         %LOCALAPPDATA%\AutoZoom\settings.ini (it reloads on save)
 //   Startup Minimizer %LOCALAPPDATA%\StartupMinimizer\settings.ini (read at sign-in; "--apply" updates Windows' startup list)
 //   Mic Mute         %LOCALAPPDATA%\MicMute\settings.ini (it reloads on save), status.ini (it writes)
+//   Focus Guard      %LOCALAPPDATA%\FocusGuard\settings.ini (it reloads on save), recent.txt (it writes)
 // Its own settings and log are in %LOCALAPPDATA%\WindowsUnlockedToolkit.
 // Automatic updates (on unless you turn them off): every few hours it downloads the small manifest.ini
 // from the toolkit's website to compare versions. When a tool you have is newer there, it downloads
@@ -164,6 +165,7 @@ namespace UnlockedToolkit
         public static string LeanExe { get { return Path.Combine(LeanDir, "LeanbackMode.exe"); } }
         public static string LeanSettings { get { return Path.Combine(LeanDir, "settings.ini"); } }
         public static string LeanStatus { get { return Path.Combine(LeanDir, "status.ini"); } }
+        public static string LeanAudio { get { return Path.Combine(LeanDir, "audio.ini"); } } // sound outputs, written by Leanback Mode
 
         public static string MtjDir { get { return Path.Combine(Local, "MediaTabJump"); } }
         public static string MtjExe { get { return Path.Combine(MtjDir, "MediaTabJump.exe"); } }
@@ -182,6 +184,11 @@ namespace UnlockedToolkit
         public static string MicExe { get { return Path.Combine(MicDir, "MicMute.exe"); } }
         public static string MicSettings { get { return Path.Combine(MicDir, "settings.ini"); } }
         public static string MicStatus { get { return Path.Combine(MicDir, "status.ini"); } }
+
+        public static string FgDir { get { return Path.Combine(Local, "FocusGuard"); } }
+        public static string FgExe { get { return Path.Combine(FgDir, "FocusGuard.exe"); } }
+        public static string FgSettings { get { return Path.Combine(FgDir, "settings.ini"); } }
+        public static string FgRecent { get { return Path.Combine(FgDir, "recent.txt"); } }
     }
 
     static class Log
@@ -737,6 +744,15 @@ namespace UnlockedToolkit
         }
     }
 
+    static class Fg
+    {
+        public const string RunName = "FocusGuard";
+        public static bool Installed { get { return File.Exists(P.FgExe); } }
+        public static bool Enabled { get { return !Startup.RunParked(RunName); } }
+        public static void Start() { Procs.Start(P.FgExe, ""); }
+        public static void Stop() { Procs.RunAndWait(P.FgExe, "--exit", 3000); Thread.Sleep(1200); Procs.Kill("FocusGuard"); }
+    }
+
     // What the tools are doing right now. Built by Shell.Refresh about once a second.
     class Snap
     {
@@ -746,6 +762,7 @@ namespace UnlockedToolkit
         public bool AzInstalled, AzRunning, AzEnabled;
         public bool SmInstalled, SmEnabled;
         public bool MicInstalled, MicRunning, MicEnabled, MicMuted, MicHotkeyOk = true;
+        public bool FgInstalled, FgRunning, FgEnabled;
         public Dictionary<string, string> Status = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
         public bool Tv { get { return LeanRunning && Ini.Get(Status, "Mode", "") == "TV"; } }
@@ -757,7 +774,8 @@ namespace UnlockedToolkit
             sb.Append(LeanInstalled).Append(LeanRunning).Append(LeanEnabled).Append(AmxInstalled).Append(AmxRunning).Append(AmxEnabled)
               .Append(MtjInstalled).Append(MtjRunning).Append(MtjEnabled).Append(GlowOn)
               .Append(AzInstalled).Append(AzRunning).Append(AzEnabled)
-              .Append(SmInstalled).Append(SmEnabled).Append(MicInstalled).Append(MicRunning).Append(MicEnabled).Append(MicMuted).Append(MicHotkeyOk);
+              .Append(SmInstalled).Append(SmEnabled).Append(MicInstalled).Append(MicRunning).Append(MicEnabled).Append(MicMuted).Append(MicHotkeyOk)
+              .Append(FgInstalled).Append(FgRunning).Append(FgEnabled);
             foreach (var kv in Status) sb.Append('|').Append(kv.Key).Append('=').Append(kv.Value);
             return sb.ToString();
         }
@@ -1633,6 +1651,22 @@ namespace UnlockedToolkit
         }
     }
 
+    // An item you can put in Leanback Mode's quick menu.
+    class MenuChip : Obs
+    {
+        readonly Action<MenuChip, bool> toggled;
+        bool on;
+        public string Id { get; private set; }
+        public string Label { get; private set; }
+        public MenuChip(string id, string label, bool on, Action<MenuChip, bool> toggled) { Id = id; Label = label; this.on = on; this.toggled = toggled; }
+        public bool IsOn
+        {
+            get { return on; }
+            set { if (value == on) return; toggled(this, value); }
+        }
+        public void Mark(bool value) { on = value; Raise("IsOn"); } // always, so a refused click springs back
+    }
+
     class Device : Obs
     {
         public string Name { get; set; }
@@ -1669,8 +1703,11 @@ namespace UnlockedToolkit
             PadButtons.Detect(delegate { Application.Current.Dispatcher.BeginInvoke(new Action(delegate { ShowButtons(PadButtons.Extras); })); });
             Devices = new ObservableCollection<Device>();
             ScreenChips = new ObservableCollection<ScreenChip>();
+            SoundChips = new ObservableCollection<ScreenChip>();
+            MenuChips = new ObservableCollection<MenuChip>();
             ToggleTv = new Cmd(shell.ToggleTv);
             ChangeHotkey = new Cmd(delegate { Capturing = !Capturing; });
+            PickOpenApp = new Cmd(ShowOpenAppMenu);
         }
 
         // Rows for every button the controller has: the standard ones plus any extras it reports (paddles, misc, touchpad).
@@ -1693,6 +1730,8 @@ namespace UnlockedToolkit
                              : Ini.Read(P.LeanSettings);
             foreach (var kv in pending) cfg[kv.Key] = kv.Value; // keep edits that haven't been written yet
             RebuildScreens();
+            RebuildSound();
+            RebuildMenuChips();
             RaiseAll();
         }
 
@@ -1706,6 +1745,7 @@ namespace UnlockedToolkit
         public void StatusChanged()
         {
             RebuildDevices();
+            RebuildSound();
             RaiseAll();
         }
 
@@ -2001,6 +2041,7 @@ namespace UnlockedToolkit
         public string ActionId(string button, int set)
         {
             if (button == layout.LayerButton) return set == 1 ? TapId : "layer";
+            if (set == 1 && button == "Home" && HomeViaLeanback && C("HomeTap", "").Trim().Length > 0) return TapToId(C("HomeTap", ""));
             string id;
             return (set == 1 ? layout.Map : layout.Map2).TryGetValue(button, out id) ? id : "none";
         }
@@ -2011,12 +2052,20 @@ namespace UnlockedToolkit
             string id = ActionId(button, set);
             if (id == "layer") return "Holds this layer";
             string label = MouseLayout.Label(id);
+            if (set == 1 && button == "Home" && HomeViaLeanback) return id == "none" ? "Hold: quick menu" : "Tap: " + label + " \u00B7 hold: menu";
             return button == layout.LayerButton ? "Tap: " + label : label;
         }
 
         public void SetAction(string button, int set, string id)
         {
             if (set == 1 && button == layout.LayerButton) Put("LayerTap", TapText(id));
+            else if (set == 1 && button == "Home" && HomeViaLeanback)
+            {
+                // Leanback Mode does Home's tap itself, so holding Home can open the quick menu without also doing this.
+                Put("HomeTap", id == "none" ? "" : TapText(id));
+                layout.Map["Home"] = "none";
+                saveLayout.Kick();
+            }
             else
             {
                 (set == 1 ? layout.Map : layout.Map2)[button] = id;
@@ -2215,6 +2264,206 @@ namespace UnlockedToolkit
                                  : "Click an action to change it, or record your own key combo.";
             }
         }
+
+        // ---- quick menu (hold Home)
+
+        public bool QuickMenuOn { get { return Ini.Bool(cfg, "QuickMenu", true); } set { Put("QuickMenu", value ? "true" : "false"); RefreshMappings(); } }
+
+        // Leanback Mode reads Home only from Xbox-style controllers; with others the layout keeps doing Home's job.
+        bool XInputPad
+        {
+            get
+            {
+                string c = Ini.Get(S.Status, "Controller", "");
+                if (c.Length == 0) c = Ini.Get(S.Status, "LastController", "");
+                return Shell.Demo || c.IndexOf("XInput", StringComparison.OrdinalIgnoreCase) >= 0;
+            }
+        }
+
+        bool HomeViaLeanback { get { return QuickMenuOn && XInputPad; } }
+
+        public string QuickMenuHint
+        {
+            get
+            {
+                string items = C("QuickMenuItems", "Mode;Sound;Keyboard;Windows;Sleep;Close;Desktop;Mute");
+                var names = new List<string>();
+                foreach (var raw in items.Split(';'))
+                {
+                    string t = raw.Trim(), l = t.ToLowerInvariant();
+                    if (t.Length == 0) continue;
+                    names.Add(l == "mode" ? "Leanback / desktop mode" : l == "sound" ? "sound output" : l == "keyboard" ? "touch keyboard" :
+                              l == "windows" ? "window switcher" : l == "sleep" ? "sleep" : l == "close" ? "close app" : l == "desktop" ? "show desktop" :
+                              l == "mute" ? "mute" : l == "screenshot" ? "screenshot" : l == "lock" ? "lock" :
+                              t.StartsWith("Run:", StringComparison.OrdinalIgnoreCase) ? MouseLayout.AppName(t.Substring(4).Trim()) : t);
+                }
+                string hint = "Hold the Home button for a round menu: " + string.Join(", ", names) + ". Point the left stick and press A. The right stick changes the volume.";
+                if (!XInputPad) hint += " Needs an Xbox-style controller (most pads have an X-input mode).";
+                return hint;
+            }
+        }
+
+        static readonly string[][] MenuItemNames =
+        {
+            new[] { "Mode", "Leanback / desktop" }, new[] { "Sound", "Sound output" }, new[] { "Keyboard", "Keyboard" },
+            new[] { "Windows", "Task view" }, new[] { "Sleep", "Sleep" }, new[] { "Close", "Close app" },
+            new[] { "Desktop", "Show desktop" }, new[] { "Mute", "Mute" }, new[] { "Screenshot", "Screenshot" }, new[] { "Lock", "Lock" }
+        };
+
+        public ObservableCollection<MenuChip> MenuChips { get; private set; }
+
+        List<string> MenuItems()
+        {
+            var list = new List<string>();
+            foreach (var raw in C("QuickMenuItems", "Mode;Sound;Keyboard;Windows;Sleep;Close;Desktop;Mute").Split(';'))
+                if (raw.Trim().Length > 0) list.Add(raw.Trim());
+            return list;
+        }
+
+        static bool Has(List<string> items, string id)
+        {
+            foreach (var x in items) if (x.Equals(id, StringComparison.OrdinalIgnoreCase)) return true;
+            return false;
+        }
+
+        void RebuildMenuChips()
+        {
+            var items = MenuItems();
+            if (MenuChips.Count == 0)
+                foreach (var n in MenuItemNames)
+                    MenuChips.Add(new MenuChip(n[0], n[1], false, ToggleMenuItem));
+            foreach (var c in MenuChips) c.Mark(Has(items, c.Id));
+        }
+
+        // Turning one on adds it where it sits in the list above (apps you added by hand stay at the end); 8 at most.
+        void ToggleMenuItem(MenuChip chip, bool on)
+        {
+            var items = MenuItems();
+            if ((on && items.Count >= 8) || (!on && items.Count <= 1)) { RebuildMenuChips(); return; }
+            var next = new List<string>();
+            foreach (var n in MenuItemNames)
+                if (n[0] == chip.Id ? on : Has(items, n[0])) next.Add(n[0]);
+            foreach (var x in items) if (x.StartsWith("Run:", StringComparison.OrdinalIgnoreCase)) next.Add(x);
+            Put("QuickMenuItems", string.Join(";", next), "MenuChips");
+            RebuildMenuChips();
+            RaiseAll();
+        }
+
+        // ---- open an app when Leanback mode starts
+
+        public ICommand PickOpenApp { get; private set; }
+        const string BigPicture = "steam://open/bigpicture";
+
+        public string OpenAppText
+        {
+            get
+            {
+                string v = C("OpenOnLeanback", "").Trim();
+                if (v.Length == 0) return "Nothing";
+                if (v.Equals(BigPicture, StringComparison.OrdinalIgnoreCase)) return "Steam Big Picture";
+                return MouseLayout.AppName(v);
+            }
+        }
+
+        void ShowOpenAppMenu()
+        {
+            string cur = C("OpenOnLeanback", "").Trim();
+            var menu = new ContextMenu();
+            Action<string, string> add = delegate(string label, string value)
+            {
+                var item = new MenuItem();
+                item.Header = label;
+                item.IsCheckable = true;
+                item.IsChecked = cur.Equals(value, StringComparison.OrdinalIgnoreCase);
+                item.Click += delegate { Put("OpenOnLeanback", value, "OpenAppText"); RaiseAll(); };
+                menu.Items.Add(item);
+            };
+            add("Nothing", "");
+            add("Steam Big Picture", BigPicture);
+            foreach (var app in SuggestedApps()) if (!app.EndsWith("steam.exe", StringComparison.OrdinalIgnoreCase)) add(MouseLayout.AppName(app), app);
+            if (cur.Length > 0 && !cur.Equals(BigPicture, StringComparison.OrdinalIgnoreCase) && !SuggestedApps().Contains(cur)) add(MouseLayout.AppName(cur), cur);
+            menu.Items.Add(new Separator());
+            var other = new MenuItem();
+            other.Header = "Choose an app\u2026";
+            other.Click += delegate
+            {
+                var dlg = new Microsoft.Win32.OpenFileDialog();
+                dlg.Title = "Choose an app to open when Leanback mode starts";
+                dlg.Filter = "Apps (*.exe)|*.exe";
+                dlg.DereferenceLinks = true;
+                if (dlg.ShowDialog() == true) { Put("OpenOnLeanback", dlg.FileName, "OpenAppText"); RaiseAll(); }
+            };
+            menu.Items.Add(other);
+            menu.Placement = System.Windows.Controls.Primitives.PlacementMode.MousePoint;
+            menu.IsOpen = true;
+        }
+
+        // ---- sound and HDR in Leanback mode
+
+        public ObservableCollection<ScreenChip> SoundChips { get; private set; }
+
+        void RebuildSound()
+        {
+            var outputs = new List<string[]>(); // name, "default" or ""
+            if (Shell.Demo)
+            {
+                outputs.Add(new[] { "Speakers (Realtek(R) Audio)", "default" });
+                outputs.Add(new[] { "LG TV SSCR2 (NVIDIA High Definition Audio)", "" });
+                outputs.Add(new[] { "Headphones (WH-1000XM5)", "" });
+            }
+            else
+            {
+                try
+                {
+                    if (File.Exists(P.LeanAudio))
+                        foreach (var line in File.ReadAllLines(P.LeanAudio))
+                        {
+                            if (!line.StartsWith("Output=", StringComparison.Ordinal)) continue;
+                            string v = line.Substring(7);
+                            bool def = v.EndsWith("|default", StringComparison.Ordinal);
+                            if (def) v = v.Substring(0, v.Length - 8);
+                            if (v.Trim().Length > 0) outputs.Add(new[] { v.Trim(), def ? "default" : "" });
+                        }
+                }
+                catch { }
+            }
+            string cur = C("TvAudio", "Auto");
+            Action<ScreenChip> pick = delegate(ScreenChip c) { Put("TvAudio", c.Key); };
+            var want = new List<ScreenChip>();
+            want.Add(new ScreenChip("LbSound", "Off", "Leave sound alone", "Same output as on the desk", false, pick));
+            want.Add(new ScreenChip("LbSound", "Auto", "The TV's speakers", Screens.IsMain(ScreenName) ? "Pick a separate Leanback screen first" : "Whatever " + ScreenName + " plays through", Screens.IsMain(ScreenName), pick));
+            bool found = cur.Equals("Off", StringComparison.OrdinalIgnoreCase) || cur.Equals("Auto", StringComparison.OrdinalIgnoreCase);
+            foreach (var o in outputs)
+            {
+                string name = o[0], label = name, sub = o[1] == "default" ? "Playing now" : "";
+                int paren = name.IndexOf(" (", StringComparison.Ordinal);
+                if (paren > 0 && name.EndsWith(")"))
+                {
+                    label = name.Substring(0, paren);
+                    string kind = name.Substring(paren + 2, name.Length - paren - 3);
+                    sub = sub.Length > 0 ? sub + " \u00B7 " + kind : kind;
+                }
+                if (name.Equals(cur, StringComparison.OrdinalIgnoreCase)) found = true;
+                want.Add(new ScreenChip("LbSound", name, label, sub, false, pick));
+            }
+            if (!found) want.Add(new ScreenChip("LbSound", cur, cur, "Not connected right now", true, pick));
+            bool same = want.Count == SoundChips.Count;
+            for (int i = 0; same && i < want.Count; i++) same = want[i].Key == SoundChips[i].Key && want[i].Sub == SoundChips[i].Sub;
+            if (!same) { SoundChips.Clear(); foreach (var c in want) SoundChips.Add(c); }
+            foreach (var c in SoundChips) c.Mark(c.Key.Equals(cur, StringComparison.OrdinalIgnoreCase));
+        }
+
+        public string SoundHint
+        {
+            get
+            {
+                string cur = C("TvAudio", "Auto");
+                if (cur.Equals("Off", StringComparison.OrdinalIgnoreCase)) return "Sound plays wherever it was. The quick menu can still switch it.";
+                return "Where sound plays in Leanback mode. Going back to desktop mode puts your usual output back. If the TV is still off, sound follows as soon as it turns on.";
+            }
+        }
+
+        public bool TvHdr { get { return Ini.Bool(cfg, "TvHdr", false); } set { Put("TvHdr", value ? "true" : "false"); } }
 
         // ---- controllers
 
@@ -2510,7 +2759,7 @@ namespace UnlockedToolkit
         public static readonly HashSet<string> NotApps = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
             "WindowsUnlockedToolkit", "ApplicationFrameHost", "TextInputHost", "ShellExperienceHost", "StartMenuExperienceHost",
-            "SearchHost", "LockApp", "SystemSettings", "explorer", "AutoZoom", "LeanbackMode", "MediaTabJump", "MicMute", "StartupMinimizer"
+            "SearchHost", "LockApp", "SystemSettings", "explorer", "AutoZoom", "LeanbackMode", "MediaTabJump", "MicMute", "StartupMinimizer", "FocusGuard"
         };
 
         readonly Shell shell;
@@ -2690,17 +2939,18 @@ namespace UnlockedToolkit
             }
 
             var menu = new ContextMenu();
+            var pickWin = new MenuItem();
+            pickWin.Header = "Click a window to add it\u2026";
+            pickWin.Click += delegate { PickWindow(); };
+            menu.Items.Add(pickWin);
+            menu.Items.Add(new Separator());
             foreach (var kv in found)
             {
                 var item = new MenuItem();
                 item.Header = kv.Key;
                 string proc = kv.Value, name = kv.Key;
-                item.Click += delegate
-                {
-                    Apps.Add(new AzApp(this, proc, name, 2, 0));
-                    Log.Write("AutoZoom: added " + proc);
-                    Changed();
-                };
+                int[] lv = PresetLevels(proc);
+                item.Click += delegate { Add(proc, name, lv[0], lv[1]); };
                 menu.Items.Add(item);
             }
             if (found.Count == 0)
@@ -2710,8 +2960,97 @@ namespace UnlockedToolkit
                 none.IsEnabled = false;
                 menu.Items.Add(none);
             }
+            // Ready-made levels for popular apps, so they can be added before they're open.
+            var ready = new MenuItem();
+            ready.Header = "Popular apps";
+            foreach (var pr in Presets)
+            {
+                if (have.Contains(pr[0])) continue;
+                var item = new MenuItem();
+                string proc = pr[0], name = pr[1];
+                int m = int.Parse(pr[2], CultureInfo.InvariantCulture), n = int.Parse(pr[3], CultureInfo.InvariantCulture);
+                item.Header = name;
+                item.InputGestureText = (m > 0 ? "+" : "") + m + " / " + (n > 0 ? "+" : "") + n;
+                item.Click += delegate { Add(proc, name, m, n); };
+                ready.Items.Add(item);
+            }
+            if (ready.Items.Count > 0) { menu.Items.Add(new Separator()); menu.Items.Add(ready); }
             menu.Placement = System.Windows.Controls.Primitives.PlacementMode.MousePoint;
             menu.IsOpen = true;
+        }
+
+        // Process name, display name, steps when maximized, steps when not. Picked for a 1080p to 1440p screen at 100%.
+        public static readonly string[][] Presets =
+        {
+            new[] { "claude", "Claude", "4", "1" },
+            new[] { "ms-teams", "Microsoft Teams", "2", "0" },
+            new[] { "Discord", "Discord", "2", "0" },
+            new[] { "slack", "Slack", "2", "0" },
+            new[] { "Code", "Visual Studio Code", "2", "0" },
+            new[] { "Cursor", "Cursor", "2", "0" },
+            new[] { "Spotify", "Spotify", "2", "0" },
+            new[] { "Obsidian", "Obsidian", "2", "0" },
+            new[] { "Notion", "Notion", "2", "0" },
+            new[] { "Signal", "Signal", "2", "0" },
+            new[] { "notepad", "Notepad", "1", "0" }
+        };
+
+        static int[] PresetLevels(string proc)
+        {
+            foreach (var pr in Presets)
+                if (pr[0].Equals(proc, StringComparison.OrdinalIgnoreCase))
+                    return new[] { int.Parse(pr[2], CultureInfo.InvariantCulture), int.Parse(pr[3], CultureInfo.InvariantCulture) };
+            return new[] { 2, 0 };
+        }
+
+        void Add(string proc, string name, int max, int normal)
+        {
+            foreach (var a in Apps) if (a.ProcName.Equals(proc, StringComparison.OrdinalIgnoreCase)) return;
+            Apps.Add(new AzApp(this, proc, name, max, normal));
+            Log.Write("AutoZoom: added " + proc);
+            Changed();
+        }
+
+        [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+        [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
+
+        public bool Picking { get; private set; }
+
+        // Steps aside and adds the next window you click on (any app, even one with no window title).
+        void PickWindow()
+        {
+            Window settings = null;
+            foreach (Window w in Application.Current.Windows) if (w.IsActive) settings = w;
+            if (settings == null) return;
+            Picking = true;
+            RaiseAll();
+            uint me = (uint)Process.GetCurrentProcess().Id;
+            var until = DateTime.Now.AddSeconds(20);
+            settings.WindowState = WindowState.Minimized;
+            var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(150) };
+            timer.Tick += delegate
+            {
+                string proc = null;
+                uint pid;
+                IntPtr fg = GetForegroundWindow();
+                if (fg != IntPtr.Zero && GetWindowThreadProcessId(fg, out pid) != 0 && pid != me)
+                {
+                    try { using (var p = Process.GetProcessById((int)pid)) proc = p.ProcessName; } catch { }
+                    if (proc != null && NotApps.Contains(proc)) proc = null; // taskbar, desktop, Start
+                }
+                if (proc == null && DateTime.Now < until) return;
+                timer.Stop();
+                Picking = false;
+                if (proc != null)
+                {
+                    int[] lv = PresetLevels(proc);
+                    Add(proc, FriendlyName(proc), lv[0], lv[1]);
+                }
+                settings.WindowState = WindowState.Normal;
+                settings.Activate();
+                RaiseAll();
+            };
+            timer.Start();
         }
 
         public static string FriendlyName(string proc)
@@ -2820,7 +3159,7 @@ namespace UnlockedToolkit
         // The toolkit's own startup entries aren't listed: they're managed on their own pages.
         static readonly HashSet<string> Ours = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
-            "WindowsUnlockedToolkit", "MediaTabJump", "AutoZoom", "StartupMinimizer", "MicMute", "Leanback Mode.lnk", "AntiMicroX (controller mouse).lnk", "desktop.ini"
+            "WindowsUnlockedToolkit", "MediaTabJump", "AutoZoom", "StartupMinimizer", "MicMute", "FocusGuard", "Leanback Mode.lnk", "AntiMicroX (controller mouse).lnk", "desktop.ini"
         };
         static readonly string[][] Tiles =
         {
@@ -3418,7 +3757,7 @@ namespace UnlockedToolkit
             new Part { Id = "mediatabjump", PathOf = delegate { return P.MtjSettings; }, Keep = new string[0] },
             new Part { Id = "autozoom", PathOf = delegate { return P.AzSettings; }, Keep = new string[0] },
             new Part { Id = "micmute", PathOf = delegate { return P.MicSettings; }, Keep = new string[0] },
-            new Part { Id = "focusguard", PathOf = delegate { return Path.Combine(P.Local, "FocusGuard", "settings.ini"); }, Keep = new string[0] },
+            new Part { Id = "focusguard", PathOf = delegate { return P.FgSettings; }, Keep = new string[0] },
         };
 
         // What's on. Label is used in a profile's summary (null: not listed there).
@@ -3431,6 +3770,7 @@ namespace UnlockedToolkit
             new Switch { Id = "glow", Label = null, Installed = s => s.MtjInstalled, Get = s => s.GlowOn, Set = (sh, on) => sh.SetGlowFile(on) },
             new Switch { Id = "autozoom", Label = "AutoZoom", Installed = s => s.AzInstalled, Get = s => s.AzEnabled, Set = (sh, on) => sh.SetAz(on) },
             new Switch { Id = "micmute", Label = "Mic Mute", Installed = s => s.MicInstalled, Get = s => s.MicEnabled, Set = (sh, on) => sh.SetMic(on) },
+            new Switch { Id = "focusguard", Label = "Focus Guard", Installed = s => s.FgInstalled, Get = s => s.FgEnabled, Set = (sh, on) => sh.SetFocusGuard(on) },
         };
 
         static string KeyOf(string raw)
@@ -4020,6 +4360,289 @@ namespace UnlockedToolkit
         }
     }
 
+    // ------------------------------------------------------------------ Focus Guard page
+
+    // An app on the Focus Guard page: one it held back recently, or one on the always / never lists.
+    class FgApp : Obs
+    {
+        public string ProcName { get; set; }
+        public string Name { get; set; }
+        public string Meta { get; set; }
+        public ICommand Allow { get; set; }
+        public ICommand Never { get; set; }
+        public ICommand Remove { get; set; }
+        public string Mono { get { return Name.Length > 0 ? Name.Substring(0, 1).ToUpperInvariant() : "?"; } }
+        public Brush Tile { get { return SmVm.TileFor(ProcName); } }
+    }
+
+    class FocusVm : Obs
+    {
+        readonly Shell shell;
+        readonly Debounce save;
+        readonly List<string> other = new List<string>(); // comments and other settings, kept as they are
+        Dictionary<string, string> values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        int heldToday;
+        string lastHeld = "";
+        public ObservableCollection<FgApp> Recent { get; private set; }
+        public ObservableCollection<FgApp> Allowed { get; private set; }
+        public ObservableCollection<FgApp> Nevers { get; private set; }
+        public ICommand AddAllow { get; private set; }
+        public ICommand AddNever { get; private set; }
+
+        public FocusVm(Shell shell)
+        {
+            this.shell = shell;
+            save = new Debounce(250, Save);
+            Recent = new ObservableCollection<FgApp>();
+            Allowed = new ObservableCollection<FgApp>();
+            Nevers = new ObservableCollection<FgApp>();
+            AddAllow = new Cmd(delegate { PickApp(true); });
+            AddNever = new Cmd(delegate { PickApp(false); });
+        }
+
+        Snap S { get { return shell.State; } }
+
+        public void Load()
+        {
+            other.Clear();
+            Allowed.Clear();
+            Nevers.Clear();
+            values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            string[] lines = new string[0];
+            try { if (File.Exists(P.FgSettings)) lines = File.ReadAllLines(P.FgSettings); } catch { }
+            foreach (var raw in lines)
+            {
+                string line = raw.Trim();
+                int eq = line.IndexOf('=');
+                if (eq > 0 && !line.StartsWith("#") && !line.StartsWith(";"))
+                {
+                    string key = line.Substring(0, eq).Trim(), value = line.Substring(eq + 1).Trim();
+                    if (value.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) value = value.Substring(0, value.Length - 4);
+                    if (key.Equals("Allow", StringComparison.OrdinalIgnoreCase)) { if (value.Length > 0 && Find(Allowed, value) == null) Allowed.Add(Listed(value, AzVm.FriendlyName(value), true)); continue; }
+                    if (key.Equals("Never", StringComparison.OrdinalIgnoreCase)) { if (value.Length > 0 && Find(Nevers, value) == null) Nevers.Add(Listed(value, AzVm.FriendlyName(value), false)); continue; }
+                    values[key] = value;
+                }
+                other.Add(raw);
+            }
+            LoadRecent();
+        }
+
+        // recent.txt: <time>|<process>|<app name>|typing or never, newest last.
+        public void LoadRecent()
+        {
+            Recent.Clear();
+            heldToday = 0;
+            lastHeld = "";
+            string[] lines = new string[0];
+            try { if (File.Exists(P.FgRecent)) lines = File.ReadAllLines(P.FgRecent); } catch { }
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            for (int i = lines.Length - 1; i >= 0; i--)
+            {
+                var f = lines[i].Split('|');
+                if (f.Length < 4) continue;
+                DateTime at;
+                if (!DateTime.TryParseExact(f[0], "yyyy-MM-ddTHH:mm:ss", CultureInfo.InvariantCulture, DateTimeStyles.None, out at)) continue;
+                if (at.Date == DateTime.Today) heldToday++;
+                if (lastHeld.Length == 0) lastHeld = f[2] + " at " + at.ToString("t", CultureInfo.CurrentCulture);
+                AddRecent(f[1], f[2], at, f[3], seen);
+            }
+            RaiseAll();
+        }
+
+        void AddRecent(string proc, string name, DateTime at, string why, HashSet<string> seen)
+        {
+            if (Recent.Count >= 6 || !seen.Add(proc) || Find(Allowed, proc) != null) return;
+            var a = new FgApp();
+            a.ProcName = proc;
+            a.Name = name;
+            a.Meta = (at.Date == DateTime.Today ? at.ToString("t", CultureInfo.CurrentCulture) : at.ToString("d MMM, t", CultureInfo.CurrentCulture))
+                + (why == "never" ? " · never in front" : " · while you were typing");
+            a.Allow = new Cmd(delegate { Move(proc, name, true); });
+            a.Never = new Cmd(delegate { Move(proc, name, false); });
+            Recent.Add(a);
+        }
+
+        public void Sample()
+        {
+            heldToday = 3;
+            lastHeld = "Discord at 3:42 PM";
+            var seen = new HashSet<string>();
+            AddRecent("Discord", "Discord", DateTime.Today.AddHours(15.7), "typing", seen);
+            AddRecent("Setup", "Steam Setup", DateTime.Today.AddHours(11.2), "typing", seen);
+            AddRecent("OneDrive", "Microsoft OneDrive", DateTime.Today.AddDays(-1).AddHours(9.5), "never", seen);
+            Allowed.Add(Listed("KeePassXC", "KeePassXC", true));
+            Nevers.Add(Listed("OneDrive", "Microsoft OneDrive", false));
+            RaiseAll();
+        }
+
+        static FgApp Find(ObservableCollection<FgApp> list, string proc)
+        {
+            foreach (var a in list) if (a.ProcName.Equals(proc, StringComparison.OrdinalIgnoreCase)) return a;
+            return null;
+        }
+
+        FgApp Listed(string proc, string name, bool allow)
+        {
+            var a = new FgApp();
+            a.ProcName = proc;
+            a.Name = name;
+            a.Meta = proc + ".exe";
+            a.Remove = new Cmd(delegate
+            {
+                var list = allow ? Allowed : Nevers;
+                var found = Find(list, proc);
+                if (found != null) list.Remove(found);
+                Log.Write("Focus Guard: removed " + proc + " from " + (allow ? "always allow" : "never in front"));
+                Changed();
+            });
+            return a;
+        }
+
+        // Puts an app on one list (and off the other).
+        void Move(string proc, string name, bool allow)
+        {
+            var from = allow ? Nevers : Allowed;
+            var to = allow ? Allowed : Nevers;
+            var f = Find(from, proc);
+            if (f != null) from.Remove(f);
+            if (Find(to, proc) == null) to.Add(Listed(proc, name, allow));
+            if (allow) { var r = Find(Recent, proc); if (r != null) Recent.Remove(r); }
+            Log.Write("Focus Guard: " + proc + (allow ? " may always come to the front" : " never comes to the front"));
+            Changed();
+        }
+
+        void Changed() { save.Kick(); RaiseAll(); }
+        public void Flush() { save.Flush(); }
+
+        void Save()
+        {
+            if (Shell.Demo || !Fg.Installed) return;
+            var lines = new List<string>(other);
+            var done = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            for (int i = 0; i < lines.Count; i++)
+            {
+                string t = lines[i].Trim();
+                if (t.StartsWith("#") || t.StartsWith(";")) continue;
+                int eq = t.IndexOf('=');
+                if (eq <= 0) continue;
+                string k = t.Substring(0, eq).Trim(), v;
+                if (values.TryGetValue(k, out v)) { lines[i] = k + "=" + v; done.Add(k); }
+            }
+            foreach (var kv in values) if (!done.Contains(kv.Key)) lines.Add(kv.Key + "=" + kv.Value);
+            foreach (var a in Allowed) lines.Add("Allow=" + a.ProcName);
+            foreach (var a in Nevers) lines.Add("Never=" + a.ProcName);
+            for (int attempt = 0; attempt < 6; attempt++)
+            {
+                try
+                {
+                    Directory.CreateDirectory(P.FgDir);
+                    File.WriteAllText(P.FgSettings, string.Join(Environment.NewLine, lines) + Environment.NewLine);
+                    shell.NoteOwnWrite(P.FgSettings);
+                    return;
+                }
+                catch (IOException) { Thread.Sleep(80); }
+                catch (UnauthorizedAccessException) { Thread.Sleep(80); }
+            }
+            Log.Write("couldn't save " + P.FgSettings);
+        }
+
+        void Put(string key, string value)
+        {
+            if (Ini.Get(values, key, null) == value) return;
+            values[key] = value;
+            Changed();
+        }
+
+        public double TypingSeconds
+        {
+            get { return Math.Max(1, Math.Min(5, Ini.Num(values, "TypingSeconds", 2))); }
+            set { Put("TypingSeconds", (Math.Round(value * 2) / 2).ToString("0.#", CultureInfo.InvariantCulture)); }
+        }
+        public string TypingText { get { return TypingSeconds.ToString("0.#", CultureInfo.CurrentCulture) + " s"; } }
+        public bool Flash
+        {
+            get { return Ini.Bool(values, "Flash", true); }
+            set { Put("Flash", value ? "true" : "false"); }
+        }
+
+        public bool NoRecent { get { return Recent.Count == 0; } }
+        public bool NoAllowed { get { return Allowed.Count == 0; } }
+        public bool NoNevers { get { return Nevers.Count == 0; } }
+
+        public bool On { get { return S.FgRunning && !Shell.Paused; } }
+        public string HeroTitle { get { return On ? "Guarding your typing" : "Focus Guard isn’t running"; } }
+        public string HeroSub
+        {
+            get
+            {
+                if (!On) return Shell.Paused ? "The toolkit is paused." : "Turn it on from All tools.";
+                if (heldToday == 0) return "Nothing has jumped in front today.";
+                return "Held back " + (heldToday == 1 ? "1 window" : heldToday + " windows") + " today. The last was " + lastHeld + ".";
+            }
+        }
+        public Brush HeroBrush
+        {
+            get
+            {
+                if (!On) return Theme.Gradient(Theme.Parse("#5B6472", Colors.Gray), Theme.Parse("#2A2F3A", Colors.Black));
+                return Theme.Gradient(Theme.Parse("#9A6BF5", Colors.Purple), Theme.Parse("#4B2FB8", Colors.Black));
+            }
+        }
+
+        public string Problem
+        {
+            get
+            {
+                if (!S.FgInstalled) return "Focus Guard isn't installed on this PC. Get it from the toolkit website (Updates and about).";
+                if (Shell.Paused) return "The toolkit is paused. Focus Guard comes back when you resume.";
+                if (!S.FgEnabled) return "Focus Guard is turned off. Turn it on from All tools.";
+                return "";
+            }
+        }
+        public bool HasProblem { get { return Problem.Length > 0; } }
+
+        // A menu of the apps that have a window open right now.
+        void PickApp(bool allow)
+        {
+            var found = new SortedDictionary<string, string>(StringComparer.CurrentCultureIgnoreCase); // name -> process
+            var have = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var a in allow ? Allowed : Nevers) have.Add(a.ProcName);
+            foreach (var p in Process.GetProcesses())
+            {
+                try
+                {
+                    if (p.MainWindowHandle == IntPtr.Zero || p.MainWindowTitle.Length == 0) continue;
+                    string proc = p.ProcessName;
+                    if (have.Contains(proc) || AzVm.NotApps.Contains(proc)) continue;
+                    string name = AzVm.Describe(p, proc);
+                    if (found.ContainsKey(name) && found[name] != proc) name = name + " (" + proc + ")";
+                    found[name] = proc;
+                    have.Add(proc);
+                }
+                catch { }
+                finally { p.Dispose(); }
+            }
+            var menu = new ContextMenu();
+            foreach (var kv in found)
+            {
+                var item = new MenuItem();
+                item.Header = kv.Key;
+                string proc = kv.Value, name = kv.Key;
+                item.Click += delegate { Move(proc, name, allow); };
+                menu.Items.Add(item);
+            }
+            if (found.Count == 0)
+            {
+                var none = new MenuItem();
+                none.Header = "Open the app first, then add it here";
+                none.IsEnabled = false;
+                menu.Items.Add(none);
+            }
+            menu.Placement = System.Windows.Controls.Primitives.PlacementMode.MousePoint;
+            menu.IsOpen = true;
+        }
+    }
+
     // ------------------------------------------------------------------ Appearance page
 
     class LookVm : Obs
@@ -4358,6 +4981,7 @@ namespace UnlockedToolkit
         public AzVm Az { get; private set; }
         public SmVm Sm { get; private set; }
         public MicVm Mic { get; private set; }
+        public FocusVm Focus { get; private set; }
         public LookVm Look { get; private set; }
         public AboutVm About { get; private set; }
         public ProfilesVm Profiles { get; private set; }
@@ -4371,6 +4995,7 @@ namespace UnlockedToolkit
             Az = new AzVm(shell);
             Sm = new SmVm(shell);
             Mic = new MicVm(shell);
+            Focus = new FocusVm(shell);
             Look = new LookVm(shell);
             About = new AboutVm();
             Tools = new ObservableCollection<ToolCard>();
@@ -4429,6 +5054,17 @@ namespace UnlockedToolkit
             mic.SetOn = shell.SetMic;
             mic.Open = new Cmd(delegate { Page = "mic"; });
             Tools.Add(mic);
+
+            var fg = new ToolCard();
+            fg.Id = "focusguard"; fg.NameText = "Focus Guard"; fg.MonoText = "F";
+            fg.TileBrush = Theme.Gradient(Theme.Parse("#BC82F3", Colors.Purple), Theme.Parse("#7B4DFF", Colors.Purple));
+            fg.BlurbText = "Windows that open by themselves wait behind yours while you type.";
+            fg.GetInstalled = delegate { return shell.State.FgInstalled; };
+            fg.GetOn = delegate { return shell.State.FgEnabled; };
+            fg.GetRunning = delegate { return shell.State.FgRunning; };
+            fg.SetOn = shell.SetFocusGuard;
+            fg.Open = new Cmd(delegate { Page = "focus"; });
+            Tools.Add(fg);
         }
 
         public string Page
@@ -4443,6 +5079,7 @@ namespace UnlockedToolkit
         public bool IsAz { get { return page == "az"; } set { if (value) Page = "az"; } }
         public bool IsSm { get { return page == "sm"; } set { if (value) Page = "sm"; } }
         public bool IsMic { get { return page == "mic"; } set { if (value) Page = "mic"; } }
+        public bool IsFocus { get { return page == "focus"; } set { if (value) Page = "focus"; } }
         public bool IsProfiles { get { return page == "profiles"; } set { if (value) Page = "profiles"; } }
         public bool IsLook { get { return page == "look"; } set { if (value) Page = "look"; } }
         public bool IsAbout { get { return page == "about"; } set { if (value) Page = "about"; } }
@@ -4452,7 +5089,7 @@ namespace UnlockedToolkit
         // Saves edits still waiting on a short delay (sliders), so a profile sees them.
         public void FlushAll()
         {
-            Lean.Flush(); Mtj.Flush(); Az.Flush(); Sm.Flush(); Mic.Flush();
+            Lean.Flush(); Mtj.Flush(); Az.Flush(); Sm.Flush(); Mic.Flush(); Focus.Flush();
         }
 
         public void Refresh()
@@ -4463,6 +5100,7 @@ namespace UnlockedToolkit
             Az.RaiseAll();
             Sm.RaiseAll();
             Mic.RaiseAll();
+            Focus.RaiseAll();
             RaiseAll();
         }
     }
@@ -4543,6 +5181,11 @@ namespace UnlockedToolkit
             };
             mic.SetOn = shell.SetMicMuted;
             Tiles.Add(mic);
+            Tiles.Add(MakeTile("Focus Guard",
+                delegate { return S.FgInstalled; },
+                delegate { return S.FgEnabled; },
+                delegate { return S.FgRunning ? "Guarding your typing" : "Starting\u2026"; },
+                shell.SetFocusGuard));
         }
 
         string AzSummary()
@@ -4656,7 +5299,7 @@ namespace UnlockedToolkit
         Window main, flyout;
         DispatcherTimer poll;
         string lastKey;
-        DateTime statusStamp, leanStamp, mtjStamp, azStamp, smStamp, micStamp, flyoutHidden;
+        DateTime statusStamp, leanStamp, mtjStamp, azStamp, smStamp, micStamp, fgStamp, fgRecentStamp, flyoutHidden;
         readonly List<string> pausedWhat = new List<string>();
         SD.Icon currentIcon;
         bool lastTv;
@@ -4685,6 +5328,9 @@ namespace UnlockedToolkit
             smStamp = Stamp(P.SmSettings);
             vm.Mic.Load();
             micStamp = Stamp(P.MicSettings);
+            vm.Focus.Load();
+            fgStamp = Stamp(P.FgSettings);
+            fgRecentStamp = Stamp(P.FgRecent);
             vm.Profiles.Load();
             Leanback.ShowOwnIcon(false); // one tray icon for everything
 
@@ -4784,6 +5430,7 @@ namespace UnlockedToolkit
             if (path == P.AzSettings) azStamp = Stamp(path);
             if (path == P.SmSettings) smStamp = Stamp(path);
             if (path == P.MicSettings) micStamp = Stamp(path);
+            if (path == P.FgSettings) fgStamp = Stamp(path);
         }
 
         // The connected screens. Checked every second (cheap), so plugging in a screen or switching a TV on shows up.
@@ -4834,6 +5481,9 @@ namespace UnlockedToolkit
             var micStatus = s.MicRunning ? Ini.Read(P.MicStatus) : new Dictionary<string, string>();
             s.MicMuted = Ini.Bool(micStatus, "Muted", false);
             s.MicHotkeyOk = Ini.Bool(micStatus, "HotkeyOk", true);
+            s.FgInstalled = Fg.Installed;
+            s.FgRunning = s.FgInstalled && Procs.Running("FocusGuard");
+            s.FgEnabled = Fg.Enabled;
             s.Status = s.LeanRunning ? Ini.Read(P.LeanStatus) : new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             State = s;
 
@@ -4853,6 +5503,10 @@ namespace UnlockedToolkit
             if (ss != smStamp) { smStamp = ss; vm.Sm.Flush(); vm.Sm.Load(); }
             var cs = Stamp(P.MicSettings);
             if (cs != micStamp) { micStamp = cs; vm.Mic.Flush(); vm.Mic.Load(); }
+            var fs = Stamp(P.FgSettings);
+            if (fs != fgStamp) { fgStamp = fs; vm.Focus.Flush(); vm.Focus.Load(); fgRecentStamp = Stamp(P.FgRecent); }
+            var fr = Stamp(P.FgRecent);
+            if (fr != fgRecentStamp) { fgRecentStamp = fr; vm.Focus.LoadRecent(); }
 
             if (Paused && DateTime.Now >= PausedUntil) Resume();
             vm.Profiles.Check();
@@ -4928,6 +5582,14 @@ namespace UnlockedToolkit
             Procs.Background(delegate { if (on) Mic.Start(); else Mic.Stop(); }, Refresh);
         }
 
+        public void SetFocusGuard(bool on)
+        {
+            if (Paused) Resume();
+            Startup.SetRun(Fg.RunName, on);
+            Log.Write("Focus Guard turned " + (on ? "on" : "off"));
+            Procs.Background(delegate { if (on) Fg.Start(); else Fg.Stop(); }, Refresh);
+        }
+
         public void SetMicMuted(bool muted)
         {
             if (!State.MicRunning) { if (State.MicInstalled && !State.MicEnabled) SetMic(true); return; }
@@ -4970,6 +5632,7 @@ namespace UnlockedToolkit
             if (s.MtjRunning) pausedWhat.Add("mtj");
             if (s.AzRunning) pausedWhat.Add("az");
             if (s.MicRunning) pausedWhat.Add("mic");
+            if (s.FgRunning) pausedWhat.Add("fg");
             Log.Write("paused everything until " + PausedUntil.ToString("HH:mm", CultureInfo.InvariantCulture));
             var what = new List<string>(pausedWhat);
             Procs.Background(delegate
@@ -4979,6 +5642,7 @@ namespace UnlockedToolkit
                 if (what.Contains("mtj")) Mtj.Stop();
                 if (what.Contains("az")) Az.Stop();
                 if (what.Contains("mic")) Mic.Stop();
+                if (what.Contains("fg")) Fg.Stop();
             }, Refresh);
             lastKey = null;
             UpdateIcon();
@@ -4999,6 +5663,7 @@ namespace UnlockedToolkit
                 if (what.Contains("mtj")) Mtj.Start();
                 if (what.Contains("az")) Az.Start();
                 if (what.Contains("mic")) Mic.Start();
+                if (what.Contains("fg")) Fg.Start();
             }, Refresh);
             lastKey = null;
             UpdateIcon();
@@ -5008,7 +5673,7 @@ namespace UnlockedToolkit
         public void Quit()
         {
             Log.Write("quit");
-            try { vm.Lean.Flush(); vm.Mtj.Flush(); vm.Az.Flush(); vm.Sm.Flush(); vm.Mic.Flush(); } catch { }
+            try { vm.Lean.Flush(); vm.Mtj.Flush(); vm.Az.Flush(); vm.Sm.Flush(); vm.Mic.Flush(); vm.Focus.Flush(); } catch { }
             if (Paused) Resume(); // never leave tools stopped behind
             Leanback.ShowOwnIcon(true); // Leanback Mode shows its own icon again while the toolkit is closed
             if (tray != null) { tray.Visible = false; tray.Dispose(); }
@@ -5310,9 +5975,11 @@ namespace UnlockedToolkit
                 s.AzInstalled = s.AzRunning = s.AzEnabled = true;
                 s.SmInstalled = s.SmEnabled = true;
                 s.MicInstalled = s.MicRunning = s.MicEnabled = s.MicMuted = true;
+                s.FgInstalled = s.FgRunning = s.FgEnabled = true;
                 shell.RefreshScreens();
                 shell.Vm.Sm.Sample();
                 shell.Vm.Az.Sample();
+                shell.Vm.Focus.Sample();
                 shell.Vm.Profiles.Sample();
                 s.Status = Ini.Pairs("Mode", "TV", "Why", "controller on", "Controller", "8BitDo (2DC8:301A)", "LastController", "8BitDo (2DC8:301A)", "Mouse", "on", "Hotkey", "Ctrl+Alt+T");
                 shell.Vm.Lean.LoadSettings();
@@ -5322,7 +5989,7 @@ namespace UnlockedToolkit
                 report.AppendLine("controller layout " + (layoutPath != null && File.Exists(layoutPath) ? "loaded: " + shell.Vm.Lean.ActionLabel("A") + " on A" : "not given"));
 
                 var main = Detach(shell.BuildMain());
-                foreach (var page in new[] { "home", "lean", "mtj", "az", "sm", "mic", "profiles", "look", "about" })
+                foreach (var page in new[] { "home", "lean", "mtj", "az", "sm", "mic", "focus", "profiles", "look", "about" })
                 {
                     shell.Vm.Page = page;
                     Save(main, 1100, Path.Combine(outDir, "settings-" + page + ".png"), report);

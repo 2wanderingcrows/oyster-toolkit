@@ -9,6 +9,8 @@
         "Bigger text and a pointer you can see across the room",
         "**Hold Y for a fast pointer** that crosses a big TV in a blink",
         "Hold LT and tilt the right stick for volume or window switching",
+        "**Hold Home for a quick menu**: sound output, volume, keyboard, sleep, close app",
+        "Sound moves to the TV in Leanback mode, and back to your speakers after",
         "**Plays nice with Playnite, Steam Big Picture and Kodi**, handing them the controls while they're in front",
         "**Map any button** to a key combo, or to open an app",
         "**Finds every button on your controller**: Home, D-pad, paddles and extras",
@@ -46,12 +48,28 @@
         "Each window keeps its own zoom",
         "Different levels per screen, switching as you drag across",
         "Set it all from the tray app, applied instantly",
+        "Ready-made levels for popular apps, or click any window to add it",
         "Only presses the app's own zoom keys, never reads the screen"
       ],
       "image": "assets/autozoom.svg",
       "alt": "The same app shown twice: maximized with larger text, and in a smaller window with text sized to fit",
       "mockup": true,
       "accent": "#d98e04"
+    },
+    "focusguard": {
+      "tagline": "Typing? Nothing jumps in front.",
+      "problem": "You're halfway through a sentence and some app grabs the focus, and your words land in the wrong window. Focus Guard keeps you where you are.",
+      "bullets": [
+        "Windows that open by themselves **wait behind yours** while you type",
+        "Their taskbar button flashes, so you can go there when ready",
+        "Clicks, Alt+Tab, Enter and shortcuts always go through",
+        "**Always allow** or **never in front**, per app",
+        "Never records what you type"
+      ],
+      "image": "assets/focusguard.svg",
+      "alt": "A text editor stays in front while a chat window waits behind it, its taskbar button flashing",
+      "accent": "#7b4dff",
+      "mockup": true
     },
     "toolkit": {
       "tagline": "Every tool behind one tray icon.",

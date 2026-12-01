@@ -28,6 +28,8 @@
 //   --preview [tv|desktop]                      play the transition without changing any settings, then exit
 //   --capture-test <file.txt>                   check that screen captures skip the overlay, then exit
 //   --layer-test <layout.amgp> <out.txt> [combo...]  write which button the layout holds for the controller layer
+//   --render-menu <file.png> [items]            save a picture of the quick menu, then exit
+//   --list-audio <out.txt>                      list sound outputs and HDR support, then exit
 
 using System;
 using System.Collections.Generic;
@@ -133,6 +135,28 @@ namespace LeanbackMode
                 var sb = new StringBuilder();
                 for (int i = 2; i < args.Length; i++)
                     sb.AppendLine((det.IsGamePath(args[i]) ? "GAME      " : "not game  ") + args[i]);
+                File.WriteAllText(args[1], sb.ToString());
+                return;
+            }
+            if (args.Length >= 2 && args[0] == "--render-menu")
+            {
+                // --render-menu <file.png> [items]: save what the quick menu looks like (1920 x 1080), then exit
+                var items = TrayApp.MenuLayout(args.Length >= 3 ? args[2] : Settings.DefaultMenuItems, true);
+                QuickMenu.RenderTo(args[1], items, new Size(1920, 1080), 1);
+                return;
+            }
+            if (args.Length >= 2 && args[0] == "--list-audio")
+            {
+                // --list-audio <out.txt>: the sound outputs, the default one, the volume and HDR on each screen, then exit
+                var sb = new StringBuilder();
+                try
+                {
+                    string def = Sound.DefaultId();
+                    foreach (var d in Sound.Outputs()) sb.AppendLine((d.Id == def ? "* " : "  ") + d.Name + "  " + d.Id);
+                    sb.AppendLine("volume=" + Sound.GetVolume().ToString("0.00", CultureInfo.InvariantCulture) + " muted=" + Sound.GetMute());
+                }
+                catch (Exception ex) { sb.AppendLine("sound: " + ex.GetType().Name + ": " + ex.Message); }
+                foreach (var sc in Screens.List()) sb.AppendLine("screen " + sc.Name + " hdr=" + Hdr.State(sc.Device));
                 File.WriteAllText(args[1], sb.ToString());
                 return;
             }
@@ -251,6 +275,13 @@ namespace LeanbackMode
         public int VolumeSpeed = 50;            // controller layer: volume percent per second at full tilt
         public string DetectControllers = "All"; // All | XInput
         public string IgnoreControllers = "";    // VID:PID;VID:PID  (hex, as shown in the log)
+        public bool QuickMenuOn = true;          // hold the Home button for the quick menu
+        public string QuickMenuItems = DefaultMenuItems;
+        public const string DefaultMenuItems = "Mode;Sound;Keyboard;Windows;Sleep;Close;Desktop;Mute";
+        public string HomeTap = "";             // what a quick tap of the Home button does (like LayerTap)
+        public string TvAudio = "Auto";         // sound output in Leanback mode: Auto, Off, or an output's name
+        public bool TvHdr = false;              // turn HDR on for the Leanback screen in Leanback mode
+        public string OpenOnLeanback = "";      // an app to open when Leanback mode starts (Steam Big Picture, Playnite...)
         public string AntiMicroXProfile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), @"antimicrox\profiles\controller-mouse.amgp");
 
         public static string Dir
@@ -316,11 +347,17 @@ namespace LeanbackMode
                     case "volumespeed": if (int.TryParse(v, out i)) s.VolumeSpeed = Math.Max(10, Math.Min(200, i)); break;
                     case "detectcontrollers": s.DetectControllers = v.Equals("xinput", StringComparison.OrdinalIgnoreCase) ? "XInput" : "All"; break;
                     case "ignorecontrollers": s.IgnoreControllers = v; break;
+                    case "quickmenu": s.QuickMenuOn = !(v == "0" || v.Equals("false", StringComparison.OrdinalIgnoreCase) || v.Equals("off", StringComparison.OrdinalIgnoreCase)); break;
+                    case "quickmenuitems": s.QuickMenuItems = v.Length > 0 ? v : DefaultMenuItems; break;
+                    case "hometap": s.HomeTap = v; break;
+                    case "tvaudio": s.TvAudio = v.Length > 0 ? v : "Off"; break;
+                    case "openonleanback": s.OpenOnLeanback = v; break;
+                    case "tvhdr": s.TvHdr = v == "1" || v.Equals("true", StringComparison.OrdinalIgnoreCase) || v.Equals("on", StringComparison.OrdinalIgnoreCase); break;
                     case "antimicroxpath": if (v.Length > 0) s.AntiMicroXPath = v; break;
                     case "antimicroxprofile": if (v.Length > 0) s.AntiMicroXProfile = v; break;
                 }
             }
-            if (!seen.Contains("crossfadems") || !seen.Contains("pausemouseingames") || !seen.Contains("hotkey") || !seen.Contains("detectcontrollers") || !seen.Contains("stayinleanbackwhenasleep") || !seen.Contains("screen") || !seen.Contains("layertap")) { try { s.Save(); } catch { } } // add new options to older files
+            if (!seen.Contains("crossfadems") || !seen.Contains("pausemouseingames") || !seen.Contains("hotkey") || !seen.Contains("detectcontrollers") || !seen.Contains("stayinleanbackwhenasleep") || !seen.Contains("screen") || !seen.Contains("layertap") || !seen.Contains("quickmenu") || !seen.Contains("tvaudio")) { try { s.Save(); } catch { } } // add new options to older files
             s.ApplyToController();
             return s;
         }
@@ -381,6 +418,27 @@ namespace LeanbackMode
             sb.AppendLine("# BrowserBack or LeftClick (Windows Forms key names), or Run:C:\\path\\to\\app.exe to open an app.");
             sb.AppendLine("LayerTap=" + LayerTap);
             sb.AppendLine("VolumeSpeed=" + VolumeSpeed);
+            sb.AppendLine("#");
+            sb.AppendLine("# Quick menu: hold the Home / Xbox button for a round menu (Xbox-style controllers). Point the left stick or the");
+            sb.AppendLine("# D-pad at an item and press A; the right stick changes the volume, X mutes, B or Home closes it.");
+            sb.AppendLine("# QuickMenuItems: up to 8, clockwise from the top, separated by ;. Mode (Leanback / desktop mode), Sound (next");
+            sb.AppendLine("# sound output), Keyboard (touch keyboard), Windows (task view), Sleep, Close (close the app in front), Desktop");
+            sb.AppendLine("# (show the desktop), Mute, Screenshot, Lock, Run:C:\\path\\to\\app.exe (open an app).");
+            sb.AppendLine("QuickMenu=" + (QuickMenuOn ? "true" : "false"));
+            sb.AppendLine("QuickMenuItems=" + QuickMenuItems);
+            sb.AppendLine("# A quick tap of the Home button: keys like LayerTap, or Run:C:\\path\\to\\app.exe. Empty = nothing.");
+            sb.AppendLine("# With the quick menu on, an app set for Home in the controller layout moves here, so holding Home doesn't open it.");
+            sb.AppendLine("HomeTap=" + HomeTap);
+            sb.AppendLine("#");
+            sb.AppendLine("# Sound in Leanback mode. Auto = the Leanback screen's own speakers (a TV over HDMI) when Screen= names a screen");
+            sb.AppendLine("# other than the main display; Off = leave sound alone; or an output's name as Windows shows it (part is enough,");
+            sb.AppendLine("# e.g. TvAudio=LG TV). Going back to desktop mode puts back the output you had before.");
+            sb.AppendLine("TvAudio=" + TvAudio);
+            sb.AppendLine("# Turn HDR on for the Leanback screen in Leanback mode, and off again afterwards (screens that support HDR).");
+            sb.AppendLine("TvHdr=" + (TvHdr ? "true" : "false"));
+            sb.AppendLine("# Open an app when Leanback mode starts, unless it's already running, e.g. a launcher like Playnite or Kodi.");
+            sb.AppendLine("# Full path to the .exe, or steam://open/bigpicture for Steam Big Picture. Empty = nothing.");
+            sb.AppendLine("OpenOnLeanback=" + OpenOnLeanback);
             sb.AppendLine("#");
             sb.AppendLine("# Transition (milliseconds). SmoothTransition=false switches instantly with no overlay.");
             sb.AppendLine("#   FadeInMs     blur in");
@@ -1040,6 +1098,16 @@ namespace LeanbackMode
                 return count == 0 ? 0 : (double)sum / count;
             }
             finally { a.UnlockBits(da); b.UnlockBits(db); }
+        }
+
+        public static string IconFontName() { return IconFont(); }
+
+        // Windows 11's rounder UI font when it's there, else Segoe UI.
+        public static string TextFontName()
+        {
+            foreach (var f in FontFamily.Families)
+                if (f.Name == "Segoe UI Variable Display") return f.Name;
+            return "Segoe UI";
         }
 
         static string IconFont()
@@ -1743,12 +1811,20 @@ namespace LeanbackMode
     // AntiMicroX switches its layout to set 2 while the button is held (its other buttons can do other things
     // there, set from the toolkit app); set 2 leaves the right stick alone so this can use it.
     // Only Xbox-style (XInput) controllers report the stick here, so the layer needs one of those.
-    // Watches the Home / Xbox button quickly (a tap is shorter than the main 250 ms tick) while a launcher has the controller.
+    // Watches the Home / Xbox button (Xbox-style controllers report it; a tap is shorter than the main 250 ms tick).
+    //   a quick tap  -> Tapped (in a launcher: take the controller back or give it again; elsewhere: HomeTap)
+    //   hold it      -> Held   (opens the quick menu)
+    // Holding it for several seconds switches most controllers off; the menu just closes when that happens.
     static class HomeButton
     {
-        public static volatile bool Watching;
+        public static volatile bool Watching;     // a launcher is in front: taps toggle the controller mouse
+        public static volatile bool HoldEnabled;  // the quick menu is on
+        public static volatile bool TapEnabled;   // HomeTap is set
+        public static volatile int HoldMs = 450;
+        public static volatile bool SeenGuide;    // Home has been seen on an Xbox-style controller
         static int presses;
         public static int Presses { get { return presses; } }
+        public static event Action Held, Tapped;
         static Thread thread;
 
         public static void Start()
@@ -1760,19 +1836,40 @@ namespace LeanbackMode
 
         static void Run()
         {
-            bool was = false;
+            bool was = false, fired = false;
+            var since = Stopwatch.StartNew();
+            var connected = new bool[4];
+            var rescan = Stopwatch.StartNew();
+            bool scanned = false;
             while (true)
             {
-                if (!Watching) { was = false; Thread.Sleep(200); continue; }
-                bool down = false;
-                for (uint i = 0; i < 4 && !down; i++)
+                if (!(Watching || HoldEnabled || TapEnabled) || QuickMenu.IsOpen) { was = true; fired = true; Thread.Sleep(200); continue; } // wait for a fresh press afterwards
+                // Empty XInput slots are slow to ask about, so only look for new controllers every couple of seconds.
+                bool full = !scanned || rescan.ElapsedMilliseconds > 2000;
+                if (full) { rescan.Restart(); scanned = true; }
+                bool down = false, any = false;
+                for (uint i = 0; i < 4; i++)
                 {
+                    if (!full && !connected[i]) continue;
                     Controller.XINPUT_STATE s;
-                    try { if (Controller.ReadXInput(i, out s) == 0 && (s.Buttons & Controller.GUIDE) != 0) down = true; } catch { }
+                    bool ok = false;
+                    try { ok = Controller.ReadXInput(i, out s) == 0; if (ok && (s.Buttons & Controller.GUIDE) != 0) down = true; } catch { }
+                    connected[i] = ok;
+                    any |= ok;
                 }
-                if (down && !was) Interlocked.Increment(ref presses);
+                if (down && !was) { since.Restart(); fired = false; SeenGuide = true; }
+                if (down && !fired && HoldEnabled && since.ElapsedMilliseconds >= HoldMs)
+                {
+                    fired = true;
+                    var h = Held; if (h != null) try { h(); } catch { }
+                }
+                if (!down && was && !fired)
+                {
+                    Interlocked.Increment(ref presses);
+                    var t = Tapped; if (t != null) try { t(); } catch { }
+                }
                 was = down;
-                Thread.Sleep(30);
+                Thread.Sleep(any ? 30 : 250);
             }
         }
     }
@@ -1839,6 +1936,7 @@ namespace LeanbackMode
         bool Step(double dt)
         {
             if (!Active) { Reset(); return false; }
+            if (QuickMenu.IsOpen) { Reset(); return true; } // the menu has the sticks
             Controller.XINPUT_STATE cur = new Controller.XINPUT_STATE(), s;
             bool any = false, down = false;
             for (uint i = 0; i < 4; i++)
@@ -1946,6 +2044,785 @@ namespace LeanbackMode
             }
             catch { }
             return null;
+        }
+    }
+
+    // ---------------------------------------------------------------- sound outputs (Windows Core Audio)
+    // Lists speakers / headphones / TVs, reads and sets which one Windows plays through, and the volume.
+    // Setting the default output uses the same interface the Windows sound settings use (IPolicyConfig).
+
+    class SoundDevice { public string Id = "", Name = ""; }
+
+    static class Sound
+    {
+        [ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")] class MMDeviceEnumeratorCo { }
+        [ComImport, Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        interface IMMDeviceEnumerator
+        {
+            [PreserveSig] int EnumAudioEndpoints(int flow, int mask, out IMMDeviceCollection devices);
+            [PreserveSig] int GetDefaultAudioEndpoint(int flow, int role, out IMMDevice device);
+            [PreserveSig] int GetDevice([MarshalAs(UnmanagedType.LPWStr)] string id, out IMMDevice device);
+        }
+        [ComImport, Guid("0BD7A1BE-7A1A-44DB-8397-CC5392387B5E"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        interface IMMDeviceCollection
+        {
+            [PreserveSig] int GetCount(out uint count);
+            [PreserveSig] int Item(uint index, out IMMDevice device);
+        }
+        [ComImport, Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        interface IMMDevice
+        {
+            [PreserveSig] int Activate(ref Guid iid, int ctx, IntPtr activationParams, [MarshalAs(UnmanagedType.IUnknown)] out object iface);
+            [PreserveSig] int OpenPropertyStore(int access, out IPropertyStore store);
+            [PreserveSig] int GetId([MarshalAs(UnmanagedType.LPWStr)] out string id);
+            [PreserveSig] int GetState(out int state);
+        }
+        [StructLayout(LayoutKind.Sequential)] struct PROPERTYKEY { public Guid fmtid; public int pid; }
+        [StructLayout(LayoutKind.Explicit, Size = 24)] struct PROPVARIANT { [FieldOffset(0)] public ushort vt; [FieldOffset(8)] public IntPtr p; }
+        [ComImport, Guid("886D8EEB-8CF2-4446-8D02-CDBA1DBDCF99"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        interface IPropertyStore
+        {
+            [PreserveSig] int GetCount(out int n);
+            [PreserveSig] int GetAt(int i, out PROPERTYKEY key);
+            [PreserveSig] int GetValue(ref PROPERTYKEY key, out PROPVARIANT value);
+        }
+        [ComImport, Guid("5CDF2C82-841E-4546-9722-0CF74078229A"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        interface IAudioEndpointVolume
+        {
+            [PreserveSig] int RegisterControlChangeNotify(IntPtr notify);
+            [PreserveSig] int UnregisterControlChangeNotify(IntPtr notify);
+            [PreserveSig] int GetChannelCount(out uint n);
+            [PreserveSig] int SetMasterVolumeLevel(float db, ref Guid ctx);
+            [PreserveSig] int SetMasterVolumeLevelScalar(float level, ref Guid ctx);
+            [PreserveSig] int GetMasterVolumeLevel(out float db);
+            [PreserveSig] int GetMasterVolumeLevelScalar(out float level);
+            [PreserveSig] int SetChannelVolumeLevel(uint ch, float db, ref Guid ctx);
+            [PreserveSig] int SetChannelVolumeLevelScalar(uint ch, float level, ref Guid ctx);
+            [PreserveSig] int GetChannelVolumeLevel(uint ch, out float db);
+            [PreserveSig] int GetChannelVolumeLevelScalar(uint ch, out float level);
+            [PreserveSig] int SetMute([MarshalAs(UnmanagedType.Bool)] bool mute, ref Guid ctx);
+            [PreserveSig] int GetMute([MarshalAs(UnmanagedType.Bool)] out bool mute);
+        }
+        [ComImport, Guid("870AF99C-171D-4F9E-AF0D-E63DF40C2BC9")] class PolicyConfigClient { }
+        [ComImport, Guid("F8679F50-850A-41CF-9C72-430F290290C8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        interface IPolicyConfig
+        {
+            [PreserveSig] int GetMixFormat([MarshalAs(UnmanagedType.LPWStr)] string id, IntPtr format);
+            [PreserveSig] int GetDeviceFormat([MarshalAs(UnmanagedType.LPWStr)] string id, int def, IntPtr format);
+            [PreserveSig] int ResetDeviceFormat([MarshalAs(UnmanagedType.LPWStr)] string id);
+            [PreserveSig] int SetDeviceFormat([MarshalAs(UnmanagedType.LPWStr)] string id, IntPtr endpointFormat, IntPtr mixFormat);
+            [PreserveSig] int GetProcessingPeriod([MarshalAs(UnmanagedType.LPWStr)] string id, int def, IntPtr defaultPeriod, IntPtr minPeriod);
+            [PreserveSig] int SetProcessingPeriod([MarshalAs(UnmanagedType.LPWStr)] string id, IntPtr period);
+            [PreserveSig] int GetShareMode([MarshalAs(UnmanagedType.LPWStr)] string id, IntPtr mode);
+            [PreserveSig] int SetShareMode([MarshalAs(UnmanagedType.LPWStr)] string id, IntPtr mode);
+            [PreserveSig] int GetPropertyValue([MarshalAs(UnmanagedType.LPWStr)] string id, IntPtr key, IntPtr value);
+            [PreserveSig] int SetPropertyValue([MarshalAs(UnmanagedType.LPWStr)] string id, IntPtr key, IntPtr value);
+            [PreserveSig] int SetDefaultEndpoint([MarshalAs(UnmanagedType.LPWStr)] string id, int role);
+        }
+        [DllImport("ole32.dll")] static extern int PropVariantClear(ref PROPVARIANT v);
+
+        const int RENDER = 0, ACTIVE = 1, MULTIMEDIA = 1;
+        static readonly Guid FriendlyNameKey = new Guid("A45C254E-DF1C-4EFD-8020-67D146A850E0");
+        static Guid volumeIid = new Guid("5CDF2C82-841E-4546-9722-0CF74078229A");
+        static Guid noContext = Guid.Empty;
+
+        static IMMDeviceEnumerator Enumerator() { return (IMMDeviceEnumerator)new MMDeviceEnumeratorCo(); }
+
+        static string NameOf(IMMDevice d)
+        {
+            IPropertyStore store;
+            if (d.OpenPropertyStore(0, out store) != 0 || store == null) return "";
+            var key = new PROPERTYKEY { fmtid = FriendlyNameKey, pid = 14 };
+            PROPVARIANT v;
+            if (store.GetValue(ref key, out v) != 0) return "";
+            string name = v.vt == 31 && v.p != IntPtr.Zero ? Marshal.PtrToStringUni(v.p) : "";
+            PropVariantClear(ref v);
+            Marshal.ReleaseComObject(store);
+            return name ?? "";
+        }
+
+        // The outputs that are plugged in and switched on (a TV that's off usually isn't listed).
+        public static List<SoundDevice> Outputs()
+        {
+            var list = new List<SoundDevice>();
+            var e = Enumerator();
+            IMMDeviceCollection all;
+            if (e.EnumAudioEndpoints(RENDER, ACTIVE, out all) != 0 || all == null) return list;
+            uint n;
+            all.GetCount(out n);
+            for (uint i = 0; i < n; i++)
+            {
+                IMMDevice d;
+                if (all.Item(i, out d) != 0 || d == null) continue;
+                string id;
+                if (d.GetId(out id) == 0 && id != null) list.Add(new SoundDevice { Id = id, Name = NameOf(d) });
+                Marshal.ReleaseComObject(d);
+            }
+            Marshal.ReleaseComObject(all);
+            Marshal.ReleaseComObject(e);
+            return list;
+        }
+
+        public static string DefaultId()
+        {
+            var e = Enumerator();
+            IMMDevice d;
+            string id = null;
+            if (e.GetDefaultAudioEndpoint(RENDER, MULTIMEDIA, out d) == 0 && d != null) { d.GetId(out id); Marshal.ReleaseComObject(d); }
+            Marshal.ReleaseComObject(e);
+            return id;
+        }
+
+        // Sets the output for everything: games and videos, and calls.
+        public static string SetDefault(string id)
+        {
+            object o = new PolicyConfigClient();
+            try
+            {
+                var pc = (IPolicyConfig)o;
+                for (int role = 0; role < 3; role++)
+                {
+                    int hr = pc.SetDefaultEndpoint(id, role);
+                    if (hr != 0) return "switching sound output failed (0x" + hr.ToString("X8") + ")";
+                }
+                return null;
+            }
+            finally { Marshal.ReleaseComObject(o); }
+        }
+
+        // An output a setting names: its id, its exact name, or part of its name ("LG TV").
+        public static SoundDevice Find(List<SoundDevice> list, string spec)
+        {
+            if (string.IsNullOrEmpty(spec)) return null;
+            spec = spec.Trim();
+            foreach (var d in list) if (d.Id.Equals(spec, StringComparison.OrdinalIgnoreCase)) return d;
+            foreach (var d in list) if (d.Name.Equals(spec, StringComparison.OrdinalIgnoreCase)) return d;
+            foreach (var d in list) if (d.Name.IndexOf(spec, StringComparison.OrdinalIgnoreCase) >= 0) return d;
+            return null;
+        }
+
+        static IAudioEndpointVolume Volume(out IMMDevice dev)
+        {
+            dev = null;
+            var e = Enumerator();
+            try
+            {
+                if (e.GetDefaultAudioEndpoint(RENDER, MULTIMEDIA, out dev) != 0 || dev == null) return null;
+                object o;
+                if (dev.Activate(ref volumeIid, 23, IntPtr.Zero, out o) != 0) return null;
+                return (IAudioEndpointVolume)o;
+            }
+            finally { Marshal.ReleaseComObject(e); }
+        }
+
+        // 0..1, or -1 when there's no output.
+        public static float GetVolume()
+        {
+            IMMDevice d;
+            var v = Volume(out d);
+            float level = -1;
+            if (v != null) { v.GetMasterVolumeLevelScalar(out level); Marshal.ReleaseComObject(v); }
+            if (d != null) Marshal.ReleaseComObject(d);
+            return level;
+        }
+
+        public static void SetVolume(float level)
+        {
+            IMMDevice d;
+            var v = Volume(out d);
+            if (v != null) { v.SetMasterVolumeLevelScalar(Math.Max(0f, Math.Min(1f, level)), ref noContext); Marshal.ReleaseComObject(v); }
+            if (d != null) Marshal.ReleaseComObject(d);
+        }
+
+        public static bool GetMute()
+        {
+            IMMDevice d;
+            var v = Volume(out d);
+            bool m = false;
+            if (v != null) { v.GetMute(out m); Marshal.ReleaseComObject(v); }
+            if (d != null) Marshal.ReleaseComObject(d);
+            return m;
+        }
+
+        public static void SetMute(bool mute)
+        {
+            IMMDevice d;
+            var v = Volume(out d);
+            if (v != null) { v.SetMute(mute, ref noContext); Marshal.ReleaseComObject(v); }
+            if (d != null) Marshal.ReleaseComObject(d);
+        }
+
+        // "LG TV SSCR2 (NVIDIA High Definition Audio)" -> "LG TV SSCR2"
+        public static string Short(string name)
+        {
+            if (string.IsNullOrEmpty(name)) return "";
+            int p = name.IndexOf(" (", StringComparison.Ordinal);
+            return p > 0 ? name.Substring(0, p) : name;
+        }
+    }
+
+    // ---------------------------------------------------------------- HDR
+
+    // Turns HDR ("Use HDR" in Windows display settings) on or off for one screen.
+    static class Hdr
+    {
+        [StructLayout(LayoutKind.Sequential)] struct LUID { public uint Low; public int High; }
+        [StructLayout(LayoutKind.Sequential)] struct HEADER { public int type; public int size; public LUID adapterId; public uint id; }
+        [StructLayout(LayoutKind.Sequential)] struct COLOR_INFO { public HEADER h; public uint value; public int encoding; public uint bits; }
+        [StructLayout(LayoutKind.Sequential)] struct COLOR_SET { public HEADER h; public uint value; }
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+        struct SOURCE_NAME { public HEADER h; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string gdiName; }
+        [DllImport("user32.dll")] static extern int GetDisplayConfigBufferSizes(uint flags, out uint numPaths, out uint numModes);
+        [DllImport("user32.dll")] static extern int QueryDisplayConfig(uint flags, ref uint numPaths, IntPtr paths, ref uint numModes, IntPtr modes, IntPtr topology);
+        [DllImport("user32.dll")] static extern int DisplayConfigGetDeviceInfo(ref SOURCE_NAME p);
+        [DllImport("user32.dll")] static extern int DisplayConfigGetDeviceInfo(ref COLOR_INFO p);
+        [DllImport("user32.dll")] static extern int DisplayConfigSetDeviceInfo(ref COLOR_SET p);
+
+        static bool FindTarget(string device, out LUID adapter, out uint target)
+        {
+            adapter = new LUID(); target = 0;
+            if (device == null) return false;
+            uint np, nm;
+            if (GetDisplayConfigBufferSizes(2, out np, out nm) != 0 || np == 0) return false;
+            IntPtr paths = Marshal.AllocHGlobal((int)np * 72), modes = Marshal.AllocHGlobal((int)Math.Max(nm, 1) * 64);
+            try
+            {
+                if (QueryDisplayConfig(2, ref np, paths, ref nm, modes, IntPtr.Zero) != 0) return false;
+                for (int i = 0; i < np; i++)
+                {
+                    IntPtr p = new IntPtr(paths.ToInt64() + i * 72);
+                    var sn = new SOURCE_NAME();
+                    sn.h.type = 1; sn.h.size = Marshal.SizeOf(typeof(SOURCE_NAME));
+                    sn.h.adapterId.Low = (uint)Marshal.ReadInt32(p, 0); sn.h.adapterId.High = Marshal.ReadInt32(p, 4);
+                    sn.h.id = (uint)Marshal.ReadInt32(p, 8);
+                    if (DisplayConfigGetDeviceInfo(ref sn) != 0 || !string.Equals(sn.gdiName, device, StringComparison.OrdinalIgnoreCase)) continue;
+                    adapter.Low = (uint)Marshal.ReadInt32(p, 20); adapter.High = Marshal.ReadInt32(p, 24);
+                    target = (uint)Marshal.ReadInt32(p, 28);
+                    return true;
+                }
+            }
+            finally { Marshal.FreeHGlobal(paths); Marshal.FreeHGlobal(modes); }
+            return false;
+        }
+
+        // -1 = the screen can't do HDR (or isn't connected), 0 = off, 1 = on.
+        public static int State(string device)
+        {
+            LUID a; uint t;
+            if (!FindTarget(device, out a, out t)) return -1;
+            var ci = new COLOR_INFO();
+            ci.h.type = 9; ci.h.size = Marshal.SizeOf(typeof(COLOR_INFO)); ci.h.adapterId = a; ci.h.id = t;
+            if (DisplayConfigGetDeviceInfo(ref ci) != 0) return -1;
+            bool supported = (ci.value & 1) != 0, forcedOff = (ci.value & 8) != 0;
+            if (!supported || forcedOff) return -1;
+            return (ci.value & 2) != 0 ? 1 : 0;
+        }
+
+        public static string Set(string device, bool on)
+        {
+            LUID a; uint t;
+            if (!FindTarget(device, out a, out t)) return "screen not found";
+            var cs = new COLOR_SET();
+            cs.h.type = 10; cs.h.size = Marshal.SizeOf(typeof(COLOR_SET)); cs.h.adapterId = a; cs.h.id = t;
+            cs.value = on ? 1u : 0u;
+            int err = DisplayConfigSetDeviceInfo(ref cs);
+            return err == 0 ? null : "switching HDR failed (error " + err + ")";
+        }
+    }
+
+    // ---------------------------------------------------------------- touch keyboard
+
+    static class TouchKeyboard
+    {
+        [ComImport, Guid("4CE576FA-83DC-4F88-951C-9D0782B4E376")] class UIHostNoLaunch { }
+        [ComImport, Guid("37C994E7-432B-4834-A2F7-DCE1F13B834B"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        interface ITipInvocation { void Toggle(IntPtr hwnd); }
+        [DllImport("user32.dll")] static extern IntPtr GetDesktopWindow();
+
+        // Shows the Windows touch keyboard (or hides it if it's up). Falls back to the classic on-screen keyboard.
+        public static void Toggle()
+        {
+            try
+            {
+                object o = new UIHostNoLaunch();
+                ((ITipInvocation)o).Toggle(GetDesktopWindow());
+                Marshal.ReleaseComObject(o);
+                return;
+            }
+            catch { } // the touch keyboard's host isn't running yet
+            try
+            {
+                string tip = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonProgramFiles), @"microsoft shared\ink\TabTip.exe");
+                if (File.Exists(tip)) { using (Process.Start(new ProcessStartInfo(tip) { UseShellExecute = true })) { } return; }
+                using (Process.Start(new ProcessStartInfo("osk.exe") { UseShellExecute = true })) { }
+            }
+            catch (Exception ex) { Log.Write("couldn't open the touch keyboard: " + ex.Message); }
+        }
+    }
+
+    // ---------------------------------------------------------------- quick menu
+
+    // Hold the Home button: a round menu over the screen. Point the left stick (or the D-pad) at an item and press A.
+    // The right stick changes the volume while it's open. B or Home closes it.
+    // Drawn as one per-pixel-alpha layered window over the whole screen, so the dimmed background and the soft
+    // edges cost one upload per change; opening is a fade of the window's overall alpha (no redraw).
+    class QuickMenu : Form
+    {
+        public static volatile bool IsOpen;
+
+        public class Item
+        {
+            public string Id = "", Glyph = "", Label = "", Detail = "";
+            public string Confirm;           // ask for a second press first ("Press A again to sleep")
+            public bool Stay;                // keep the menu open afterwards (and redraw with a new Detail)
+            public Func<string> Run;         // does the thing; with Stay, returns the new Detail (null = keep)
+            public Action After;             // runs after the menu has closed and the previous window is back in front
+        }
+
+        [StructLayout(LayoutKind.Sequential)] struct PT { public int x, y; }
+        [StructLayout(LayoutKind.Sequential)] struct SZ { public int cx, cy; }
+        [StructLayout(LayoutKind.Sequential, Pack = 1)] struct BLEND { public byte op, flags, alpha, format; }
+        [StructLayout(LayoutKind.Sequential)] struct RECT { public int l, t, r, b; }
+        [DllImport("user32.dll", EntryPoint = "UpdateLayeredWindow")]
+        static extern bool UpdateLayered(IntPtr hwnd, IntPtr dst, ref PT pos, ref SZ size, IntPtr src, ref PT srcPos, uint key, ref BLEND blend, uint flags);
+        [DllImport("user32.dll", EntryPoint = "UpdateLayeredWindow")]
+        static extern bool UpdateAlpha(IntPtr hwnd, IntPtr dst, IntPtr pos, IntPtr size, IntPtr src, IntPtr srcPos, uint key, ref BLEND blend, uint flags);
+        [DllImport("user32.dll")] static extern IntPtr GetDC(IntPtr hwnd);
+        [DllImport("user32.dll")] static extern int ReleaseDC(IntPtr hwnd, IntPtr dc);
+        [DllImport("gdi32.dll")] static extern IntPtr CreateCompatibleDC(IntPtr dc);
+        [DllImport("gdi32.dll")] static extern bool DeleteDC(IntPtr dc);
+        [DllImport("gdi32.dll")] static extern IntPtr SelectObject(IntPtr dc, IntPtr obj);
+        [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr obj);
+        [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+        [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr hwnd);
+        [DllImport("user32.dll")] static extern bool BringWindowToTop(IntPtr hwnd);
+        [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hwnd, IntPtr pid);
+        [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
+        [DllImport("user32.dll")] static extern bool AttachThreadInput(uint a, uint b, bool attach);
+        [DllImport("user32.dll")] static extern bool ClipCursor(ref RECT r);
+        [DllImport("user32.dll", EntryPoint = "ClipCursor")] static extern bool UnclipCursor(IntPtr r);
+        [DllImport("user32.dll")] static extern IntPtr SetCursor(IntPtr cursor);
+        [DllImport("user32.dll")] static extern bool IsWindow(IntPtr hwnd);
+        [DllImport("xinput1_4.dll")] static extern uint XInputGetBatteryInformation(uint index, byte devType, out BATTERY battery);
+        [StructLayout(LayoutKind.Sequential)] struct BATTERY { public byte type, level; }
+
+        const ushort UP = 0x1, DOWN = 0x2, LEFT = 0x4, RIGHT = 0x8, BTN_A = 0x1000, BTN_B = 0x2000, BTN_X = 0x4000;
+
+        readonly List<Item> items;
+        readonly Rectangle bounds;
+        readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer();
+        readonly Stopwatch clock = Stopwatch.StartNew();
+        readonly string iconFont, textFont;
+        IntPtr previous;
+        Point pointerWas;
+        int selected, confirming = -1;
+        DateTime confirmUntil, lastInput = DateTime.Now, volumeSent = DateTime.MinValue;
+        ushort lastButtons;
+        bool guideArmed, closing, dirty = true;
+        float volume = -1; bool muted;
+        string output = "", battery = "";
+        double openedAt, closingAt, lastTick;
+        Bitmap frame;
+        Action after;
+        public event Action Finished;
+
+        public QuickMenu(List<Item> items, Rectangle bounds, int start)
+        {
+            this.items = items;
+            this.bounds = bounds;
+            selected = Math.Max(0, Math.Min(items.Count - 1, start));
+            FormBorderStyle = FormBorderStyle.None;
+            ShowInTaskbar = false;
+            StartPosition = FormStartPosition.Manual;
+            Bounds = bounds;
+            Text = "Leanback quick menu";
+            iconFont = Visuals.IconFontName();
+            textFont = Visuals.TextFontName();
+            timer.Interval = 15;
+            timer.Tick += delegate { Step(); };
+        }
+
+        protected override CreateParams CreateParams
+        {
+            get
+            {
+                var cp = base.CreateParams;
+                cp.ExStyle |= 0x80000 | 0x8 | 0x80; // layered, topmost, tool window (no taskbar button, no Alt+Tab entry)
+                return cp;
+            }
+        }
+
+        protected override void WndProc(ref Message m)
+        {
+            if (m.Msg == 0x20) { SetCursor(IntPtr.Zero); m.Result = new IntPtr(1); return; } // WM_SETCURSOR: no pointer over the menu
+            base.WndProc(ref m);
+        }
+
+        public void Open()
+        {
+            IsOpen = true;
+            previous = GetForegroundWindow();
+            pointerWas = Cursor.Position;
+            ReadSound();
+            ReadBattery();
+            Show();
+            Render();
+            Push(0);
+            TakeFocus();
+            // Keep the controller mouse's pointer (and its clicks) on the menu, out of the apps underneath.
+            var r = new RECT { l = bounds.Left, t = bounds.Top, r = bounds.Right, b = bounds.Bottom };
+            try { Cursor.Position = new Point(bounds.Left + bounds.Width / 2, bounds.Top + bounds.Height / 2); ClipCursor(ref r); } catch { }
+            openedAt = lastTick = clock.Elapsed.TotalSeconds;
+            timer.Start();
+        }
+
+        // Windows only lets the app you're using bring a window to the front; borrow the foreground window's input queue.
+        void TakeFocus()
+        {
+            try
+            {
+                IntPtr fg = GetForegroundWindow();
+                uint me = GetCurrentThreadId(), them = fg == IntPtr.Zero ? 0 : GetWindowThreadProcessId(fg, IntPtr.Zero);
+                bool attached = them != 0 && them != me && AttachThreadInput(me, them, true);
+                BringWindowToTop(Handle);
+                SetForegroundWindow(Handle);
+                if (attached) AttachThreadInput(me, them, false);
+                if (GetForegroundWindow() != Handle)
+                {
+                    Inject.Key(Keys.LMenu, true);   // an Alt press also unlocks the foreground
+                    SetForegroundWindow(Handle);
+                    Inject.Key(Keys.LMenu, false);
+                }
+            }
+            catch { }
+        }
+
+        void ReadSound()
+        {
+            try
+            {
+                volume = Sound.GetVolume();
+                muted = Sound.GetMute();
+                string id = Sound.DefaultId();
+                var d = id == null ? null : Sound.Find(Sound.Outputs(), id);
+                output = d != null ? Sound.Short(d.Name) : "";
+            }
+            catch { volume = -1; output = ""; }
+        }
+
+        void ReadBattery()
+        {
+            battery = "";
+            try
+            {
+                for (uint i = 0; i < 4; i++)
+                {
+                    BATTERY b;
+                    if (XInputGetBatteryInformation(i, 0, out b) != 0) continue;
+                    if (b.type == 2 || b.type == 3) { battery = new[] { "Battery empty", "Battery low", "Battery half full", "Battery full" }[Math.Min((int)b.level, 3)]; break; }
+                    if (b.type == 1) { battery = "Plugged in"; break; }
+                }
+            }
+            catch { }
+        }
+
+        public void CloseMenu(Action then)
+        {
+            if (closing) return;
+            closing = true;
+            after = then;
+            closingAt = clock.Elapsed.TotalSeconds;
+        }
+
+        void Finish()
+        {
+            timer.Stop();
+            try { UnclipCursor(IntPtr.Zero); Cursor.Position = pointerWas; } catch { }
+            Hide();
+            if (previous != IntPtr.Zero && IsWindow(previous)) try { SetForegroundWindow(previous); } catch { }
+            IsOpen = false;
+            var a = after;
+            var c = Finished;
+            Close();
+            if (frame != null) { frame.Dispose(); frame = null; }
+            if (c != null) try { c(); } catch { }
+            if (a != null) try { a(); } catch (Exception ex) { Log.Write("quick menu: " + ex.Message); }
+        }
+
+        public IntPtr Previous { get { return previous; } }
+
+        int WedgeAt(double x, double y)
+        {
+            double a = Math.Atan2(x, y); // 0 = up, clockwise
+            if (a < 0) a += 2 * Math.PI;
+            int n = items.Count;
+            return (int)Math.Round(a / (2 * Math.PI / n)) % n;
+        }
+
+        void Step()
+        {
+            double now = clock.Elapsed.TotalSeconds, dt = Math.Min(0.1, now - lastTick);
+            lastTick = now;
+            if (closing)
+            {
+                double p = (now - closingAt) / 0.12;
+                if (p >= 1) { Finish(); return; }
+                Push((byte)(255 * (1 - p)));
+                return;
+            }
+            double o = (now - openedAt) / 0.14;
+            if (o < 1) Push((byte)(255 * (1 - Math.Pow(1 - o, 3))));
+            else if (o < 1.5) Push(255);
+
+            ushort buttons = 0; int lx = 0, ly = 0, ry = 0; bool any = false;
+            for (uint i = 0; i < 4; i++)
+            {
+                Controller.XINPUT_STATE s;
+                try { if (Controller.ReadXInput(i, out s) != 0) continue; } catch { continue; }
+                any = true;
+                buttons |= s.Buttons;
+                if (Math.Abs((int)s.LX) + Math.Abs((int)s.LY) > Math.Abs(lx) + Math.Abs(ly)) { lx = s.LX; ly = s.LY; }
+                if (Math.Abs((int)s.RY) > Math.Abs(ry)) ry = s.RY;
+            }
+            if (!any) { CloseMenu(null); return; }
+            ushort pressed = (ushort)(buttons & ~lastButtons);
+            lastButtons = buttons;
+            if (pressed != 0 || Math.Abs(lx) > 12000 || Math.Abs(ly) > 12000 || Math.Abs(ry) > 9000) lastInput = DateTime.Now;
+
+            if (!guideArmed) { if ((buttons & Controller.GUIDE) == 0) guideArmed = true; }
+            else if ((pressed & Controller.GUIDE) != 0) { CloseMenu(null); return; }
+            if ((pressed & BTN_B) != 0) { CloseMenu(null); return; }
+
+            int sel = selected;
+            if (Math.Sqrt((double)lx * lx + (double)ly * ly) > 20000) sel = WedgeAt(lx, ly);
+            if ((pressed & (UP | DOWN | LEFT | RIGHT)) != 0)
+            {
+                int dx = ((buttons & RIGHT) != 0 ? 1 : 0) - ((buttons & LEFT) != 0 ? 1 : 0);
+                int dy = ((buttons & UP) != 0 ? 1 : 0) - ((buttons & DOWN) != 0 ? 1 : 0);
+                if (dx != 0 || dy != 0) sel = WedgeAt(dx, dy);
+            }
+            if (sel != selected) { selected = sel; confirming = -1; dirty = true; }
+            if (confirming >= 0 && DateTime.Now > confirmUntil) { confirming = -1; dirty = true; }
+
+            // Right stick up / down: volume, gentle near the middle, quick at full tilt.
+            if (volume >= 0 && Math.Abs(ry) > 9000)
+            {
+                double t = (Math.Abs(ry) - 9000) / (32767.0 - 9000);
+                double rate = 0.06 + 0.64 * t * t; // of full volume per second
+                volume = (float)Math.Max(0, Math.Min(1, volume + Math.Sign(ry) * rate * dt));
+                if (muted && ry > 0) { muted = false; try { Sound.SetMute(false); } catch { } }
+                if ((DateTime.Now - volumeSent).TotalMilliseconds > 30) { volumeSent = DateTime.Now; try { Sound.SetVolume(volume); } catch { } }
+                dirty = true;
+            }
+            if ((pressed & BTN_X) != 0 && volume >= 0) { muted = !muted; try { Sound.SetMute(muted); } catch { } dirty = true; }
+
+            if ((pressed & BTN_A) != 0) Activate(selected);
+            if ((DateTime.Now - lastInput).TotalSeconds > 20) { CloseMenu(null); return; }
+            if (dirty) { dirty = false; Render(); Push(o < 1 ? (byte)(255 * (1 - Math.Pow(1 - o, 3))) : (byte)255); }
+        }
+
+        void Activate(int i)
+        {
+            if (i < 0 || i >= items.Count) return;
+            var it = items[i];
+            if (it.Confirm != null && confirming != i) { confirming = i; confirmUntil = DateTime.Now.AddSeconds(4); dirty = true; return; }
+            confirming = -1;
+            if (it.Stay)
+            {
+                try { string d = it.Run != null ? it.Run() : null; if (d != null) it.Detail = d; } catch (Exception ex) { it.Detail = ex.Message; }
+                ReadSound();
+                dirty = true;
+                return;
+            }
+            Func<string> run = it.Run;
+            Action later = it.After;
+            if (run != null) try { run(); } catch (Exception ex) { Log.Write("quick menu: " + ex.Message); }
+            CloseMenu(later);
+        }
+
+        // ---- drawing
+
+        void Push(byte alpha)
+        {
+            if (frame == null) return;
+            var blend = new BLEND { op = 0, flags = 0, alpha = alpha, format = 1 };
+            if (pushedBitmap) { UpdateAlpha(Handle, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, 0, ref blend, 2); return; }
+            IntPtr screen = GetDC(IntPtr.Zero), mem = CreateCompatibleDC(screen), bmp = IntPtr.Zero, old = IntPtr.Zero;
+            try
+            {
+                bmp = frame.GetHbitmap(Color.FromArgb(0));
+                old = SelectObject(mem, bmp);
+                var pos = new PT { x = bounds.Left, y = bounds.Top };
+                var size = new SZ { cx = bounds.Width, cy = bounds.Height };
+                var src = new PT();
+                UpdateLayered(Handle, screen, ref pos, ref size, mem, ref src, 0, ref blend, 2);
+                pushedBitmap = true;
+            }
+            finally
+            {
+                if (old != IntPtr.Zero) SelectObject(mem, old);
+                if (bmp != IntPtr.Zero) DeleteObject(bmp);
+                DeleteDC(mem);
+                ReleaseDC(IntPtr.Zero, screen);
+            }
+        }
+        bool pushedBitmap;
+
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            if (e.KeyCode == Keys.Escape) CloseMenu(null);
+            base.OnKeyDown(e);
+        }
+
+        void Render()
+        {
+            if (frame == null) frame = new Bitmap(bounds.Width, bounds.Height, PixelFormat.Format32bppPArgb);
+            pushedBitmap = false; // the next Push uploads the new picture
+            float u = Math.Min(bounds.Height / 1080f, bounds.Width / 1920f);
+            float cx = bounds.Width / 2f, cy = bounds.Height / 2f - 20 * u;
+            float R = 300 * u, r = 122 * u;
+            int n = items.Count;
+            float step = 360f / n, gap = 1.6f;
+            Color accentA = Color.FromArgb(255, 77, 141, 255), accentB = Color.FromArgb(255, 139, 92, 246);
+            using (var g = Graphics.FromImage(frame))
+            {
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                g.TextRenderingHint = TextRenderingHint.AntiAlias;
+                g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                g.Clear(Color.FromArgb(160, 6, 8, 14));
+
+                // A soft glow behind the ring.
+                using (var glow = new GraphicsPath())
+                {
+                    glow.AddEllipse(cx - R * 1.45f, cy - R * 1.45f, R * 2.9f, R * 2.9f);
+                    using (var pb = new PathGradientBrush(glow))
+                    {
+                        pb.CenterColor = Color.FromArgb(70, 90, 110, 255);
+                        pb.SurroundColors = new[] { Color.FromArgb(0, 90, 110, 255) };
+                        g.FillPath(pb, glow);
+                    }
+                }
+
+                using (var iconF = new Font(iconFont, 30 * u, GraphicsUnit.Pixel))
+                using (var labelF = new Font(textFont, 16 * u, FontStyle.Regular, GraphicsUnit.Pixel))
+                using (var labelSel = new Font(textFont, 16 * u, FontStyle.Bold, GraphicsUnit.Pixel))
+                using (var center = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap })
+                {
+                    for (int i = 0; i < n; i++)
+                    {
+                        bool sel = i == selected;
+                        float outer = sel ? R + 16 * u : R, inner = r;
+                        float start = -90 + i * step - step / 2 + gap / 2, sweep = step - gap;
+                        using (var path = Wedge(cx, cy, outer, inner, start, sweep))
+                        {
+                            if (sel)
+                            {
+                                using (var halo = new Pen(Color.FromArgb(70, accentB), 14 * u)) { halo.LineJoin = LineJoin.Round; g.DrawPath(halo, path); }
+                                using (var b = new LinearGradientBrush(new RectangleF(cx - outer, cy - outer, outer * 2, outer * 2), accentA, accentB, 45f))
+                                    g.FillPath(b, path);
+                            }
+                            else
+                            {
+                                using (var b = new SolidBrush(Color.FromArgb(236, 30, 33, 44))) g.FillPath(b, path);
+                                using (var p = new Pen(Color.FromArgb(22, 255, 255, 255), Math.Max(1f, u))) g.DrawPath(p, path);
+                            }
+                        }
+                        double mid = (-90 + i * step) * Math.PI / 180;
+                        float rad = (outer + inner) / 2;
+                        float x = cx + (float)Math.Cos(mid) * rad, y = cy + (float)Math.Sin(mid) * rad;
+                        var it = items[i];
+                        using (var ib = new SolidBrush(sel ? Color.White : Color.FromArgb(225, 232, 236, 248)))
+                        {
+                            g.DrawString(it.Glyph, iconF, ib, new RectangleF(x - 40 * u, y - 36 * u, 80 * u, 44 * u), center);
+                            g.DrawString(it.Label, sel ? labelSel : labelF, ib, new RectangleF(x - 70 * u, y + 10 * u, 140 * u, 24 * u), center);
+                        }
+                    }
+
+                    // The middle: the time, the volume as a ring, and where the sound is going.
+                    float cr = r - 14 * u;
+                    using (var b = new SolidBrush(Color.FromArgb(248, 16, 18, 26))) g.FillEllipse(b, cx - cr, cy - cr, cr * 2, cr * 2);
+                    float vr = cr - 9 * u;
+                    using (var track = new Pen(Color.FromArgb(34, 255, 255, 255), 5 * u)) g.DrawEllipse(track, cx - vr, cy - vr, vr * 2, vr * 2);
+                    if (volume > 0.001f)
+                    {
+                        using (var fill = new Pen(muted ? Color.FromArgb(120, 160, 160, 170) : accentA, 5 * u))
+                        {
+                            fill.StartCap = fill.EndCap = LineCap.Round;
+                            g.DrawArc(fill, cx - vr, cy - vr, vr * 2, vr * 2, -90, Math.Max(1f, 360f * volume));
+                        }
+                    }
+                    using (var timeF = new Font(textFont, 40 * u, FontStyle.Bold, GraphicsUnit.Pixel))
+                    using (var smallF = new Font(textFont, 14 * u, GraphicsUnit.Pixel))
+                    using (var white = new SolidBrush(Color.White))
+                    using (var dim = new SolidBrush(Color.FromArgb(170, 220, 225, 240)))
+                    {
+                        g.DrawString(DateTime.Now.ToString("t", CultureInfo.CurrentCulture), timeF, white, new RectangleF(cx - cr, cy - 46 * u, cr * 2, 50 * u), center);
+                        string vol = volume < 0 ? "No sound output" : muted ? "Muted" : "Volume " + Math.Round(volume * 100) + "%";
+                        g.DrawString(vol, smallF, dim, new RectangleF(cx - cr + 10 * u, cy + 8 * u, cr * 2 - 20 * u, 20 * u), center);
+                        if (output.Length > 0) g.DrawString(output, smallF, dim, new RectangleF(cx - cr + 16 * u, cy + 28 * u, cr * 2 - 32 * u, 20 * u), center);
+                    }
+
+                    // Under the ring: what the chosen item does, then the buttons.
+                    var cur = items[selected];
+                    string detail = confirming == selected && cur.Confirm != null ? cur.Confirm : cur.Detail;
+                    using (var detailF = new Font(textFont, 20 * u, GraphicsUnit.Pixel))
+                    using (var b = new SolidBrush(confirming == selected ? Color.FromArgb(255, 255, 214, 102) : Color.FromArgb(235, 240, 242, 250)))
+                        g.DrawString(detail ?? "", detailF, b, new RectangleF(cx - 600 * u, cy + R + 34 * u, 1200 * u, 32 * u), center);
+                    DrawLegend(g, u, cx, cy + R + 92 * u);
+                }
+            }
+        }
+
+        void DrawLegend(Graphics g, float u, float cx, float y)
+        {
+            var parts = new List<string[]> { new[] { "A", "Select" }, new[] { "B", "Close" }, new[] { "X", "Mute" }, new[] { "R", "Volume" } };
+            if (battery.Length > 0) parts.Add(new[] { "", battery });
+            using (var f = new Font(textFont, 15 * u, GraphicsUnit.Pixel))
+            using (var key = new Font(textFont, 12 * u, FontStyle.Bold, GraphicsUnit.Pixel))
+            using (var dim = new SolidBrush(Color.FromArgb(190, 220, 225, 240)))
+            using (var keyBg = new SolidBrush(Color.FromArgb(60, 255, 255, 255)))
+            using (var white = new SolidBrush(Color.White))
+            using (var mid = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
+            {
+                float d = 24 * u, gapIn = 8 * u, gapOut = 28 * u, total = 0;
+                var widths = new List<float>();
+                foreach (var p in parts) { float w = g.MeasureString(p[1], f).Width; widths.Add(w); total += (p[0].Length > 0 ? d + gapIn : 0) + w; }
+                total += gapOut * (parts.Count - 1);
+                float x = cx - total / 2;
+                for (int i = 0; i < parts.Count; i++)
+                {
+                    if (parts[i][0].Length > 0)
+                    {
+                        g.FillEllipse(keyBg, x, y - d / 2, d, d);
+                        g.DrawString(parts[i][0], key, white, new RectangleF(x, y - d / 2, d, d), mid);
+                        x += d + gapIn;
+                    }
+                    g.DrawString(parts[i][1], f, dim, new PointF(x, y - f.Height / 2f));
+                    x += widths[i] + gapOut;
+                }
+            }
+        }
+
+        static GraphicsPath Wedge(float cx, float cy, float outer, float inner, float start, float sweep)
+        {
+            var p = new GraphicsPath();
+            p.AddArc(cx - outer, cy - outer, outer * 2, outer * 2, start, sweep);
+            p.AddArc(cx - inner, cy - inner, inner * 2, inner * 2, start + sweep, -sweep);
+            p.CloseFigure();
+            return p;
+        }
+
+        // Saves a picture of the menu (for tests and the README), without showing it.
+        public static void RenderTo(string file, List<Item> items, Size size, int selectedIndex)
+        {
+            var m = new QuickMenu(items, new Rectangle(Point.Empty, size), selectedIndex);
+            m.volume = 0.42f;
+            m.output = "LG TV SSCR2";
+            m.battery = "Battery full";
+            m.Render();
+            m.frame.Save(file, ImageFormat.Png);
+            m.frame.Dispose();
+            m.Dispose();
         }
     }
 
@@ -2118,6 +2995,7 @@ namespace LeanbackMode
             Log.Write("started; controller " + (rawConnected ? "on: " + lastFound : "off") + ", mode " + settings.Mode + ", screen scaling " + DisplayScale.GetCurrent() + "%");
             LogScreens();
             LoadOverride();
+            LoadFollowState();
             tray.Icon = iconNormal;
             tray.Visible = settings.ShowTrayIcon;
             Apply(true);
@@ -2127,7 +3005,11 @@ namespace LeanbackMode
             poll.Start();
             UpdateLayer();
             layer.Start();
+            ApplyHomeSettings();
+            HomeButton.Held += delegate { try { invoker.BeginInvoke((MethodInvoker)OpenMenu); } catch { } };
+            HomeButton.Tapped += delegate { try { invoker.BeginInvoke((MethodInvoker)HomeTapped); } catch { } };
             HomeButton.Start();
+            WriteOutputs();
 
             // A screen was plugged in, unplugged, switched on or off (a TV usually disappears when it's off):
             // if that changes which screen Leanback mode is for, apply the current mode to it.
@@ -2148,7 +3030,7 @@ namespace LeanbackMode
             Microsoft.Win32.SystemEvents.SessionEnding += delegate
             {
                 if (!(appliedTv.HasValue && appliedTv.Value)) return;
-                try { DisplayScale.Set(settings.NormalScale); PointerSize.Set(settings.NormalPointerSize); appliedTv = false; Log.Write("signing out / shutting down: restored desktop scaling"); }
+                try { DisplayScale.Set(settings.NormalScale); PointerSize.Set(settings.NormalPointerSize); appliedTv = false; Follow(false); Log.Write("signing out / shutting down: restored desktop scaling"); }
                 catch (Exception ex) { Log.Write("restoring desktop scaling at shutdown failed: " + ex.Message); }
             };
 
@@ -2283,6 +3165,374 @@ namespace LeanbackMode
             UpdateUi();
         }
 
+        // ---- quick menu (hold Home)
+
+        [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr hwnd, StringBuilder text, int max);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr hwnd, StringBuilder text, int max);
+        [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
+        [DllImport("user32.dll")] static extern bool PostMessage(IntPtr hwnd, uint msg, IntPtr w, IntPtr l);
+        [DllImport("user32.dll")] static extern bool LockWorkStation();
+
+        QuickMenu menu;
+
+        void ApplyHomeSettings()
+        {
+            HomeButton.HoldEnabled = settings.QuickMenuOn;
+            string tap = (settings.HomeTap ?? "").Trim();
+            HomeButton.TapEnabled = tap.Length > 0 && !tap.Equals("none", StringComparison.OrdinalIgnoreCase);
+        }
+
+        void HomeTapped()
+        {
+            if (HomeButton.Watching) return; // a launcher is in front: GameTick hands the controller back and forth
+            if (!HomeButton.TapEnabled || QuickMenu.IsOpen) return;
+            if (mousePausedByUs || !MouseMapper.IsRunning()) return; // a game has the controller
+            Inject.Combo(settings.HomeTap);
+        }
+
+        void OpenMenu()
+        {
+            if (!settings.QuickMenuOn || QuickMenu.IsOpen || busy) return;
+            try
+            {
+                IntPtr front = GetForegroundWindow();
+                bool tv = appliedTv.HasValue && appliedTv.Value;
+                var items = BuildMenu(front);
+                if (items.Count == 0) return;
+                Rectangle where = tv ? DisplayScale.TargetBounds() : Screen.FromPoint(Cursor.Position).Bounds;
+                menu = new QuickMenu(items, where, 0);
+                menu.Finished += delegate { menu = null; };
+                menu.Open();
+                Log.Write("quick menu opened");
+            }
+            catch (Exception ex) { QuickMenu.IsOpen = false; Log.Write("quick menu failed: " + ex.Message); }
+        }
+
+        // The items, clockwise from the top. Labels only; BuildMenu adds what they do.
+        public static List<QuickMenu.Item> MenuLayout(string spec, bool tv)
+        {
+            var list = new List<QuickMenu.Item>();
+            foreach (var raw in (spec ?? "").Split(';'))
+            {
+                string id = raw.Trim();
+                if (id.Length == 0) continue;
+                var it = new QuickMenu.Item { Id = id };
+                switch (id.ToLowerInvariant())
+                {
+                    case "mode": it.Glyph = tv ? "\uE770" : "\uE7F4"; it.Label = tv ? "Desktop mode" : "Leanback"; it.Detail = tv ? "Back to desktop mode" : "Switch to Leanback mode"; break;
+                    case "sound": it.Glyph = "\uE7F5"; it.Label = "Sound"; it.Detail = "Press A to play sound on the next output"; break;
+                    case "keyboard": it.Glyph = "\uE765"; it.Label = "Keyboard"; it.Detail = "Type with the touch keyboard"; break;
+                    case "windows": it.Glyph = "\uE7C4"; it.Label = "Windows"; it.Detail = "Pick an open window"; break;
+                    case "sleep": it.Glyph = "\uE708"; it.Label = "Sleep"; it.Detail = "Put the PC to sleep"; it.Confirm = "Press A again to put the PC to sleep"; break;
+                    case "close": it.Glyph = "\uE711"; it.Label = "Close"; it.Detail = "Close the app in front"; it.Confirm = "Press A again to close it"; break;
+                    case "desktop": it.Glyph = "\uE80F"; it.Label = "Show desktop"; it.Detail = "Minimize everything and show the desktop"; break;
+                    case "mute": it.Glyph = "\uE74F"; it.Label = "Mute"; it.Detail = "Mute or unmute the sound"; break;
+                    case "screenshot": it.Glyph = "\uE722"; it.Label = "Screenshot"; it.Detail = "Save a screenshot to Pictures > Screenshots"; break;
+                    case "lock": it.Glyph = "\uE72E"; it.Label = "Lock"; it.Detail = "Lock the PC"; break;
+                    default:
+                        if (!id.StartsWith("Run:", StringComparison.OrdinalIgnoreCase)) continue;
+                        string exe = id.Substring(4).Trim();
+                        string name = Path.GetFileNameWithoutExtension(exe);
+                        try { var vi = FileVersionInfo.GetVersionInfo(exe); if (!string.IsNullOrEmpty(vi.FileDescription)) name = vi.FileDescription; } catch { }
+                        if (name.Length > 14) name = name.Substring(0, 13) + "\u2026";
+                        it.Glyph = "\uE71D"; it.Label = name; it.Detail = "Open " + name;
+                        break;
+                }
+                list.Add(it);
+                if (list.Count == 8) break;
+            }
+            return list;
+        }
+
+        List<QuickMenu.Item> BuildMenu(IntPtr front)
+        {
+            bool tv = appliedTv.HasValue && appliedTv.Value;
+            var list = MenuLayout(settings.QuickMenuItems, tv);
+            foreach (var it in list)
+            {
+                switch (it.Id.ToLowerInvariant())
+                {
+                    case "mode": it.After = delegate { ToggleMode("Switched from the quick menu"); }; break;
+                    case "sound":
+                        it.Stay = true;
+                        try { string id = Sound.DefaultId(); var d = id == null ? null : Sound.Find(Sound.Outputs(), id); if (d != null) it.Detail = "Playing on " + Sound.Short(d.Name) + ". Press A for the next output"; } catch { }
+                        it.Run = NextOutput;
+                        break;
+                    case "keyboard": it.After = TouchKeyboard.Toggle; break;
+                    case "windows": it.After = delegate { Inject.Combo("Win+Tab"); }; break;
+                    case "sleep": it.After = delegate { Application.SetSuspendState(PowerState.Suspend, false, false); }; break;
+                    case "close":
+                        string title = Closable(front);
+                        if (title == null) { it.Detail = "Nothing to close here"; it.Confirm = null; break; }
+                        it.Detail = "Close " + title;
+                        it.Confirm = "Press A again to close " + title;
+                        IntPtr target = front;
+                        it.After = delegate { PostMessage(target, 0x0010, IntPtr.Zero, IntPtr.Zero); }; // WM_CLOSE: the app can still ask to save
+                        break;
+                    case "desktop": it.After = delegate { Inject.Combo("Win+D"); }; break;
+                    case "mute":
+                        it.Stay = true;
+                        try { if (Sound.GetMute()) { it.Label = "Unmute"; it.Glyph = "\uE767"; } } catch { }
+                        var self = it;
+                        it.Run = delegate
+                        {
+                            bool m = !Sound.GetMute();
+                            Sound.SetMute(m);
+                            self.Label = m ? "Unmute" : "Mute"; self.Glyph = m ? "\uE767" : "\uE74F";
+                            return m ? "Sound muted" : "Sound on";
+                        };
+                        break;
+                    case "screenshot": it.After = delegate { Thread.Sleep(150); Inject.Combo("Win+PrintScreen"); }; break;
+                    case "lock": it.After = delegate { LockWorkStation(); }; break;
+                    default: string run = it.Id; it.After = delegate { Inject.Combo(run); }; break;
+                }
+            }
+            return list;
+        }
+
+        // The title of the window in front if it's an app window that can be closed, else null.
+        static string Closable(IntPtr hwnd)
+        {
+            if (hwnd == IntPtr.Zero) return null;
+            var cls = new StringBuilder(256);
+            GetClassName(hwnd, cls, cls.Capacity);
+            string c = cls.ToString();
+            if (c == "Progman" || c == "WorkerW" || c == "Shell_TrayWnd" || c == "Shell_SecondaryTrayWnd") return null;
+            uint pid;
+            GetWindowThreadProcessId(hwnd, out pid);
+            if (pid == (uint)Process.GetCurrentProcess().Id) return null;
+            var t = new StringBuilder(512);
+            GetWindowText(hwnd, t, t.Capacity);
+            string title = t.ToString().Trim();
+            if (title.Length == 0) return null;
+            if (title.Length > 48) title = title.Substring(0, 47) + "\u2026";
+            return title;
+        }
+
+        static string NextOutput()
+        {
+            var list = Sound.Outputs();
+            if (list.Count == 0) return "No sound outputs are connected";
+            string cur = Sound.DefaultId();
+            int i = list.FindIndex(delegate(SoundDevice d) { return d.Id == cur; });
+            var next = list[(i + 1) % list.Count];
+            string err = Sound.SetDefault(next.Id);
+            if (err != null) return err;
+            Log.Write("quick menu: sound output " + next.Name);
+            return "Playing on " + Sound.Short(next.Name) + ". Press A for the next output";
+        }
+
+        // ---- TV sound and HDR follow Leanback mode
+
+        string audioBefore, audioTv, hdrDevice;   // what we changed, so it can be put back (kept in follow.ini)
+        bool audioPending;                        // Leanback mode wants the TV's sound, but it isn't there yet
+        DateTime audioRetry = DateTime.MinValue, outputsWritten = DateTime.MinValue;
+        string lastOutputs;
+
+        static string FollowPath { get { return Path.Combine(Settings.Dir, "follow.ini"); } }
+
+        void LoadFollowState()
+        {
+            try
+            {
+                if (!File.Exists(FollowPath)) return;
+                foreach (var line in File.ReadAllLines(FollowPath))
+                {
+                    int eq = line.IndexOf('=');
+                    if (eq < 0) continue;
+                    string k = line.Substring(0, eq).Trim(), v = line.Substring(eq + 1).Trim();
+                    if (v.Length == 0) continue;
+                    if (k == "AudioBefore") audioBefore = v; else if (k == "AudioTv") audioTv = v; else if (k == "HdrDevice") hdrDevice = v;
+                }
+            }
+            catch { }
+        }
+
+        void SaveFollowState()
+        {
+            try
+            {
+                if (audioTv == null && hdrDevice == null) { if (File.Exists(FollowPath)) File.Delete(FollowPath); return; }
+                File.WriteAllText(FollowPath, "AudioBefore=" + (audioBefore ?? "") + Environment.NewLine + "AudioTv=" + (audioTv ?? "") + Environment.NewLine +
+                                              "HdrDevice=" + (hdrDevice ?? "") + Environment.NewLine);
+            }
+            catch { }
+        }
+
+        bool WantsTvSound()
+        {
+            string spec = (settings.TvAudio ?? "").Trim();
+            if (spec.Length == 0 || spec.Equals("off", StringComparison.OrdinalIgnoreCase)) return false;
+            if (spec.Equals("auto", StringComparison.OrdinalIgnoreCase)) return !Screens.IsMain(settings.ScreenName);
+            return true;
+        }
+
+        // Auto: the output named after the Leanback screen ("LG TV SSCR2 (NVIDIA High Definition Audio)").
+        SoundDevice TvOutput(List<SoundDevice> list)
+        {
+            if (!WantsTvSound()) return null;
+            string spec = settings.TvAudio.Trim();
+            if (!spec.Equals("auto", StringComparison.OrdinalIgnoreCase)) return Sound.Find(list, spec);
+            string screen = settings.ScreenName.Trim();
+            foreach (var d in list) if (d.Name.IndexOf(screen, StringComparison.OrdinalIgnoreCase) >= 0) return d;
+            // Names made unique with a number ("DELL P2419H 2") won't be in the sound output's name.
+            int sp = screen.LastIndexOf(' ');
+            int num;
+            if (sp > 0 && int.TryParse(screen.Substring(sp + 1), out num))
+            {
+                string bare = screen.Substring(0, sp);
+                foreach (var d in list) if (d.Name.IndexOf(bare, StringComparison.OrdinalIgnoreCase) >= 0) return d;
+            }
+            return null;
+        }
+
+        void FollowSound(bool tv)
+        {
+            try
+            {
+                if (tv)
+                {
+                    if (audioTv != null) { audioPending = false; return; } // already switched this time (you may have picked another since)
+                    var list = Sound.Outputs();
+                    var target = TvOutput(list);
+                    if (target == null) { audioPending = WantsTvSound(); return; }
+                    audioPending = false;
+                    string cur = Sound.DefaultId();
+                    if (cur == target.Id) return; // already playing there: nothing to put back later
+                    string err = Sound.SetDefault(target.Id);
+                    if (err != null) { Log.Write("Leanback sound: " + err); return; }
+                    audioBefore = cur;
+                    audioTv = target.Id;
+                    SaveFollowState();
+                    Log.Write("Leanback sound: playing on " + target.Name);
+                }
+                else
+                {
+                    audioPending = false;
+                    if (audioTv == null) return;
+                    string cur = Sound.DefaultId();
+                    if (cur == audioTv && audioBefore != null)
+                    {
+                        var back = Sound.Find(Sound.Outputs(), audioBefore);
+                        if (back != null)
+                        {
+                            string err = Sound.SetDefault(back.Id);
+                            Log.Write("desktop sound: back to " + back.Name + (err != null ? "; " + err : ""));
+                        }
+                        else Log.Write("desktop sound: the output from before isn't connected, so sound was left as it is");
+                    }
+                    audioTv = null; audioBefore = null;
+                    SaveFollowState();
+                }
+            }
+            catch (Exception ex) { Log.Write("sound output: " + ex.Message); }
+        }
+
+        void FollowHdr(bool tv)
+        {
+            try
+            {
+                if (tv && settings.TvHdr)
+                {
+                    if (hdrDevice != null) return;
+                    string dev = DisplayScale.TargetDevice();
+                    if (dev == null || Hdr.State(dev) != 0) return; // not connected, no HDR, or already on
+                    string err = Hdr.Set(dev, true);
+                    if (err == null) { hdrDevice = dev; SaveFollowState(); }
+                    Log.Write("Leanback HDR on" + (err != null ? ": " + err : ""));
+                }
+                else
+                {
+                    if (hdrDevice == null) return;
+                    string err = Hdr.State(hdrDevice) == 1 ? Hdr.Set(hdrDevice, false) : null;
+                    Log.Write("HDR back off" + (err != null ? ": " + err : ""));
+                    hdrDevice = null;
+                    SaveFollowState();
+                }
+            }
+            catch (Exception ex) { Log.Write("HDR: " + ex.Message); }
+        }
+
+        void Follow(bool tv) { FollowHdr(tv); FollowSound(tv); }
+
+        // OpenOnLeanback: start a launcher when Leanback mode starts (not if it's open already).
+        void OpenOnEnter()
+        {
+            string what = (settings.OpenOnLeanback ?? "").Trim();
+            if (what.Length == 0) return;
+            try
+            {
+                if (what.IndexOf("://", StringComparison.Ordinal) < 0)
+                {
+                    string name = Path.GetFileNameWithoutExtension(what);
+                    var running = Process.GetProcessesByName(name);
+                    bool open = running.Length > 0;
+                    foreach (var p in running) p.Dispose();
+                    if (open) return;
+                }
+                using (Process.Start(new ProcessStartInfo(what) { UseShellExecute = true })) { }
+                Log.Write("Leanback mode started: opened " + what);
+            }
+            catch (Exception ex) { Log.Write("couldn't open " + what + ": " + ex.Message); }
+        }
+
+        // audio.ini: the sound outputs, for the toolkit app's picker. Rewritten only when they change.
+        void WriteOutputs()
+        {
+            outputsWritten = DateTime.Now;
+            try
+            {
+                var sb = new StringBuilder();
+                string def = Sound.DefaultId();
+                foreach (var d in Sound.Outputs()) sb.Append("Output=").Append(d.Name.Replace("\r", "").Replace("\n", "")).Append(d.Id == def ? "|default" : "").AppendLine();
+                string text = sb.ToString();
+                if (text == lastOutputs) return;
+                lastOutputs = text;
+                File.WriteAllText(Path.Combine(Settings.Dir, "audio.ini"), text);
+            }
+            catch { }
+        }
+
+        // With the quick menu on, holding Home must not also open an app, so an app the controller layout opens on Home
+        // moves to HomeTap (Leanback Mode opens it on a quick tap instead). Only once Home has been seen on an Xbox-style
+        // controller, so Home keeps working on controllers Leanback Mode can't read it from.
+        DateTime homeChecked = DateTime.MinValue;
+
+        void MoveHomeApp()
+        {
+            string path = settings.AntiMicroXProfile;
+            try
+            {
+                if (!File.Exists(path)) return;
+                var opts = System.Text.RegularExpressions.RegexOptions.Singleline;
+                string xml = File.ReadAllText(path);
+                var set1 = System.Text.RegularExpressions.Regex.Match(xml, "<set index=\"1\">(.*?)</set>", opts);
+                if (!set1.Success) return;
+                var btn = System.Text.RegularExpressions.Regex.Match(set1.Groups[1].Value, "<button index=\"6\">(.*?)</button>", opts);
+                if (!btn.Success) return;
+                var slots = System.Text.RegularExpressions.Regex.Matches(btn.Groups[1].Value, "<slot>(.*?)</slot>", opts);
+                if (slots.Count != 1 || slots[0].Value.IndexOf("<mode>execute</mode>", StringComparison.Ordinal) < 0) return;
+                var app = System.Text.RegularExpressions.Regex.Match(slots[0].Value, "<path>(.*?)</path>", opts);
+                if (!app.Success) return;
+                string exe = System.Net.WebUtility.HtmlDecode(app.Groups[1].Value.Trim());
+                string tag = app.Value;
+                string updated = System.Text.RegularExpressions.Regex.Replace(xml, "<button index=\"6\">(?:(?!</button>).)*?</button>",
+                    delegate(System.Text.RegularExpressions.Match m) { return m.Value.Contains(tag) && m.Value.Contains("<mode>execute</mode>") ? "" : m.Value; }, opts);
+                if (updated == xml) return;
+                File.Copy(path, path + ".bak-home", true);
+                File.WriteAllText(path, updated);
+                profileTime = File.GetLastWriteTimeUtc(path);
+                homeChecked = profileTime;
+                settings.HomeTap = "Run:" + exe;
+                try { settings.Save(); } catch (Exception ex) { Log.Write("save failed: " + ex.Message); }
+                ApplyHomeSettings();
+                Log.Write("Home opened " + exe + " from the controller layout; it now opens on a quick tap, and holding Home opens the quick menu");
+                if (MouseMapper.IsRunning() && !mousePausedByUs) { MouseMapper.Stop(); string err = MouseMapper.Start(settings); if (err != null) Log.Write("failed to restart AntiMicroX: " + err); }
+            }
+            catch (Exception ex) { Log.Write("couldn't move the Home app: " + ex.Message); }
+        }
+
         // Pause AntiMicroX while a game (or a launcher with its own controller navigation) is in front;
         // bring it back shortly after you leave it. In a launcher, the Home button takes the controller back and gives it again.
         uint homeOverridePid;   // launcher where you pressed Home to keep the controller mouse
@@ -2290,6 +3540,7 @@ namespace LeanbackMode
 
         void GameTick()
         {
+            if (QuickMenu.IsOpen) return; // the menu is in front for a moment: keep things as they were
             bool gamesOn = settings.PauseMouseInGames, appsOn = settings.StepAsideForApps;
             if (!gamesOn && !appsOn)
             {
@@ -2356,6 +3607,12 @@ namespace LeanbackMode
             GameTick();
             if ((DateTime.Now - layerChecked).TotalSeconds >= 1.5) UpdateLayer();
             if ((DateTime.Now - scaleChecked).TotalSeconds >= 3) CheckScale();
+            if ((DateTime.Now - outputsWritten).TotalSeconds >= 5) WriteOutputs();
+            if (audioPending && appliedTv.HasValue && appliedTv.Value && !busy && (DateTime.Now - audioRetry).TotalSeconds >= 3)
+            {
+                audioRetry = DateTime.Now;
+                FollowSound(true); // the TV's sound output shows up a few seconds after the TV turns on
+            }
             string found = Controller.Find();
             bool now = found != null;
             if (now) lastFound = found;
@@ -2403,6 +3660,7 @@ namespace LeanbackMode
             {
                 DateTime t = File.Exists(settings.AntiMicroXProfile) ? File.GetLastWriteTimeUtc(settings.AntiMicroXProfile) : DateTime.MinValue;
                 if (t != profileTime) { profileTime = t; profileLayer = Layer.FindButton(settings.AntiMicroXProfile); }
+                if (settings.QuickMenuOn && HomeButton.SeenGuide && homeChecked != profileTime) { homeChecked = profileTime; MoveHomeApp(); }
                 layer.Button = profileLayer ?? "LT";
                 layer.Tap = settings.LayerTap;
                 layer.VolumeSpeed = settings.VolumeSpeed;
@@ -2580,9 +3838,9 @@ namespace LeanbackMode
             string reason = pendingReason ?? "controller";
             pendingReason = null;
 
-            if (!needed) { bool entering = tv && !(appliedTv.HasValue && appliedTv.Value); appliedTv = tv; if (entering) BringPointer(); UpdateUi(); return; }
+            if (!needed) { bool entering = tv && !(appliedTv.HasValue && appliedTv.Value); appliedTv = tv; if (entering) { BringPointer(); OpenOnEnter(); } Follow(tv); UpdateUi(); return; }
 
-            Transition.Work work = MakeWork(scale, pointer, !tv);
+            Transition.Work work = MakeWork(scale, pointer, !tv, delegate { FollowHdr(tv); });
 
             if (!settings.SmoothTransition)
             {
@@ -2607,10 +3865,11 @@ namespace LeanbackMode
         }
 
         // Scaling and pointer size change at the same time; the slow part is Windows rescaling every app.
-        static Transition.Work MakeWork(int scale, int pointer, bool save)
+        static Transition.Work MakeWork(int scale, int pointer, bool save, Action alongside)
         {
             return delegate
             {
+                if (alongside != null) try { alongside(); } catch { } // HDR switches behind the overlay too
                 string pointerErr = null;
                 var pt = new Thread(delegate() { pointerErr = PointerSize.Set(pointer); });
                 pt.IsBackground = true;
@@ -2629,7 +3888,8 @@ namespace LeanbackMode
         {
             bool entering = tv && !(appliedTv.HasValue && appliedTv.Value);
             appliedTv = tv;
-            if (entering) BringPointer();
+            if (entering) { BringPointer(); OpenOnEnter(); }
+            Follow(tv);
             Log.Write((tv ? "Leanback mode" : "desktop mode") + " applied" + (err != null ? "; " + err : ""));
             UpdateUi();
             if (exitRequested) { ExitApp(); return; }
@@ -2669,6 +3929,8 @@ namespace LeanbackMode
                 games.Configure(settings);
                 Log.Write("settings reloaded");
                 if (!string.Equals(hotkey.Current, settings.Hotkey, StringComparison.OrdinalIgnoreCase)) RegisterHotkey();
+                ApplyHomeSettings();
+                if (appliedTv.HasValue && appliedTv.Value && !settings.TvHdr) FollowHdr(false); // HDR switched off in settings
                 tray.Visible = settings.ShowTrayIcon;
                 Apply(true); // re-apply current mode with the new numbers
             }
@@ -2722,7 +3984,7 @@ namespace LeanbackMode
             {
                 exitRequested = true;
                 busy = true; // block other switches while we restore
-                var t = new Transition(false, "manual", MakeWork(settings.NormalScale, settings.NormalPointerSize, true), settings);
+                var t = new Transition(false, "manual", MakeWork(settings.NormalScale, settings.NormalPointerSize, true, delegate { FollowHdr(false); }), settings);
                 t.Finished += delegate { Log.Write("exit: restored normal mode"); Quit(); };
                 try { t.Start(); }
                 catch { DisplayScale.Set(settings.NormalScale); PointerSize.Set(settings.NormalPointerSize); Quit(); }
@@ -2735,6 +3997,9 @@ namespace LeanbackMode
         void Quit()
         {
             layer.Shutdown();
+            if (menu != null) try { menu.Close(); } catch { }
+            QuickMenu.IsOpen = false;
+            Follow(false); // sound and HDR back the way they were
             if (mousePausedByUs) ResumeMouse("Leanback Mode closing"); // never leave the controller mouse off
             try { File.Delete(Path.Combine(Settings.Dir, "status.ini")); } catch { }
             if (hotkey != null) hotkey.Dispose();
