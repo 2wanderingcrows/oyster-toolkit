@@ -1,5 +1,8 @@
 # Sound Mixer changelog
 
+## 1.9
+- The tray icon is easier to see on a big screen: solid, thicker sliders and bigger two-tone knobs.
+
 ## 1.8
 - Added Support on Ko-fi to the tray menu.
 
