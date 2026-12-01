@@ -136,24 +136,9 @@
       "mockup": true,
       "accent": "#16a37b"
     },
-    "micmute": {
-      "tagline": "One shortcut mutes your mic everywhere.",
-      "problem": "Every call app has its own mute button. Press one shortcut and your microphone is off in all of them.",
-      "bullets": [
-        "**Ctrl+Alt+M** mutes and unmutes, or pick your own shortcut",
-        "A small pill on screen while you're muted, clicks go through it",
-        "Hold to talk, if you'd rather stay muted by default",
-        "Mutes every microphone, including ones you plug in later",
-        "A red tray icon and a soft click, both optional"
-      ],
-      "image": "assets/micmute.svg",
-      "alt": "A small Microphone off pill at the top of the screen, and a red microphone icon in the tray",
-      "mockup": true,
-      "accent": "#e53e52"
-    },
     "soundmixer": {
       "tagline": "A volume for every app, right in the tray.",
-      "problem": "Music too loud, call too quiet, game on the wrong speakers. Set each app's volume and output in one click from the tray.",
+      "problem": "Music too loud, call too quiet, game on the wrong speakers. Set each app's volume and output in one click from the tray, and mute your mic everywhere with one shortcut.",
       "bullets": [
         "**A slider for every app**, with a live level so you see what's making noise",
         "**Send any app to other speakers or headphones**",
@@ -162,7 +147,7 @@
         "Scroll on the tray icon for volume, middle-click to mute",
         "Apps get back their volume every time they start playing",
         "Pin your headphones or TV to switch to them when they connect",
-        "Your microphone right below, working with Mic Mute"
+        "**One shortcut mutes your microphone** in every app, with a pill on screen while it's off, or hold to talk"
       ],
       "image": "assets/soundmixer.png",
       "alt": "The Sound Mixer panel: the output and its volume at the top, then a slider for each app, with Spotify set to play on headphones",

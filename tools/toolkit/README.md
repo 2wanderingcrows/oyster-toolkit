@@ -7,8 +7,8 @@ One icon in the system tray for the whole toolkit.
 
 - **Click the icon** for quick switches: Leanback mode or desktop mode, and
   on/off tiles for Leanback Mode, the controller mouse, Media Tab Jump, its
-  hover glow, AutoZoom, Focus Guard, Sound Mixer and Window Tabs, plus a Mic Mute tile that mutes and unmutes your
-  microphone and a Game Mode tile that turns your Game Mode on and off. There's also **Pause everything for 1 hour**. Once you've saved
+  hover glow, AutoZoom, Focus Guard, Sound Mixer and Window Tabs, plus a Microphone tile that mutes and unmutes your
+  microphone in every app (through Sound Mixer) and a Game Mode tile that turns your Game Mode on and off. There's also **Pause everything for 1 hour**. Once you've saved
   profiles, they're at the top: click one to switch to it.
 - **Open settings** for a page per tool:
   - **Leanback Mode:** when to use Leanback mode, which screen gets bigger (with
@@ -24,12 +24,12 @@ One icon in the system tray for the whole toolkit.
     on every screen or on one screen in particular.
   - **Startup Minimizer:** each app that opens when you sign in, set to open as usual, minimized,
     later, or later and minimized; other apps to minimize; and how long "later" is.
-  - **Mic Mute:** mute or unmute, the shortcut, press to mute or hold to talk, the on-screen pill,
-    the click sound, the tray icon and starting muted.
   - **Focus Guard:** how long counts as typing, the flashing taskbar button, the windows it held
     back recently, and apps that may always come to the front or never do.
   - **Sound Mixer:** pin the speakers and headphones sound follows, the shortcuts for the app in
-    front, and the tray icon, volume memory and microphone row.
+    front, and the tray icon and volume memory. The **Microphone** section opens when you click it:
+    the shortcut that mutes every microphone, press to mute or hold to talk, the on-screen pill,
+    the click sound, a microphone tray icon, starting muted and the microphone row in the mixer.
   - **Window Tabs:** saved groups (open one, keep its apps together, delete it), dragging to
     group (or only with Shift), how long before a window lights up, tabs on full-size windows,
     light or dark tabs, the shortcuts, and Ungroup all.
@@ -48,7 +48,7 @@ button on their tile and at the top of their page, which adds just that tool.
 ## Profiles
 
 A profile remembers which tools are on and the settings of Leanback Mode, Media
-Tab Jump, AutoZoom and Mic Mute. Set things up the way you like them at your
+Tab Jump, AutoZoom, Focus Guard, Sound Mixer and Window Tabs. Set things up the way you like them at your
 desk, save that as **Desk**; set them up for the couch, save **Couch**. Then
 switch from the tray menu (click the icon, or right-click > **Profile**).
 

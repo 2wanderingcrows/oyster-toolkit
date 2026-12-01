@@ -76,20 +76,6 @@ Sign in and a dozen apps throw their windows at you. Pick which ones open minimi
 </details>
 
 <details>
-<summary><b>Mic Mute</b>: one shortcut mutes your mic everywhere.</summary>
-
-Every call app has its own mute button. Press one shortcut and your microphone is off in all of them.
-
-- **Ctrl+Alt+M** mutes and unmutes, or pick your own shortcut
-- A small pill on screen while you're muted, clicks go through it
-- Hold to talk, if you'd rather stay muted by default
-- Mutes every microphone, including ones you plug in later
-- A red tray icon and a soft click, both optional
-
-[More about Mic Mute](tools/micmute)
-</details>
-
-<details>
 <summary><b>Focus Guard</b>: windows stop jumping in front while you type.</summary>
 
 You're halfway through a sentence and some app grabs the focus, and your words land in the wrong window. Focus Guard keeps you where you are.
@@ -114,6 +100,7 @@ Music too loud, call too quiet, game on the wrong speakers. Set each app's volum
 - Scroll on the tray icon for volume, middle-click to mute
 - Apps get back their volume every time they start playing
 - Pin your headphones or TV to switch to them when they connect
+- **Ctrl+Alt+M mutes your microphone** in every app, with a small pill on screen while it's off, or hold to talk
 
 [More about Sound Mixer](tools/soundmixer)
 </details>

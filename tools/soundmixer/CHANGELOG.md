@@ -1,5 +1,12 @@
 # Sound Mixer changelog
 
+## 1.3
+- Mic Mute is part of Sound Mixer now. Ctrl+Alt+M mutes every microphone in every app, with the small "Microphone off" pill on screen, hold to talk, the soft click and an optional microphone icon in the tray.
+- If you had Mic Mute, your shortcut and settings come along and the old tool is removed. Your microphone stays muted or on as it was.
+- A small button beside the microphone's name in the mixer opens its options: press to mute or hold to talk, the pill, the click sound and the tray icon. It slides open smoothly.
+- The microphone button in the mixer mutes every microphone, not just the main one. Dragging the microphone's slider no longer unmutes it.
+- The pill fades in and out instead of popping up.
+
 ## 1.2
 - Sliders work like Windows 11's: the pointer stays an arrow, the dot in the knob grows when you point at it and shrinks a little while you hold it, and the volume shows above the knob while you drag.
 - The mixer closes with a short fade and slide toward the taskbar instead of vanishing.
