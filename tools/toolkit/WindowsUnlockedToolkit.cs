@@ -5345,7 +5345,7 @@ namespace UnlockedToolkit
 
                 // The picture on the website: the Profiles page with the tray menu beside it.
                 shell.Vm.Page = "profiles";
-                SaveSite(main, fly, Path.Combine(outDir, "site-toolkit.png"), report);
+                SaveSite(Detach(shell.BuildMain()), Detach(shell.BuildFlyout()), Path.Combine(outDir, "site-toolkit.png"), report);
 
                 foreach (var style in new[] { "Lock", "Dot", "Mode" })
                     using (var bmp = Shell.DrawIcon(64, style, Theme.Accent, true, true)) bmp.Save(Path.Combine(outDir, "icon-" + style.ToLowerInvariant() + ".png"));
@@ -5454,22 +5454,22 @@ namespace UnlockedToolkit
             stage.Width = W; stage.Height = H;
             stage.Background = new LinearGradientBrush(Color.FromRgb(0xE6, 0xEC, 0xFF), Color.FromRgb(0xF3, 0xEC, 0xFF), 30);
 
-            double ww = 880, wh = ww * win.PixelHeight / win.PixelWidth;
+            double ww = 800, wh = ww * win.PixelHeight / win.PixelWidth;
             var winImg = new Image();
             winImg.Source = win; winImg.Width = ww; winImg.Height = wh; winImg.Stretch = Stretch.Fill;
             winImg.Clip = new RectangleGeometry(new Rect(0, 0, ww, wh), 12, 12);
             var frame = new Border();
             frame.Child = winImg;
             frame.HorizontalAlignment = HorizontalAlignment.Left; frame.VerticalAlignment = VerticalAlignment.Top;
-            frame.Margin = new Thickness(44, (H - wh) / 2, 0, 0);
+            frame.Margin = new Thickness(36, (H - wh) / 2, 0, 0);
             frame.Effect = new System.Windows.Media.Effects.DropShadowEffect { BlurRadius = 34, ShadowDepth = 8, Direction = 270, Opacity = 0.16 };
             stage.Children.Add(frame);
 
-            double mh = Math.Min(H - 20, menu.PixelHeight / 2.0), mw = mh * menu.PixelWidth / menu.PixelHeight;
+            double mh = Math.Min(H - 24, menu.PixelHeight / 2.0), mw = mh * menu.PixelWidth / menu.PixelHeight;
             var menuImg = new Image();
             menuImg.Source = menu; menuImg.Width = mw; menuImg.Height = mh; menuImg.Stretch = Stretch.Fill;
             menuImg.HorizontalAlignment = HorizontalAlignment.Left; menuImg.VerticalAlignment = VerticalAlignment.Top;
-            menuImg.Margin = new Thickness(W - mw - 24, (H - mh) / 2, 0, 0);
+            menuImg.Margin = new Thickness(W - mw - 18, (H - mh) / 2, 0, 0);
             stage.Children.Add(menuImg);
 
             var bmp = Snapshot(stage, W, H);
