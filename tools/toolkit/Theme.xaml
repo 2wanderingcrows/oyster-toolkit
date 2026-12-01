@@ -167,11 +167,12 @@
     </Setter>
   </Style>
 
-  <!-- Ko-fi support link: small, quiet, heart warms on hover -->
+  <!-- Ko-fi support link: a soft pink pill, a little brighter on hover -->
   <Style x:Key="KofiLink" TargetType="Button">
     <Setter Property="Cursor" Value="Hand"/>
-    <Setter Property="Foreground" Value="{DynamicResource Mut}"/>
+    <Setter Property="Foreground" Value="#D4487C"/>
     <Setter Property="FontSize" Value="12.5"/>
+    <Setter Property="FontWeight" Value="SemiBold"/>
     <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
     <Setter Property="ToolTip" Value="If you&#x2019;ve enjoyed anything I&#x2019;ve put out, a donation would be greatly appreciated. Thanks!!"/>
     <Setter Property="ToolTipService.InitialShowDelay" Value="350"/>
@@ -180,22 +181,22 @@
     <Setter Property="Template">
       <Setter.Value>
         <ControlTemplate TargetType="Button">
-          <Border x:Name="Bg" CornerRadius="8" Background="Transparent" Padding="8,5">
+          <Border x:Name="Bg" CornerRadius="15" Padding="12,6">
+            <Border.Background><SolidColorBrush x:Name="PillBg" Color="#1FE5568A"/></Border.Background>
             <StackPanel Orientation="Horizontal">
-              <Path x:Name="Heart" Width="14" Height="14" Stretch="Uniform" Fill="Transparent" Stroke="{TemplateBinding Foreground}" StrokeThickness="1.8" StrokeLineJoin="Round"
+              <Path Width="14" Height="14" Stretch="Uniform" Fill="#E5568A" Stroke="#E5568A" StrokeThickness="1.8" StrokeLineJoin="Round"
                     Data="M 12,20.5 C 5,15.5 3,12 3,8.8 A 4.3,4.3 0 0 1 12,6.6 A 4.3,4.3 0 0 1 21,8.8 C 21,12 19,15.5 12,20.5 Z"/>
               <TextBlock Text="Support on Ko-fi" Margin="8,0,0,0" VerticalAlignment="Center" Foreground="{TemplateBinding Foreground}"/>
             </StackPanel>
           </Border>
           <ControlTemplate.Triggers>
             <Trigger Property="IsMouseOver" Value="True">
-              <Setter TargetName="Bg" Property="Background" Value="{DynamicResource Soft}"/>
-              <Setter TargetName="Heart" Property="Fill" Value="#E5568A"/>
-              <Setter TargetName="Heart" Property="Stroke" Value="#E5568A"/>
-              <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+              <Trigger.EnterActions><BeginStoryboard><Storyboard><ColorAnimation Storyboard.TargetName="PillBg" Storyboard.TargetProperty="Color" To="#38E5568A" Duration="0:0:0.16"/></Storyboard></BeginStoryboard></Trigger.EnterActions>
+              <Trigger.ExitActions><BeginStoryboard><Storyboard><ColorAnimation Storyboard.TargetName="PillBg" Storyboard.TargetProperty="Color" To="#1FE5568A" Duration="0:0:0.2"/></Storyboard></BeginStoryboard></Trigger.ExitActions>
             </Trigger>
             <Trigger Property="IsKeyboardFocused" Value="True">
-              <Setter TargetName="Bg" Property="Background" Value="{DynamicResource Soft}"/>
+              <Setter TargetName="Bg" Property="BorderBrush" Value="#E5568A"/>
+              <Setter TargetName="Bg" Property="BorderThickness" Value="1.5"/>
             </Trigger>
           </ControlTemplate.Triggers>
         </ControlTemplate>

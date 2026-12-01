@@ -1,6 +1,7 @@
 # Toolkit tray app changelog
 
 ## 1.35
+- The Support on Ko-fi link is now a soft pink pill with a heart, so it is easier to spot and clearly clickable. It brightens gently when you hover it.
 - A small Ko-fi cup button next to the settings gear in the tray panel. It turns pink when you hover it.
 - The settings sidebar now says "Always free and open source" right under the version number, in slightly smaller text.
 
