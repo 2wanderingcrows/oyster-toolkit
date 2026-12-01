@@ -1,5 +1,8 @@
 # Leanback Mode changelog
 
+## 1.12
+- Added Support on Ko-fi to the tray menu.
+
 ## 1.11
 - Part of Oyster Toolkit now, the new name for Windows Unlocked Toolkit. Your settings, and whether it's turned on or off, carry over.
 

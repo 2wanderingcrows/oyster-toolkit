@@ -1,5 +1,8 @@
 # Sound Mixer changelog
 
+## 1.8
+- Added Support on Ko-fi to the tray menu.
+
 ## 1.7
 - Changing the main volume plays the same sound Windows does, once you let go of the slider or stop scrolling on the icon. Turn it off in the tray app (Sound page, The mixer).
 

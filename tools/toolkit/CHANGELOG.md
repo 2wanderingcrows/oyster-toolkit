@@ -1,5 +1,8 @@
 # Toolkit tray app changelog
 
+## 1.32
+- A small Support on Ko-fi link in the tray panel, the settings sidebar and the Updates and about page. Hover it for a note. It is only a link; nothing changes if you ignore it.
+
 ## 1.31
 - Sound page: new switch to play a sound when the main volume changes.
 

@@ -58,6 +58,7 @@
             <TextBlock Text="{Binding VersionText}" Style="{StaticResource Hint}" Margin="0"/>
           </StackPanel>
         </StackPanel>
+        <Button DockPanel.Dock="Bottom" Style="{StaticResource KofiLink}" Command="{Binding OpenKofi}" HorizontalAlignment="Left" Margin="4,6,0,0"/>
         <TextBlock DockPanel.Dock="Bottom" Text="{Binding FooterText}" Style="{StaticResource Hint}" Margin="12,8,0,0"/>
         <StackPanel>
           <TextBlock Text="Tools" Style="{StaticResource Section}"/>
@@ -2085,7 +2086,8 @@
                   <Button Style="{StaticResource Secondary}" Content="Website" Command="{Binding OpenWebsite}" Margin="0,0,10,0"/>
                   <Button Style="{StaticResource Secondary}" Content="View source on GitHub" Command="{Binding OpenGitHub}" Margin="0,0,10,0"/>
                   <Button Style="{StaticResource Secondary}" Content="Report a problem" Command="{Binding OpenIssues}" Margin="0,0,10,0"/>
-                  <Button Style="{StaticResource Secondary}" Content="Open logs folder" Command="{Binding OpenLogs}"/>
+                  <Button Style="{StaticResource Secondary}" Content="Open logs folder" Command="{Binding OpenLogs}" Margin="0,0,10,0"/>
+                  <Button Style="{StaticResource KofiLink}" Command="{Binding OpenKofi}"/>
                 </WrapPanel>
               </Border>
             </StackPanel>
