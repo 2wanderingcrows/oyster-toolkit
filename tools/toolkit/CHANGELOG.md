@@ -1,5 +1,13 @@
 # Toolkit tray app changelog
 
+## 1.19
+- Window Tabs: the drop highlight wait now starts at None.
+- A tool you just installed (or that an update just finished installing) shows up right away, with no need to restart the toolkit.
+
+## 1.18
+- Tools you don't have yet get an Install button, on their tile in All tools and at the top of their page. It installs just that tool in the background.
+- Check for updates now lists tools that are new in the toolkit. Updates still only update the tools you already have.
+
 ## 1.17
 - A Window Tabs page (beta): turn tab grouping on, pick the shortcuts and tab style, and open or remove saved groups.
 - Window Tabs on All tools, in the tray menu and in profiles.

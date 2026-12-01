@@ -39,7 +39,8 @@ One icon in the system tray for the whole toolkit.
   - **Updates and about:** check for updates, **Update automatically** (on by default),
     start with Windows, the website, source code and logs.
 
-It shows settings for the tools you have installed; the others say "Not installed".
+It shows settings for the tools you have installed. The others have an **Install**
+button on their tile and at the top of their page, which adds just that tool.
 
 ## Profiles
 
@@ -110,8 +111,9 @@ at sign-in, and Leanback Mode shows its own tray icon again.
 
 - **No icon:** check the tray overflow (**^**). If it isn't running, open
   **Windows Unlocked Toolkit** from the Start menu.
-- **A tool says "Not installed":** install that tool from the toolkit's
-  one-file installer. The tray app finds it within a second.
+- **A tool says "Not installed":** press its **Install** button (or use the
+  toolkit's one-file installer). Updates only update tools you already have, so
+  new tools wait for you to install them.
 - **Something else:** open **Updates and about > Open logs folder** and look at
   `log.txt`, or [open an issue](https://github.com/2wanderingcrows/windows-unlocked-toolkit/issues)
   with the last few lines.

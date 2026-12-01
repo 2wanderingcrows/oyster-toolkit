@@ -66,7 +66,7 @@ namespace UnlockedToolkit
 
     static class Program
     {
-        public const string Version = "1.17";
+        public const string Version = "1.19";
         public const string Site = "https://2wanderingcrows.github.io/windows-unlocked-toolkit/";
         public const string Repo = "https://github.com/2wanderingcrows/windows-unlocked-toolkit";
         public const string ShowEventName = "Local\\WindowsUnlockedToolkit_Show";
@@ -1823,12 +1823,19 @@ namespace UnlockedToolkit
         public double CardOpacity { get { return Installed ? 1.0 : 0.72; } }
         public ICommand Open { get; set; }
 
+        // Install button for a tool that isn't on this PC: runs the toolkit installer for just this tool.
+        public ICommand Install { get { return new Cmd(delegate { Updater.InstallTool(Id, NameText); }); } }
+        public bool Installing { get { return Updater.InstallingId == Id; } }
+        public string InstallText { get { return Installing ? "Installing\u2026" : "Install"; } }
+        public string InstallName { get { return "Install " + NameText; } }
+        public bool CanInstall { get { return !Shell.Demo && Updater.State != "checking" && Updater.State != "updating"; } }
+
         public string Status
         {
             get
             {
                 if (GetInstalled == null) return "Coming soon";
-                if (!Installed) return "Not installed";
+                if (!Installed) return Installing ? "Installing\u2026" : "Not installed";
                 if (Shell.Paused) return "Paused";
                 if (!GetOn()) return "Off";
                 return GetRunning() ? "On" : "On, starting\u2026";
@@ -2172,7 +2179,7 @@ namespace UnlockedToolkit
         {
             get
             {
-                if (!S.LeanInstalled) return "Leanback Mode isn't installed on this PC. Get it from the toolkit website (Updates and about).";
+                if (!S.LeanInstalled) return ""; // the Install banner at the top of the page says so
                 if (!S.AmxInstalled) return "AntiMicroX isn't installed, so the controller can't move the pointer. Run the Leanback Mode installer again.";
                 if (!layout.Found) return "The controller layout file wasn't found, so mouse settings and buttons can't be changed here. Run the Leanback Mode installer again.";
                 return "";
@@ -2878,7 +2885,7 @@ namespace UnlockedToolkit
         {
             get
             {
-                if (!S.MtjInstalled) return "Media Tab Jump isn't installed on this PC. Get it from the toolkit website (Updates and about).";
+                if (!S.MtjInstalled) return ""; // the Install banner at the top of the page says so
                 if (Shell.Paused) return "The toolkit is paused. Media Tab Jump comes back when you resume.";
                 if (!S.MtjEnabled) return "Media Tab Jump is turned off. Turn it on from All tools.";
                 return "";
@@ -3356,7 +3363,7 @@ namespace UnlockedToolkit
         {
             get
             {
-                if (!S.AzInstalled) return "AutoZoom isn't installed on this PC. Get it from the toolkit website (Updates and about).";
+                if (!S.AzInstalled) return ""; // the Install banner at the top of the page says so
                 if (Shell.Paused) return "The toolkit is paused. AutoZoom comes back when you resume.";
                 if (!S.AzEnabled) return "AutoZoom is turned off. Turn it on from All tools.";
                 return "";
@@ -3649,7 +3656,7 @@ namespace UnlockedToolkit
         {
             get
             {
-                if (!S.SmInstalled) return "Startup Minimizer isn't installed on this PC. Get it from the toolkit website (Updates and about).";
+                if (!S.SmInstalled) return ""; // the Install banner at the top of the page says so
                 if (!S.SmEnabled) return "Startup Minimizer is turned off, so every app opens as usual. Turn it on from All tools.";
                 return "";
             }
@@ -3985,7 +3992,7 @@ namespace UnlockedToolkit
         {
             get
             {
-                if (!S.MicInstalled) return "Mic Mute isn't installed on this PC. Get it from the toolkit website (Updates and about).";
+                if (!S.MicInstalled) return ""; // the Install banner at the top of the page says so
                 if (Shell.Paused) return "The toolkit is paused. Mic Mute comes back when you resume.";
                 if (!S.MicEnabled) return "Mic Mute is turned off. Turn it on from All tools.";
                 return "";
@@ -4269,7 +4276,7 @@ namespace UnlockedToolkit
         {
             get
             {
-                if (!S.SmxInstalled) return "Sound Mixer isn't installed on this PC. Get it from the toolkit website (Updates and about).";
+                if (!S.SmxInstalled) return ""; // the Install banner at the top of the page says so
                 if (Shell.Paused) return "The toolkit is paused. Sound Mixer comes back when you resume.";
                 if (!S.SmxEnabled) return "Sound Mixer is turned off. Turn it on from All tools.";
                 return "";
@@ -5153,7 +5160,7 @@ namespace UnlockedToolkit
         {
             get
             {
-                if (!S.FgInstalled) return "Focus Guard isn't installed on this PC. Get it from the toolkit website (Updates and about).";
+                if (!S.FgInstalled) return ""; // the Install banner at the top of the page says so
                 if (Shell.Paused) return "The toolkit is paused. Focus Guard comes back when you resume.";
                 if (!S.FgEnabled) return "Focus Guard is turned off. Turn it on from All tools.";
                 return "";
@@ -5435,7 +5442,7 @@ namespace UnlockedToolkit
         }
         public double DropDelay
         {
-            get { return Math.Max(0, Math.Min(1500, Ini.Num(values, "DropDelayMs", 350))); }
+            get { double dd = Math.Max(0, Math.Min(1500, Ini.Num(values, "DropDelayMs", 0))); return dd == 350 ? 0 : dd; }
             set { Put("DropDelayMs", ((int)(Math.Round(value / 50) * 50)).ToString(CultureInfo.InvariantCulture)); }
         }
         public string DropDelayText { get { return DropDelay < 1 ? "None" : (DropDelay / 1000).ToString("0.0#", CultureInfo.CurrentCulture) + " s"; } }
@@ -5518,7 +5525,7 @@ namespace UnlockedToolkit
         {
             get
             {
-                if (!S.WtInstalled) return "Window Tabs isn't installed on this PC. Get it from the toolkit website (Updates and about).";
+                if (!S.WtInstalled) return ""; // the Install banner at the top of the page says so
                 if (Shell.Paused) return "The toolkit is paused. Window Tabs comes back when you resume.";
                 if (!S.WtEnabled) return "Window Tabs is turned off. Turn it on from All tools.";
                 return "";
@@ -5628,8 +5635,11 @@ namespace UnlockedToolkit
         public static string State = "idle";       // idle | checking | current | ready | updating | error
         public static string Error = "";
         public static string PendingText = "";     // "Leanback Mode 1.4, AutoZoom 1.2"
+        public static string NewText = "";         // tools on the website that aren't on this PC: "Sound Mixer, Window Tabs"
+        public static string InstallingId = "";    // the tool an Install button is installing right now
         public static DateTime LastCheck;
         public static event Action Changed;
+        public static event Action Finished;   // an install or update just ended: re-read what's on the PC
 
         static string pendingBuild, installerUrl;
         static DateTime nextCheck, lastAttempt;
@@ -5696,9 +5706,12 @@ namespace UnlockedToolkit
                 try { exited = running.HasExited; } catch { }
                 if (!exited) return;
                 running.Dispose(); running = null;
-                Log.Write("update finished: " + LastResult);
+                if (InstallingId.Length > 0) Log.Write("install finished: " + PendingText);
+                else Log.Write("update finished: " + LastResult);
+                InstallingId = "";
                 State = "idle";
                 Raise();
+                if (Finished != null) Finished();
                 Check(false); // see what's left
                 return;
             }
@@ -5719,6 +5732,7 @@ namespace UnlockedToolkit
             Raise();
             string err = null;
             var pending = new List<string>();
+            var fresh = new List<string>();
             string build = null, url = null;
             Procs.Background(delegate
             {
@@ -5738,7 +5752,11 @@ namespace UnlockedToolkit
                         if (mine.Length == 0)
                         {
                             string detect = Ini.Get(m, id + ".detect", "");
-                            if (detect.Length == 0 || !File.Exists(Environment.ExpandEnvironmentVariables(detect))) continue; // not installed
+                            if (detect.Length == 0 || !File.Exists(Environment.ExpandEnvironmentVariables(detect)))
+                            {
+                                fresh.Add(Ini.Get(m, id + ".name", id)); // not installed: updates leave it alone, but say it's there
+                                continue;
+                            }
                             mine = "?";
                         }
                         if (mine != newest) pending.Add(Ini.Get(m, id + ".name", id) + " " + newest);
@@ -5748,6 +5766,7 @@ namespace UnlockedToolkit
             }, delegate
             {
                 LastCheck = DateTime.Now;
+                if (err == null) NewText = string.Join(", ", fresh.ToArray());
                 if (err != null)
                 {
                     State = "error"; Error = err;
@@ -5767,9 +5786,23 @@ namespace UnlockedToolkit
 
         static void Install()
         {
-            State = "updating";
             lastAttempt = DateTime.Now;
             Ini.Update(P.Settings, Ini.Pairs("LastUpdateAttempt", lastAttempt.ToString("o", CultureInfo.InvariantCulture)));
+            RunInstaller("update", null);
+        }
+
+        // The Install button on a tool that isn't on this PC yet: the same installer, for just that tool.
+        public static void InstallTool(string id, string name)
+        {
+            if (Shell.Demo || State == "checking" || State == "updating") return;
+            InstallingId = id;
+            PendingText = name;
+            RunInstaller("install", id);
+        }
+
+        static void RunInstaller(string mode, string tools)
+        {
+            State = "updating";
             Raise();
             string err = null, script = Path.Combine(WorkDir, "install.ps1"), log = Path.Combine(P.Data, "update-log.txt");
             string url = installerUrl, build = pendingBuild;
@@ -5791,7 +5824,8 @@ namespace UnlockedToolkit
                     psi.UseShellExecute = false;
                     psi.CreateNoWindow = true;
                     psi.WorkingDirectory = WorkDir;
-                    psi.EnvironmentVariables["WUT_MODE"] = "update";
+                    psi.EnvironmentVariables["WUT_MODE"] = mode;
+                    if (tools != null) psi.EnvironmentVariables["WUT_TOOLS"] = tools;
                     proc = Process.Start(psi);
                 }
                 catch (Exception ex) { err = ex.Message; }
@@ -5800,12 +5834,13 @@ namespace UnlockedToolkit
                 if (err != null)
                 {
                     State = "error"; Error = err;
-                    Log.Write("update failed to start: " + err);
+                    InstallingId = "";
+                    Log.Write(mode + " failed to start: " + err);
                 }
                 else
                 {
                     running = proc;
-                    Log.Write("updating to " + build + ": " + PendingText);
+                    Log.Write(mode == "update" ? "updating to " + build + ": " + PendingText : "installing " + PendingText);
                 }
                 Raise();
             });
@@ -5876,11 +5911,16 @@ namespace UnlockedToolkit
                     case "ready":
                         return "Update ready: " + Updater.PendingText + "." +
                                (Updater.Auto ? " It installs by itself the next time you step away from your PC." : " Automatic updates are off, so it waits for you.");
-                    case "current": return "You\u2019re up to date. Checked " + Updater.Friendly(Updater.LastCheck) + "." + tail;
+                    case "current": return "You\u2019re up to date. Checked " + Updater.Friendly(Updater.LastCheck) + "." + NewTail + tail;
                     case "error": return "Couldn\u2019t check for updates (" + Updater.Error + "). It tries again later." + tail;
                 }
                 return (Updater.Auto ? "Checks for updates a couple of minutes after it starts, then every few hours." : "Automatic updates are off.") + tail;
             }
+        }
+        // Tools on the website that this PC doesn't have yet. Updates only update what you have, so point at Install.
+        static string NewTail
+        {
+            get { return Updater.NewText.Length > 0 ? " New in the toolkit: " + Updater.NewText + ". Install them from All tools." : ""; }
         }
         public string UpdateButtonText { get { return Updater.State == "ready" ? "Update now" : Updater.State == "checking" ? "Checking\u2026" : Updater.State == "updating" ? "Updating\u2026" : "Check for updates"; } }
         public bool UpdateButtonEnabled { get { return Updater.State != "checking" && Updater.State != "updating"; } }
@@ -5926,6 +5966,7 @@ namespace UnlockedToolkit
         {
             this.shell = shell;
             PauseCommand = new Cmd(delegate { if (Shell.Paused) shell.Resume(); else shell.PauseAll(); });
+            Updater.Changed += delegate { if (Tools != null) foreach (var t in Tools) t.RaiseAll(); RaiseAll(); };
             Profiles = new ProfilesVm(shell);
             Lean = new LeanVm(shell);
             Mtj = new MtjVm(shell);
@@ -6032,6 +6073,30 @@ namespace UnlockedToolkit
             get { return page; }
             set { page = value; RaiseAll(); }
         }
+
+        // The tool whose page is open (null on All tools, Profiles, Appearance and Updates), for the Install banner.
+        public ToolCard PageCard
+        {
+            get
+            {
+                string id = null;
+                switch (page)
+                {
+                    case "lean": id = "leanback"; break;
+                    case "mtj": id = "mediatabjump"; break;
+                    case "az": id = "autozoom"; break;
+                    case "sm": id = "startupminimizer"; break;
+                    case "mic": id = "micmute"; break;
+                    case "focus": id = "focusguard"; break;
+                    case "sound": id = "soundmixer"; break;
+                    case "tabs": id = "windowtabs"; break;
+                }
+                if (id == null || Tools == null) return null;
+                foreach (var t in Tools) if (t.Id == id) return t;
+                return null;
+            }
+        }
+        public bool ShowInstallBanner { get { var c = PageCard; return c != null && c.NotInstalled; } }
 
         public bool IsHome { get { return page == "home"; } set { if (value) Page = "home"; } }
         public bool IsLean { get { return page == "lean"; } set { if (value) Page = "lean"; } }
@@ -6420,6 +6485,7 @@ namespace UnlockedToolkit
             poll = new DispatcherTimer();
             poll.Interval = TimeSpan.FromMilliseconds(1000);
             poll.Tick += delegate { Refresh(); };
+            Updater.Finished += delegate { lastKey = null; Refresh(); };
             poll.Start();
 
             Listen(Program.ShowEventName, delegate
@@ -6545,33 +6611,38 @@ namespace UnlockedToolkit
             State = s;
 
             // Leanback Mode rewrites its settings file when it starts (or when you edit it by hand): reload.
-            var ls = Stamp(P.LeanSettings);
-            if (ls != leanStamp)
+            // A tool that was just installed has brand-new files; if reading one fails, the tiles must still update.
+            try
             {
-                leanStamp = ls;
-                vm.Lean.LoadSettings();
-                if (s.LeanRunning && Ini.Bool(Ini.Read(P.LeanSettings), "ShowTrayIcon", true)) Leanback.ShowOwnIcon(false);
+                var ls = Stamp(P.LeanSettings);
+                if (ls != leanStamp)
+                {
+                    leanStamp = ls;
+                    vm.Lean.LoadSettings();
+                    if (s.LeanRunning && Ini.Bool(Ini.Read(P.LeanSettings), "ShowTrayIcon", true)) Leanback.ShowOwnIcon(false);
+                }
+                var ms = Stamp(P.MtjSettings);
+                if (ms != mtjStamp) { mtjStamp = ms; vm.Mtj.Load(); }
+                var zs = Stamp(P.AzSettings);
+                if (zs != azStamp) { azStamp = zs; vm.Az.Flush(); vm.Az.Load(); }
+                var ss = Stamp(P.SmSettings);
+                if (ss != smStamp) { smStamp = ss; vm.Sm.Flush(); vm.Sm.Load(); }
+                var cs = Stamp(P.MicSettings);
+                if (cs != micStamp) { micStamp = cs; vm.Mic.Flush(); vm.Mic.Load(); }
+                var fs = Stamp(P.FgSettings);
+                if (fs != fgStamp) { fgStamp = fs; vm.Focus.Flush(); vm.Focus.Load(); fgRecentStamp = Stamp(P.FgRecent); }
+                var fr = Stamp(P.FgRecent);
+                if (fr != fgRecentStamp) { fgRecentStamp = fr; vm.Focus.LoadRecent(); }
+                var xs = Stamp(P.SmxSettings);
+                if (xs != smxStamp) { smxStamp = xs; vm.Sound.Flush(); vm.Sound.Load(); }
+                var ws = Stamp(P.WtSettings);
+                if (ws != wtStamp) { wtStamp = ws; vm.WinTabs.Flush(); vm.WinTabs.Load(); }
+                var wg = Stamp(P.WtGroups);
+                if (wg != wtGroupsStamp) { wtGroupsStamp = wg; vm.WinTabs.LoadGroups(); }
+                var wst = Stamp(P.WtStatus);
+                if (wst != wtStatusStamp) { wtStatusStamp = wst; vm.WinTabs.LoadStatus(); }
             }
-            var ms = Stamp(P.MtjSettings);
-            if (ms != mtjStamp) { mtjStamp = ms; vm.Mtj.Load(); }
-            var zs = Stamp(P.AzSettings);
-            if (zs != azStamp) { azStamp = zs; vm.Az.Flush(); vm.Az.Load(); }
-            var ss = Stamp(P.SmSettings);
-            if (ss != smStamp) { smStamp = ss; vm.Sm.Flush(); vm.Sm.Load(); }
-            var cs = Stamp(P.MicSettings);
-            if (cs != micStamp) { micStamp = cs; vm.Mic.Flush(); vm.Mic.Load(); }
-            var fs = Stamp(P.FgSettings);
-            if (fs != fgStamp) { fgStamp = fs; vm.Focus.Flush(); vm.Focus.Load(); fgRecentStamp = Stamp(P.FgRecent); }
-            var fr = Stamp(P.FgRecent);
-            if (fr != fgRecentStamp) { fgRecentStamp = fr; vm.Focus.LoadRecent(); }
-            var xs = Stamp(P.SmxSettings);
-            if (xs != smxStamp) { smxStamp = xs; vm.Sound.Flush(); vm.Sound.Load(); }
-            var ws = Stamp(P.WtSettings);
-            if (ws != wtStamp) { wtStamp = ws; vm.WinTabs.Flush(); vm.WinTabs.Load(); }
-            var wg = Stamp(P.WtGroups);
-            if (wg != wtGroupsStamp) { wtGroupsStamp = wg; vm.WinTabs.LoadGroups(); }
-            var wst = Stamp(P.WtStatus);
-            if (wst != wtStatusStamp) { wtStatusStamp = wst; vm.WinTabs.LoadStatus(); }
+            catch (Exception ex) { Log.Write("refresh: " + ex.Message); }
 
             if (Paused && DateTime.Now >= PausedUntil) Resume();
             vm.Profiles.Check();
