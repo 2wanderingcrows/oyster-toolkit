@@ -3944,28 +3944,6 @@ namespace WindowTabs
                 Pump(300);
                 Check(g.Strip != null && g.Strip.IsUp && !g.Strip.Collapsed, "with compact off, the row shows above the window again");
 
-                // Windows' Snap: snap the group to the left half. Where this desktop snaps (not every CI machine does),
-                // the tabs turn into the hover bar and switching keeps the snapped spot.
-                W.Focus(g.Current.H);
-                Pump(300);
-                WinKey(0x25); // Left
-                Pump(900);
-                if (W.Arranged(g.Current.H))
-                {
-                    var snappedFrame = W.Frame(g.Current.H);
-                    g.RevealUntil = DateTime.MinValue;
-                    MoveTo(new Point(5, Screen.PrimaryScreen.Bounds.Height - 5));
-                    m.Refresh(g);
-                    Pump(400);
-                    Check(g.Strip != null && g.Strip.IsUp && g.Strip.Collapsed, "a snapped group shows the hover bar on its top edge");
-                    m.Cycle(g, 1, true);
-                    Pump(500);
-                    Check(Near(W.Frame(g.Current.H), snappedFrame, 3) && VisibleCount(g) == 1, "switching tabs keeps the snapped size and spot");
-                    N.ShowWindow(g.Current.H, N.SW_RESTORE);
-                    Pump(400);
-                }
-                else Program.Log("test: this desktop didn't snap, snap checks skipped");
-
                 // Maximized groups stay maximized.
                 N.ShowWindow(g.Current.H, N.SW_SHOWMAXIMIZED);
                 Pump(300);
@@ -4105,6 +4083,27 @@ namespace WindowTabs
                 // Rescue: hide one listed window and check --rescue shows it.
                 g = m.Join(live[1], live[0]);
                 Pump(300);
+                // (Snap runs last: a window Windows has snapped stays marked as snapped afterwards.)
+                // Windows' Snap: snap the group to the left half. Where this desktop snaps (not every CI machine does),
+                // the tabs turn into the hover bar and switching keeps the snapped spot.
+                W.Focus(g.Current.H);
+                Pump(300);
+                WinKey(0x25); // Left
+                Pump(900);
+                if (W.Arranged(g.Current.H))
+                {
+                    var snappedFrame = W.Frame(g.Current.H);
+                    g.RevealUntil = DateTime.MinValue;
+                    MoveTo(new Point(5, Screen.PrimaryScreen.Bounds.Height - 5));
+                    m.Refresh(g);
+                    Pump(400);
+                    Check(g.Strip != null && g.Strip.IsUp && g.Strip.Collapsed, "a snapped group shows the hover bar on its top edge");
+                    m.Cycle(g, 1, true);
+                    Pump(500);
+                    Check(Near(W.Frame(g.Current.H), snappedFrame, 3) && VisibleCount(g) == 1, "switching tabs keeps the snapped size and spot");
+                }
+                else Program.Log("test: this desktop didn't snap, snap checks skipped");
+
                 m.SaveState(false);
                 m.Dispose(); // like being stopped by force: the hidden tab stays hidden
                 m = null;
