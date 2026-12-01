@@ -63,7 +63,7 @@ try {
 
     Say '3/4  Setting it to start automatically when you sign in...'
     # If you turned Focus Guard off in the toolkit, leave it off.
-    $parked = Join-Path $env:LOCALAPPDATA 'WindowsUnlockedToolkit\turned-off\FocusGuard.run.txt'
+    $parked = Join-Path $env:LOCALAPPDATA 'OysterToolkit\turned-off\FocusGuard.run.txt'
     if (Test-Path -LiteralPath $parked) {
         [System.IO.File]::WriteAllText($parked, '"' + $exe + '"')
         Say '     It is turned off in the toolkit, so it stays off. Turn it on from the toolkit when you want it.'

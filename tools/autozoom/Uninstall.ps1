@@ -5,7 +5,7 @@
 $AppName = 'AutoZoom'
 $target  = Join-Path $env:LOCALAPPDATA $AppName
 $runKey  = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
-$parked  = Join-Path $env:LOCALAPPDATA 'WindowsUnlockedToolkit\turned-off\AutoZoom.run.txt'
+$parked  = Join-Path $env:LOCALAPPDATA 'OysterToolkit\turned-off\AutoZoom.run.txt'
 
 Write-Host ''
 Write-Host 'AutoZoom - uninstall' -ForegroundColor Cyan

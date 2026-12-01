@@ -1,5 +1,8 @@
 # Window Tabs changelog
 
+## 1.6
+- Part of Oyster Toolkit now, the new name for Windows Unlocked Toolkit. Your settings, and whether it's turned on or off, carry over.
+
 ## 1.4
 - The right-click menu on a tab fades and slides in, and fades out when it closes.
 - The tab row fades in when it appears and fades out when a group is ungrouped or merged into another.

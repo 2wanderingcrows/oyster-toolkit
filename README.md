@@ -1,11 +1,14 @@
-# Windows Unlocked Toolkit
+# Oyster Toolkit
 
-Small, free tools that fix everyday annoyances in Windows. Install the ones you
-want, skip the rest.
+Small, free tools that open up more of Windows and give you back a little time
+every day. Install the ones you want, skip the rest.
 
-**[Website](https://2wanderingcrows.github.io/windows-unlocked-toolkit/)** ·
-**[Download the setup](https://2wanderingcrows.github.io/windows-unlocked-toolkit/WindowsUnlockedToolkitSetup.exe)** ·
-[Releases](https://github.com/2wanderingcrows/windows-unlocked-toolkit/releases)
+Formerly Windows Unlocked Toolkit. Installed copies switch to the new name on
+their next update and keep your settings.
+
+**[Website](https://2wanderingcrows.github.io/oyster-toolkit/)** ·
+**[Download the setup](https://2wanderingcrows.github.io/oyster-toolkit/OysterToolkitSetup.exe)** ·
+[Releases](https://github.com/2wanderingcrows/oyster-toolkit/releases)
 
 ## Tools
 
@@ -27,7 +30,7 @@ Pick up a controller and Windows rearranges itself for the couch. Put it down an
 - Monitor and TV? Only the screen you pick gets bigger
 - Xbox, PlayStation, Switch Pro, 8BitDo and generic Bluetooth or 2.4 GHz pads
 
-[More about Leanback Mode](tools/leanback)
+[More about Leanback Mode](tools/leanback) · [Install just this](https://2wanderingcrows.github.io/oyster-toolkit/install-leanback.cmd)
 </details>
 
 <details>
@@ -43,7 +46,7 @@ Something's playing in one of thirty tabs. Click the player in the volume flyout
 - Play, pause and skip work like always
 - No browser extension, nothing to sign in to
 
-[More about Media Tab Jump](tools/mediatabjump)
+[More about Media Tab Jump](tools/mediatabjump) · [Install just this](https://2wanderingcrows.github.io/oyster-toolkit/install-mediatabjump.cmd)
 </details>
 
 <details>
@@ -58,7 +61,7 @@ Set how zoomed in each app is when maximized and when not. AutoZoom switches as 
 - Ready-made levels for popular apps, or click any window to add it
 - Only presses the app's own zoom keys, never reads the screen
 
-[More about AutoZoom](tools/autozoom)
+[More about AutoZoom](tools/autozoom) · [Install just this](https://2wanderingcrows.github.io/oyster-toolkit/install-autozoom.cmd)
 </details>
 
 <details>
@@ -72,7 +75,7 @@ Sign in and a dozen apps throw their windows at you. Pick which ones open minimi
 - Works with web apps from Edge and Chrome, and apps that start themselves
 - Minimizes again if an app pops itself back up
 
-[More about Startup Minimizer](tools/startupminimizer)
+[More about Startup Minimizer](tools/startupminimizer) · [Install just this](https://2wanderingcrows.github.io/oyster-toolkit/install-startupminimizer.cmd)
 </details>
 
 <details>
@@ -86,7 +89,7 @@ You're halfway through a sentence and some app grabs the focus, and your words l
 - **Always allow** or **never in front**, per app
 - Never records what you type
 
-[More about Focus Guard](tools/focusguard)
+[More about Focus Guard](tools/focusguard) · [Install just this](https://2wanderingcrows.github.io/oyster-toolkit/install-focusguard.cmd)
 </details>
 
 <details>
@@ -102,7 +105,7 @@ Music too loud, call too quiet, game on the wrong speakers. Set each app's volum
 - Pin your headphones or TV to switch to them when they connect
 - **Ctrl+Alt+M mutes your microphone** in every app, with a small pill on screen while it's off, or hold to talk
 
-[More about Sound Mixer](tools/soundmixer)
+[More about Sound Mixer](tools/soundmixer) · [Install just this](https://2wanderingcrows.github.io/oyster-toolkit/install-soundmixer.cmd)
 </details>
 
 <details>
@@ -116,7 +119,7 @@ Chat, music and notes in three windows you keep hunting for. Drag them together 
 - Pull a tab off the row to take it back out
 - **Save a group** and reopen it in one go, or keep its apps together whenever they open
 
-[More about Window Tabs](tools/windowtabs)
+[More about Window Tabs](tools/windowtabs) · [Install just this](https://2wanderingcrows.github.io/oyster-toolkit/install-windowtabs.cmd)
 </details>
 
 <details>
@@ -131,7 +134,7 @@ Browsers, chat and sync apps sit on memory and CPU while you play. Press one sho
 - Windows, sound, anti-cheat and the app you're using are never touched
 - Switch to a paused app and it wakes up; if anything goes wrong, everything wakes
 
-[More about Game Mode](tools/gamemode)
+[More about Game Mode](tools/gamemode) · [Install just this](https://2wanderingcrows.github.io/oyster-toolkit/install-gamemode.cmd)
 </details>
 
 <details>
@@ -146,18 +149,18 @@ Every tool behind one tray icon, with quick switches and a settings page for eac
 - Light or dark, thirteen accent colours or your own, a tinted or see-through window, three icon styles
 - Pause everything for an hour
 
-[More about Tray app](tools/toolkit)
+[More about Tray app](tools/toolkit) · [Install just this](https://2wanderingcrows.github.io/oyster-toolkit/install-toolkit.cmd)
 </details>
 
 ## Install
 
-1. Download [`WindowsUnlockedToolkitSetup.exe`](https://2wanderingcrows.github.io/windows-unlocked-toolkit/WindowsUnlockedToolkitSetup.exe).
-2. Open it. If Windows says it protected your PC, choose **More info**, then **Run anyway**.
-   That warning is a false alarm: the setup app isn't digitally signed yet. A
-   signed version is coming in an update, through SignPath Foundation's free
-   signing for open-source projects. If your browser blocks the download, open
-   your downloads list and choose **Keep**.
-3. Pick your tools and press **Install**. No admin rights needed.
+1. Download [`OysterToolkitSetup.exe`](https://2wanderingcrows.github.io/oyster-toolkit/OysterToolkitSetup.exe).
+2. Open it, pick your tools and press **Install**. No admin rights needed.
+
+Want just one tool? Use the **Install just this** link under any tool above.
+
+Windows may ask before opening new apps that aren't signed yet. If it does,
+choose **More info**, then **Run anyway**.
 
 This project uses SignPath Foundation for code signing: free code signing provided by
 [SignPath.io](https://signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).
@@ -172,11 +175,11 @@ turn that off in the tray app under **Updates and about**.
 From PowerShell:
 
 ```powershell
-irm https://2wanderingcrows.github.io/windows-unlocked-toolkit/install.ps1 | iex
+irm https://2wanderingcrows.github.io/oyster-toolkit/install.ps1 | iex
 ```
 
-Or download [`WindowsUnlockedToolkit.cmd`](https://2wanderingcrows.github.io/windows-unlocked-toolkit/WindowsUnlockedToolkit.cmd).
-To install a single tool, open its folder under [`tools/`](tools) and run `Install.cmd`.
+Or download [`OysterToolkit.cmd`](https://2wanderingcrows.github.io/oyster-toolkit/OysterToolkit.cmd).
+Each tool's folder under [`tools/`](tools) also has its own `Install.cmd`.
 </details>
 
 ## Questions
@@ -201,7 +204,7 @@ Smart App Control may ask about them the first time.
 <details>
 <summary>How do I remove a tool?</summary>
 
-Go to **Settings > Apps > Windows Unlocked Toolkit > Uninstall** and pick what
+Go to **Settings > Apps > Oyster Toolkit > Uninstall** and pick what
 to remove. Settings a tool changed, like display scaling, are put back.
 </details>
 
@@ -209,7 +212,7 @@ to remove. Settings a tool changed, like display scaling, are put back.
 <summary>Something isn't working</summary>
 
 Each tool keeps a small log in its folder (its README says where).
-[Open an issue](https://github.com/2wanderingcrows/windows-unlocked-toolkit/issues)
+[Open an issue](https://github.com/2wanderingcrows/oyster-toolkit/issues)
 with the last few lines.
 </details>
 

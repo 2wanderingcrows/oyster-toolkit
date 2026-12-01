@@ -79,7 +79,7 @@ try {
     # The microphone stays muted or on as it was.
     $oldDir = Join-Path $env:LOCALAPPDATA 'MicMute'
     $oldExe = Join-Path $oldDir 'MicMute.exe'
-    $oldParked = Join-Path $env:LOCALAPPDATA 'WindowsUnlockedToolkit\turned-off\MicMute.run.txt'
+    $oldParked = Join-Path $env:LOCALAPPDATA 'OysterToolkit\turned-off\MicMute.run.txt'
     $oldRun = $null
     try { $oldRun = (Get-ItemProperty -Path $runKey -Name 'MicMute' -ErrorAction Stop).MicMute } catch { }
     if ((Test-Path -LiteralPath $oldDir) -or $oldRun -or (Test-Path -LiteralPath $oldParked)) {
@@ -123,8 +123,8 @@ try {
         Remove-Item -LiteralPath $oldParked -Force -ErrorAction SilentlyContinue
         Start-Sleep -Milliseconds 300
         Remove-Item -LiteralPath $oldDir -Recurse -Force -ErrorAction SilentlyContinue
-        Remove-Item -LiteralPath (Join-Path $env:LOCALAPPDATA 'WindowsUnlockedToolkit\micmute') -Recurse -Force -ErrorAction SilentlyContinue
-        $versions = Join-Path $env:LOCALAPPDATA 'WindowsUnlockedToolkit\installed.ini'
+        Remove-Item -LiteralPath (Join-Path $env:LOCALAPPDATA 'OysterToolkit\micmute') -Recurse -Force -ErrorAction SilentlyContinue
+        $versions = Join-Path $env:LOCALAPPDATA 'OysterToolkit\installed.ini'
         if (Test-Path -LiteralPath $versions) {
             $kept = @([System.IO.File]::ReadAllLines($versions) | Where-Object { -not $_.Trim().StartsWith('micmute=') })
             [System.IO.File]::WriteAllLines($versions, [string[]]$kept)
@@ -156,7 +156,7 @@ try {
     }
 
     Say '3/4  Setting it to start automatically when you sign in...'
-    $parked = Join-Path $env:LOCALAPPDATA 'WindowsUnlockedToolkit\turned-off\SoundMixer.run.txt'
+    $parked = Join-Path $env:LOCALAPPDATA 'OysterToolkit\turned-off\SoundMixer.run.txt'
     if (Test-Path -LiteralPath $parked) {
         [System.IO.File]::WriteAllText($parked, '"' + $exe + '"')
         Say '     It is turned off in the toolkit, so it stays off. Turn it on from the toolkit when you want it.'

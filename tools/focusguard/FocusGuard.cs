@@ -1,4 +1,4 @@
-// Focus Guard  (part of Windows Unlocked Toolkit)
+// Focus Guard  (part of Oyster Toolkit)
 // ---------------------------------------------------------------------------
 // Stops windows from jumping in front of you while you type. When an app grabs the focus by itself
 // (an installer finishing, a chat app, an update prompt) and you were typing a moment ago, Focus Guard
@@ -225,7 +225,7 @@ namespace FocusGuard
         // and anything opened from them does too.
         static readonly HashSet<string> ShellProcs = new HashSet<string>(StringComparer.OrdinalIgnoreCase) {
             "SearchHost", "SearchApp", "SearchUI", "StartMenuExperienceHost", "ShellExperienceHost", "ShellHost", "LockApp", "LogonUI",
-            "TextInputHost", "consent", "CredentialUIBroker", "ScreenClippingHost", "Taskmgr", "FocusGuard", "WindowsUnlockedToolkit",
+            "TextInputHost", "consent", "CredentialUIBroker", "ScreenClippingHost", "Taskmgr", "FocusGuard", "OysterToolkit", "WindowsUnlockedToolkit",
             "PowerToys.PowerLauncher", "PowerToys.PowerAccent", "Flow.Launcher", "Keypirinha", "Listary", "Wox", "Everything"
         };
         static readonly HashSet<string> ShellClasses = new HashSet<string>(StringComparer.Ordinal) {

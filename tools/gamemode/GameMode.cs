@@ -1,4 +1,4 @@
-// Game Mode  (part of Windows Unlocked Toolkit)
+// Game Mode  (part of Oyster Toolkit)
 // ---------------------------------------------------------------------------
 // Frees up your PC in one press. A mode (Gaming, Streaming, Focus, Battery saver, or your own) lists
 // apps and what to do with each one while the mode is on:
@@ -157,7 +157,7 @@ namespace GameMode
             "msedgewebview2", "WidgetService", "CrossDeviceService",
             "EasyAntiCheat", "EasyAntiCheat_EOS", "EasyAntiCheat_EOS_Setup", "BEService", "BEService_x64", "vgc", "vgtray", "vgk",
             "FACEIT", "FACEITService", "faceitclient", "EAAntiCheat.GameService", "EAAntiCheat.GameServiceLauncher", "PnkBstrA", "PnkBstrB",
-            "GameMode", "WindowsUnlockedToolkit", "LeanbackMode", "MediaTabJump", "AutoZoom", "MicMute", "FocusGuard", "SoundMixer",
+            "GameMode", "OysterToolkit", "WindowsUnlockedToolkit", "LeanbackMode", "MediaTabJump", "AutoZoom", "MicMute", "FocusGuard", "SoundMixer",
             "WindowTabs", "StartupMinimizer", "antimicrox"
         };
 

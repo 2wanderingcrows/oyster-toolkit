@@ -1,7 +1,7 @@
 STARTUP MINIMIZER
 =================
 
-> Part of [Windows Unlocked Toolkit](../../README.md). The easiest way to
+> Part of [Oyster Toolkit](../../README.md). The easiest way to
 > install it is the toolkit's setup app, which lets you pick this tool from a
 > list. The steps below are for installing it on its own from this folder.
 
@@ -24,7 +24,7 @@ you pick some apps.
 
 USE
 ---
-Open the Windows Unlocked Toolkit tray app's settings and go to the Startup
+Open the Oyster Toolkit tray app's settings and go to the Startup
 Minimizer page. It lists the apps that open when you sign in (the same ones
 Task Manager shows under Startup apps). For each one, pick:
 

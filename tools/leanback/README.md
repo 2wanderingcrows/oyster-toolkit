@@ -1,6 +1,6 @@
 # Leanback Mode for Windows
 
-> Part of [Windows Unlocked Toolkit](../../README.md). The easiest way to
+> Part of [Oyster Toolkit](../../README.md). The easiest way to
 > install it is the toolkit's one-file installer, which lets you pick this tool
 > from a menu. The steps below are for installing it on its own from this folder.
 
@@ -63,7 +63,7 @@ it stays off.
 
 Left-click the TV icon in the tray for the menu: switch modes, choose
 Automatic / Always Leanback / Always desktop, pause the controller mouse, or edit
-settings. If you use the Windows Unlocked Toolkit tray app, its icon replaces
+settings. If you use the Oyster Toolkit tray app, its icon replaces
 this one and all of these settings are in its Leanback Mode page.
 
 ### Asleep or switched off?

@@ -1,7 +1,7 @@
 GAME MODE
 =========
 
-> Part of [Windows Unlocked Toolkit](../../README.md). The easiest way to
+> Part of [Oyster Toolkit](../../README.md). The easiest way to
 > install it is the toolkit's setup app, which lets you pick this tool from a
 > list. The steps below are for installing it on its own from this folder.
 
@@ -50,7 +50,7 @@ Game Mode comes with four modes to start from:
 
 Apps that aren't on your PC are simply skipped.
 
-On the Game Mode page of the Windows Unlocked Toolkit tray app you can:
+On the Game Mode page of the Oyster Toolkit tray app you can:
 
 - Turn any mode on or off, and see what each app is doing right now.
 - Add apps to a mode (from the apps that are open) and pick Freeze, Calm or

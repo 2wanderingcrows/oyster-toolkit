@@ -1,4 +1,4 @@
-// Leanback Mode for Windows  (part of Windows Unlocked Toolkit)
+// Leanback Mode for Windows  (part of Oyster Toolkit)
 // Watches for a game controller: Xbox-style (XInput) pads, plus PlayStation, Switch Pro, 8BitDo and
 // generic Bluetooth / 2.4 GHz pads that Windows lists as "HID-compliant game controller".
 // Controller on  -> "Leanback mode": bigger Windows scaling on one screen + bigger mouse pointer.
@@ -268,7 +268,7 @@ namespace LeanbackMode
         public string ControllerApps = DefaultControllerApps;
         public const string DefaultControllerApps = "Playnite.FullscreenApp.exe;kodi.exe;Steam Big Picture Mode";
         public string AntiMicroXPath = @"C:\Program Files\AntiMicroX\bin\antimicrox.exe";
-        public bool ShowTrayIcon = true;        // the Windows Unlocked Toolkit app turns this off and shows its own icon
+        public bool ShowTrayIcon = true;        // the Oyster Toolkit app turns this off and shows its own icon
         public bool StayInLeanbackWhenAsleep = true; // controller went off by itself after sitting idle -> keep Leanback mode
         public double AsleepAfterIdleMinutes = 5;     // idle this long before going off = it fell asleep
         public string LayerTap = "Space";       // what a quick tap of the layer button does (keys like Ctrl+Shift+T)
@@ -479,7 +479,7 @@ namespace LeanbackMode
             sb.AppendLine("StepAsideForApps=" + (StepAsideForApps ? "true" : "false"));
             sb.AppendLine("ControllerApps=" + ControllerApps);
             sb.AppendLine("#");
-            sb.AppendLine("# Show Leanback Mode's own tray icon. The Windows Unlocked Toolkit app sets this to false while it runs.");
+            sb.AppendLine("# Show Leanback Mode's own tray icon. The Oyster Toolkit app sets this to false while it runs.");
             sb.AppendLine("ShowTrayIcon=" + (ShowTrayIcon ? "true" : "false"));
             sb.AppendLine("AntiMicroXPath=" + AntiMicroXPath);
             sb.AppendLine("AntiMicroXProfile=" + AntiMicroXProfile);
