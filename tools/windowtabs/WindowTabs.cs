@@ -4120,6 +4120,10 @@ namespace WindowTabs
                     Pump(100);
                     N.mouse_event(0x2, 0, 0, 0, IntPtr.Zero); N.mouse_event(0x4, 0, 0, 0, IntPtr.Zero);
                     Pump(2200); // past the reveal after switching
+                    Program.Log("test: after click: strip up " + (g.Strip != null && g.Strip.IsUp) + ", collapsed " + (g.Strip != null && g.Strip.Collapsed)
+                        + ", visible " + (g.Strip != null && N.IsWindowVisible(g.Strip.Handle)) + ", above " + (g.Strip != null && IsAboveFor(g.Strip.Handle, g.Current.H))
+                        + ", arranged " + W.Arranged(g.Current.H) + ", zoomed " + N.IsZoomed(g.Current.H) + ", frame " + W.Frame(g.Current.H)
+                        + ", row " + (g.Strip != null ? g.Strip.Capsule.ToString() : "-") + ", foreground " + W.Title(N.GetForegroundWindow()) + ", current " + W.Title(g.Current.H));
                     Check(g.Strip != null && g.Strip.IsUp && g.Strip.Collapsed && N.IsWindowVisible(g.Strip.Handle) && IsAboveFor(g.Strip.Handle, g.Current.H),
                         "after clicking in a snapped window its bar is still showing on top of it");
                 }
