@@ -1,7 +1,7 @@
 # Toolkit tray app changelog
 
 ## 1.20
-- Sound page: a new switch, "Use it as the Windows volume icon", puts Sound Mixer's speaker in place of the one Windows shows.
+- Sound page (Windows 10): a new switch, "Use it as the Windows volume icon", puts Sound Mixer in place of the speaker Windows shows. Windows 11 doesn't allow hiding its speaker, so the switch only shows on Windows 10.
 
 ## 1.19
 - Window Tabs: the drop highlight wait now starts at None.

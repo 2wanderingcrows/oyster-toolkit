@@ -31,15 +31,17 @@ Windows may put new tray icons behind the ^ arrow. Drag the Sound Mixer icon fro
 there onto the taskbar to keep it in view.
 
 Its tray icon is three little mixer faders, so you can tell it apart from
-Windows' speaker. To make Sound Mixer your volume icon instead, turn on "Use
-it as the Windows volume icon" in the toolkit tray app (Sound page). Its icon
-turns into a speaker, gets pinned on the taskbar (Windows 11) and Windows' own
-speaker is hidden, so the speaker you click is Sound Mixer's. Windows only
-lets administrators change that, so it asks for your OK when you switch it on
-or off. On Windows 11 wifi and battery keep their button, and
-it still opens Windows' quick settings. The taskbar restarts for a moment when
-you switch this, which also closes open File Explorer windows. Turning it off,
-turning Sound Mixer off or quitting it brings Windows' icon back.
+Windows' speaker. On Windows 11 it's put on the taskbar next to the wifi and
+sound button the first time it runs.
+
+On Windows 10 you can make Sound Mixer your volume icon: turn on "Use it as the
+Windows volume icon" in the toolkit tray app (Sound page). Its icon turns into
+a speaker and Windows' own speaker is hidden. Windows only lets administrators
+change that, so it asks for your OK when you switch it on or off, and the
+taskbar restarts for a moment (open File Explorer windows close). Turning it
+off, turning Sound Mixer off or quitting it brings Windows' icon back. Windows
+11 keeps its speaker inside the wifi and sound button no matter what, so the
+switch isn't offered there.
 
 
 USE
@@ -78,7 +80,7 @@ Change all of this in the toolkit tray app (Sound page), or edit
 %LOCALAPPDATA%\SoundMixer\settings.ini yourself (changes apply within a second):
 
     ShowTrayIcon=true             the icon in the tray
-    ReplaceWindowsIcon=false      use it in place of Windows' volume icon
+    ReplaceWindowsIcon=false      use it in place of Windows' volume icon (Windows 10)
     ShowMic=true                  the microphone row
     RememberVolumes=true          apps get back their volume from last time
     ScrollOnTray=true             scroll on the tray icon for volume

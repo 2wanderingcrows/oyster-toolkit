@@ -4272,6 +4272,9 @@ namespace UnlockedToolkit
         public bool NoPerApp { get { return !PerApp; } }
         public string IconProblem { get { return S.SmxRunning && ReplaceIcon ? Ini.Get(S.SmxStatus, "IconProblem", "") : ""; } }
         public bool HasIconProblem { get { return IconProblem.Length > 0; } }
+        // Windows 11 keeps its speaker inside the wifi and sound button whatever the setting says, so the
+        // switch only shows on Windows 10 (Sound Mixer reports which).
+        public bool CanReplaceIcon { get { return S.SmxRunning && Ini.Bool(S.SmxStatus, "CanReplaceIcon", false); } }
         public bool HasOutputs { get { return Outputs.Count > 0; } }
         public bool NoOutputs { get { return Outputs.Count == 0; } }
 

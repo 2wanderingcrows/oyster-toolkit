@@ -950,7 +950,8 @@ namespace SoundMixer
             keys.Register(cfg);
             tray.Visible = cfg.ShowTray;
             SystemIcon.Changed = delegate { if (tray != null) tray.Redraw(); };
-            SystemIcon.Apply(cfg.ShowTray && cfg.ReplaceWindows);
+            SystemIcon.Apply(cfg.ShowTray && cfg.ReplaceWindows && SystemIcon.Supported);
+            if (cfg.ShowTray) SystemIcon.PinOnce();
 
             slow.Interval = TimeSpan.FromMilliseconds(1000);
             slow.Tick += delegate { SlowTick(); };
@@ -1039,13 +1040,13 @@ namespace SoundMixer
             try { stamp = File.Exists(Settings.PathOf) ? File.GetLastWriteTimeUtc(Settings.PathOf) : DateTime.MinValue; } catch { return; }
             if (!force && stamp == cfgStamp) return;
             cfgStamp = stamp;
-            bool wanted = cfg.ShowTray && cfg.ReplaceWindows;
+            bool wanted = cfg.ShowTray && cfg.ReplaceWindows && SystemIcon.Supported;
             cfg = Settings.Load();
             if (keys != null) keys.Register(cfg);
             if (tray != null) tray.Visible = cfg.ShowTray;
             if (tray != null)
             {
-                bool want = cfg.ShowTray && cfg.ReplaceWindows;
+                bool want = cfg.ShowTray && cfg.ReplaceWindows && SystemIcon.Supported;
                 if (want != wanted) SystemIcon.Retry();
                 SystemIcon.Apply(want);
             }
@@ -1513,6 +1514,7 @@ namespace SoundMixer
             for (int i = 0; i < outputs.Count; i++)
                 sb.AppendLine("Output" + (i + 1) + "=" + outputs[i].Id + "|" + outputs[i].Name.Replace("|", "/") + "|" + outputs[i].Kind + (outputs[i].IsDefault ? "|default" : ""));
             sb.AppendLine("IconProblem=" + SystemIcon.Problem);
+            sb.AppendLine("CanReplaceIcon=" + (SystemIcon.Supported ? "true" : "false"));
             sb.AppendLine("TakenHotkeys=" + (keys == null ? "" : string.Join(",", keys.Taken.ToArray())));
             string text = sb.ToString();
             if (text == lastStatus) return;
@@ -1874,6 +1876,40 @@ namespace SoundMixer
         public static bool Active { get { try { return File.Exists(Marker); } catch { return false; } } }
         public static Action Changed; // redraws the tray icon in its new style
 
+        // Windows 11 draws the speaker inside its grouped wifi and sound button and ignores this setting
+        // (tried on 26H2), so there the switch isn't offered; Sound Mixer's own icon is pinned beside it.
+        public static readonly bool Supported = WindowsBuild() < 22000;
+
+        static int WindowsBuild()
+        {
+            int build = 0;
+            try
+            {
+                using (var k = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion"))
+                    if (k != null) int.TryParse(Convert.ToString(k.GetValue("CurrentBuildNumber"), CultureInfo.InvariantCulture), out build);
+            }
+            catch { }
+            return build;
+        }
+
+        // On Windows 11, new tray icons start under the ^ arrow. The first time Sound Mixer runs, show its
+        // icon on the taskbar next to the wifi and sound button. Only once, so moving it back sticks.
+        public static void PinOnce()
+        {
+            string done = Path.Combine(Program.Dir, "pinned-icon.txt");
+            if (File.Exists(done)) return;
+            var t = new Thread(delegate()
+            {
+                for (int i = 0; i < 6; i++)
+                {
+                    Thread.Sleep(3000); // Windows makes the icon's entry a moment after it first shows
+                    if (PinOwnIcon()) { try { File.WriteAllText(done, "1"); } catch { } return; }
+                }
+            });
+            t.IsBackground = true;
+            t.Start();
+        }
+
         // The switch was changed: if Windows asked for permission before and you said no, ask again.
         public static void Retry() { try { File.Delete(Declined); } catch { } }
 
@@ -2003,25 +2039,30 @@ namespace SoundMixer
         // Windows 11 keeps a "show on taskbar" choice for each tray icon; turn it on for ours so it sits in
         // view next to the wifi and sound button instead of under the ^ arrow. (Windows 10 has no such
         // setting that apps can change; there you drag the icon out once.)
-        static void PinOwnIcon()
+        static bool PinOwnIcon()
         {
+            bool found = false;
             try
             {
                 // Windows may write the path with a known-folder id in place of the AppData folder, so match the end.
                 string tail = "\\" + Path.GetFileName(Program.Dir) + "\\" + Path.GetFileName(Assembly.GetExecutingAssembly().Location);
                 using (var root = Registry.CurrentUser.OpenSubKey(@"Control Panel\NotifyIconSettings", true))
                 {
-                    if (root == null) return;
+                    if (root == null) return false;
                     foreach (var name in root.GetSubKeyNames())
                         using (var k = root.OpenSubKey(name, true))
                         {
                             var path = k == null ? null : k.GetValue("ExecutablePath") as string;
                             if (path != null && path.EndsWith(tail, StringComparison.OrdinalIgnoreCase))
+                            {
                                 k.SetValue("IsPromoted", 1, RegistryValueKind.DWord);
+                                found = true;
+                            }
                         }
                 }
             }
             catch (Exception ex) { Program.Log("Couldn't pin the tray icon: " + ex.Message); }
+            return found;
         }
 
         // Restarts the taskbar from a small hidden PowerShell, so it finishes even when Sound Mixer is
