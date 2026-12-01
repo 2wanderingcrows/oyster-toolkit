@@ -53,6 +53,14 @@ that group instead. Or right-click the tab and choose Take out of the group.
 Close a tab: click the x on the tab, or middle-click the tab. This closes that
 app's window, the same as its own close button.
 
+Snapped windows: a window snapped to a half, third or quarter of the screen has
+no room above it, so its tabs tuck into a small bar on its top edge. Point at the
+bar and the tabs slide down; move away and they tuck back up. Turn on Compact
+tabs in the toolkit to use that bar on every window.
+
+Full titles: point at a tab whose title is cut off and the full title appears
+under it.
+
 Maximized windows: when a window fills the screen there is no room above it, so
 the tabs stay out of the way. Point at the very top edge of the screen above the
 window for a moment and they slide in. You can have them always show inside the

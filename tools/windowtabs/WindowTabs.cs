@@ -23,6 +23,8 @@
 //                             when you point at the top edge, or always, inside the title bar
 //     Theme=Auto|Light|Dark   Accent=Auto|#RRGGBB   MaxTabWidth=220
 //     Glass=60                0 = solid tab row, up to 100 = most see-through (blurred)
+//     CompactTabs=false       true: tabs always tuck into a small bar on the window's top edge, and
+//                             slide down when you point at it (snapped windows always work this way)
 //     Exclude=<process name>  never tab this app (one line per app)
 //   groups.ini     saved groups ([Name], Color=, Keep=true|false, Tab=<exe path>|<window title>)
 //   state.ini      the groups open right now, so they survive an update (written by this program)
@@ -257,6 +259,42 @@ namespace WindowTabs
             return mi;
         }
 
+        [DllImport("user32.dll")] static extern bool IsWindowArranged(IntPtr h);
+        static bool arrangedMissing;
+
+        // Snapped with Windows' Snap (a half, third, quarter...). Not maximized.
+        public static bool Arranged(IntPtr h)
+        {
+            if (arrangedMissing) return false;
+            try { return IsWindowArranged(h); }
+            catch (EntryPointNotFoundException) { arrangedMissing = true; return false; }
+        }
+
+        // The placement that puts h exactly where a visible frame was, allowing for h's own invisible borders.
+        public static N.WINDOWPLACEMENT PlacementAt(IntPtr h, N.WINDOWPLACEMENT wp, Rectangle frame)
+        {
+            var b = Bounds(h);
+            var f = Frame(h);
+            int l = Math.Max(0, Math.Min(20, f.Left - b.Left)), r = Math.Max(0, Math.Min(20, b.Right - f.Right)), bo = Math.Max(0, Math.Min(20, b.Bottom - f.Bottom)), t = Math.Max(0, Math.Min(20, f.Top - b.Top));
+            var target = Rectangle.FromLTRB(frame.Left - l, frame.Top - t, frame.Right + r, frame.Bottom + bo);
+            // rcNormalPosition is in work-area coordinates (it ignores a taskbar on the left or top)
+            var mi = Monitor(h);
+            if ((ExStyle(h) & N.WS_EX_TOOLWINDOW) == 0) target.Offset(-(mi.rcWork.Left - mi.rcMonitor.Left), -(mi.rcWork.Top - mi.rcMonitor.Top));
+            wp.rcNormalPosition.Left = target.Left; wp.rcNormalPosition.Top = target.Top;
+            wp.rcNormalPosition.Right = target.Right; wp.rcNormalPosition.Bottom = target.Bottom;
+            return wp;
+        }
+
+        // Nudges h so its visible frame matches 'frame' (when the placement didn't land exactly).
+        public static void FitFrame(IntPtr h, Rectangle frame)
+        {
+            var b = Bounds(h);
+            var f = Frame(h);
+            if (Math.Abs(f.Left - frame.Left) <= 1 && Math.Abs(f.Top - frame.Top) <= 1 && Math.Abs(f.Right - frame.Right) <= 1 && Math.Abs(f.Bottom - frame.Bottom) <= 1) return;
+            int l = f.Left - b.Left, t = f.Top - b.Top, r = b.Right - f.Right, bo = b.Bottom - f.Bottom;
+            N.SetWindowPos(h, IntPtr.Zero, frame.Left - l, frame.Top - t, frame.Width + l + r, frame.Height + t + bo, N.SWP_NOZORDER | N.SWP_NOACTIVATE);
+        }
+
         public static N.WINDOWPLACEMENT Placement(IntPtr h)
         {
             var wp = new N.WINDOWPLACEMENT();
@@ -452,6 +490,7 @@ namespace WindowTabs
         public bool DragToGroup = true, HoldShift = false;
         public int DropDelayMs = 0, MaxTabWidth = 220;
         public int Glass = 60; // 0 = solid row, 100 = the most see-through glass
+        public bool Compact = false; // always tuck the tabs into a small bar on the window's top edge
         public string NextTab = "Win+Alt+PageDown", PrevTab = "Win+Alt+PageUp";
         public string Theme = "Auto", Accent = "Auto", TopTabs = "Hover";
         public HashSet<string> Exclude = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -473,6 +512,7 @@ namespace WindowTabs
                     case "dragtogroup": s.DragToGroup = Bool(v, true); break;
                     case "holdshift": s.HoldShift = Bool(v, false); break;
                     case "dropdelayms": { int dd = Math.Max(0, Math.Min(3000, Int(v, 0))); s.DropDelayMs = dd == 350 ? 0 : dd; break; } // 350 was the old default
+                    case "compacttabs": s.Compact = Bool(v, false); break;
                     case "glass": s.Glass = Math.Max(0, Math.Min(100, Int(v, 60))); break;
                     case "maxtabwidth": s.MaxTabWidth = Math.Max(100, Math.Min(400, Int(v, 220))); break;
                     case "nexttab": s.NextTab = v; break;
@@ -759,6 +799,7 @@ namespace WindowTabs
         public Strip Strip;
         public N.WINDOWPLACEMENT Place;
         public bool HavePlace;
+        public Rectangle Spot; // the visible frame of the tab in front when it was last seen (not maximized); snapped sizes live here
         public DateTime RevealUntil;
         public Tab Current { get { return Active >= 0 && Active < Tabs.Count ? Tabs[Active] : null; } }
         public int IndexOf(IntPtr h) { for (int i = 0; i < Tabs.Count; i++) if (Tabs[i].H == h) return i; return -1; }
@@ -796,6 +837,46 @@ namespace WindowTabs
         readonly Dictionary<Tab, float> slideX = new Dictionary<Tab, float>(); // tabs still on their way to their slot
         System.Windows.Forms.Timer slide; DateTime slideLast;
         bool lastDark; Color lastAccent = Color.DodgerBlue;
+        // Hover bar: when there's no room above the window (snapped, maximized) or CompactTabs is on, the row
+        // tucks into a small handle on the window's top edge and slides down when you point at it.
+        bool hoverMode; double open = 1; int openTarget = 1; int winTop; DateTime openAt; double openFrom;
+        System.Windows.Forms.Timer opener;
+        public bool Collapsed { get { return hoverMode && openTarget == 0; } }
+        // Full title on hover, for tabs too narrow to show it.
+        TabTip tip; System.Windows.Forms.Timer tipTimer; int tipFor = -1;
+
+        void TipHover(int i)
+        {
+            if (i == tipFor) return;
+            tipFor = i;
+            if (tipTimer == null)
+            {
+                tipTimer = new System.Windows.Forms.Timer();
+                tipTimer.Tick += delegate { tipTimer.Stop(); ShowTipNow(); };
+            }
+            tipTimer.Stop();
+            if (i < 0) { if (tip != null) tip.HideTip(); return; }
+            // a moment's wait the first time; moving along the row while one is showing switches at once
+            tipTimer.Interval = tip != null && tip.IsUp ? 60 : 550;
+            tipTimer.Start();
+        }
+
+        void ShowTipNow()
+        {
+            int i = tipFor;
+            if (i < 0 || i >= G.Tabs.Count || press >= 0 || Collapsed || !IsUp) { if (tip != null) tip.HideTip(); return; }
+            var t = G.Tabs[i];
+            string title = t.Title.Length > 0 ? t.Title : Program.AppName(t.Exe);
+            Fonts();
+            float room = tabW - R(31) - R(26);
+            float need;
+            using (var tmp = new Bitmap(1, 1)) using (var g = Graphics.FromImage(tmp)) need = g.MeasureString(title, i == G.Active ? fontBold : fontReg).Width;
+            if (need <= room) { if (tip != null) tip.HideTip(); return; }
+            if (tip == null) tip = new TabTip();
+            var r = TabRect(i);
+            var work = Screen.FromHandle(Handle).WorkingArea;
+            tip.ShowTip(title, origin.X + (int)(r.X + r.Width / 2), origin.Y + (int)r.Bottom + R(6), work, lastDark, s);
+        }
 
         public Strip(Manager m, Group g)
         {
@@ -843,9 +924,16 @@ namespace WindowTabs
         }
 
         // Lays out the tabs for this window and shows, moves or hides the row.
-        public void Place(Rectangle frame, double scale, Rectangle work, bool inside, bool show, bool dark, Color accent)
+        public void Place(Rectangle frame, double scale, Rectangle work, bool inside, bool show, bool dark, Color accent) { Place(frame, scale, work, inside, show, false, dark, accent); }
+
+        public void Place(Rectangle frame, double scale, Rectangle work, bool inside, bool show, bool hover, bool dark, Color accent)
         {
-            if (!show) { HideStrip(); return; }
+            if (!show && !hover) { HideStrip(); return; }
+            if (!IsUp || hover != hoverMode) { open = show || !hover ? 1 : 0; openTarget = (int)open; StopOpen(); }
+            hoverMode = hover;
+            winTop = frame.Top;
+            int want = show ? 1 : 0;
+            if (want != openTarget) StartOpen(want);
             s = scale; Inside = inside;
             lastDark = dark; lastAccent = accent;
             tabH = R(30); pad = R(3); gap = R(2); margin = R(12);
@@ -864,15 +952,16 @@ namespace WindowTabs
                .Append('|').Append(dark).Append(accent.ToArgb()).Append('|').Append(s);
             foreach (var t in G.Tabs) key.Append('|').Append(t.Title).Append(t.Icon != null);
             if (dragTab != null || slideX.Count > 0) key.Append("|anim").Append(dragX).Append(slideX.Count).Append(DateTime.UtcNow.Ticks);
+            key.Append('|').Append(hoverMode).Append(open).Append(winTop - y);
             var at = new Point(x - margin, y - margin);
             string k = key.ToString();
             bool appearing = !IsUp;
             if (appearing) { StopFade(); level = Fx.On ? (byte)0 : (byte)255; }
             if (k != drawn || !IsUp)
             {
-                using (var bmp = Draw(dark, accent)) Look.Present(Handle, bmp, at, level);
-                drawn = k;
                 origin = at;
+                Render();
+                drawn = k;
             }
             else if (at != origin)
             {
@@ -936,6 +1025,8 @@ namespace WindowTabs
         {
             if (!IsUp) return;
             StopFade();
+            StopOpen();
+            tipFor = -1; if (tipTimer != null) tipTimer.Stop(); if (tip != null) tip.HideTip();
             N.ShowWindow(Handle, N.SW_HIDE);
             IsUp = false;
             hover = -1;
@@ -1025,8 +1116,76 @@ namespace WindowTabs
         void Frame()
         {
             if (!IsUp || tabW <= 0) return;
-            using (var bmp = Draw(lastDark, lastAccent)) Look.Present(Handle, bmp, origin, level);
+            Render();
             drawn = "";
+        }
+
+        // Draws the row (or, in hover mode, the handle and the part of the row that has slid down) and puts it on screen.
+        void Render()
+        {
+            using (var full = Draw(lastDark, lastAccent))
+            {
+                if (!hoverMode || open >= 1) { Look.Present(Handle, full, origin, level); return; }
+                using (var outb = new Bitmap(full.Width, full.Height, PixelFormat.Format32bppArgb))
+                {
+                    using (var g = Graphics.FromImage(outb))
+                    {
+                        g.SmoothingMode = SmoothingMode.AntiAlias;
+                        g.Clear(Color.Transparent);
+                        double e = Fx.Ease(open);
+                        int clipTop = Math.Max(0, winTop - origin.Y);
+                        int capH = tabH + 2 * pad;
+                        int dy = -(int)Math.Round((1 - e) * (capH + R(5) + margin));
+                        if (open > 0)
+                        {
+                            g.SetClip(new Rectangle(0, clipTop, outb.Width, outb.Height - clipTop));
+                            g.DrawImageUnscaled(full, 0, dy);
+                            g.ResetClip();
+                        }
+                        // the handle: a small pill hanging from the top edge, fading as the row comes down over it
+                        int a = (int)Math.Round(255 * (1 - e));
+                        if (a > 2)
+                        {
+                            float hw = R(46), hh = Math.Max(3, R(5));
+                            var hr = new RectangleF(margin + Capsule.Width / 2f - hw / 2f, clipTop + R(3), hw, hh);
+                            using (var path = Look.Round(hr, hh / 2f))
+                            {
+                                using (var b = new SolidBrush(Color.FromArgb(a * (lastDark ? 200 : 150) / 255, lastDark ? Color.White : Color.FromArgb(40, 40, 46))))
+                                    g.FillPath(b, path);
+                                using (var pen = new Pen(Color.FromArgb(a * 70 / 255, lastDark ? Color.Black : Color.White), 1f))
+                                    g.DrawPath(pen, path);
+                            }
+                        }
+                    }
+                    Look.Present(Handle, outb, origin, level);
+                }
+            }
+        }
+
+        void StartOpen(int target)
+        {
+            openTarget = target;
+            if (!Fx.On || !IsUp) { open = target; StopOpen(); return; }
+            openFrom = open; openAt = DateTime.UtcNow;
+            if (opener == null)
+            {
+                opener = new System.Windows.Forms.Timer();
+                opener.Interval = 12;
+                opener.Tick += delegate { OpenStep(); };
+            }
+            opener.Start();
+        }
+
+        void StopOpen() { if (opener != null) opener.Stop(); }
+
+        void OpenStep()
+        {
+            if (IsDisposed) { StopOpen(); return; }
+            double ms = openTarget == 1 ? 190 : 160;
+            double p = Math.Min(1, (DateTime.UtcNow - openAt).TotalMilliseconds / ms);
+            open = openFrom + (openTarget - openFrom) * p;
+            if (p >= 1) { open = openTarget; StopOpen(); }
+            Frame();
         }
 
         PointF CloseCenter(RectangleF r) { return new PointF(r.Right - R(14), r.Y + r.Height / 2f); }
@@ -1241,6 +1400,12 @@ namespace WindowTabs
             {
                 if (!IsUp) return false;
                 var p = Cursor.Position;
+                if (Collapsed && open < 0.5)
+                {
+                    // the handle, with room to spare so it's easy to hit
+                    int cx = Capsule.Left + Capsule.Width / 2;
+                    return p.X >= cx - R(70) && p.X <= cx + R(70) && p.Y >= winTop - R(2) && p.Y <= winTop + R(16);
+                }
                 var r = Capsule; r.Inflate(R(8), R(8));
                 return r.Contains(p);
             }
@@ -1285,12 +1450,15 @@ namespace WindowTabs
             }
             bool onClose;
             int h = Hit(e.Location, out onClose);
+            if (Collapsed) { mgr.Refresh(G); return; }
+            TipHover(h);
             if (h != hover || onClose != hoverClose) { hover = h; hoverClose = onClose; mgr.Refresh(G); }
         }
 
         protected override void OnMouseLeave(EventArgs e)
         {
             base.OnMouseLeave(e);
+            TipHover(-1);
             if (press >= 0) return;
             if (hover != -1) { hover = -1; hoverClose = false; mgr.Refresh(G); }
         }
@@ -1298,6 +1466,7 @@ namespace WindowTabs
         protected override void OnMouseDown(MouseEventArgs e)
         {
             base.OnMouseDown(e);
+            tipFor = -2; if (tipTimer != null) tipTimer.Stop(); if (tip != null) tip.HideTip();
             bool onClose;
             int i = Hit(e.Location, out onClose);
             Program.Log("Tab row: " + e.Button + " pressed on tab " + i);
@@ -1356,7 +1525,9 @@ namespace WindowTabs
 
         protected override void Dispose(bool disposing)
         {
-            if (disposing) StopFade();
+            if (disposing) { StopFade(); if (opener != null) { opener.Stop(); opener.Dispose(); opener = null; } }
+            if (disposing && tipTimer != null) { tipTimer.Stop(); tipTimer.Dispose(); tipTimer = null; }
+            if (disposing && tip != null) { tip.Close(); tip.Dispose(); tip = null; }
             if (disposing && slide != null) { slide.Stop(); slide.Dispose(); slide = null; }
             if (disposing && fontReg != null) { fontReg.Dispose(); fontBold.Dispose(); fontReg = null; }
             base.Dispose(disposing);
@@ -1816,6 +1987,117 @@ namespace WindowTabs
     // ======================================================================
     // The highlight that says "let go to add as a tab"
     // ======================================================================
+
+    // A small label under a tab showing its full title, when the tab is too narrow for it.
+    class TabTip : Form
+    {
+        public bool IsUp;
+        Bitmap shown; Point shownAt; double alpha; int dir; DateTime last;
+        readonly System.Windows.Forms.Timer fade;
+
+        public TabTip()
+        {
+            FormBorderStyle = FormBorderStyle.None;
+            ShowInTaskbar = false;
+            StartPosition = FormStartPosition.Manual;
+            Text = "Window Tabs tip";
+            Bounds = new Rectangle(-32000, -32000, 10, 10);
+            CreateHandle();
+            fade = new System.Windows.Forms.Timer();
+            fade.Interval = 15;
+            fade.Tick += delegate { Step(); };
+        }
+
+        protected override CreateParams CreateParams
+        {
+            get
+            {
+                var cp = base.CreateParams;
+                cp.ExStyle |= N.WS_EX_LAYERED | N.WS_EX_TOOLWINDOW | N.WS_EX_NOACTIVATE | N.WS_EX_TRANSPARENT | N.WS_EX_TOPMOST;
+                return cp;
+            }
+        }
+
+        protected override bool ShowWithoutActivation { get { return true; } }
+
+        // centerX, top: where the tip's top-center goes, in screen pixels. work: keeps it on screen.
+        public void ShowTip(string text, int centerX, int top, Rectangle work, bool dark, double s)
+        {
+            int pad = (int)(10 * s), h = (int)(28 * s), m = (int)(8 * s), maxW = (int)(520 * s);
+            using (var f = new Font("Segoe UI", (float)(12 * s), FontStyle.Regular, GraphicsUnit.Pixel))
+            {
+                Size sz;
+                using (var tmp = new Bitmap(1, 1)) using (var g0 = Graphics.FromImage(tmp)) sz = Size.Ceiling(g0.MeasureString(text, f));
+                int w = Math.Min(maxW, sz.Width + 2 * pad);
+                var bmp = new Bitmap(w + 2 * m, h + 2 * m, PixelFormat.Format32bppArgb);
+                using (var g = Graphics.FromImage(bmp))
+                {
+                    g.SmoothingMode = SmoothingMode.AntiAlias;
+                    g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+                    g.Clear(Color.Transparent);
+                    var r = new RectangleF(m, m, w, h);
+                    for (int i = 1; i <= 4; i++)
+                    {
+                        var sr = r; sr.Inflate(i * m / 5f, i * m / 6f); sr.Offset(0, m / 5f);
+                        using (var p = Look.Round(sr, (float)(8 * s) + i)) using (var b = new SolidBrush(Color.FromArgb(dark ? 14 : 8, 0, 0, 0))) g.FillPath(b, p);
+                    }
+                    using (var p = Look.Round(r, (float)(8 * s)))
+                    {
+                        using (var b = new SolidBrush(dark ? Color.FromArgb(250, 40, 41, 47) : Color.FromArgb(252, 252, 252, 254))) g.FillPath(b, p);
+                        using (var pen = new Pen(dark ? Color.FromArgb(50, 255, 255, 255) : Color.FromArgb(30, 0, 0, 0), 1f)) g.DrawPath(pen, p);
+                    }
+                    using (var sf = new StringFormat(StringFormatFlags.NoWrap))
+                    using (var b = new SolidBrush(dark ? Color.FromArgb(235, 236, 237, 242) : Color.FromArgb(235, 24, 26, 32)))
+                    {
+                        sf.Trimming = StringTrimming.EllipsisCharacter;
+                        sf.LineAlignment = StringAlignment.Center;
+                        g.DrawString(text, f, b, new RectangleF(r.X + pad, r.Y, r.Width - 2 * pad, r.Height), sf);
+                    }
+                }
+                if (shown != null) shown.Dispose();
+                shown = bmp;
+                int x = Math.Max(work.Left, Math.Min(work.Right - bmp.Width, centerX - bmp.Width / 2));
+                int y = Math.Min(work.Bottom - bmp.Height, top - m);
+                shownAt = new Point(x, y);
+            }
+            if (!IsUp) alpha = Fx.On ? 0 : 1;
+            IsUp = true; dir = 1; last = DateTime.UtcNow;
+            Present();
+            N.SetWindowPos(Handle, N.HWND_TOPMOST, 0, 0, 0, 0, N.SWP_NOMOVE | N.SWP_NOSIZE | N.SWP_NOACTIVATE | N.SWP_SHOWWINDOW);
+            if (alpha < 1) fade.Start();
+        }
+
+        public void HideTip()
+        {
+            if (!IsUp) return;
+            IsUp = false; dir = -1; last = DateTime.UtcNow;
+            if (!Fx.On) { alpha = 0; fade.Stop(); N.ShowWindow(Handle, N.SW_HIDE); return; }
+            fade.Start();
+        }
+
+        void Step()
+        {
+            var now = DateTime.UtcNow;
+            double ms = Math.Max(1, (now - last).TotalMilliseconds);
+            last = now;
+            alpha += dir > 0 ? ms / 120 : -ms / 110;
+            if (alpha >= 1) { alpha = 1; fade.Stop(); }
+            if (alpha <= 0) { alpha = 0; fade.Stop(); N.ShowWindow(Handle, N.SW_HIDE); return; }
+            Present();
+        }
+
+        void Present()
+        {
+            if (shown == null) return;
+            Look.Present(Handle, shown, shownAt, (byte)Math.Round(255 * Fx.Ease(alpha)));
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing) { fade.Stop(); fade.Dispose(); if (shown != null) shown.Dispose(); shown = null; }
+            base.Dispose(disposing);
+        }
+    }
 
     class DropHint : Form
     {
@@ -2342,13 +2624,17 @@ namespace WindowTabs
             {
                 g.Place = W.Placement(from.H);
                 g.HavePlace = true;
+                g.Spot = N.IsZoomed(from.H) || N.IsIconic(from.H) ? Rectangle.Empty : W.Frame(from.H);
             }
             W.NoAnimation(to.H, from == null ? IntPtr.Zero : from.H);
             g.Active = i;
             to.Hidden = false;
             to.Grace = DateTime.UtcNow.AddMilliseconds(700);
-            if (g.HavePlace) W.ShowPlaced(to.H, g.Place, focus);
+            // Snapped (or just moved) windows: the next tab takes the exact spot and size, not the size it had before snapping.
+            bool keepSpot = g.HavePlace && !g.Spot.IsEmpty && g.Place.showCmd != N.SW_SHOWMAXIMIZED;
+            if (g.HavePlace) W.ShowPlaced(to.H, keepSpot ? W.PlacementAt(to.H, g.Place, g.Spot) : g.Place, focus);
             else N.ShowWindow(to.H, focus ? N.SW_SHOW : N.SW_SHOWNA);
+            if (keepSpot) W.FitFrame(to.H, g.Spot);
             if (focus) W.Focus(to.H);
             if (from != null && N.IsWindow(from.H))
             {
@@ -2571,9 +2857,13 @@ namespace WindowTabs
             double sc = W.Scale(t.H);
             var mon = W.Monitor(t.H);
             Rectangle work = mon.rcWork.ToRect();
-            bool inside = !g.Strip.FitsAbove(f, sc, work);
+            bool zoomed = N.IsZoomed(t.H);
+            bool snapped = !zoomed && W.Arranged(t.H);
+            bool inside = !g.Strip.FitsAbove(f, sc, work) || snapped || S.Compact;
+            // Hover bar: snapped windows and CompactTabs always; full-size windows unless TopTabs=Always.
+            bool hoverBar = inside && (snapped || S.Compact || !string.Equals(S.TopTabs, "Always", StringComparison.OrdinalIgnoreCase));
             bool show = true;
-            if (inside && !string.Equals(S.TopTabs, "Always", StringComparison.OrdinalIgnoreCase))
+            if (hoverBar)
             {
                 var now = DateTime.UtcNow;
                 show = now < g.RevealUntil || g.Strip.Pointed || moving != IntPtr.Zero || detached != IntPtr.Zero;
@@ -2585,7 +2875,7 @@ namespace WindowTabs
                 }
                 else if (!show && nearTopWindow == t.H) nearTopWindow = IntPtr.Zero;
             }
-            g.Strip.Place(f, sc, work, inside, show, Look.Dark(S), Look.Accent(S, g.Color));
+            g.Strip.Place(f, sc, work, inside, show, hoverBar, Look.Dark(S), Look.Accent(S, g.Color));
             if (g.Strip.IsUp) PlaceZ(g.Strip, t.H, t.H == movingGroup);
         }
 
@@ -3500,6 +3790,18 @@ namespace WindowTabs
                 Pump(300);
                 Check(Near(W.Frame(g.Current.H), moved, 4), "after moving and resizing, the next tab opens in the same place");
                 if (g.Strip != null) Check(g.Strip.IsUp && Math.Abs(g.Strip.Capsule.Bottom - moved.Top) <= (int)(12 * W.Scale(cur)), "the tab row followed the window");
+
+                // Compact tabs: the row tucks into a small bar on the window's top edge until pointed at.
+                m.S.Compact = true;
+                g.RevealUntil = DateTime.MinValue;
+                MoveTo(new Point(5, Screen.PrimaryScreen.Bounds.Height - 5));
+                m.Refresh(g);
+                Pump(500);
+                Check(g.Strip != null && g.Strip.IsUp && g.Strip.Collapsed && g.Strip.Inside, "compact tabs tuck into a bar on the window's top edge");
+                m.S.Compact = false;
+                m.Refresh(g);
+                Pump(300);
+                Check(g.Strip != null && g.Strip.IsUp && !g.Strip.Collapsed, "with compact off, the row shows above the window again");
 
                 // Maximized groups stay maximized.
                 N.ShowWindow(g.Current.H, N.SW_SHOWMAXIMIZED);

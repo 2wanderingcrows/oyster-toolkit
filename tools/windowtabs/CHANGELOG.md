@@ -1,6 +1,10 @@
 # Window Tabs changelog
 
 ## 1.5
+- Snapped windows keep their tabs. Halves, thirds, quarters and maximized windows have no room above them, so the tabs tuck into a small bar on the window's top edge. Point at it and they slide down; move away and they tuck back up.
+- Switching tabs in a snapped group keeps the snapped size and spot.
+- New "Compact tabs" switch in the toolkit uses that small bar on every window, snapped or not.
+- Point at a tab whose title is cut off and a small label shows the full title, like browser tabs.
 - The tab row is now glass: what's behind it shows through, softly blurred, with a light sheen along the top so it stands out from the window. Set how strong it is with the Glass slider in the toolkit, or turn it off for a solid row.
 
 ## 1.4
