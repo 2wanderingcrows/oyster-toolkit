@@ -79,11 +79,11 @@
         "**Profiles**: switch your Desk, Couch or Work setup in one click",
         "Controller speed, buttons and key combos without config files",
         "Glow colours and AutoZoom levels with live preview",
-        "Light or dark, nine accent colours, three icon styles",
+        "Light or dark, thirteen accent colours or your own, a tinted or see-through window, three icon styles",
         "Pause everything for an hour"
       ],
       "image": "assets/toolkit.png",
-      "alt": "The toolkit's settings window on the Profiles page, with Desk, Couch and Work profiles, next to the tray menu with profile buttons, a Leanback mode card and on/off tiles for each tool",
+      "alt": "The toolkit's settings window on All tools, with a greeting banner and a coloured card for each tool, next to the tray menu with profile buttons, a Leanback mode card and a switch for each tool",
       "mockup": false,
       "accent": "#3b6cf6"
     },

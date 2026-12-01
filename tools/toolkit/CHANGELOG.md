@@ -1,5 +1,14 @@
 # Toolkit tray app changelog
 
+## 1.15
+- A fresh look. Every tool has its own colour and icon, in the sidebar, on All tools, at the top of its page and in the tray menu.
+- All tools opens with a greeting, how many tools are on, your profile, and a button to pause everything for an hour.
+- Appearance: thirteen accent colours, any colour you like by its hex code, and Surprise me for a random one.
+- Appearance: Tint adds a touch of your accent to the background (none, a little or more).
+- On Windows 11 the settings window can be see-through (Mica), and its title bar follows dark mode.
+- Pages fade in as you switch between them (turn off with Motion).
+- The tray menu shows how many tools are on, and its switches show each tool's icon.
+
 ## 1.14
 - Leanback Mode page: turn the quick menu (hold Home) on or off, pick where sound plays in Leanback mode, and turn on HDR for the Leanback screen.
 - Leanback Mode page: pick an app to open when Leanback mode starts (Steam Big Picture, Playnite, Kodi or any app).

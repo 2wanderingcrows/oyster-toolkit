@@ -127,7 +127,7 @@ Every tool behind one tray icon, with quick switches and a settings page for eac
 - **Profiles**: switch your Desk, Couch or Work setup in one click
 - Controller speed, buttons and key combos without config files
 - Glow colours and AutoZoom levels with live preview
-- Light or dark, nine accent colours, three icon styles
+- Light or dark, thirteen accent colours or your own, a tinted or see-through window, three icon styles
 - Pause everything for an hour
 
 [More about Tray app](tools/toolkit)
