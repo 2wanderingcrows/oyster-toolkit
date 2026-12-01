@@ -7886,6 +7886,8 @@ namespace OysterToolkit
             trayMenu.Items.Add(pauseItem);
             var offItem = new WF.ToolStripMenuItem("Turn off all tools", null, delegate { ToggleAllOff(); });
             trayMenu.Items.Add(offItem);
+            var updateItem = new WF.ToolStripMenuItem("Check for updates", null, delegate { if (Updater.State == "ready") Updater.UpdateNow(); else Updater.CheckNow(); });
+            trayMenu.Items.Add(updateItem);
             trayMenu.Items.Add(new WF.ToolStripSeparator());
             trayMenu.Items.Add("Quit toolkit", null, delegate { Quit(); });
             trayMenu.Opening += delegate
@@ -7893,6 +7895,9 @@ namespace OysterToolkit
                 Fx.Off = !Theme.Motion;
                 pauseItem.Text = Paused ? "Resume everything" : "Pause everything for 1 hour";
                 offItem.Text = IsAllOff ? "Turn everything back on" : "Turn off all tools";
+                bool upBusy = Updater.State == "checking" || Updater.State == "updating";
+                updateItem.Text = Updater.State == "ready" ? "Update now" : Updater.State == "checking" ? "Checking for updates\u2026" : Updater.State == "updating" ? "Updating\u2026" : "Check for updates";
+                updateItem.Enabled = !upBusy;
                 profileItem.DropDownItems.Clear();
                 foreach (var row in vm.Profiles.Rows)
                 {

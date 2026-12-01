@@ -1,5 +1,8 @@
 # Toolkit tray app changelog
 
+## 1.33
+- Right-click the tray icon for Update now (shown when an update is waiting) or Check for updates. It does the same as the button on the Updates and about page.
+
 ## 1.32
 - A small Support on Ko-fi link in the tray panel, the settings sidebar and the Updates and about page. Hover it for a note. It is only a link; nothing changes if you ignore it.
 
