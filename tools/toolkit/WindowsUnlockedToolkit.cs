@@ -62,7 +62,7 @@ namespace UnlockedToolkit
 
     static class Program
     {
-        public const string Version = "1.9";
+        public const string Version = "1.10";
         public const string Site = "https://2wanderingcrows.github.io/windows-unlocked-toolkit/";
         public const string Repo = "https://github.com/2wanderingcrows/windows-unlocked-toolkit";
         public const string ShowEventName = "Local\\WindowsUnlockedToolkit_Show";
@@ -3143,11 +3143,11 @@ namespace UnlockedToolkit
             return name;
         }
 
-        // "^Google Keep" and "^Google Keep$" are the same rule as far as the page is concerned.
+        // "^Google Keep$", "^Google Keep" and "^Google\ Keep" are the same rule as far as the page is concerned.
         static bool SameRule(string proc, string title, string[] rule)
         {
             return rule[0].Equals(proc, StringComparison.OrdinalIgnoreCase)
-                && rule[1].TrimEnd('$').Equals(title.TrimEnd('$'), StringComparison.OrdinalIgnoreCase);
+                && Plain(rule[1]).Equals(Plain(title), StringComparison.OrdinalIgnoreCase);
         }
 
         static void SplitCommand(string cmd, out string exe, out string rest)
