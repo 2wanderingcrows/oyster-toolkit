@@ -187,6 +187,10 @@ another output, or leave sound alone, in the toolkit app's Leanback Mode page
 (`TvAudio`). If you switch the output yourself while in Leanback mode, it's
 left as you set it.
 
+**Open a launcher:** pick an app under "Open when Leanback mode starts" in the
+toolkit app (Steam Big Picture, Playnite, Kodi or any other) and it opens as
+soon as you pick up the controller.
+
 **HDR:** turn on "HDR in Leanback mode" (`TvHdr`) and Leanback mode switches
 HDR on for the Leanback screen, and off again on the desk.
 
@@ -226,6 +230,7 @@ as you save. The file explains each option. The main ones:
 - `HomeTap`: what a quick tap of Home does, like `LayerTap`, or `Run:C:\path\to\app.exe`.
 - `TvAudio`: sound in Leanback mode. `Auto` (the Leanback screen's speakers), `Off`, or an output's name (part of it is enough).
 - `TvHdr`: turn HDR on for the Leanback screen in Leanback mode.
+- `OpenOnLeanback`: an app to open when Leanback mode starts (full path to the .exe, or `steam://open/bigpicture`). It isn't opened again if it's already running.
 
 Pointer speed and button mapping live in the AntiMicroX layout
 (`%LOCALAPPDATA%\antimicrox\profiles\controller-mouse.amgp`). The easiest way

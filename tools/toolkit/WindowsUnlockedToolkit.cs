@@ -1673,6 +1673,7 @@ namespace UnlockedToolkit
             SoundChips = new ObservableCollection<ScreenChip>();
             ToggleTv = new Cmd(shell.ToggleTv);
             ChangeHotkey = new Cmd(delegate { Capturing = !Capturing; });
+            PickOpenApp = new Cmd(ShowOpenAppMenu);
         }
 
         // Rows for every button the controller has: the standard ones plus any extras it reports (paddles, misc, touchpad).
@@ -2265,6 +2266,55 @@ namespace UnlockedToolkit
                 if (!XInputPad) hint += " Needs an Xbox-style controller (most pads have an X-input mode).";
                 return hint;
             }
+        }
+
+        // ---- open an app when Leanback mode starts
+
+        public ICommand PickOpenApp { get; private set; }
+        const string BigPicture = "steam://open/bigpicture";
+
+        public string OpenAppText
+        {
+            get
+            {
+                string v = C("OpenOnLeanback", "").Trim();
+                if (v.Length == 0) return "Nothing";
+                if (v.Equals(BigPicture, StringComparison.OrdinalIgnoreCase)) return "Steam Big Picture";
+                return MouseLayout.AppName(v);
+            }
+        }
+
+        void ShowOpenAppMenu()
+        {
+            string cur = C("OpenOnLeanback", "").Trim();
+            var menu = new ContextMenu();
+            Action<string, string> add = delegate(string label, string value)
+            {
+                var item = new MenuItem();
+                item.Header = label;
+                item.IsCheckable = true;
+                item.IsChecked = cur.Equals(value, StringComparison.OrdinalIgnoreCase);
+                item.Click += delegate { Put("OpenOnLeanback", value, "OpenAppText"); RaiseAll(); };
+                menu.Items.Add(item);
+            };
+            add("Nothing", "");
+            add("Steam Big Picture", BigPicture);
+            foreach (var app in SuggestedApps()) if (!app.EndsWith("steam.exe", StringComparison.OrdinalIgnoreCase)) add(MouseLayout.AppName(app), app);
+            if (cur.Length > 0 && !cur.Equals(BigPicture, StringComparison.OrdinalIgnoreCase) && !SuggestedApps().Contains(cur)) add(MouseLayout.AppName(cur), cur);
+            menu.Items.Add(new Separator());
+            var other = new MenuItem();
+            other.Header = "Choose an app\u2026";
+            other.Click += delegate
+            {
+                var dlg = new Microsoft.Win32.OpenFileDialog();
+                dlg.Title = "Choose an app to open when Leanback mode starts";
+                dlg.Filter = "Apps (*.exe)|*.exe";
+                dlg.DereferenceLinks = true;
+                if (dlg.ShowDialog() == true) { Put("OpenOnLeanback", dlg.FileName, "OpenAppText"); RaiseAll(); }
+            };
+            menu.Items.Add(other);
+            menu.Placement = System.Windows.Controls.Primitives.PlacementMode.MousePoint;
+            menu.IsOpen = true;
         }
 
         // ---- sound and HDR in Leanback mode

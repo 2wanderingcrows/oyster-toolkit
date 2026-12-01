@@ -281,6 +281,7 @@ namespace LeanbackMode
         public string HomeTap = "";             // what a quick tap of the Home button does (like LayerTap)
         public string TvAudio = "Auto";         // sound output in Leanback mode: Auto, Off, or an output's name
         public bool TvHdr = false;              // turn HDR on for the Leanback screen in Leanback mode
+        public string OpenOnLeanback = "";      // an app to open when Leanback mode starts (Steam Big Picture, Playnite...)
         public string AntiMicroXProfile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), @"antimicrox\profiles\controller-mouse.amgp");
 
         public static string Dir
@@ -350,6 +351,7 @@ namespace LeanbackMode
                     case "quickmenuitems": s.QuickMenuItems = v.Length > 0 ? v : DefaultMenuItems; break;
                     case "hometap": s.HomeTap = v; break;
                     case "tvaudio": s.TvAudio = v.Length > 0 ? v : "Off"; break;
+                    case "openonleanback": s.OpenOnLeanback = v; break;
                     case "tvhdr": s.TvHdr = v == "1" || v.Equals("true", StringComparison.OrdinalIgnoreCase) || v.Equals("on", StringComparison.OrdinalIgnoreCase); break;
                     case "antimicroxpath": if (v.Length > 0) s.AntiMicroXPath = v; break;
                     case "antimicroxprofile": if (v.Length > 0) s.AntiMicroXProfile = v; break;
@@ -434,6 +436,9 @@ namespace LeanbackMode
             sb.AppendLine("TvAudio=" + TvAudio);
             sb.AppendLine("# Turn HDR on for the Leanback screen in Leanback mode, and off again afterwards (screens that support HDR).");
             sb.AppendLine("TvHdr=" + (TvHdr ? "true" : "false"));
+            sb.AppendLine("# Open an app when Leanback mode starts, unless it's already running, e.g. a launcher like Playnite or Kodi.");
+            sb.AppendLine("# Full path to the .exe, or steam://open/bigpicture for Steam Big Picture. Empty = nothing.");
+            sb.AppendLine("OpenOnLeanback=" + OpenOnLeanback);
             sb.AppendLine("#");
             sb.AppendLine("# Transition (milliseconds). SmoothTransition=false switches instantly with no overlay.");
             sb.AppendLine("#   FadeInMs     blur in");
@@ -3451,6 +3456,27 @@ namespace LeanbackMode
 
         void Follow(bool tv) { FollowHdr(tv); FollowSound(tv); }
 
+        // OpenOnLeanback: start a launcher when Leanback mode starts (not if it's open already).
+        void OpenOnEnter()
+        {
+            string what = (settings.OpenOnLeanback ?? "").Trim();
+            if (what.Length == 0) return;
+            try
+            {
+                if (what.IndexOf("://", StringComparison.Ordinal) < 0)
+                {
+                    string name = Path.GetFileNameWithoutExtension(what);
+                    var running = Process.GetProcessesByName(name);
+                    bool open = running.Length > 0;
+                    foreach (var p in running) p.Dispose();
+                    if (open) return;
+                }
+                using (Process.Start(new ProcessStartInfo(what) { UseShellExecute = true })) { }
+                Log.Write("Leanback mode started: opened " + what);
+            }
+            catch (Exception ex) { Log.Write("couldn't open " + what + ": " + ex.Message); }
+        }
+
         // audio.ini: the sound outputs, for the toolkit app's picker. Rewritten only when they change.
         void WriteOutputs()
         {
@@ -3812,7 +3838,7 @@ namespace LeanbackMode
             string reason = pendingReason ?? "controller";
             pendingReason = null;
 
-            if (!needed) { bool entering = tv && !(appliedTv.HasValue && appliedTv.Value); appliedTv = tv; if (entering) BringPointer(); Follow(tv); UpdateUi(); return; }
+            if (!needed) { bool entering = tv && !(appliedTv.HasValue && appliedTv.Value); appliedTv = tv; if (entering) { BringPointer(); OpenOnEnter(); } Follow(tv); UpdateUi(); return; }
 
             Transition.Work work = MakeWork(scale, pointer, !tv, delegate { FollowHdr(tv); });
 
@@ -3862,7 +3888,7 @@ namespace LeanbackMode
         {
             bool entering = tv && !(appliedTv.HasValue && appliedTv.Value);
             appliedTv = tv;
-            if (entering) BringPointer();
+            if (entering) { BringPointer(); OpenOnEnter(); }
             Follow(tv);
             Log.Write((tv ? "Leanback mode" : "desktop mode") + " applied" + (err != null ? "; " + err : ""));
             UpdateUi();
