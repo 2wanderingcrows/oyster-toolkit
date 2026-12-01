@@ -69,7 +69,7 @@ namespace GameMode
         [DllImport("kernel32.dll")] public static extern bool GetProcessTimes(IntPtr h, out long created, out long exited, out long kernel, out long user);
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] public static extern bool QueryFullProcessImageName(IntPtr h, int flags, StringBuilder name, ref int size);
         [DllImport("kernel32.dll")] public static extern uint GetPriorityClass(IntPtr h);
-        [DllImport("kernel32.dll")] public static extern bool SetPriorityClass(IntPtr h, uint cls);
+        [DllImport("kernel32.dll", SetLastError = true)] public static extern bool SetPriorityClass(IntPtr h, uint cls);
         [DllImport("kernel32.dll")] public static extern bool SetProcessInformation(IntPtr h, int cls, ref PowerThrottling info, int size);
         [DllImport("psapi.dll")] public static extern bool EmptyWorkingSet(IntPtr h);
 
@@ -528,7 +528,7 @@ namespace GameMode
 
         static void Release(Held h)
         {
-            IntPtr ph = Native.OpenProcess(Native.PROCESS_SUSPEND_RESUME | Native.PROCESS_QUERY_LIMITED_INFORMATION | Native.PROCESS_SET_INFORMATION, false, h.Pid);
+            IntPtr ph = Native.OpenProcess(Native.PROCESS_SUSPEND_RESUME | Native.PROCESS_QUERY_LIMITED_INFORMATION | Native.PROCESS_QUERY_INFORMATION | Native.PROCESS_SET_INFORMATION, false, h.Pid);
             if (ph == IntPtr.Zero) return; // it has closed
             try
             {
@@ -536,10 +536,17 @@ namespace GameMode
                 if (h.Kind == "F") Native.NtResumeProcess(ph);
                 else
                 {
-                    Native.SetPriorityClass(ph, h.Priority != 0 ? h.Priority : 0x20);
+                    // Efficiency mode off first (back to letting Windows decide), then the priority it had.
                     var t = new Native.PowerThrottling();
-                    t.Version = 1; t.ControlMask = 0; t.StateMask = 0; // back to letting Windows decide
+                    t.Version = 1; t.ControlMask = 0; t.StateMask = 0;
                     try { Native.SetProcessInformation(ph, Native.ProcessPowerThrottling, ref t, Marshal.SizeOf(t)); } catch { }
+                    uint want = h.Priority != 0 ? h.Priority : 0x20;
+                    for (int i = 0; i < 3; i++)
+                    {
+                        if (!Native.SetPriorityClass(ph, want)) Program.Log("Couldn't restore " + h.Name + "'s priority (error " + Marshal.GetLastWin32Error() + ").");
+                        if (Native.GetPriorityClass(ph) == want) break;
+                        Thread.Sleep(50);
+                    }
                 }
             }
             finally { Native.CloseHandle(ph); }
@@ -1587,7 +1594,7 @@ namespace GameMode
                 Check(engine.Results[0].Result == "calmed" && dummy.PriorityClass == ProcessPriorityClass.Idle, "calm lowers priority");
                 engine.Restore();
                 dummy.Refresh();
-                Check(dummy.PriorityClass == ProcessPriorityClass.Normal, "turning off restores priority");
+                Check(dummy.PriorityClass == ProcessPriorityClass.Normal, "turning off restores priority (" + dummy.PriorityClass + ")");
 
                 // Close and reopen
                 app.Method = "Close";
