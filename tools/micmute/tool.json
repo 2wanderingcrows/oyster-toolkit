@@ -1,7 +1,7 @@
 {
   "id": "micmute",
   "name": "Mic Mute",
-  "version": "1.0",
+  "version": "1.1",
   "summary": "One shortcut mutes your microphone in every app, with a small pill on screen while it's off.",
   "install": "Install.ps1",
   "uninstall": "Uninstall.ps1",

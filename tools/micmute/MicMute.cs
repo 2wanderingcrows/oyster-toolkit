@@ -154,6 +154,242 @@ namespace MicMute
     }
 
     // ======================================================================
+    // Soft open and close. The same helper is in every toolkit tool, so windows, popups and menus
+    // all come and go the same way: a short fade with a slight rise, like Windows 11's own flyouts.
+    // When Windows' "Animation effects" setting is off, things just appear and go.
+    // ======================================================================
+
+    static class Fx
+    {
+        [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool SystemParametersInfo(int action, int param, ref int value, int ini);
+        [System.Runtime.InteropServices.DllImport("user32.dll")] static extern int GetWindowLong(System.IntPtr h, int index);
+        [System.Runtime.InteropServices.DllImport("user32.dll")] static extern int SetWindowLong(System.IntPtr h, int index, int value);
+        [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool SetLayeredWindowAttributes(System.IntPtr h, int key, byte alpha, int flags);
+        [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool SetWindowPos(System.IntPtr h, System.IntPtr after, int x, int y, int cx, int cy, int flags);
+        [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool RedrawWindow(System.IntPtr h, System.IntPtr rect, System.IntPtr rgn, int flags);
+
+        public const double OpenMs = 170, CloseMs = 130;
+        const int GWL_EXSTYLE = -20, WS_EX_LAYERED = 0x80000, LWA_COLORKEY = 1, LWA_ALPHA = 2;
+        const int SWP_NOSIZE = 0x1, SWP_NOZORDER = 0x4, SWP_NOACTIVATE = 0x10;
+        const int RDW_INVALIDATE = 0x1, RDW_ERASE = 0x4, RDW_ALLCHILDREN = 0x80, RDW_UPDATENOW = 0x100, RDW_FRAME = 0x400;
+
+        // Set by an app that has its own "Motion" switch turned off.
+        public static bool Off;
+
+        public static bool On
+        {
+            get
+            {
+                if (Off) return false;
+                int v = 1;
+                try { if (!SystemParametersInfo(0x1042 /* SPI_GETCLIENTAREAANIMATION */, 0, ref v, 0)) v = 1; } catch { v = 1; }
+                return v != 0;
+            }
+        }
+
+        // Ease out on the way in; the same curve run backwards eases in on the way out.
+        public static double Ease(double t) { t = System.Math.Max(0, System.Math.Min(1, t)); return 1 - System.Math.Pow(1 - t, 3); }
+
+        class Run
+        {
+            public System.Windows.Forms.Timer Timer;
+            public double Level;         // 0 = gone, 1 = fully shown
+            public int Dir;              // +1 opening, -1 closing
+            public int Rise;             // pixels it travels: positive comes up from below, negative comes down from above
+            public System.Drawing.Point Home, At;
+            public bool WasLayered;
+            public System.Action Done;
+            public System.DateTime Last;
+        }
+        static readonly System.Collections.Generic.Dictionary<System.Windows.Forms.Form, Run> runs = new System.Collections.Generic.Dictionary<System.Windows.Forms.Form, Run>();
+
+        public static bool Closing(System.Windows.Forms.Form f) { Run r; return runs.TryGetValue(f, out r) && r.Dir < 0; }
+
+        // Shows a form (already placed where it should end up) with a fade and a slight rise.
+        public static void Open(System.Windows.Forms.Form f, int rise)
+        {
+            if (f == null || f.IsDisposed) return;
+            Run r;
+            runs.TryGetValue(f, out r);
+            if (!On)
+            {
+                if (r != null) Finish(f, r, false);
+                if (!f.Visible) f.Show();
+                return;
+            }
+            if (r == null)
+            {
+                if (f.Visible) return; // already up
+                r = Start(f, rise);
+                r.Level = 0;
+                Apply(f, r);
+                f.Show();
+            }
+            else if (f.Location != r.At) { r.Home = f.Location; r.At = f.Location; } // moved by its owner while animating
+            r.Dir = 1;
+            r.Done = null;
+        }
+
+        // Fades a form out, sinking back the way it came, then hides it (or runs 'done' instead, e.g. Close).
+        public static void Close(System.Windows.Forms.Form f, int rise, System.Action done)
+        {
+            if (f == null || f.IsDisposed) return;
+            Run r;
+            runs.TryGetValue(f, out r);
+            if (!f.Visible || !On)
+            {
+                if (r != null) Finish(f, r, false);
+                if (done != null) done(); else if (f.Visible) f.Hide();
+                return;
+            }
+            if (r == null) { r = Start(f, rise); r.Level = 1; }
+            else if (f.Location != r.At) { r.Home = f.Location; r.At = f.Location; }
+            r.Dir = -1;
+            r.Done = done;
+        }
+
+        // Makes Close() on this form fade it out first (closing for any other reason, like Windows
+        // shutting down, stays instant).
+        public static void SoftClose(System.Windows.Forms.Form f, int rise)
+        {
+            bool gone = false;
+            f.FormClosing += delegate(object s, System.Windows.Forms.FormClosingEventArgs e)
+            {
+                if (gone || e.Cancel || e.CloseReason != System.Windows.Forms.CloseReason.UserClosing && e.CloseReason != System.Windows.Forms.CloseReason.None) return;
+                if (!f.Visible || !On) return;
+                e.Cancel = true;
+                if (!Closing(f)) Close(f, rise, delegate { gone = true; if (!f.IsDisposed) f.Close(); });
+            };
+        }
+
+        static Run Start(System.Windows.Forms.Form f, int rise)
+        {
+            var r = new Run();
+            r.Rise = rise;
+            r.Home = f.Location;
+            r.At = f.Location;
+            System.IntPtr h = f.Handle;
+            int ex = GetWindowLong(h, GWL_EXSTYLE);
+            r.WasLayered = (ex & WS_EX_LAYERED) != 0;
+            if (!r.WasLayered) SetWindowLong(h, GWL_EXSTYLE, ex | WS_EX_LAYERED);
+            r.Last = System.DateTime.UtcNow;
+            r.Timer = new System.Windows.Forms.Timer();
+            r.Timer.Interval = 10;
+            r.Timer.Tick += delegate { Step(f, r); };
+            r.Timer.Start();
+            runs[f] = r;
+            return r;
+        }
+
+        static void Step(System.Windows.Forms.Form f, Run r)
+        {
+            if (f.IsDisposed) { r.Timer.Stop(); r.Timer.Dispose(); runs.Remove(f); return; }
+            var now = System.DateTime.UtcNow;
+            double ms = System.Math.Min(50, (now - r.Last).TotalMilliseconds);
+            r.Last = now;
+            r.Level += r.Dir > 0 ? ms / OpenMs : -ms / CloseMs;
+            if (r.Dir > 0 && r.Level >= 1) { r.Level = 1; Finish(f, r, true); return; }
+            if (r.Dir < 0 && r.Level <= 0) { r.Level = 0; Finish(f, r, true); return; }
+            Apply(f, r);
+        }
+
+        static void Apply(System.Windows.Forms.Form f, Run r)
+        {
+            double e = Ease(r.Level);
+            SetAlpha(f, (byte)System.Math.Round(255 * e));
+            int dy = (int)System.Math.Round(r.Rise * (1 - e));
+            var at = new System.Drawing.Point(r.Home.X, r.Home.Y + dy);
+            if (at != r.At)
+            {
+                SetWindowPos(f.Handle, System.IntPtr.Zero, at.X, at.Y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+                r.At = at;
+            }
+        }
+
+        static void SetAlpha(System.Windows.Forms.Form f, byte a)
+        {
+            int flags = LWA_ALPHA, key = 0;
+            if (!f.TransparencyKey.IsEmpty) { flags |= LWA_COLORKEY; key = System.Drawing.ColorTranslator.ToWin32(f.TransparencyKey); }
+            SetLayeredWindowAttributes(f.Handle, key, a, flags);
+        }
+
+        // Ends the animation where it stands: shown and solid, or hidden (then 'Done' runs).
+        static void Finish(System.Windows.Forms.Form f, Run r, bool natural)
+        {
+            r.Timer.Stop();
+            r.Timer.Dispose();
+            runs.Remove(f);
+            if (f.IsDisposed) return;
+            bool shown = natural ? r.Dir > 0 : true;
+            if (r.At != r.Home) SetWindowPos(f.Handle, System.IntPtr.Zero, r.Home.X, r.Home.Y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+            if (!shown && f.Visible) f.Hide(); // hidden first, so it can't flash back at full strength
+            SetAlpha(f, 255);
+            if (!r.WasLayered)
+            {
+                // Back to an ordinary window, repainted at once so nothing blinks.
+                System.IntPtr h = f.Handle;
+                SetWindowLong(h, GWL_EXSTYLE, GetWindowLong(h, GWL_EXSTYLE) & ~WS_EX_LAYERED);
+                if (shown) RedrawWindow(h, System.IntPtr.Zero, System.IntPtr.Zero, RDW_INVALIDATE | RDW_ERASE | RDW_FRAME | RDW_ALLCHILDREN | RDW_UPDATENOW);
+            }
+            if (!shown && r.Done != null) r.Done();
+        }
+
+        // Fades a menu in as it opens and out as it closes.
+        public static void Menu(System.Windows.Forms.ToolStripDropDown m)
+        {
+            bool closingNow = false, leaving = false;
+            System.Windows.Forms.Timer t = null;
+            System.DateTime start = System.DateTime.UtcNow;
+            System.Action stop = delegate { if (t != null) { t.Stop(); t.Dispose(); t = null; } };
+            m.Opening += delegate(object s, System.ComponentModel.CancelEventArgs e)
+            {
+                if (e.Cancel) return;
+                stop();
+                leaving = false;
+                m.Opacity = On ? 0.01 : 1.0;
+            };
+            m.Opened += delegate
+            {
+                if (m.Opacity >= 1.0) return;
+                stop();
+                start = System.DateTime.UtcNow;
+                t = new System.Windows.Forms.Timer();
+                t.Interval = 10;
+                t.Tick += delegate
+                {
+                    if (m.IsDisposed) { stop(); return; }
+                    double p = (System.DateTime.UtcNow - start).TotalMilliseconds / OpenMs;
+                    if (p >= 1) { stop(); m.Opacity = 1.0; return; }
+                    m.Opacity = System.Math.Max(0.01, Ease(p));
+                };
+                t.Start();
+            };
+            m.Closing += delegate(object s, System.Windows.Forms.ToolStripDropDownClosingEventArgs e)
+            {
+                if (closingNow || e.Cancel || !m.Visible || !On) return;
+                e.Cancel = true;
+                if (leaving) return;
+                leaving = true;
+                stop();
+                double from = m.Opacity;
+                start = System.DateTime.UtcNow;
+                t = new System.Windows.Forms.Timer();
+                t.Interval = 10;
+                t.Tick += delegate
+                {
+                    if (m.IsDisposed) { stop(); return; }
+                    double p = (System.DateTime.UtcNow - start).TotalMilliseconds / CloseMs;
+                    if (p < 1) { m.Opacity = System.Math.Max(0.01, from * Ease(1 - p)); return; }
+                    stop();
+                    closingNow = true;
+                    try { m.Close(); } finally { closingNow = false; leaving = false; }
+                };
+                t.Start();
+            };
+        }
+    }
+
+    // ======================================================================
     // The pill on screen
     // ======================================================================
 
@@ -199,10 +435,16 @@ namespace MicMute
                 var area = Screen.PrimaryScreen.WorkingArea;
                 int y = bottom ? area.Bottom - h - (int)(24 * scale) : area.Top + (int)(18 * scale);
                 Bounds = new Rectangle(area.Left + (area.Width - w) / 2, y, w, h);
+                rise = (int)Math.Round((bottom ? 8 : -8) * scale); // rises from below at the bottom, drops in at the top
             }
-            if (!Visible) base.Show();
+            Fx.Open(this, rise);
             Invalidate();
         }
+
+        int rise;
+
+        // Fades away instead of vanishing.
+        public void SoftHide() { if (Visible && !Fx.Closing(this)) Fx.Close(this, rise, null); }
 
         protected override void OnPaint(PaintEventArgs e)
         {
@@ -286,6 +528,7 @@ namespace MicMute
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add("Quit Mic Mute", null, delegate { Quit(); });
             tray.ContextMenuStrip = menu;
+            Fx.Menu(menu);
             tray.MouseUp += delegate(object s, MouseEventArgs e) { if (e.Button == MouseButtons.Left) SetMuted(!muted, true); };
 
             var cfg = ReadSettings();
@@ -310,7 +553,7 @@ namespace MicMute
 
             if (holdToTalk) PollHold();
 
-            if (DateTime.Now >= hidePillAt) { hidePillAt = DateTime.MaxValue; if (!(muted && indicator)) pill.Hide(); }
+            if (DateTime.Now >= hidePillAt) { hidePillAt = DateTime.MaxValue; if (!(muted && indicator)) pill.SoftHide(); }
 
             if (DateTime.Now < nextCheck) return;
             nextCheck = DateTime.Now.AddSeconds(1);
@@ -367,7 +610,7 @@ namespace MicMute
             if (announce && sound && !holdToTalk) Beep(muted);
             if (indicator && muted) { pill.Show(true, holdToTalk ? "Hold " + KeyText(hotkey) + " to talk" : "Microphone off", bottom); hidePillAt = DateTime.MaxValue; }
             else if (indicator && announce && !holdToTalk) { pill.Show(false, "Microphone on", bottom); hidePillAt = DateTime.Now.AddMilliseconds(1200); }
-            else if (!(indicator && holdToTalk && holding)) pill.Hide();
+            else if (!(indicator && holdToTalk && holding)) pill.SoftHide();
             if (indicator && holdToTalk && holding) { pill.Show(false, "Talking", bottom); hidePillAt = DateTime.MaxValue; }
 
             var old = currentIcon;
