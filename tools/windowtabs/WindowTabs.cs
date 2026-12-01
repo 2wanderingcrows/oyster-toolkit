@@ -22,6 +22,7 @@
 //     TopTabs=Hover|Always    for windows touching the top of the screen (maximized): tabs show
 //                             when you point at the top edge, or always, inside the title bar
 //     Theme=Auto|Light|Dark   Accent=Auto|#RRGGBB   MaxTabWidth=220
+//     Glass=60                0 = solid tab row, up to 100 = most see-through (blurred)
 //     Exclude=<process name>  never tab this app (one line per app)
 //   groups.ini     saved groups ([Name], Color=, Keep=true|false, Tab=<exe path>|<window title>)
 //   state.ini      the groups open right now, so they survive an update (written by this program)
@@ -450,6 +451,7 @@ namespace WindowTabs
     {
         public bool DragToGroup = true, HoldShift = false;
         public int DropDelayMs = 0, MaxTabWidth = 220;
+        public int Glass = 60; // 0 = solid row, 100 = the most see-through glass
         public string NextTab = "Win+Alt+PageDown", PrevTab = "Win+Alt+PageUp";
         public string Theme = "Auto", Accent = "Auto", TopTabs = "Hover";
         public HashSet<string> Exclude = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -471,6 +473,7 @@ namespace WindowTabs
                     case "dragtogroup": s.DragToGroup = Bool(v, true); break;
                     case "holdshift": s.HoldShift = Bool(v, false); break;
                     case "dropdelayms": { int dd = Math.Max(0, Math.Min(3000, Int(v, 0))); s.DropDelayMs = dd == 350 ? 0 : dd; break; } // 350 was the old default
+                    case "glass": s.Glass = Math.Max(0, Math.Min(100, Int(v, 60))); break;
                     case "maxtabwidth": s.MaxTabWidth = Math.Max(100, Math.Min(400, Int(v, 220))); break;
                     case "nexttab": s.NextTab = v; break;
                     case "prevtab": s.PrevTab = v; break;
@@ -803,6 +806,7 @@ namespace WindowTabs
             Text = "Window Tabs";
             Bounds = new Rectangle(-32000, -32000, 10, 10);
             CreateHandle();
+            ApplyGlass();
         }
 
         protected override CreateParams CreateParams
@@ -937,7 +941,34 @@ namespace WindowTabs
             hover = -1;
         }
 
-        public void Redraw() { drawn = ""; }
+        public void Redraw() { drawn = ""; ApplyGlass(); }
+
+        // Glass: Windows blurs what is behind the row (the see-through parts of the drawing), and the row is
+        // painted a little translucent over it, with a soft light along the top edge.
+        [StructLayout(LayoutKind.Sequential)] struct AccentPolicy { public int State, Flags, Color, Anim; }
+        [StructLayout(LayoutKind.Sequential)] struct CompositionData { public int Attribute; public IntPtr Data; public int Size; }
+        [DllImport("user32.dll")] static extern int SetWindowCompositionAttribute(IntPtr h, ref CompositionData d);
+        int glassApplied = -1;
+
+        double GlassLevel { get { return Math.Max(0, Math.Min(100, mgr.S.Glass)) / 100.0; } }
+
+        void ApplyGlass()
+        {
+            int want = mgr.S.Glass > 0 ? 3 : 0; // 3 = ACCENT_ENABLE_BLURBEHIND, 0 = off
+            if (want == glassApplied || !IsHandleCreated) return;
+            var accent = new AccentPolicy(); accent.State = want;
+            int size = Marshal.SizeOf(typeof(AccentPolicy));
+            IntPtr mem = Marshal.AllocHGlobal(size);
+            try
+            {
+                Marshal.StructureToPtr(accent, mem, false);
+                var d = new CompositionData(); d.Attribute = 19; d.Data = mem; d.Size = size; // WCA_ACCENT_POLICY
+                SetWindowCompositionAttribute(Handle, ref d);
+                glassApplied = want;
+            }
+            catch (Exception ex) { Program.Log("Glass: " + ex.Message); glassApplied = want; }
+            finally { Marshal.FreeHGlobal(mem); }
+        }
 
         RectangleF TabRect(int i)
         {
@@ -1045,13 +1076,33 @@ namespace WindowTabs
                     using (var b = new SolidBrush(Color.FromArgb(dark ? 11 : 7, 0, 0, 0))) g.FillPath(b, p);
                 }
 
-                Color bg = dark ? Color.FromArgb(244, 30, 31, 36) : Color.FromArgb(246, 251, 251, 253);
-                Color border = dark ? Color.FromArgb(46, 255, 255, 255) : Color.FromArgb(28, 0, 0, 0);
+                double gl = GlassLevel;
+                Color bg = dark ? Color.FromArgb((int)(244 - 96 * gl), 30, 31, 36) : Color.FromArgb((int)(246 - 84 * gl), 251, 251, 253);
+                Color border = dark ? Color.FromArgb((int)(46 + 18 * gl), 255, 255, 255) : Color.FromArgb((int)(28 + 6 * gl), 0, 0, 0);
                 Color text = dark ? Color.FromArgb(225, 236, 237, 242) : Color.FromArgb(225, 24, 26, 32);
                 Color hoverBg = dark ? Color.FromArgb(26, 255, 255, 255) : Color.FromArgb(16, 0, 0, 0);
                 using (var p = Inside ? Look.Round(cap, radius) : TopRound(cap, radius, R(8)))
                 {
                     using (var b = new SolidBrush(bg)) g.FillPath(b, p);
+                    if (gl > 0)
+                    {
+                        // a soft sheen over the top half, and a thin light catching the top edge
+                        var sheen = new RectangleF(cap.X, cap.Y, cap.Width, cap.Height * 0.6f);
+                        using (var b = new LinearGradientBrush(new RectangleF(sheen.X, sheen.Y - 1, sheen.Width, sheen.Height + 2),
+                            Color.FromArgb((int)((dark ? 26 : 70) * gl), 255, 255, 255), Color.FromArgb(0, 255, 255, 255), LinearGradientMode.Vertical))
+                        {
+                            var clip = g.Clip;
+                            g.SetClip(p);
+                            g.FillRectangle(b, sheen);
+                            g.Clip = clip;
+                        }
+                        var rim = new RectangleF(cap.X + 0.5f, cap.Y + 0.5f, cap.Width - 1f, cap.Height - 1f);
+                        using (var rp = Inside ? Look.Round(rim, radius - 0.5f) : TopRound(rim, radius - 0.5f, R(8)))
+                        using (var b = new LinearGradientBrush(new RectangleF(rim.X, rim.Y - 1, rim.Width, rim.Height / 2f + 2),
+                            Color.FromArgb((int)((dark ? 60 : 200) * gl), 255, 255, 255), Color.FromArgb(0, 255, 255, 255), LinearGradientMode.Vertical))
+                        using (var pen = new Pen(b, 1f))
+                            g.DrawPath(pen, rp);
+                    }
                     using (var pen = new Pen(border, 1f)) g.DrawPath(pen, p);
                 }
 
@@ -1077,7 +1128,17 @@ namespace WindowTabs
                     if (active)
                     {
                         using (var p = Look.Round(r, R(8)))
+                        {
                         using (var b = new LinearGradientBrush(r, Lighter(accent, 0.10), accent, LinearGradientMode.Vertical)) g.FillPath(b, p);
+                        if (gl > 0)
+                            using (var b = new LinearGradientBrush(new RectangleF(r.X, r.Y - 1, r.Width, r.Height * 0.55f + 2), Color.FromArgb((int)(48 * gl), 255, 255, 255), Color.FromArgb(0, 255, 255, 255), LinearGradientMode.Vertical))
+                            {
+                                var clip = g.Clip;
+                                g.SetClip(p);
+                                g.FillRectangle(b, new RectangleF(r.X, r.Y, r.Width, r.Height * 0.55f));
+                                g.Clip = clip;
+                            }
+                        }
                         fg = Look.Light(accent) ? Color.FromArgb(235, 20, 20, 24) : Color.White;
                     }
                     else if (hov)

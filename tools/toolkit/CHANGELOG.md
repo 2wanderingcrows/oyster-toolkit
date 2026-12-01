@@ -1,5 +1,8 @@
 # Toolkit tray app changelog
 
+## 1.22
+- Window Tabs page: a Glass slider sets how see-through the tab row is.
+
 ## 1.21
 - The tray menu and the quick panel now fade in and out instead of appearing and vanishing. The quick panel sinks back toward the taskbar as it closes.
 - The Motion switch (Appearance) covers these too, and everything follows Windows' Animation effects setting: with it off, things open and close instantly.

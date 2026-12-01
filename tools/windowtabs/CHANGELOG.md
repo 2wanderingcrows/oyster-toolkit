@@ -1,5 +1,8 @@
 # Window Tabs changelog
 
+## 1.5
+- The tab row is now glass: what's behind it shows through, softly blurred, with a light sheen along the top so it stands out from the window. Set how strong it is with the Glass slider in the toolkit, or turn it off for a solid row.
+
 ## 1.4
 - The right-click menu on a tab fades and slides in, and fades out when it closes.
 - The tab row fades in when it appears and fades out when a group is ungrouped or merged into another.

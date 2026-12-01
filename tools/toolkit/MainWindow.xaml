@@ -1505,6 +1505,13 @@
               </Border>
               <Border Style="{StaticResource Row}">
                 <DockPanel>
+                  <TextBlock DockPanel.Dock="Right" Text="{Binding GlassText}" Style="{StaticResource Value}"/>
+                  <Slider DockPanel.Dock="Right" Style="{StaticResource Range}" Minimum="0" Maximum="100" TickFrequency="5" IsSnapToTickEnabled="True" Value="{Binding Glass, Mode=TwoWay}" AutomationProperties.Name="Glass"/>
+                  <StackPanel Margin="0,0,12,0"><TextBlock Text="Glass" Style="{StaticResource Label}"/><TextBlock Text="How much of what's behind the tabs shows through, softly blurred. Off makes the row solid." Style="{StaticResource Hint}" TextWrapping="Wrap"/></StackPanel>
+                </DockPanel>
+              </Border>
+              <Border Style="{StaticResource Row}">
+                <DockPanel>
                   <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
                     <Border CornerRadius="8" Background="{DynamicResource Soft}" Padding="10,5"><TextBlock Text="{Binding PrevText}" FontWeight="SemiBold" FontSize="12.5"/></Border>
                     <Border CornerRadius="8" Background="{DynamicResource Soft}" Padding="10,5" Margin="8,0,0,0"><TextBlock Text="{Binding NextText}" FontWeight="SemiBold" FontSize="12.5"/></Border>
