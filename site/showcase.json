@@ -130,6 +130,9 @@
         "Pin your headphones or TV to switch to them when they connect",
         "Your microphone right below, working with Mic Mute"
       ],
+      "image": "assets/soundmixer.png",
+      "alt": "The Sound Mixer panel: the output and its volume at the top, then a slider for each app, with Spotify set to play on headphones",
+      "mockup": false,
       "accent": "#0e8fa3"
     }
   },

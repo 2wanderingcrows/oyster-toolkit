@@ -120,7 +120,7 @@ jobs:
           Get-Content (Join-Path $shots 'selftest.txt') -ErrorAction SilentlyContinue
           Copy-Item (Join-Path $env:RUNNER_TEMP 'screenshots\settings-sound.png') $shots -ErrorAction SilentlyContinue
           # The pictures as text, so they can be read from the log too.
-          foreach ($f in 'mixer.png', 'site-soundmixer.png', 'mixer-dark.png', 'osd.png', 'settings-sound.png') {
+          foreach ($f in 'mixer.png', 'site-soundmixer.png', 'mixer-dark.png', 'mixer-dark-new.png') {
             $png = Join-Path $shots $f
             if (Test-Path $png) { Write-Host "PNG-BEGIN $f"; [Convert]::ToBase64String([IO.File]::ReadAllBytes($png)) -split '(.{4000})' | Where-Object { $_ } | ForEach-Object { Write-Host "PNG: $_" }; Write-Host "PNG-END $f" }
           }

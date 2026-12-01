@@ -1900,8 +1900,10 @@ namespace SoundMixer
 
                 SaveSite(root, Path.Combine(outDir, "site-soundmixer.png"), report);
 
+                // Dark, on the panel already drawn (as when Windows switches while it runs) and on a new one.
                 Look.Apply(true, Color.FromRgb(0x7C, 0x5C, 0xFF));
                 Save(root, 396, Path.Combine(outDir, "mixer-dark.png"), report);
+                Save(Detach(mixer.BuildPanel()), 396, Path.Combine(outDir, "mixer-dark-new.png"), report);
 
                 Look.Apply(false, Color.FromRgb(0x16, 0xA3, 0x7B));
                 vm.Apps.Clear();
