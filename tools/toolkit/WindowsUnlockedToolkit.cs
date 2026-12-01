@@ -66,7 +66,7 @@ namespace UnlockedToolkit
 
     static class Program
     {
-        public const string Version = "1.24";
+        public const string Version = "1.26";
         public const string Site = "https://2wanderingcrows.github.io/windows-unlocked-toolkit/";
         public const string Repo = "https://github.com/2wanderingcrows/windows-unlocked-toolkit";
         public const string ShowEventName = "Local\\WindowsUnlockedToolkit_Show";

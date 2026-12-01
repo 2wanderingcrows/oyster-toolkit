@@ -1,6 +1,6 @@
 # Toolkit tray app changelog
 
-## 1.24
+## 1.26
 - New Turn off all tools button next to Pause everything, in the tray panel, the tray menu and the All tools banner. It stops every tool and keeps them off after a restart. Press it again (Turn everything back on) and exactly the tools that were on come back.
 
 ## 1.23
