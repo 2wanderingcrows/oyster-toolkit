@@ -2447,7 +2447,9 @@ namespace WindowTabs
             try { Directory.CreateDirectory(dir); } catch { }
             foreach (var f in new[] { "settings.ini", "groups.ini", "state.ini", "status.ini" }) try { File.Delete(Path.Combine(dir, f)); } catch { }
             Program.SetLog(Path.Combine(dir, "log.txt"));
-            string exe = Application.ExecutablePath;
+            // The test windows run from a copy with another name: Window Tabs never tabs its own program.
+            string exe = Path.Combine(dir, "WTTestApp.exe");
+            try { File.Copy(Application.ExecutablePath, exe, true); } catch { exe = Application.ExecutablePath; }
             try
             {
                 string[] names = { "WT Test Alpha", "WT Test Bravo", "WT Test Charlie" };
