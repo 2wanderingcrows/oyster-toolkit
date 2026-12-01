@@ -20,14 +20,18 @@ INSTALL
    If Windows asks whether to run it, choose Run (or More info > Run anyway).
 3. Wait for "Done!", then press any key to close the window.
 
-It starts automatically each time you sign in. A fresh install starts with one
-example app, Claude (4 steps bigger when maximized, 1 step bigger when not).
+It starts automatically each time you sign in. A fresh install starts with
+Claude (4 steps bigger when maximized, 1 step bigger when not), plus
+ready-made levels for popular apps it finds on the PC: Discord, Slack, VS Code,
+Cursor, Spotify, Obsidian, Notion and Signal (2 steps bigger when maximized).
 
 
 USE
 ---
 The easy way is the Windows Unlocked Toolkit tray app: open its settings, go to
-the AutoZoom page, click "Add an app" and pick an app that's open. Then set its
+the AutoZoom page, click "Add an app" and pick an app that's open. You can also
+choose "Click a window to add it" and click any window, or pick from a list of
+popular apps with ready-made levels. Then set its
 zoom for "Maximized" and "Not maximized" with the - and + buttons. Changes apply
 straight away.
 

@@ -18,6 +18,8 @@ Pick up a controller and Windows rearranges itself for the couch. Put it down an
 - Bigger text and a pointer you can see across the room
 - **Hold Y for a fast pointer** that crosses a big TV in a blink
 - Hold LT and tilt the right stick for volume or window switching
+- **Hold Home for a quick menu**: sound output, volume, keyboard, sleep, close app
+- Sound moves to the TV in Leanback mode, and back to your speakers after
 - **Plays nice with Playnite, Steam Big Picture and Kodi**, handing them the controls while they're in front
 - **Map any button** to a key combo, or to open an app
 - **Finds every button on your controller**: Home, D-pad, paddles and extras
@@ -53,6 +55,7 @@ Set how zoomed in each app is when maximized and when not. AutoZoom switches as 
 - Each window keeps its own zoom
 - Different levels per screen, switching as you drag across
 - Set it all from the tray app, applied instantly
+- Ready-made levels for popular apps, or click any window to add it
 - Only presses the app's own zoom keys, never reads the screen
 
 [More about AutoZoom](tools/autozoom)
@@ -123,7 +126,7 @@ Every tool behind one tray icon, with quick switches and a settings page for eac
 - **Profiles**: switch your Desk, Couch or Work setup in one click
 - Controller speed, buttons and key combos without config files
 - Glow colours and AutoZoom levels with live preview
-- Light or dark, nine accent colours, three icon styles
+- Light or dark, thirteen accent colours or your own, a tinted or see-through window, three icon styles
 - Pause everything for an hour
 
 [More about Tray app](tools/toolkit)
