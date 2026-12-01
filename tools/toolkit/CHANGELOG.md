@@ -1,5 +1,10 @@
 # Toolkit tray app changelog
 
+## 1.21
+- New Game Mode page: turn a mode on or off, pick Freeze, Calm or Close for each app, add recommended modes, link a game, save a mode to the desktop, and change the shortcut.
+- A Game Mode tile in the tray menu turns your shortcut's mode on and off, and right-click > Game Mode lists every mode.
+- Profiles can turn Game Mode on or off, and pausing the toolkit wakes anything Game Mode paused.
+
 ## 1.20
 - Sound page (Windows 10): a new switch, "Use it as the Windows volume icon", puts Sound Mixer in place of the speaker Windows shows. Windows 11 doesn't allow hiding its speaker, so the switch only shows on Windows 10.
 

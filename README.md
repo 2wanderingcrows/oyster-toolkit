@@ -116,6 +116,9 @@ Music too loud, call too quiet, game on the wrong speakers. Set each app's volum
 - Pin your headphones or TV to switch to them when they connect
 
 [More about Sound Mixer](tools/soundmixer)
+</details>
+
+<details>
 <summary><b>Window Tabs</b> (beta): drag windows together into tabs.</summary>
 
 Chat, music and notes in three windows you keep hunting for. Drag them together and they become tabs, like in a browser.
@@ -127,6 +130,21 @@ Chat, music and notes in three windows you keep hunting for. Drag them together 
 - **Save a group** and reopen it in one go, or keep its apps together whenever they open
 
 [More about Window Tabs](tools/windowtabs)
+</details>
+
+<details>
+<summary><b>Game Mode</b>: free up your PC for a game or a stream in one press.</summary>
+
+Browsers, chat and sync apps sit on memory and CPU while you play. Press one shortcut and they pause or slow down; press it again and they're back exactly as they were.
+
+- **Freeze, Calm or Close**, picked per app, with the safe choice to start
+- Ready-made modes: **Gaming, Streaming, Focus, Battery saver**, or your own
+- Ctrl+Alt+G, the tray menu, or a **desktop shortcut** for any mode
+- Turns on by itself when a game starts, if you link one
+- Windows, sound, anti-cheat and the app you're using are never touched
+- Switch to a paused app and it wakes up; if anything goes wrong, everything wakes
+
+[More about Game Mode](tools/gamemode)
 </details>
 
 <details>
