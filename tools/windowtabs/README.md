@@ -65,6 +65,9 @@ tabs in the toolkit to use that bar on every window.
 Full titles: point at a tab whose title is cut off and the full title appears
 under it.
 
+Icons only: set Tab style to Icons only in the toolkit and each tab becomes a
+small square with the app's icon, like a pinned browser tab.
+
 Maximized windows: when a window fills the screen there is no room above it, so
 the tabs stay out of the way. Point at the very top edge of the screen above the
 window for a moment and they slide in. You can have them always show inside the

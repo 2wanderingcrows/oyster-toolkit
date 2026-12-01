@@ -23,6 +23,7 @@
 //                             when you point at the top edge, or always, inside the title bar
 //     Theme=Auto|Light|Dark   Accent=Auto|#RRGGBB   MaxTabWidth=220
 //     Glass=60                0 = solid tab row; above 0 each tab is a frosted pill, 100 = most see-through
+//     TabStyle=Full|Icons     Icons: each tab shows only its app's icon (full title on hover)
 //     CompactTabs=false       true: tabs always tuck into a small bar on the window's top edge, and
 //                             slide down when you point at it (snapped windows always work this way)
 //     Exclude=<process name>  never tab this app (one line per app)
@@ -99,7 +100,7 @@ namespace WindowTabs
         public const int WPF_ASYNCWINDOWPLACEMENT = 4, WPF_RESTORETOMAXIMIZED = 2;
         public const uint SWP_NOSIZE = 1, SWP_NOMOVE = 2, SWP_NOZORDER = 4, SWP_NOACTIVATE = 0x10, SWP_SHOWWINDOW = 0x40,
                           SWP_NOOWNERZORDER = 0x200, SWP_ASYNCWINDOWPOS = 0x4000;
-        public static readonly IntPtr HWND_TOP = IntPtr.Zero, HWND_TOPMOST = new IntPtr(-1);
+        public static readonly IntPtr HWND_TOP = IntPtr.Zero, HWND_TOPMOST = new IntPtr(-1), HWND_NOTOPMOST = new IntPtr(-2);
         public const uint EVENT_SYSTEM_FOREGROUND = 3, EVENT_SYSTEM_MOVESIZESTART = 0xA, EVENT_SYSTEM_MOVESIZEEND = 0xB,
                           EVENT_SYSTEM_MINIMIZESTART = 0x16, EVENT_SYSTEM_MINIMIZEEND = 0x17,
                           EVENT_OBJECT_DESTROY = 0x8001, EVENT_OBJECT_SHOW = 0x8002, EVENT_OBJECT_HIDE = 0x8003,
@@ -491,6 +492,7 @@ namespace WindowTabs
         public int DropDelayMs = 0, MaxTabWidth = 220;
         public int Glass = 60; // 0 = solid row, 100 = the most see-through glass
         public bool Compact = false; // always tuck the tabs into a small bar on the window's top edge
+        public bool IconTabs = false; // TabStyle=Icons: each tab is just its app's icon, like a pinned browser tab
         public string NextTab = "Win+Alt+PageDown", PrevTab = "Win+Alt+PageUp";
         public string Theme = "Auto", Accent = "Auto", TopTabs = "Hover";
         public HashSet<string> Exclude = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -513,6 +515,7 @@ namespace WindowTabs
                     case "holdshift": s.HoldShift = Bool(v, false); break;
                     case "dropdelayms": { int dd = Math.Max(0, Math.Min(3000, Int(v, 0))); s.DropDelayMs = dd == 350 ? 0 : dd; break; } // 350 was the old default
                     case "compacttabs": s.Compact = Bool(v, false); break;
+                    case "tabstyle": s.IconTabs = v.Trim().Equals("Icons", StringComparison.OrdinalIgnoreCase); break;
                     case "glass": s.Glass = Math.Max(0, Math.Min(100, Int(v, 60))); break;
                     case "maxtabwidth": s.MaxTabWidth = Math.Max(100, Math.Min(400, Int(v, 220))); break;
                     case "nexttab": s.NextTab = v; break;
@@ -884,7 +887,7 @@ namespace WindowTabs
             var t = G.Tabs[i];
             string title = t.Title.Length > 0 ? t.Title : Program.AppName(t.Exe);
             Fonts();
-            float room = tabW - R(31) - R(26);
+            float room = mgr.S.IconTabs ? 0 : tabW - R(31) - R(26);
             float need;
             using (var tmp = new Bitmap(1, 1)) using (var g = Graphics.FromImage(tmp)) need = g.MeasureString(title, i == G.Active ? fontBold : fontReg).Width;
             if (need <= room) { if (tip != null) tip.HideTip(); return; }
@@ -954,7 +957,7 @@ namespace WindowTabs
             tabH = R(30); pad = R(3); gap = mgr.S.Glass > 0 ? R(6) : R(2); margin = R(12);
             int n = Math.Max(1, G.Tabs.Count);
             int avail = Math.Max(R(220), frame.Width - R(36)) - 2 * pad;
-            tabW = Math.Max(R(92), Math.Min(R(mgr.S.MaxTabWidth), (avail - gap * (n - 1)) / n));
+            tabW = mgr.S.IconTabs ? R(40) : Math.Max(R(92), Math.Min(R(mgr.S.MaxTabWidth), (avail - gap * (n - 1)) / n));
             int capW = 2 * pad + n * tabW + (n - 1) * gap, capH = tabH + 2 * pad;
             // Above the window the row is attached: its left edge lines up with the window's visible edge and its bottom touches the top.
             int x = inside ? frame.Left + (frame.Width - capW) / 2 : frame.Left;
@@ -967,7 +970,7 @@ namespace WindowTabs
                .Append('|').Append(dark).Append(accent.ToArgb()).Append('|').Append(s);
             foreach (var t in G.Tabs) key.Append('|').Append(t.Title).Append(t.Icon != null);
             if (dragTab != null || slideX.Count > 0) key.Append("|anim").Append(dragX).Append(slideX.Count).Append(DateTime.UtcNow.Ticks);
-            key.Append('|').Append(hoverMode).Append(open).Append(winTop - y);
+            key.Append('|').Append(hoverMode).Append(open).Append(winTop - y).Append(mgr.S.IconTabs);
             foreach (var ph in picked) key.Append("|p").Append(ph.ToInt64());
             var at = new Point(x - margin, y - margin);
             string k = key.ToString();
@@ -1367,8 +1370,10 @@ namespace WindowTabs
                             g.DrawLine(pen, r.X - gap / 2f, r.Y + R(8), r.X - gap / 2f, r.Bottom - R(8));
                     }
 
+                    bool iconsOnly = mgr.S.IconTabs;
                     int ic = R(16);
-                    var iconRect = new Rectangle((int)(r.X + R(9)), (int)(r.Y + (r.Height - ic) / 2f), ic, ic);
+                    var iconRect = iconsOnly ? new Rectangle((int)Math.Round(r.X + (r.Width - ic) / 2f), (int)Math.Round(r.Y + (r.Height - ic) / 2f), ic, ic)
+                                             : new Rectangle((int)(r.X + R(9)), (int)(r.Y + (r.Height - ic) / 2f), ic, ic);
                     if (t.Icon != null) g.DrawImage(t.Icon, iconRect);
                     else
                     {
@@ -1376,6 +1381,7 @@ namespace WindowTabs
                         using (var b = new SolidBrush(Color.FromArgb(active ? 70 : 40, fg.R, fg.G, fg.B))) g.FillPath(b, p);
                     }
 
+                    if (iconsOnly) continue; // no title or close button: hover shows the title, middle-click closes
                     bool showClose = active || hov;
                     var textRect = new RectangleF(r.X + R(31), r.Y, r.Width - R(31) - (showClose ? R(26) : R(10)), r.Height);
                     using (var sf = new StringFormat(StringFormatFlags.NoWrap))
@@ -1443,7 +1449,7 @@ namespace WindowTabs
                 {
                     var c = CloseCenter(r);
                     double dx = client.X - c.X, dy = client.Y - c.Y;
-                    onClose = (i == G.Active || i == hover) && dx * dx + dy * dy <= R(10) * R(10);
+                    onClose = !mgr.S.IconTabs && (i == G.Active || i == hover) && dx * dx + dy * dy <= R(10) * R(10);
                     return i;
                 }
             }
@@ -2982,6 +2988,24 @@ namespace WindowTabs
         // Keeps the tabs just above their window in the stack of windows.
         static void PlaceZ(Strip st, IntPtr active, bool dragging)
         {
+            // While its window is the one in front, the row is kept "always on top": Windows won't let a background app
+            // lift its own window over the app you just clicked, and inside the title bar (snapped, maximized) it would
+            // end up hidden behind it. As soon as another window comes to the front it goes back to normal.
+            bool front = N.GetForegroundWindow() == active;
+            bool isTop = (W.ExStyle(st.Handle) & N.WS_EX_TOPMOST) != 0;
+            if (front)
+            {
+                if (!isTop) N.SetWindowPos(st.Handle, N.HWND_TOPMOST, 0, 0, 0, 0, N.SWP_NOMOVE | N.SWP_NOSIZE | N.SWP_NOACTIVATE | N.SWP_NOOWNERZORDER);
+                return;
+            }
+            if (isTop && (W.ExStyle(active) & N.WS_EX_TOPMOST) == 0)
+            {
+                // drop back to just above its own window
+                N.SetWindowPos(st.Handle, N.HWND_NOTOPMOST, 0, 0, 0, 0, N.SWP_NOMOVE | N.SWP_NOSIZE | N.SWP_NOACTIVATE | N.SWP_NOOWNERZORDER);
+                IntPtr above = N.GetWindow(active, N.GW_HWNDPREV);
+                if (above != IntPtr.Zero && above != st.Handle) N.SetWindowPos(st.Handle, above, 0, 0, 0, 0, N.SWP_NOMOVE | N.SWP_NOSIZE | N.SWP_NOACTIVATE | N.SWP_NOOWNERZORDER);
+                return;
+            }
             IntPtr prev = N.GetWindow(active, N.GW_HWNDPREV);
             if (prev == st.Handle || IsAbove(st.Handle, active)) return; // already in place: touching it would only cause flicker
             IntPtr after;
@@ -3956,6 +3980,14 @@ namespace WindowTabs
                 m.Refresh(g);
                 Pump(300);
                 Check(g.Strip != null && g.Strip.IsUp && !g.Strip.Collapsed, "with compact off, the row shows above the window again");
+                int fullW = g.Strip != null ? g.Strip.Capsule.Width : 0;
+                m.S.IconTabs = true;
+                m.Refresh(g);
+                Pump(300);
+                Check(g.Strip != null && g.Strip.Capsule.Width < fullW / 2 && g.Strip.Capsule.Width <= g.Tabs.Count * (int)(50 * W.Scale(g.Current.H)), "icons-only tabs are small squares");
+                m.S.IconTabs = false;
+                m.Refresh(g);
+                Pump(200);
 
                 // Maximized groups stay maximized.
                 N.ShowWindow(g.Current.H, N.SW_SHOWMAXIMIZED);

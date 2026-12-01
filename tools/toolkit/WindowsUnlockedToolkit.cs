@@ -5395,7 +5395,7 @@ namespace UnlockedToolkit
 
     class TabsVm : Obs
     {
-        static readonly string[] Known = { "DragToGroup", "HoldShift", "DropDelayMs", "NextTab", "PrevTab", "TopTabs", "Theme", "Glass", "CompactTabs" };
+        static readonly string[] Known = { "DragToGroup", "HoldShift", "DropDelayMs", "NextTab", "PrevTab", "TopTabs", "Theme", "Glass", "CompactTabs", "TabStyle" };
         readonly Shell shell;
         readonly Debounce save;
         readonly List<string> other = new List<string>(); // comments, Exclude= lines and other settings, kept as they are
@@ -5605,6 +5605,18 @@ namespace UnlockedToolkit
             get { double dd = Math.Max(0, Math.Min(1500, Ini.Num(values, "DropDelayMs", 0))); return dd == 350 ? 0 : dd; }
             set { Put("DropDelayMs", ((int)(Math.Round(value / 50) * 50)).ToString(CultureInfo.InvariantCulture)); }
         }
+        bool Icons { get { return Ini.Get(values, "TabStyle", "Full").Equals("Icons", StringComparison.OrdinalIgnoreCase); } }
+        public bool StyleFull
+        {
+            get { return !Icons; }
+            set { if (value) Put("TabStyle", "Full"); }
+        }
+        public bool StyleIcons
+        {
+            get { return Icons; }
+            set { if (value) Put("TabStyle", "Icons"); }
+        }
+
         public bool CompactTabs
         {
             get { return Ini.Bool(values, "CompactTabs", false); }
