@@ -1612,6 +1612,17 @@ namespace UnlockedToolkit
         }
         static string lastPage;
 
+        // Runs the message loop for a while, so animations (like a switch's knob sliding over) finish (self-test).
+        public static void Pump(int ms)
+        {
+            var frame = new DispatcherFrame();
+            var timer = new DispatcherTimer();
+            timer.Interval = TimeSpan.FromMilliseconds(ms);
+            timer.Tick += delegate { timer.Stop(); frame.Continue = false; };
+            timer.Start();
+            Dispatcher.PushFrame(frame);
+        }
+
         // Lets queued layout and rendering finish (used by the self-test).
         public static void Settle()
         {
@@ -6110,6 +6121,7 @@ namespace UnlockedToolkit
         // Renders at twice the size; height may be infinite (then the content's own height).
         static BitmapSource Snapshot(FrameworkElement root, double width, double height)
         {
+            Ui.Pump(300);
             for (int i = 0; i < 3; i++)
             {
                 Ui.Settle();
@@ -6161,6 +6173,7 @@ namespace UnlockedToolkit
 
         static void Save(FrameworkElement root, double width0, string file, StringBuilder report)
         {
+            Ui.Pump(300);
             for (int i = 0; i < 3; i++)
             {
                 Ui.Settle();
