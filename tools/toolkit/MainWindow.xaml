@@ -1214,7 +1214,7 @@
               <Border Style="{StaticResource Row}" IsEnabled="{Binding ShowTray}">
                 <DockPanel>
                   <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" IsChecked="{Binding ReplaceIcon, Mode=TwoWay}" AutomationProperties.Name="Use it as the Windows volume icon"/>
-                  <StackPanel Margin="0,0,12,0"><TextBlock Text="Use it as the Windows volume icon" Style="{StaticResource Label}"/><TextBlock Text="Sound Mixer's icon becomes a speaker, pinned on the taskbar, and the one Windows shows is hidden. Wifi and battery keep their button and Windows' quick settings. The taskbar restarts for a moment when you switch this." Style="{StaticResource Hint}" TextWrapping="Wrap"/><TextBlock Text="{Binding IconProblem}" Style="{StaticResource Hint}" Foreground="#C2410C" TextWrapping="Wrap" Margin="0,4,0,0" Visibility="{Binding HasIconProblem, Converter={StaticResource Vis}}"/></StackPanel>
+                  <StackPanel Margin="0,0,12,0"><TextBlock Text="Use it as the Windows volume icon" Style="{StaticResource Label}"/><TextBlock Text="Sound Mixer's icon becomes a speaker, pinned on the taskbar, and the one Windows shows is hidden. Wifi and battery keep their button and Windows' quick settings. Windows asks for your OK each time you switch this, then the taskbar restarts for a moment." Style="{StaticResource Hint}" TextWrapping="Wrap"/><TextBlock Text="{Binding IconProblem}" Style="{StaticResource Hint}" Foreground="#C2410C" TextWrapping="Wrap" Margin="0,4,0,0" Visibility="{Binding HasIconProblem, Converter={StaticResource Vis}}"/></StackPanel>
                 </DockPanel>
               </Border>
               <Border Style="{StaticResource Row}">

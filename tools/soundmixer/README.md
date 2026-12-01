@@ -34,7 +34,9 @@ Its tray icon is three little mixer faders, so you can tell it apart from
 Windows' speaker. To make Sound Mixer your volume icon instead, turn on "Use
 it as the Windows volume icon" in the toolkit tray app (Sound page). Its icon
 turns into a speaker, gets pinned on the taskbar (Windows 11) and Windows' own
-speaker is hidden, so the speaker you click is Sound Mixer's. On Windows 11 wifi and battery keep their button, and
+speaker is hidden, so the speaker you click is Sound Mixer's. Windows only
+lets administrators change that, so it asks for your OK when you switch it on
+or off. On Windows 11 wifi and battery keep their button, and
 it still opens Windows' quick settings. The taskbar restarts for a moment when
 you switch this, which also closes open File Explorer windows. Turning it off,
 turning Sound Mixer off or quitting it brings Windows' icon back.
@@ -120,7 +122,9 @@ WHAT IT DOES (AND DOESN'T DO)
 - "Use it as the Windows volume icon" turns on the Windows setting "Remove
   the volume control icon" for your account only (HideSCAVolume under
   HKCU\Software\Microsoft\Windows\CurrentVersion\Policies\Explorer), and
-  puts back what was there when you turn it off.
+  puts back what was there when you turn it off. Windows lets only
+  administrators change that key, so after the usual Windows prompt a second
+  copy of SoundMixer.exe makes just that one change and quits.
 - It lives in %LOCALAPPDATA%\SoundMixer and keeps a small log there (log.txt).
 
 

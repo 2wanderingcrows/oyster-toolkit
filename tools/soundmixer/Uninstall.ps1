@@ -23,8 +23,14 @@ if (Test-Path -LiteralPath $marker) {
     $before = ''
     try { $before = ([System.IO.File]::ReadAllText($marker)).Trim() } catch { }
     $policy = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Policies\Explorer'
-    if ($before -match '^\d+$') { Set-ItemProperty -Path $policy -Name 'HideSCAVolume' -Value ([int]$before) -Type DWord }
-    else { Remove-ItemProperty -Path $policy -Name 'HideSCAVolume' -ErrorAction SilentlyContinue }
+    $what = 'delete'
+    if ($before -match '^\d+$') { $what = $before }
+    if ($before -ne '1') {
+        # Windows lets only administrators change this setting, so Sound Mixer's own helper does it after the usual prompt.
+        $sid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+        try { Start-Process -FilePath $exe -ArgumentList '--policy', $sid, $what -Verb RunAs -WindowStyle Hidden -Wait -ErrorAction Stop }
+        catch { Write-Host "Windows' volume icon couldn't be brought back automatically. Remove HideSCAVolume from $policy as an administrator." -ForegroundColor Yellow }
+    }
     if ($before -ne '1') {
         Write-Host 'Bringing back the Windows volume icon (the taskbar restarts for a moment)...'
         Get-Process -Name explorer -ErrorAction SilentlyContinue | Stop-Process -Force

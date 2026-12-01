@@ -85,6 +85,7 @@ namespace SoundMixer
 
             if (first == "--exit") { Signal("Exit"); return 0; }
             if (first == "--selftest") return SelfTest.Run(args.Length > 1 ? args[1] : ".");
+            if (first == "--policy") return SystemIcon.Helper(args);
             if (first == "--set-output") return SetOutput(args.Length > 1 ? string.Join(" ", args, 1, args.Length - 1) : "");
 
             bool created;
@@ -1038,10 +1039,16 @@ namespace SoundMixer
             try { stamp = File.Exists(Settings.PathOf) ? File.GetLastWriteTimeUtc(Settings.PathOf) : DateTime.MinValue; } catch { return; }
             if (!force && stamp == cfgStamp) return;
             cfgStamp = stamp;
+            bool wanted = cfg.ShowTray && cfg.ReplaceWindows;
             cfg = Settings.Load();
             if (keys != null) keys.Register(cfg);
             if (tray != null) tray.Visible = cfg.ShowTray;
-            if (tray != null) SystemIcon.Apply(cfg.ShowTray && cfg.ReplaceWindows);
+            if (tray != null)
+            {
+                bool want = cfg.ShowTray && cfg.ReplaceWindows;
+                if (want != wanted) SystemIcon.Retry();
+                SystemIcon.Apply(want);
+            }
             foreach (var d in Vm.Devices) d.LoadPreferred(cfg.Preferred.Contains(d.Id));
             if (!force) Program.Log("Settings changed.");
         }
@@ -1862,9 +1869,13 @@ namespace SoundMixer
         const string PolicyKey = @"Software\Microsoft\Windows\CurrentVersion\Policies\Explorer";
         const string Value = "HideSCAVolume";
         static string Marker { get { return Path.Combine(Program.Dir, "replaced-windows-icon.txt"); } }
+        static string Declined { get { return Path.Combine(Program.Dir, "replace-icon-declined.txt"); } }
         public static string Problem = ""; // shown on the toolkit's Sound page
         public static bool Active { get { try { return File.Exists(Marker); } catch { return false; } } }
         public static Action Changed; // redraws the tray icon in its new style
+
+        // The switch was changed: if Windows asked for permission before and you said no, ask again.
+        public static void Retry() { try { File.Delete(Declined); } catch { } }
 
         public static void Apply(bool replace)
         {
@@ -1881,48 +1892,110 @@ namespace SoundMixer
 
         static void ApplyNow(bool replace)
         {
+            if (replace)
+            {
+                object before = ReadValue();
+                if (!IsOne(before))
+                {
+                    string err = Write("1");
+                    if (err != null) { Fail(err); return; }
+                }
+                File.WriteAllText(Marker, before == null ? "none" : Convert.ToString(before, CultureInfo.InvariantCulture));
+                Problem = "";
+                PinOwnIcon();
+                Program.Log("Took the place of Windows' volume icon.");
+                if (!IsOne(before)) RestartTaskbar();
+            }
+            else
+            {
+                string before = "none";
+                try { before = File.ReadAllText(Marker).Trim(); } catch { }
+                int n;
+                bool keep = before != "none" && int.TryParse(before, NumberStyles.Integer, CultureInfo.InvariantCulture, out n);
+                if (before != "1")
+                {
+                    string err = Write(keep ? before : "delete");
+                    if (err != null) { Program.Log("Couldn't give Windows its volume icon back: " + err); return; } // the marker stays, so it tries again later
+                }
+                File.Delete(Marker);
+                Program.Log("Gave Windows its volume icon back.");
+                if (before != "1") RestartTaskbar();
+            }
+        }
+
+        static void Fail(string err)
+        {
+            Program.Log("Couldn't hide Windows' volume icon: " + err);
+            Problem = err == "declined"
+                ? "Windows needs your OK to hide its volume icon. Turn this off and on again to be asked once more."
+                : "Sound Mixer couldn't hide Windows' volume icon. Its own icon is still pinned on the taskbar.";
+            PinOwnIcon();
+        }
+
+        static object ReadValue()
+        {
+            try { using (var k = Registry.CurrentUser.OpenSubKey(PolicyKey)) return k == null ? null : k.GetValue(Value); }
+            catch { return null; }
+        }
+
+        // Sets the value ("1", another number, or "delete"). Windows lets only administrators change this
+        // part of your settings, so when writing it directly is refused, Sound Mixer asks Windows for
+        // permission (the usual prompt) and a second copy of itself makes just this one change.
+        // Returns null when it worked, "declined" when you said no, or what went wrong.
+        static string Write(string what)
+        {
+            try { WriteDirect(Registry.CurrentUser, what); return null; }
+            catch (Exception ex) { if (!(ex is UnauthorizedAccessException || ex is System.Security.SecurityException)) return ex.Message; }
+            if (File.Exists(Declined)) return "declined";
             try
             {
-                if (replace)
+                string sid = System.Security.Principal.WindowsIdentity.GetCurrent().User.Value;
+                var psi = new ProcessStartInfo(Assembly.GetExecutingAssembly().Location, "--policy " + sid + " " + what);
+                psi.UseShellExecute = true;
+                psi.Verb = "runas";
+                psi.WindowStyle = ProcessWindowStyle.Hidden;
+                using (var p = Process.Start(psi))
                 {
-                    object before = null;
-                    using (var k = Registry.CurrentUser.CreateSubKey(PolicyKey))
-                    {
-                        before = k.GetValue(Value);
-                        k.SetValue(Value, 1, RegistryValueKind.DWord);
-                    }
-                    File.WriteAllText(Marker, before == null ? "none" : Convert.ToString(before, CultureInfo.InvariantCulture));
-                    Problem = "";
-                    PinOwnIcon();
-                    Program.Log("Took the place of Windows' volume icon.");
-                    if (!IsOne(before)) RestartTaskbar();
-                }
-                else
-                {
-                    string before = "none";
-                    try { before = File.ReadAllText(Marker).Trim(); } catch { }
-                    using (var k = Registry.CurrentUser.CreateSubKey(PolicyKey))
-                    {
-                        int n;
-                        if (before != "none" && int.TryParse(before, NumberStyles.Integer, CultureInfo.InvariantCulture, out n)) k.SetValue(Value, n, RegistryValueKind.DWord);
-                        else k.DeleteValue(Value, false);
-                    }
-                    File.Delete(Marker);
-                    Program.Log("Gave Windows its volume icon back.");
-                    if (before != "1") RestartTaskbar();
+                    if (!p.WaitForExit(60000)) return "the permission step didn't finish";
+                    return p.ExitCode == 0 ? null : "the permission step failed (" + p.ExitCode + ")";
                 }
             }
-            catch (Exception ex)
+            catch (System.ComponentModel.Win32Exception ex)
             {
-                Program.Log("Couldn't change Windows' volume icon: " + ex.Message);
-                if (replace)
-                {
-                    Problem = ex is UnauthorizedAccessException || ex is System.Security.SecurityException
-                        ? "Windows didn't let Sound Mixer hide its volume icon on this PC (a policy may be locking it). Sound Mixer's icon is still pinned on the taskbar."
-                        : "Sound Mixer couldn't hide Windows' volume icon. Sound Mixer's icon is still pinned on the taskbar.";
-                    PinOwnIcon();
-                }
+                if (ex.NativeErrorCode == 1223) { try { File.WriteAllText(Declined, "1"); } catch { } return "declined"; }
+                return ex.Message;
             }
+            catch (Exception ex) { return ex.Message; }
+        }
+
+        static void WriteDirect(RegistryKey hive, string what)
+        {
+            using (var k = hive.CreateSubKey(PolicyKey))
+            {
+                if (what == "delete") k.DeleteValue(Value, false);
+                else k.SetValue(Value, int.Parse(what, CultureInfo.InvariantCulture), RegistryValueKind.DWord);
+            }
+        }
+
+        // The elevated copy: --policy <your account's id> <value or delete>. Writes into your settings
+        // (not the administrator's, if another account approved the prompt) and quits.
+        public static int Helper(string[] args)
+        {
+            try
+            {
+                if (args.Length < 3) return 2;
+                string sid = args[1], what = args[2];
+                if (!System.Text.RegularExpressions.Regex.IsMatch(sid, @"^S-1-[0-9-]+$")) return 2;
+                int n;
+                if (what != "delete" && !int.TryParse(what, NumberStyles.Integer, CultureInfo.InvariantCulture, out n)) return 2;
+                using (var hive = Registry.Users.OpenSubKey(sid, true))
+                {
+                    if (hive == null) return 3;
+                    WriteDirect(hive, what);
+                }
+                return 0;
+            }
+            catch { return 1; }
         }
 
         static bool IsOne(object v) { try { return v != null && Convert.ToInt32(v, CultureInfo.InvariantCulture) == 1; } catch { return false; } }
