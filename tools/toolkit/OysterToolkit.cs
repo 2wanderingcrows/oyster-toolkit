@@ -66,7 +66,7 @@ namespace OysterToolkit
 
     static class Program
     {
-        public const string Version = "1.25";
+        public const string Version = "1.28";
         public const string Site = "https://2wanderingcrows.github.io/oyster-toolkit/";
         public const string Repo = "https://github.com/2wanderingcrows/oyster-toolkit";
         public const string ShowEventName = "Local\\OysterToolkit_Show";
@@ -161,7 +161,7 @@ namespace OysterToolkit
 
     // ------------------------------------------------------------------ files, processes, startup
 
-    // The toolkit was called Windows Unlocked Toolkit until tray app 1.25. Its folder, website, startup
+    // The toolkit was called Windows Unlocked Toolkit until tray app 1.28. Its folder, website, startup
     // entry and Settings > Apps entry had that name. The installer copies the old folder's settings over
     // (and so does CopySettings, in case it didn't). Finish then points Settings > Apps at the new setup
     // app and removes the old folder, once nothing from the old version is running.
@@ -6802,6 +6802,7 @@ namespace OysterToolkit
         public static string InstallingId = "";    // the tool an Install button is installing right now
         public static DateTime LastCheck;
         public static event Action Changed;
+        public static event Action QuitRequested;   // the tray app closes itself (Restart)
         public static event Action Finished;   // an install or update just ended: re-read what's on the PC
 
         static string pendingBuild, installerUrl;
@@ -6837,6 +6838,110 @@ namespace OysterToolkit
                 if (result == "failed") return "The last update (" + at + ") didn\u2019t finish: " + Ini.Get(d, "Failed", "") + ". It tries again later; the log is in the logs folder.";
                 return "";
             }
+        }
+
+        // What needs you, so the tray icon can show a dot: "" (nothing), "available" (an update is waiting and
+        // automatic updates are off), "restart" (a newer toolkit is installed but this copy is still the old
+        // one) or "failed" (the last update didn't finish). With automatic updates on, a normal update
+        // installs by itself and never shows a dot.
+        public static string Attention
+        {
+            get
+            {
+                if (Shell.Demo) return "";
+                if (State == "updating") return "";
+                if (RestartNeeded) return "restart";
+                if (State == "ready" && !Auto) return "available";
+                if (FailedStamp.Length > 0 && FailedStamp != Ini.Get(Ini.Read(P.Settings), "DismissedUpdateFailure", "")) return "failed";
+                return "";
+            }
+        }
+
+        static bool RestartNeeded
+        {
+            get
+            {
+                Version mine, installed;
+                if (!Version.TryParse(Program.Version, out mine)) return false;
+                if (!Version.TryParse(Ini.Get(Ini.Read(VersionFile), "toolkit", ""), out installed)) return false;
+                return installed > mine;
+            }
+        }
+
+        static string FailedStamp
+        {
+            get
+            {
+                var d = Ini.Read(StatusFile);
+                return Ini.Get(d, "Result", "") == "failed" ? Ini.Get(d, "Checked", "") : "";
+            }
+        }
+
+        public static string AttentionTitle
+        {
+            get
+            {
+                switch (Attention)
+                {
+                    case "available": return "Update available";
+                    case "restart": return "Restart to finish updating";
+                    case "failed": return "An update didn\u2019t finish";
+                }
+                return "";
+            }
+        }
+
+        public static string AttentionText
+        {
+            get
+            {
+                switch (Attention)
+                {
+                    case "available": return PendingText + ". Automatic updates are off, so it waits for you.";
+                    case "restart": return "The toolkit was updated to " + Ini.Get(Ini.Read(VersionFile), "toolkit", "") + ". Restart the tray app to start using it.";
+                    case "failed":
+                        string failed = Ini.Get(Ini.Read(StatusFile), "Failed", "");
+                        return (failed.Length > 0 ? failed + " " : "") + "couldn\u2019t be updated. It tries again later if automatic updates are on.";
+                }
+                return "";
+            }
+        }
+
+        public static string AttentionAction
+        {
+            get { return Attention == "available" ? "Update now" : Attention == "restart" ? "Restart now" : Attention == "failed" ? "Try again" : ""; }
+        }
+
+        public static void AttentionAct()
+        {
+            switch (Attention)
+            {
+                case "available": UpdateNow(); break;
+                case "restart": Restart(); break;
+                case "failed": Dismiss(); CheckNow(); break;
+            }
+        }
+
+        // "Dismiss" on a failure: the dot goes away until a different update fails.
+        public static void Dismiss()
+        {
+            string stamp = FailedStamp;
+            if (stamp.Length > 0) Ini.Update(P.Settings, Ini.Pairs("DismissedUpdateFailure", stamp));
+            Raise();
+        }
+
+        public static void Restart()
+        {
+            try
+            {
+                string exe = Process.GetCurrentProcess().MainModule.FileName;
+                var psi = new ProcessStartInfo("cmd.exe", "/c ping -n 3 127.0.0.1 >nul & start \"\" \"" + exe + "\"");
+                psi.CreateNoWindow = true; psi.UseShellExecute = false;
+                Process.Start(psi);
+                Log.Write("restarting to use the updated version");
+                if (QuitRequested != null) QuitRequested();
+            }
+            catch (Exception ex) { Log.Write("restart failed: " + ex.Message); }
         }
 
         public static string Friendly(DateTime t)
@@ -6879,7 +6984,7 @@ namespace OysterToolkit
                 return;
             }
             if (State == "checking" || State == "updating") return;
-            if (DateTime.Now >= nextCheck && Auto) Check(false); // with automatic updates off, it only checks when you ask
+            if (DateTime.Now >= nextCheck) Check(false); // with automatic updates off it still checks (so the tray dot can say so) but never installs
             else if (State == "ready" && Auto && !Shell.Paused && IdleTime() >= IdleNeeded && DateTime.Now - lastAttempt >= RetryAfter)
                 Install();
         }
@@ -7612,6 +7717,15 @@ namespace OysterToolkit
             }
         }
 
+        // The update notice at the top of the panel (only when you need to do something).
+        public bool HasNotice { get { return Updater.Attention.Length > 0; } }
+        public string NoticeTitle { get { return Updater.AttentionTitle; } }
+        public string NoticeText { get { return Updater.AttentionText; } }
+        public string NoticeAction { get { return Updater.AttentionAction; } }
+        public bool NoticeCanDismiss { get { return Updater.Attention == "failed"; } }
+        public ICommand NoticeAct { get { return new Cmd(delegate { Updater.AttentionAct(); }); } }
+        public ICommand NoticeDismiss { get { return new Cmd(delegate { Updater.Dismiss(); }); } }
+
         public void Refresh()
         {
             foreach (var t in Tiles) t.RaiseAll();
@@ -7743,6 +7857,8 @@ namespace OysterToolkit
             poll.Interval = TimeSpan.FromMilliseconds(1000);
             poll.Tick += delegate { Refresh(); };
             Updater.Finished += delegate { lastKey = null; Refresh(); };
+            Updater.QuitRequested += Quit;
+            Updater.Changed += delegate { UpdateIcon(); fvm.RaiseAll(); };
             poll.Start();
 
             Listen(Program.ShowEventName, delegate
@@ -8263,17 +8379,111 @@ namespace OysterToolkit
 
         // ---- tray icon
 
+        // The badge dot (PowerToys style) fades in and out: dotAlpha eases toward 0 or 1 and the icon is redrawn each step.
+        double dotAlpha;
+        string dotKind = "";
+        DispatcherTimer dotTimer;
+
+        void StepDot()
+        {
+            string kind = Updater.Attention;
+            if (kind.Length > 0) dotKind = kind;
+            double target = kind.Length > 0 ? 1 : 0;
+            bool animate = Fx.On;
+            if (!animate) dotAlpha = target;
+            else dotAlpha += Math.Sign(target - dotAlpha) * Math.Min(Math.Abs(target - dotAlpha), 0.12);
+            if (dotAlpha == target)
+            {
+                if (dotTimer != null) dotTimer.Stop();
+                if (target == 0) dotKind = "";
+            }
+            else if (dotTimer == null)
+            {
+                dotTimer = new DispatcherTimer();
+                dotTimer.Interval = TimeSpan.FromMilliseconds(30);
+                dotTimer.Tick += delegate { Draw(); };
+            }
+            if (dotAlpha != target && !dotTimer.IsEnabled) dotTimer.Start();
+        }
+
         public void UpdateIcon()
         {
             if (tray == null) return;
+            StepDot();
+            Draw();
+        }
+
+        void Draw()
+        {
+            if (tray == null) return;
+            if (dotTimer != null && dotTimer.IsEnabled) StepDot();
             int size = WF.SystemInformation.SmallIconSize.Width;
             var bmp = DrawIcon(size, Theme.Icon, Paused ? Color.FromRgb(0x8A, 0x8A, 0x96) : Theme.Accent, State.Tv, Theme.TaskbarDark());
+            if (dotAlpha > 0.01) DrawBadge(bmp, dotKind, dotAlpha);
             IntPtr h = bmp.GetHicon();
             var icon = SD.Icon.FromHandle(h);
             tray.Icon = icon;
             if (currentIcon != null) { DestroyIcon(currentIcon.Handle); currentIcon.Dispose(); }
             currentIcon = icon;
             bmp.Dispose();
+        }
+
+        // A small dot at the top right. It's drawn four times larger and scaled down, which keeps its edge
+        // crisp at any icon size (16 px at 100%, 24 px at 150%, 32 px at 200%). A thin clear ring around it
+        // separates it from the icon underneath. Orange when you can update, red when an update failed.
+        static void DrawBadge(SD.Bitmap bmp, string kind, double alpha)
+        {
+            int size = bmp.Width, big = size * 4;
+            using (var layer = new SD.Bitmap(big, big, SD.Imaging.PixelFormat.Format32bppArgb))
+            {
+                using (var g = SD.Graphics.FromImage(layer))
+                {
+                    g.SmoothingMode = SD.Drawing2D.SmoothingMode.AntiAlias;
+                    g.Clear(SD.Color.Transparent);
+                    float d = big * 0.44f, ring = big * 0.06f;
+                    float x = big - d - ring * 0.4f, y = ring * 0.4f;
+                    // Cut the ring out of the icon first.
+                    using (var cut = new SD.Bitmap(big, big, SD.Imaging.PixelFormat.Format32bppArgb))
+                    {
+                        using (var cg = SD.Graphics.FromImage(cut))
+                        {
+                            cg.SmoothingMode = SD.Drawing2D.SmoothingMode.AntiAlias;
+                            cg.Clear(SD.Color.Transparent);
+                            using (var b = new SD.SolidBrush(SD.Color.Black)) cg.FillEllipse(b, x - ring, y - ring, d + 2 * ring, d + 2 * ring);
+                        }
+                        // Scale the cut mask down and erase it from the icon (scaled by alpha so the ring fades too).
+                        using (var mask = new SD.Bitmap(size, size, SD.Imaging.PixelFormat.Format32bppArgb))
+                        {
+                            using (var mg = SD.Graphics.FromImage(mask))
+                            {
+                                mg.InterpolationMode = SD.Drawing2D.InterpolationMode.HighQualityBicubic;
+                                mg.PixelOffsetMode = SD.Drawing2D.PixelOffsetMode.HighQuality;
+                                mg.DrawImage(cut, 0, 0, size, size);
+                            }
+                            for (int yy = 0; yy < size; yy++)
+                                for (int xx = 0; xx < size; xx++)
+                                {
+                                    double m = mask.GetPixel(xx, yy).A / 255.0 * alpha;
+                                    if (m <= 0) continue;
+                                    var c = bmp.GetPixel(xx, yy);
+                                    bmp.SetPixel(xx, yy, SD.Color.FromArgb((int)Math.Round(c.A * (1 - m)), c.R, c.G, c.B));
+                                }
+                        }
+                    }
+                    var fill = kind == "failed" ? SD.Color.FromArgb(0xE5, 0x48, 0x4D) : SD.Color.FromArgb(0xFF, 0x8A, 0x1F);
+                    using (var b = new SD.SolidBrush(fill)) g.FillEllipse(b, x, y, d, d);
+                }
+                using (var g = SD.Graphics.FromImage(bmp))
+                {
+                    g.InterpolationMode = SD.Drawing2D.InterpolationMode.HighQualityBicubic;
+                    g.PixelOffsetMode = SD.Drawing2D.PixelOffsetMode.HighQuality;
+                    var attr = new SD.Imaging.ImageAttributes();
+                    attr.SetColorMatrix(new SD.Imaging.ColorMatrix(new float[][] {
+                        new float[] {1,0,0,0,0}, new float[] {0,1,0,0,0}, new float[] {0,0,1,0,0},
+                        new float[] {0,0,0,(float)alpha,0}, new float[] {0,0,0,0,1} }));
+                    g.DrawImage(layer, new SD.Rectangle(0, 0, size, size), 0, 0, big, big, SD.GraphicsUnit.Pixel, attr);
+                }
+            }
         }
 
         [DllImport("user32.dll")] static extern bool DestroyIcon(IntPtr handle);

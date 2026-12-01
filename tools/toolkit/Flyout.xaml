@@ -44,6 +44,30 @@
         </StackPanel>
       </DockPanel>
 
+      <!-- Update notice: only when something needs you -->
+      <Border Margin="12,0,12,8" CornerRadius="12" Padding="12,10,10,10" Background="{DynamicResource BgCard}" BorderBrush="{DynamicResource Line}" BorderThickness="1" Visibility="{Binding HasNotice, Converter={StaticResource Vis}}">
+        <DockPanel>
+          <Ellipse DockPanel.Dock="Left" Width="9" Height="9" Fill="#FF8A1F" VerticalAlignment="Top" Margin="0,5,10,0"/>
+          <StackPanel DockPanel.Dock="Right" Margin="8,0,0,0" VerticalAlignment="Center">
+            <Button Command="{Binding NoticeAct}" Style="{StaticResource Primary}" Content="{Binding NoticeAction}" Height="32" Padding="12,0" FontSize="13"/>
+            <Button Command="{Binding NoticeDismiss}" Margin="0,4,0,0" Cursor="Hand" FocusVisualStyle="{x:Null}" AutomationProperties.Name="Dismiss" Visibility="{Binding NoticeCanDismiss, Converter={StaticResource Vis}}">
+              <Button.Template>
+                <ControlTemplate TargetType="Button">
+                  <TextBlock x:Name="T" Text="Dismiss" FontSize="12" Foreground="{DynamicResource Mut}" HorizontalAlignment="Center" Padding="0,2"/>
+                  <ControlTemplate.Triggers>
+                    <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="T" Property="Foreground" Value="{DynamicResource Ink}"/></Trigger>
+                  </ControlTemplate.Triggers>
+                </ControlTemplate>
+              </Button.Template>
+            </Button>
+          </StackPanel>
+          <StackPanel>
+            <TextBlock Text="{Binding NoticeTitle}" FontWeight="SemiBold" FontSize="13.5"/>
+            <TextBlock Text="{Binding NoticeText}" FontSize="12.5" Foreground="{DynamicResource Mut}" TextWrapping="Wrap"/>
+          </StackPanel>
+        </DockPanel>
+      </Border>
+
       <!-- Profiles -->
       <ItemsControl ItemsSource="{Binding ProfileRows}" Margin="12,0,8,6" Focusable="False" Visibility="{Binding HasProfiles, Converter={StaticResource Vis}}">
         <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>

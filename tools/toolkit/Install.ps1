@@ -34,7 +34,7 @@ $csc     = Join-Path $fw 'csc.exe'
 $wpf     = Join-Path $fw 'WPF'
 $sources = 'OysterToolkit.cs', 'Theme.xaml', 'MainWindow.xaml', 'Flyout.xaml'
 $quiet   = $env:WUT_QUIET -eq '1'
-# Before the rename (tray app 1.25) the toolkit was Windows Unlocked Toolkit, in its own folder.
+# Before the rename (tray app 1.28) the toolkit was Windows Unlocked Toolkit, in its own folder.
 $oldName = 'WindowsUnlockedToolkit'
 $oldExe  = Join-Path $env:LOCALAPPDATA "$oldName\App\$oldName.exe"
 $hadApp  = (Test-Path -LiteralPath $exe) -or (Test-Path -LiteralPath $oldExe)

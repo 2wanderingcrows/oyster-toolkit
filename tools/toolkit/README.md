@@ -101,9 +101,15 @@ at sign-in, and Leanback Mode shows its own tray icon again.
   keeps their settings, leaves tools you turned off turned off, and keeps
   controller buttons you changed. Updating the tray app itself restarts it.
   The last run is logged in `update-log.txt` next to `log.txt`.
-- Turn off **Update automatically** and it never goes online by itself; it only
-  checks when you press **Check for updates**. The website and GitHub buttons
-  just open your browser.
+- Turn off **Update automatically** and it never installs anything by itself.
+  It still downloads the same short `manifest.ini` every few hours so it can
+  tell you when something is new, and you update when you press **Update now**.
+- **Update dot.** A small orange or red dot on the tray icon means something
+  needs you: an update is waiting (automatic updates off), an update didn't
+  finish, or the tray app needs a restart after updating. Click the icon to see
+  what it is and fix it from the panel; the dot goes away once it's handled.
+  With automatic updates on, ordinary updates install quietly with no dot.
+  The website and GitHub buttons just open your browser.
 - It's built on your PC from `OysterToolkit.cs` and the `.xaml`
   layout files (readable source) with the C# compiler that comes with Windows.
   No admin rights needed.
