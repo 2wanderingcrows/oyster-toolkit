@@ -8,7 +8,7 @@ One icon in the system tray for the whole toolkit.
 - **Click the icon** for quick switches: Leanback mode or desktop mode, and
   on/off tiles for Leanback Mode, the controller mouse, Media Tab Jump, its
   hover glow, AutoZoom, Focus Guard, Sound Mixer and Window Tabs, plus a Microphone tile that mutes and unmutes your
-  microphone in every app (through Sound Mixer). There's also **Pause everything for 1 hour**. Once you've saved
+  microphone in every app (through Sound Mixer) and a Game Mode tile that turns your Game Mode on and off. There's also **Pause everything for 1 hour**. Once you've saved
   profiles, they're at the top: click one to switch to it.
 - **Open settings** for a page per tool:
   - **Leanback Mode:** when to use Leanback mode, which screen gets bigger (with
@@ -33,6 +33,9 @@ One icon in the system tray for the whole toolkit.
   - **Window Tabs:** saved groups (open one, keep its apps together, delete it), dragging to
     group (or only with Shift), how long before a window lights up, tabs on full-size windows,
     light or dark tabs, the shortcuts, and Ungroup all.
+  - **Game Mode:** turn a mode on or off and see what each app is doing, pick Freeze, Calm or Close
+    per app, add recommended modes (Gaming, Streaming, Focus, Battery saver), link a game, save a
+    mode to the desktop, and change the shortcut.
   - **Profiles:** save your current setup as a profile (Desk, Couch, Work or any name),
     switch between them, save changes back into one, export and import them.
   - **Appearance:** light or dark, an accent colour (one of thirteen, your Windows accent, or any colour by its hex code), how much the accent tints the background, a see-through window on Windows 11, and the tray icon's style.

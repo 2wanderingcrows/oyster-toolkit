@@ -1,0 +1,10 @@
+{
+  "id": "gamemode",
+  "name": "Game Mode",
+  "version": "1.0",
+  "summary": "Pause or slow down the apps you pick with one press, to free memory and CPU for a game or a stream, and put them back exactly as they were.",
+  "install": "Install.ps1",
+  "uninstall": "Uninstall.ps1",
+  "detect": "%LOCALAPPDATA%\\GameMode\\GameMode.exe",
+  "admin": false
+}

@@ -796,6 +796,7 @@ namespace UnlockedToolkitSetup
                 case "focusguard": return Gradient("#BC82F3", "#7B4DFF");
                 case "soundmixer": return Gradient("#2DD4BF", "#0E8A9E");
                 case "windowtabs": return Gradient("#7F87FF", "#4338CA");
+                case "gamemode": return Gradient("#A3D93B", "#3E9B2A");
                 case "toolkit": return Gradient("#0E8FA3", "#16A37B");
             }
             return Gradient("#5B6472", "#2A2F3A");

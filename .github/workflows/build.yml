@@ -136,6 +136,18 @@ jobs:
           Get-Content (Join-Path $dir 'log.txt') -ErrorAction SilentlyContinue
           if ($p.ExitCode -ne 0) { Write-Host "::error::Window Tabs self-test failed (exit $($p.ExitCode))"; exit 1 }
 
+      - name: Check Game Mode freezes, calms, closes and wakes a real app
+        timeout-minutes: 5
+        shell: powershell
+        run: |
+          $exe = Join-Path $env:RUNNER_TEMP 'bin\GameMode.exe'
+          $dir = Join-Path $env:RUNNER_TEMP 'screenshots\gamemode'
+          $p = Start-Process -FilePath $exe -ArgumentList '--selftest', "`"$dir`"" -Wait -PassThru
+          Get-Content (Join-Path $dir 'selftest.txt') -ErrorAction SilentlyContinue
+          Write-Host '--- log ---'
+          Get-Content (Join-Path $dir 'log.txt') -ErrorAction SilentlyContinue
+          if ($p.ExitCode -ne 0) { Write-Host "::error::Game Mode self-test failed (exit $($p.ExitCode))"; exit 1 }
+
       - name: Check Leanback Mode finds the controller layer in the layouts
         shell: powershell
         run: |

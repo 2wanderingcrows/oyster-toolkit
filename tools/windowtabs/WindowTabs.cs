@@ -845,6 +845,7 @@ namespace WindowTabs
         bool hoverMode; double open = 1; int openTarget = 1; int winTop; DateTime openAt; double openFrom;
         System.Windows.Forms.Timer opener;
         public bool Collapsed { get { return hoverMode && openTarget == 0; } }
+        public bool HoverBar { get { return hoverMode; } }
         // Tabs picked with Ctrl+click or Shift+click (the tab in front counts as picked too, once any are).
         readonly HashSet<IntPtr> picked = new HashSet<IntPtr>();
         bool keepPickOnUp;
@@ -1177,11 +1178,11 @@ namespace WindowTabs
                         {
                             float hw = R(112), hh = Math.Max(6, R(9));
                             var hr = new RectangleF(margin + Capsule.Width / 2f - hw / 2f, clipTop + R(4), hw, hh);
-                            for (int k = 1; k <= 4; k++)
+                            for (int k = 1; k <= 3; k++)
                             {
-                                var sr = hr; sr.Inflate(k * 1.1f, k * 0.7f); sr.Offset(0, k * 0.8f + 0.5f);
+                                var sr = hr; sr.Inflate(k * 0.9f, k * 0.5f); sr.Offset(0, k * 0.6f + 0.4f);
                                 using (var path = Look.Round(sr, sr.Height / 2f))
-                                using (var b = new SolidBrush(Color.FromArgb(a * (lastDark ? 34 : 20) / 255, 0, 0, 0))) g.FillPath(b, path);
+                                using (var b = new SolidBrush(Color.FromArgb(a * (lastDark ? 20 : 11) / 255, 0, 0, 0))) g.FillPath(b, path);
                             }
                             using (var path = Look.Round(hr, hh / 2f))
                             {
@@ -2735,7 +2736,8 @@ namespace WindowTabs
                 from.Grace = DateTime.UtcNow.AddMilliseconds(700);
                 W.Hide(from.H);
             }
-            g.RevealUntil = DateTime.UtcNow.AddMilliseconds(1600);
+            // Tucked-away rows (snapped windows, compact tabs) fold back to the bar quickly after a switch.
+            g.RevealUntil = DateTime.UtcNow.AddMilliseconds(g.Strip != null && g.Strip.HoverBar ? 350 : 1600);
             UpdateStrip(g);
             Dirty();
         }

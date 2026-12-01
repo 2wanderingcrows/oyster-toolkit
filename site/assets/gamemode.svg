@@ -1,0 +1,96 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="640" viewBox="0 0 1200 640" font-family="Segoe UI Variable Display, Segoe UI, system-ui, -apple-system, Helvetica, Arial, sans-serif">
+  <!-- MOCKUP: illustration of Game Mode. Swap for a real screenshot (same 1200x640 size) when one exists. -->
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1d2b4f"/>
+      <stop offset="0.55" stop-color="#4b3f78"/>
+      <stop offset="1" stop-color="#e08a5c"/>
+    </linearGradient>
+    <linearGradient id="far" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#3a3466"/>
+      <stop offset="1" stop-color="#2a2550"/>
+    </linearGradient>
+    <linearGradient id="near" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1a1735"/>
+      <stop offset="1" stop-color="#0f0d22"/>
+    </linearGradient>
+    <linearGradient id="pill" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2a2c34"/>
+      <stop offset="1" stop-color="#1b1c22"/>
+    </linearGradient>
+    <linearGradient id="tile" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#a3d93b"/>
+      <stop offset="1" stop-color="#3e9b2a"/>
+    </linearGradient>
+    <filter id="sh" x="-20%" y="-40%" width="140%" height="200%"><feDropShadow dx="0" dy="10" stdDeviation="14" flood-color="#000000" flood-opacity="0.35"/></filter>
+    <clipPath id="c"><rect width="1200" height="640" rx="28"/></clipPath>
+  </defs>
+  <g clip-path="url(#c)">
+    <!-- the game -->
+    <rect width="1200" height="640" fill="url(#sky)"/>
+    <circle cx="880" cy="330" r="70" fill="#ffd29a" opacity="0.85"/>
+    <path d="M 0,380 L 140,300 L 260,350 L 400,250 L 560,340 L 700,280 L 860,360 L 1000,290 L 1200,350 V 640 H 0 Z" fill="url(#far)"/>
+    <path d="M 0,470 L 180,400 L 330,450 L 520,380 L 700,460 L 880,410 L 1060,470 L 1200,430 V 640 H 0 Z" fill="url(#near)"/>
+    <!-- a small game HUD -->
+    <g opacity="0.9">
+      <rect x="40" y="40" width="180" height="10" rx="5" fill="#ffffff" opacity="0.25"/>
+      <rect x="40" y="40" width="132" height="10" rx="5" fill="#ff6b6b"/>
+      <rect x="40" y="58" width="180" height="8" rx="4" fill="#ffffff" opacity="0.25"/>
+      <rect x="40" y="58" width="96" height="8" rx="4" fill="#5ab0ff"/>
+    </g>
+    <text x="1160" y="58" font-size="18" font-weight="600" fill="#ffffff" opacity="0.85" text-anchor="end">144 fps</text>
+
+    <!-- the note Game Mode shows -->
+    <g filter="url(#sh)"><rect x="330" y="34" width="540" height="56" rx="28" fill="url(#pill)" stroke="#ffffff" stroke-opacity="0.22"/></g>
+    <circle cx="366" cy="62" r="13" fill="#22c55e" opacity="0.3"/>
+    <circle cx="366" cy="62" r="7" fill="#22c55e"/>
+    <text x="388" y="69" font-size="20" font-weight="600" fill="#ffffff">Gaming on</text>
+    <text x="494" y="69" font-size="20" fill="#ffffff" opacity="0.72">5 apps paused · 2 calmed · 2.1 GB freed</text>
+
+    <!-- the apps it paused, as a card -->
+    <g filter="url(#sh)"><rect x="760" y="250" width="380" height="276" rx="20" fill="#ffffff"/></g>
+    <rect x="784" y="274" width="40" height="40" rx="11" fill="url(#tile)"/>
+    <path d="M 806,280 L 794,296 H 803 L 801,308 L 814,292 H 805 Z" fill="none" stroke="#ffffff" stroke-width="2.2" stroke-linejoin="round"/>
+    <text x="836" y="292" font-size="17" font-weight="600" fill="#1b1b21">Game Mode</text>
+    <text x="836" y="311" font-size="13.5" fill="#6b6f7a">Ctrl+Alt+G puts everything back</text>
+    <g font-size="15">
+      <rect x="784" y="334" width="332" height="1" fill="#ececf2"/>
+      <rect x="784" y="348" width="28" height="28" rx="8" fill="#0f7bd7"/>
+      <text x="824" y="367" fill="#1b1b21">Edge</text>
+      <rect x="1024" y="349" width="92" height="26" rx="13" fill="#e8f0ff"/>
+      <text x="1070" y="367" font-size="13" font-weight="600" fill="#2563eb" text-anchor="middle">Frozen</text>
+      <rect x="784" y="390" width="28" height="28" rx="8" fill="#5865f2"/>
+      <text x="824" y="409" fill="#1b1b21">Discord</text>
+      <rect x="1024" y="391" width="92" height="26" rx="13" fill="#e9f8ef"/>
+      <text x="1070" y="409" font-size="13" font-weight="600" fill="#15803d" text-anchor="middle">Calm</text>
+      <rect x="784" y="432" width="28" height="28" rx="8" fill="#0a64c8"/>
+      <text x="824" y="451" fill="#1b1b21">OneDrive</text>
+      <rect x="1024" y="433" width="92" height="26" rx="13" fill="#e8f0ff"/>
+      <text x="1070" y="451" font-size="13" font-weight="600" fill="#2563eb" text-anchor="middle">Frozen</text>
+      <rect x="784" y="474" width="28" height="28" rx="8" fill="#e98b14"/>
+      <text x="824" y="493" fill="#1b1b21">3CX</text>
+      <rect x="1024" y="475" width="92" height="26" rx="13" fill="#e9f8ef"/>
+      <text x="1070" y="493" font-size="13" font-weight="600" fill="#15803d" text-anchor="middle">Calm</text>
+    </g>
+
+    <!-- taskbar with paused apps dimmed -->
+    <rect x="0" y="560" width="1200" height="80" fill="#1c1c22" opacity="0.92"/>
+    <g transform="translate(470,576)">
+      <rect width="48" height="48" rx="10" fill="#2a2a32"/>
+      <rect x="12" y="12" width="24" height="24" rx="5" fill="#3b6cf6"/>
+      <rect x="16" y="43" width="16" height="3" rx="1.5" fill="#a3d93b"/>
+    </g>
+    <g transform="translate(530,576)" opacity="0.4">
+      <rect width="48" height="48" rx="10" fill="#2a2a32"/>
+      <rect x="12" y="12" width="24" height="24" rx="5" fill="#0f7bd7"/>
+    </g>
+    <g transform="translate(590,576)" opacity="0.4">
+      <rect width="48" height="48" rx="10" fill="#2a2a32"/>
+      <rect x="12" y="12" width="24" height="24" rx="5" fill="#5865f2"/>
+    </g>
+    <g transform="translate(650,576)" opacity="0.4">
+      <rect width="48" height="48" rx="10" fill="#2a2a32"/>
+      <rect x="12" y="12" width="24" height="24" rx="5" fill="#e98b14"/>
+    </g>
+  </g>
+</svg>

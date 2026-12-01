@@ -1,9 +1,14 @@
 # Toolkit tray app changelog
 
-## 1.23
+## 1.24
 - Window Tabs page: Tab style (Full or Icons only).
 - Window Tabs page: a Compact tabs switch tucks the tabs into a small bar on the window's top edge.
 - Window Tabs page: a Glass slider sets how see-through the tab row is.
+
+## 1.23
+- New Game Mode page: turn a mode on or off, pick Freeze, Calm or Close for each app, add recommended modes, link a game, save a mode to the desktop, and change the shortcut.
+- A Game Mode tile in the tray menu turns your shortcut's mode on and off, and right-click > Game Mode lists every mode.
+- Profiles can turn Game Mode on or off, and pausing the toolkit wakes anything Game Mode paused.
 
 ## 1.22
 - Mic Mute is part of Sound Mixer now, so its page moved into the Sound Mixer page as a Microphone section. Click it to open; it slides open smoothly and stays out of the way otherwise.

@@ -89,6 +89,22 @@
       "mockup": true,
       "accent": "#6366f1"
     },
+    "gamemode": {
+      "tagline": "Free up your PC in one press.",
+      "problem": "Browsers, chat and sync apps sit on memory and CPU while you play. Press one shortcut and they pause or slow down; press it again and they're back exactly as they were.",
+      "bullets": [
+        "**Freeze, Calm or Close**, picked per app, with the safe choice to start",
+        "Ready-made modes: **Gaming, Streaming, Focus, Battery saver**, or your own",
+        "Ctrl+Alt+G, the tray menu, or a **desktop shortcut** for any mode",
+        "Turns on by itself when a game starts, if you link one",
+        "Windows, sound, anti-cheat and the app you're using are never touched",
+        "Switch to a paused app and it wakes up; if anything goes wrong, everything wakes"
+      ],
+      "image": "assets/gamemode.svg",
+      "alt": "A game fills the screen while a note at the top says Gaming on, 5 apps paused, 2.1 GB freed",
+      "mockup": true,
+      "accent": "#16a34a"
+    },
     "toolkit": {
       "tagline": "Every tool behind one tray icon.",
       "problem": "Every tool behind one tray icon, with quick switches and a settings page for each.",
