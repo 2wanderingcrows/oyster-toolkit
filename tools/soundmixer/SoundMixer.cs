@@ -850,6 +850,62 @@ namespace SoundMixer
     // The app: tray icon, mixer panel, shortcuts, memory, auto-switch
     // ======================================================================
 
+    // ======================================================================
+    // Reveal: lists in the mixer open and close with a short eased slide instead of popping in
+    // ======================================================================
+
+    public static class Reveal
+    {
+        public static readonly DependencyProperty OpenProperty = DependencyProperty.RegisterAttached(
+            "Open", typeof(bool), typeof(Reveal), new PropertyMetadata(false, Changed));
+        public static bool GetOpen(DependencyObject d) { return (bool)d.GetValue(OpenProperty); }
+        public static void SetOpen(DependencyObject d, bool v) { d.SetValue(OpenProperty, v); }
+
+        static void Changed(DependencyObject d, DependencyPropertyChangedEventArgs e)
+        {
+            var el = d as FrameworkElement;
+            if (el == null) return;
+            bool open = (bool)e.NewValue;
+            var win = Window.GetWindow(el);
+            el.BeginAnimation(FrameworkElement.MaxHeightProperty, null);
+            el.BeginAnimation(UIElement.OpacityProperty, null);
+            if (!Look.Motion || win == null || !win.IsVisible)
+            {
+                el.Opacity = 1;
+                el.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
+                return;
+            }
+            var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+            if (open)
+            {
+                el.Visibility = Visibility.Visible;
+                var parent = VisualTreeHelper.GetParent(el) as FrameworkElement;
+                double width = parent != null && parent.ActualWidth > 0 ? parent.ActualWidth : 360;
+                el.Measure(new Size(width, double.PositiveInfinity));
+                double h = Math.Max(1, el.DesiredSize.Height - el.Margin.Top - el.Margin.Bottom);
+                var grow = new DoubleAnimation(0, h, TimeSpan.FromMilliseconds(200)) { EasingFunction = ease };
+                grow.Completed += delegate { if (GetOpen(el)) el.BeginAnimation(FrameworkElement.MaxHeightProperty, null); };
+                el.BeginAnimation(FrameworkElement.MaxHeightProperty, grow);
+                el.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(180)) { EasingFunction = ease });
+            }
+            else
+            {
+                if (el.Visibility != Visibility.Visible) return;
+                var shrink = new DoubleAnimation(el.ActualHeight, 0, TimeSpan.FromMilliseconds(160)) { EasingFunction = ease };
+                shrink.Completed += delegate
+                {
+                    if (GetOpen(el)) return;
+                    el.Visibility = Visibility.Collapsed;
+                    el.BeginAnimation(FrameworkElement.MaxHeightProperty, null);
+                    el.BeginAnimation(UIElement.OpacityProperty, null);
+                    el.Opacity = 1;
+                };
+                el.BeginAnimation(FrameworkElement.MaxHeightProperty, shrink);
+                el.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(el.Opacity, 0, TimeSpan.FromMilliseconds(120)));
+            }
+        }
+    }
+
     class Mixer
     {
         public readonly MixerVm Vm = new MixerVm();
@@ -1077,9 +1133,17 @@ namespace SoundMixer
             Point br = toDip.Transform(new Point(wa.Right, wa.Bottom));
             double maxList = Math.Max(160, (br.Y - tl.Y) - 340);
             if (Math.Abs(Vm.ListMax - maxList) > 1) Vm.ListMax = maxList;
-            double w = panel.ActualWidth, h = panel.ActualHeight;
+            // The window takes the whole height next to the taskbar and the card sits at its taskbar end, so
+            // opening a list grows the card inside it; the window itself never resizes or moves, which is
+            // what made the card flash. The clear part of the window lets clicks through.
+            double full = br.Y - tl.Y;
+            panel.SizeToContent = SizeToContent.Manual;
+            if (Math.Abs(panel.Height - full) > 0.5) panel.Height = full;
+            var card = panel.Content as FrameworkElement;
+            if (card != null) card.VerticalAlignment = taskbarEdge == "top" ? VerticalAlignment.Top : VerticalAlignment.Bottom;
+            double w = panel.ActualWidth;
             panel.Left = taskbarEdge == "left" ? tl.X : br.X - w;
-            panel.Top = taskbarEdge == "top" ? tl.Y : br.Y - h;
+            panel.Top = tl.Y;
         }
 
         public void CollapseOthers(AppVm keep)
