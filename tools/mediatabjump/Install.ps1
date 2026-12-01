@@ -49,7 +49,7 @@ try {
     if (-not (Test-Path -LiteralPath $fw)) { $fw = Join-Path $env:WINDIR 'Microsoft.NET\Framework\v4.0.30319' }
     $csc = Join-Path $fw 'csc.exe'
     $meta = Join-Path $env:WINDIR 'System32\WinMetadata'
-    $refs = @((Join-Path $fw 'System.Runtime.WindowsRuntime.dll'), (Join-Path $fw 'System.Runtime.dll'),
+    $refs = @((Join-Path $fw 'System.Runtime.dll'),
               (Join-Path $fw 'System.Runtime.InteropServices.WindowsRuntime.dll'), (Join-Path $fw 'System.Threading.Tasks.dll'),
               (Join-Path $meta 'Windows.Foundation.winmd'), (Join-Path $meta 'Windows.Media.winmd'))
     $built = $false

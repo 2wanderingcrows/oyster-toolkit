@@ -90,7 +90,7 @@ jobs:
           $fw = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319'
           $meta = Join-Path $env:WINDIR 'System32\WinMetadata'
           Get-ChildItem $meta -Filter 'Windows.*.winmd' | Select-Object -ExpandProperty Name | Out-String | Write-Host
-          $refs = @((Join-Path $fw 'System.Runtime.WindowsRuntime.dll'), (Join-Path $fw 'System.Runtime.dll'),
+          $refs = @((Join-Path $fw 'System.Runtime.dll'),
                     (Join-Path $fw 'System.Runtime.InteropServices.WindowsRuntime.dll'), (Join-Path $fw 'System.Threading.Tasks.dll'),
                     (Join-Path $meta 'Windows.Foundation.winmd'), (Join-Path $meta 'Windows.Media.winmd'))
           $cscArgs = @('/nologo', '/target:winexe', '/define:MEDIAKEYS')

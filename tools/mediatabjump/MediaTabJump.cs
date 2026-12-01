@@ -2825,7 +2825,7 @@ namespace MediaTabJump
         {
             try
             {
-                manager = System.WindowsRuntimeSystemExtensions.AsTask(Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager.RequestAsync()).Result;
+                manager = Wait(Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager.RequestAsync(), 5000);
                 ready = manager != null;
             }
             catch (Exception ex) { Program.Log("Media: Windows' media controls aren't available (" + ex.Message + ")."); }
@@ -2858,6 +2858,14 @@ namespace MediaTabJump
                 catch (Exception ex) { Program.Log("Media: " + ex.Message); Thread.Sleep(1000); }
                 wake.WaitOne(300);
             }
+        }
+
+        // Waits for a Windows Runtime call without the Task helpers (they need the Windows SDK to build).
+        private static T Wait<T>(Windows.Foundation.IAsyncOperation<T> op, int ms)
+        {
+            var until = DateTime.Now.AddMilliseconds(ms);
+            while (op.Status == Windows.Foundation.AsyncStatus.Started && DateTime.Now < until) Thread.Sleep(5);
+            return op.Status == Windows.Foundation.AsyncStatus.Completed ? op.GetResults() : default(T);
         }
 
         private static bool Playing(Windows.Media.Control.GlobalSystemMediaTransportControlsSession s)
@@ -2902,7 +2910,7 @@ namespace MediaTabJump
             {
                 if (except != null && string.Equals(s.SourceAppUserModelId, except, StringComparison.OrdinalIgnoreCase)) continue;
                 if (!Playing(s)) continue;
-                try { System.WindowsRuntimeSystemExtensions.AsTask(s.TryPauseAsync()).Wait(1500); n++; } catch { }
+                try { Wait(s.TryPauseAsync(), 1500); n++; } catch { }
                 wasPlaying[s.SourceAppUserModelId ?? ""] = false;
             }
             return n;
@@ -2932,10 +2940,10 @@ namespace MediaTabJump
             var s = Target();
             if (s == null) return;
             string id = s.SourceAppUserModelId ?? "";
-            if (vk == VK_MEDIA_PLAY_PAUSE) System.WindowsRuntimeSystemExtensions.AsTask(s.TryTogglePlayPauseAsync()).Wait(1500);
-            else if (vk == VK_MEDIA_NEXT) System.WindowsRuntimeSystemExtensions.AsTask(s.TrySkipNextAsync()).Wait(1500);
-            else if (vk == VK_MEDIA_PREV) System.WindowsRuntimeSystemExtensions.AsTask(s.TrySkipPreviousAsync()).Wait(1500);
-            else if (vk == VK_MEDIA_STOP) System.WindowsRuntimeSystemExtensions.AsTask(s.TryStopAsync()).Wait(1500);
+            if (vk == VK_MEDIA_PLAY_PAUSE) Wait(s.TryTogglePlayPauseAsync(), 1500);
+            else if (vk == VK_MEDIA_NEXT) Wait(s.TrySkipNextAsync(), 1500);
+            else if (vk == VK_MEDIA_PREV) Wait(s.TrySkipPreviousAsync(), 1500);
+            else if (vk == VK_MEDIA_STOP) Wait(s.TryStopAsync(), 1500);
             lastPlayed[id] = DateTime.Now;
             Program.Log("Media: " + (vk == VK_MEDIA_PLAY_PAUSE ? "play/pause" : vk == VK_MEDIA_NEXT ? "next" : vk == VK_MEDIA_PREV ? "previous" : "stop") + " sent to " + id + ".");
         }
