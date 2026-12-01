@@ -72,7 +72,7 @@ try {
 
     Say '3/4  Setting it to run when you sign in...'
     # If you turned Startup Minimizer off in the toolkit, leave it off.
-    $parked = Join-Path $env:LOCALAPPDATA 'WindowsUnlockedToolkit\turned-off\StartupMinimizer.run.txt'
+    $parked = Join-Path $env:LOCALAPPDATA 'OysterToolkit\turned-off\StartupMinimizer.run.txt'
     if (Test-Path -LiteralPath $parked) {
         [System.IO.File]::WriteAllText($parked, $runValue)
         Say '     It is turned off in the toolkit, so it stays off. Turn it on from the toolkit when you want it.'

@@ -1,5 +1,8 @@
 # Sound Mixer changelog
 
+## 1.5
+- Part of Oyster Toolkit now, the new name for Windows Unlocked Toolkit. Your settings, and whether it's turned on or off, carry over.
+
 ## 1.4
 - No more number above the knob while you drag; the volume next to each slider is now bolder and darker, so it's easier to read.
 

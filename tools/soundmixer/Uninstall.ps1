@@ -7,7 +7,7 @@ $AppName = 'SoundMixer'
 $target  = Join-Path $env:LOCALAPPDATA $AppName
 $exe     = Join-Path $target "$AppName.exe"
 $runKey  = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
-$parked  = Join-Path $env:LOCALAPPDATA 'WindowsUnlockedToolkit\turned-off\SoundMixer.run.txt'
+$parked  = Join-Path $env:LOCALAPPDATA 'OysterToolkit\turned-off\SoundMixer.run.txt'
 
 Write-Host ''
 Write-Host 'Sound Mixer - uninstall' -ForegroundColor Cyan

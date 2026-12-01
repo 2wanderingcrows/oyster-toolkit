@@ -1,7 +1,7 @@
 WINDOW TABS (BETA)
 ==================
 
-> Part of [Windows Unlocked Toolkit](../../README.md). The easiest way to
+> Part of [Oyster Toolkit](../../README.md). The easiest way to
 > install it is the toolkit's setup app, which lets you pick this tool from a
 > list. The steps below are for installing it on its own from this folder.
 

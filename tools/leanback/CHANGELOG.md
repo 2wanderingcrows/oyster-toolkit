@@ -1,5 +1,8 @@
 # Leanback Mode changelog
 
+## 1.11
+- Part of Oyster Toolkit now, the new name for Windows Unlocked Toolkit. Your settings, and whether it's turned on or off, carry over.
+
 ## 1.10
 - The tray menu fades in and out.
 - The quick menu opens and closes instantly when Windows' Animation effects are turned off.
@@ -35,4 +38,4 @@
 ## 1.3
 - Hold LT for smooth volume and window switching, and record your own key combos.
 
-Earlier versions: see the [releases page](https://github.com/2wanderingcrows/windows-unlocked-toolkit/releases).
+Earlier versions: see the [releases page](https://github.com/2wanderingcrows/oyster-toolkit/releases).

@@ -1,4 +1,4 @@
-// Window Tabs  (part of Windows Unlocked Toolkit)
+// Window Tabs  (part of Oyster Toolkit)
 // ---------------------------------------------------------------------------
 // Drag one window onto the top of another and they become tabs, like tabs in a browser: one window
 // on screen, one button on the taskbar, a row of tabs floating just above it. Click a tab (or scroll
@@ -199,7 +199,7 @@ namespace WindowTabs
         static readonly HashSet<string> BadProcs = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
             "ApplicationFrameHost", "TextInputHost", "ShellExperienceHost", "StartMenuExperienceHost", "SearchHost", "SearchApp",
-            "LockApp", "WindowsUnlockedToolkit", "LeanbackMode", "MediaTabJump", "AutoZoom", "MicMute", "StartupMinimizer",
+            "LockApp", "OysterToolkit", "WindowsUnlockedToolkit", "LeanbackMode", "MediaTabJump", "AutoZoom", "MicMute", "StartupMinimizer",
             "FocusGuard", "WindowTabs", "antimicrox", "Taskmgr", "ScreenClippingHost", "SnippingTool_Overlay"
         };
 
@@ -800,7 +800,8 @@ namespace WindowTabs
 
     static class Taskbar
     {
-        public const string Prefix = "WindowsUnlocked.WindowTabs.";
+        public const string Prefix = "Oyster.WindowTabs.";
+        public static bool Ours(string id) { return id != null && (id.StartsWith(Prefix, StringComparison.Ordinal) || id.StartsWith("WindowsUnlocked.WindowTabs.", StringComparison.Ordinal)); }
 
         [StructLayout(LayoutKind.Sequential, Pack = 4)]
         public struct PropKey
@@ -941,7 +942,7 @@ namespace WindowTabs
             try
             {
                 if (SHGetPropertyStoreForWindow(h, ref IidStore, out st) != 0 || st == null) return false;
-                bool ours = id != null && id.StartsWith(Prefix, StringComparison.Ordinal);
+                bool ours = Ours(id);
                 var pin = new PropVar();
                 if (ours) { pin.vt = 11; pin.p = new IntPtr(0xFFFF); }
                 st.SetValue(ref KeyNoPin, ref pin);
@@ -2974,7 +2975,7 @@ namespace WindowTabs
             if (!tagged.ContainsKey(t.H))
             {
                 string own = Taskbar.GetId(t.H);
-                if (own != null && own.StartsWith(Taskbar.Prefix, StringComparison.Ordinal)) own = null;
+                if (Taskbar.Ours(own)) own = null;
                 tagged[t.H] = own;
             }
             Taskbar.SetId(t.H, id);
@@ -3003,7 +3004,7 @@ namespace WindowTabs
                 {
                     if (byHwnd.ContainsKey(h) || N.IsHungAppWindow(h)) continue;
                     string id = Taskbar.GetId(h);
-                    if (id != null && id.StartsWith(Taskbar.Prefix, StringComparison.Ordinal)) Taskbar.SetId(h, null);
+                    if (Taskbar.Ours(id)) Taskbar.SetId(h, null);
                 }
             }
             if (tagged.Count > 0)
@@ -4249,7 +4250,7 @@ namespace WindowTabs
             {
                 if (N.IsHungAppWindow(h)) continue;
                 string id = Taskbar.GetId(h);
-                if (id != null && id.StartsWith(Taskbar.Prefix, StringComparison.Ordinal)) Taskbar.SetId(h, null);
+                if (Taskbar.Ours(id)) Taskbar.SetId(h, null);
             }
             if (shown > 0) Program.Log("Showed " + shown + " window(s) left hidden by an earlier copy.");
             return shown;
