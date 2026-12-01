@@ -1,5 +1,9 @@
 # Toolkit tray app changelog
 
+## 1.10
+- Startup Minimizer page: web apps already set to open minimized (like Google Keep) now show as Minimized.
+- Mic Mute page: warns when another app already uses your shortcut.
+
 ## 1.9
 - New Startup Minimizer page: pick which startup apps open minimized or a little later.
 - New Mic Mute page, plus a Mic Mute tile in the tray menu to mute and unmute.
