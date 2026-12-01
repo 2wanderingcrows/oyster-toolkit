@@ -1977,7 +1977,7 @@
                     <Button DockPanel.Dock="Right" Style="{StaticResource Link}" Content="Surprise me" Command="{Binding Surprise}" VerticalAlignment="Top"/>
                     <StackPanel>
                       <TextBlock Text="Accent colour" Style="{StaticResource Label}"/>
-                      <TextBlock Text="Used for switches, buttons, the banner and the tray icon. The first one follows your Windows accent." Style="{StaticResource Hint}" Margin="0,2,0,12"/>
+                      <TextBlock Text="Used for switches, buttons, the banner and the Dot and Mode tray icons. The first one follows your Windows accent." Style="{StaticResource Hint}" Margin="0,2,0,12"/>
                     </StackPanel>
                   </DockPanel>
                   <ItemsControl ItemsSource="{Binding Swatches}" Focusable="False">

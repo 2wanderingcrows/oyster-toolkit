@@ -1,5 +1,8 @@
 # Leanback Mode changelog
 
+## 1.13
+- New tray icon: a game controller in blue while Leanback mode is on, grey while you're on the desktop.
+
 ## 1.12
 - Added Support on Ko-fi to the tray menu.
 
