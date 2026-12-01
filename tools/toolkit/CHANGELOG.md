@@ -1,5 +1,8 @@
 # Toolkit tray app changelog
 
+## 1.34
+- The settings sidebar now says "Always free and open source" right under the version number, in slightly smaller text.
+
 ## 1.33
 - New icon: an open oyster with a pearl, in the tray, on the taskbar and in the Start menu. It replaces the coloured tile, and turns grey while the toolkit is paused.
 - All the tools now share one icon style: flat shapes in a few shades of each tool's colour.
