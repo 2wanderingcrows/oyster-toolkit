@@ -103,6 +103,67 @@ GLYPHS = {
     },
 }
 
+def _rr(x, y, w, h, r):
+    """A rounded rectangle as M H V C Z path data."""
+    k = round(r * 0.4477, 3)
+    f = lambda v: ("%.3f" % v).rstrip("0").rstrip(".")
+    return (f"M{f(x+r)} {f(y)}H{f(x+w-r)}C{f(x+w-k)} {f(y)} {f(x+w)} {f(y+k)} {f(x+w)} {f(y+r)}V{f(y+h-r)}"
+            f"C{f(x+w)} {f(y+h-k)} {f(x+w-k)} {f(y+h)} {f(x+w-r)} {f(y+h)}H{f(x+r)}C{f(x+k)} {f(y+h)} {f(x)} {f(y+h-k)} {f(x)} {f(y+h-r)}"
+            f"V{f(y+r)}C{f(x)} {f(y+k)} {f(x+k)} {f(y)} {f(x+r)} {f(y)}Z")
+
+
+# Icons for the tray app's own pages and quick toggles (not tools of their own).
+GLYPHS.update({
+    "alltools": {
+        "name": "All tools",
+        "hue": ["#86D9EA", "#1FA2C4", "#2459E0"],
+        "parts": [("d", _rr(3, 3, 8, 8, 2.2)), ("m", _rr(13, 3, 8, 8, 2.2)), ("m", _rr(3, 13, 8, 8, 2.2)), ("l", _rr(13, 13, 8, 8, 2.2))],
+    },
+    "profiles": {
+        "name": "Profiles",
+        "hue": ["#D8C4FF", "#B07CFF", "#7342E0"],
+        "parts": [
+            ("d", "M3.2 15.6L12 20.4L20.8 15.6L17.6 13.8L12 16.9L6.4 13.8Z"),
+            ("m", "M3.2 11.6L12 16.4L20.8 11.6L17.6 9.8L12 12.9L6.4 9.8Z"),
+            ("l", "M12 3L20.8 7.8L12 12.6L3.2 7.8Z"),
+        ],
+    },
+    "appearance": {
+        "name": "Appearance",
+        "hue": ["#FFD0EA", "#FF7AC6", "#D63A9A"],
+        "parts": [
+            ("m", "M12 2.5C6.5 2.5 2.5 6.6 2.5 11.8C2.5 17.3 6.8 21.5 12 21.5C13.4 21.5 14.2 20.6 14.2 19.5C14.2 18.2 13.1 17.8 13.1 16.6C13.1 15.6 13.9 14.9 15 14.9H16.8C19.6 14.9 21.5 12.9 21.5 10.3C21.5 5.8 17.3 2.5 12 2.5Z"),
+            ("w", "O 7.4 11.2 1.6"), ("d", "O 10.2 6.9 1.6"), ("l", "O 15.2 7 1.6"),
+        ],
+    },
+    "about": {
+        "name": "Updates and about",
+        "hue": ["#DCE1EA", "#98A2B5", "#5D6679"],
+        "parts": [("m", "O 12 12 9.5"), ("w", "O 12 7.6 1.4"), ("w", _rr(10.8, 10.2, 2.4, 7.6, 1.2))],
+    },
+    "mic": {
+        "name": "Microphone",
+        "hue": ["#FFC4CA", "#FF5E6C", "#C9264F"],
+        "parts": [
+            ("d", "M5 10.6H7C7 13.9 9.2 16.2 12 16.2C14.8 16.2 17 13.9 17 10.6H19C19 14.6 16.3 17.6 13 18.1V20H16C16.6 20 17 20.4 17 21C17 21.6 16.6 22 16 22H8C7.4 22 7 21.6 7 21C7 20.4 7.4 20 8 20H11V18.1C7.7 17.6 5 14.6 5 10.6Z"),
+            ("m", _rr(8.4, 2, 7.2, 12, 3.6)), ("l", _rr(10.2, 4.2, 1.8, 5, 0.9)),
+        ],
+    },
+    "mouse": {
+        "name": "Controller mouse",
+        "hue": ["#CFD6FF", "#8B9BFF", "#4F5BD5"],
+        "parts": [("m", _rr(5.5, 2, 13, 20, 6.5)), ("d", "M12 2C8.4 2 5.5 4.9 5.5 8.5V10H12Z"), ("l", _rr(11, 5.2, 2, 4.6, 1))],
+    },
+    "glow": {
+        "name": "Hover glow",
+        "hue": ["#FFD0EA", "#FF7AC6", "#D63A9A"],
+        "parts": [
+            ("m", "M12 2.5L13.9 8.6C14.2 9.5 14.5 9.8 15.4 10.1L21.5 12L15.4 13.9C14.5 14.2 14.2 14.5 13.9 15.4L12 21.5L10.1 15.4C9.8 14.5 9.5 14.2 8.6 13.9L2.5 12L8.6 10.1C9.5 9.8 9.8 9.5 10.1 8.6Z"),
+            ("l", "O 12 12 2.4"), ("d", "O 19 5 1.6"),
+        ],
+    },
+})
+
 # The mixer at rest (about 60% volume) for the static pictures.
 MIXER_XS = [5, 12, 19]
 MIXER_STATIC_Y = [9.2, 13.8, 11.2]
@@ -184,6 +245,12 @@ static class OysterGlyphs
     {{
 {table}
     }};
+
+    public static bool Has(string id) {{ return Table.ContainsKey(id); }}
+
+    // The parts of a glyph, each "role|data": role d deep, m mid, l light, a accent, w white; data is
+    // absolute M L H V C Z path data, "O cx cy r" for a circle or "P x y x y ... width" for a round line.
+    public static string[] PartsOf(string id) {{ return (string[])Table[id][1]; }}
 
     public static System.Drawing.Color Rgb(int v) {{ return System.Drawing.Color.FromArgb(255, (v >> 16) & 255, (v >> 8) & 255, v & 255); }}
 
