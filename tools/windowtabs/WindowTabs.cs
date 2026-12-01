@@ -125,6 +125,8 @@ namespace WindowTabs
         [DllImport("user32.dll")] public static extern bool GetWindowPlacement(IntPtr h, ref WINDOWPLACEMENT wp);
         [DllImport("user32.dll")] public static extern bool SetWindowPlacement(IntPtr h, ref WINDOWPLACEMENT wp);
         [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int cmd);
+        [StructLayout(LayoutKind.Sequential)] public struct ANIMATIONINFO { public int cbSize; public int iMinAnimate; }
+        [DllImport("user32.dll", EntryPoint = "SystemParametersInfoW")] public static extern bool SystemParametersInfo(uint action, uint param, ref ANIMATIONINFO info, uint flags);
         [DllImport("user32.dll")] public static extern bool ShowWindowAsync(IntPtr h, int cmd);
         [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
         [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
@@ -386,6 +388,44 @@ namespace WindowTabs
             if (N.IsHungAppWindow(h)) wp.flags |= N.WPF_ASYNCWINDOWPLACEMENT;
             wp.showCmd = max ? N.SW_SHOWMAXIMIZED : (activate ? N.SW_SHOWNORMAL : N.SW_SHOWNOACTIVATE);
             N.SetWindowPlacement(h, ref wp);
+        }
+
+        // Switching tabs hides one window and shows another at the same spot. Windows would animate that like a
+        // minimize or maximize (very visible with apps that were maximized), so the animation is switched off for
+        // a moment around the switch, and switched back on right after. Nothing is saved to the user's settings.
+        static bool animOff; static int animOrig; static System.Windows.Forms.Timer animTimer;
+        public static void NoAnimation(IntPtr a, IntPtr b)
+        {
+            try
+            {
+                int off = 1;
+                if (a != IntPtr.Zero) N.DwmSetWindowAttribute(a, 3, ref off, 4); // DWMWA_TRANSITIONS_FORCEDISABLED
+                if (b != IntPtr.Zero) N.DwmSetWindowAttribute(b, 3, ref off, 4);
+                if (!animOff)
+                {
+                    var ai = new N.ANIMATIONINFO(); ai.cbSize = 8;
+                    if (!N.SystemParametersInfo(0x0048, 8, ref ai, 0)) return; // SPI_GETANIMATION
+                    animOrig = ai.iMinAnimate;
+                    if (animOrig == 0) return;
+                    ai.iMinAnimate = 0;
+                    N.SystemParametersInfo(0x0049, 8, ref ai, 0);              // SPI_SETANIMATION, not saved, not broadcast
+                    animOff = true;
+                }
+                if (animTimer == null)
+                {
+                    animTimer = new System.Windows.Forms.Timer { Interval = 450 };
+                    animTimer.Tick += delegate { animTimer.Stop(); RestoreAnimation(); };
+                }
+                animTimer.Stop(); animTimer.Start();
+            }
+            catch { }
+        }
+
+        public static void RestoreAnimation()
+        {
+            if (!animOff) return;
+            animOff = false;
+            try { var ai = new N.ANIMATIONINFO(); ai.cbSize = 8; ai.iMinAnimate = animOrig; N.SystemParametersInfo(0x0049, 8, ref ai, 0); } catch { }
         }
 
         public static void Hide(IntPtr h)
@@ -1565,6 +1605,7 @@ namespace WindowTabs
             tick.Stop();
             dragTimer.Stop();
             followTimer.Stop();
+            W.RestoreAnimation();
             foreach (var h in hooks) if (h != IntPtr.Zero) N.UnhookWinEvent(h);
             hooks.Clear();
             N.UnregisterHotKey(host.Handle, 1);
@@ -1784,6 +1825,7 @@ namespace WindowTabs
                 g.Place = W.Placement(from.H);
                 g.HavePlace = true;
             }
+            W.NoAnimation(to.H, from == null ? IntPtr.Zero : from.H);
             g.Active = i;
             to.Hidden = false;
             to.Grace = DateTime.UtcNow.AddMilliseconds(700);
