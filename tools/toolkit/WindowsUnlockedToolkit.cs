@@ -66,7 +66,7 @@ namespace UnlockedToolkit
 
     static class Program
     {
-        public const string Version = "1.20";
+        public const string Version = "1.21";
         public const string Site = "https://2wanderingcrows.github.io/windows-unlocked-toolkit/";
         public const string Repo = "https://github.com/2wanderingcrows/windows-unlocked-toolkit";
         public const string ShowEventName = "Local\\WindowsUnlockedToolkit_Show";
@@ -1346,6 +1346,242 @@ namespace UnlockedToolkit
         }
     }
 
+    // ======================================================================
+    // Soft open and close. The same helper is in every toolkit tool, so windows, popups and menus
+    // all come and go the same way: a short fade with a slight rise, like Windows 11's own flyouts.
+    // When Windows' "Animation effects" setting is off, things just appear and go.
+    // ======================================================================
+
+    static class Fx
+    {
+        [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool SystemParametersInfo(int action, int param, ref int value, int ini);
+        [System.Runtime.InteropServices.DllImport("user32.dll")] static extern int GetWindowLong(System.IntPtr h, int index);
+        [System.Runtime.InteropServices.DllImport("user32.dll")] static extern int SetWindowLong(System.IntPtr h, int index, int value);
+        [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool SetLayeredWindowAttributes(System.IntPtr h, int key, byte alpha, int flags);
+        [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool SetWindowPos(System.IntPtr h, System.IntPtr after, int x, int y, int cx, int cy, int flags);
+        [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool RedrawWindow(System.IntPtr h, System.IntPtr rect, System.IntPtr rgn, int flags);
+
+        public const double OpenMs = 170, CloseMs = 130;
+        const int GWL_EXSTYLE = -20, WS_EX_LAYERED = 0x80000, LWA_COLORKEY = 1, LWA_ALPHA = 2;
+        const int SWP_NOSIZE = 0x1, SWP_NOZORDER = 0x4, SWP_NOACTIVATE = 0x10;
+        const int RDW_INVALIDATE = 0x1, RDW_ERASE = 0x4, RDW_ALLCHILDREN = 0x80, RDW_UPDATENOW = 0x100, RDW_FRAME = 0x400;
+
+        // Set by an app that has its own "Motion" switch turned off.
+        public static bool Off;
+
+        public static bool On
+        {
+            get
+            {
+                if (Off) return false;
+                int v = 1;
+                try { if (!SystemParametersInfo(0x1042 /* SPI_GETCLIENTAREAANIMATION */, 0, ref v, 0)) v = 1; } catch { v = 1; }
+                return v != 0;
+            }
+        }
+
+        // Ease out on the way in; the same curve run backwards eases in on the way out.
+        public static double Ease(double t) { t = System.Math.Max(0, System.Math.Min(1, t)); return 1 - System.Math.Pow(1 - t, 3); }
+
+        class Run
+        {
+            public System.Windows.Forms.Timer Timer;
+            public double Level;         // 0 = gone, 1 = fully shown
+            public int Dir;              // +1 opening, -1 closing
+            public int Rise;             // pixels it travels: positive comes up from below, negative comes down from above
+            public System.Drawing.Point Home, At;
+            public bool WasLayered;
+            public System.Action Done;
+            public System.DateTime Last;
+        }
+        static readonly System.Collections.Generic.Dictionary<System.Windows.Forms.Form, Run> runs = new System.Collections.Generic.Dictionary<System.Windows.Forms.Form, Run>();
+
+        public static bool Closing(System.Windows.Forms.Form f) { Run r; return runs.TryGetValue(f, out r) && r.Dir < 0; }
+
+        // Shows a form (already placed where it should end up) with a fade and a slight rise.
+        public static void Open(System.Windows.Forms.Form f, int rise)
+        {
+            if (f == null || f.IsDisposed) return;
+            Run r;
+            runs.TryGetValue(f, out r);
+            if (!On)
+            {
+                if (r != null) Finish(f, r, false);
+                if (!f.Visible) f.Show();
+                return;
+            }
+            if (r == null)
+            {
+                if (f.Visible) return; // already up
+                r = Start(f, rise);
+                r.Level = 0;
+                Apply(f, r);
+                f.Show();
+            }
+            else if (f.Location != r.At) { r.Home = f.Location; r.At = f.Location; } // moved by its owner while animating
+            r.Dir = 1;
+            r.Done = null;
+        }
+
+        // Fades a form out, sinking back the way it came, then hides it (or runs 'done' instead, e.g. Close).
+        public static void Close(System.Windows.Forms.Form f, int rise, System.Action done)
+        {
+            if (f == null || f.IsDisposed) return;
+            Run r;
+            runs.TryGetValue(f, out r);
+            if (!f.Visible || !On)
+            {
+                if (r != null) Finish(f, r, false);
+                if (done != null) done(); else if (f.Visible) f.Hide();
+                return;
+            }
+            if (r == null) { r = Start(f, rise); r.Level = 1; }
+            else if (f.Location != r.At) { r.Home = f.Location; r.At = f.Location; }
+            r.Dir = -1;
+            r.Done = done;
+        }
+
+        // Makes Close() on this form fade it out first (closing for any other reason, like Windows
+        // shutting down, stays instant).
+        public static void SoftClose(System.Windows.Forms.Form f, int rise)
+        {
+            bool gone = false;
+            f.FormClosing += delegate(object s, System.Windows.Forms.FormClosingEventArgs e)
+            {
+                if (gone || e.Cancel || e.CloseReason != System.Windows.Forms.CloseReason.UserClosing && e.CloseReason != System.Windows.Forms.CloseReason.None) return;
+                if (!f.Visible || !On) return;
+                e.Cancel = true;
+                if (!Closing(f)) Close(f, rise, delegate { gone = true; if (!f.IsDisposed) f.Close(); });
+            };
+        }
+
+        static Run Start(System.Windows.Forms.Form f, int rise)
+        {
+            var r = new Run();
+            r.Rise = rise;
+            r.Home = f.Location;
+            r.At = f.Location;
+            System.IntPtr h = f.Handle;
+            int ex = GetWindowLong(h, GWL_EXSTYLE);
+            r.WasLayered = (ex & WS_EX_LAYERED) != 0;
+            if (!r.WasLayered) SetWindowLong(h, GWL_EXSTYLE, ex | WS_EX_LAYERED);
+            r.Last = System.DateTime.UtcNow;
+            r.Timer = new System.Windows.Forms.Timer();
+            r.Timer.Interval = 10;
+            r.Timer.Tick += delegate { Step(f, r); };
+            r.Timer.Start();
+            runs[f] = r;
+            return r;
+        }
+
+        static void Step(System.Windows.Forms.Form f, Run r)
+        {
+            if (f.IsDisposed) { r.Timer.Stop(); r.Timer.Dispose(); runs.Remove(f); return; }
+            var now = System.DateTime.UtcNow;
+            double ms = System.Math.Min(50, (now - r.Last).TotalMilliseconds);
+            r.Last = now;
+            r.Level += r.Dir > 0 ? ms / OpenMs : -ms / CloseMs;
+            if (r.Dir > 0 && r.Level >= 1) { r.Level = 1; Finish(f, r, true); return; }
+            if (r.Dir < 0 && r.Level <= 0) { r.Level = 0; Finish(f, r, true); return; }
+            Apply(f, r);
+        }
+
+        static void Apply(System.Windows.Forms.Form f, Run r)
+        {
+            double e = Ease(r.Level);
+            SetAlpha(f, (byte)System.Math.Round(255 * e));
+            int dy = (int)System.Math.Round(r.Rise * (1 - e));
+            var at = new System.Drawing.Point(r.Home.X, r.Home.Y + dy);
+            if (at != r.At)
+            {
+                SetWindowPos(f.Handle, System.IntPtr.Zero, at.X, at.Y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+                r.At = at;
+            }
+        }
+
+        static void SetAlpha(System.Windows.Forms.Form f, byte a)
+        {
+            int flags = LWA_ALPHA, key = 0;
+            if (!f.TransparencyKey.IsEmpty) { flags |= LWA_COLORKEY; key = System.Drawing.ColorTranslator.ToWin32(f.TransparencyKey); }
+            SetLayeredWindowAttributes(f.Handle, key, a, flags);
+        }
+
+        // Ends the animation where it stands: shown and solid, or hidden (then 'Done' runs).
+        static void Finish(System.Windows.Forms.Form f, Run r, bool natural)
+        {
+            r.Timer.Stop();
+            r.Timer.Dispose();
+            runs.Remove(f);
+            if (f.IsDisposed) return;
+            bool shown = natural ? r.Dir > 0 : true;
+            if (r.At != r.Home) SetWindowPos(f.Handle, System.IntPtr.Zero, r.Home.X, r.Home.Y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+            if (!shown && f.Visible) f.Hide(); // hidden first, so it can't flash back at full strength
+            SetAlpha(f, 255);
+            if (!r.WasLayered)
+            {
+                // Back to an ordinary window, repainted at once so nothing blinks.
+                System.IntPtr h = f.Handle;
+                SetWindowLong(h, GWL_EXSTYLE, GetWindowLong(h, GWL_EXSTYLE) & ~WS_EX_LAYERED);
+                if (shown) RedrawWindow(h, System.IntPtr.Zero, System.IntPtr.Zero, RDW_INVALIDATE | RDW_ERASE | RDW_FRAME | RDW_ALLCHILDREN | RDW_UPDATENOW);
+            }
+            if (!shown && r.Done != null) r.Done();
+        }
+
+        // Fades a menu in as it opens and out as it closes.
+        public static void Menu(System.Windows.Forms.ToolStripDropDown m)
+        {
+            bool closingNow = false, leaving = false;
+            System.Windows.Forms.Timer t = null;
+            System.DateTime start = System.DateTime.UtcNow;
+            System.Action stop = delegate { if (t != null) { t.Stop(); t.Dispose(); t = null; } };
+            m.Opening += delegate(object s, System.ComponentModel.CancelEventArgs e)
+            {
+                if (e.Cancel) return;
+                stop();
+                leaving = false;
+                m.Opacity = On ? 0.01 : 1.0;
+            };
+            m.Opened += delegate
+            {
+                if (m.Opacity >= 1.0) return;
+                stop();
+                start = System.DateTime.UtcNow;
+                t = new System.Windows.Forms.Timer();
+                t.Interval = 10;
+                t.Tick += delegate
+                {
+                    if (m.IsDisposed) { stop(); return; }
+                    double p = (System.DateTime.UtcNow - start).TotalMilliseconds / OpenMs;
+                    if (p >= 1) { stop(); m.Opacity = 1.0; return; }
+                    m.Opacity = System.Math.Max(0.01, Ease(p));
+                };
+                t.Start();
+            };
+            m.Closing += delegate(object s, System.Windows.Forms.ToolStripDropDownClosingEventArgs e)
+            {
+                if (closingNow || e.Cancel || !m.Visible || !On) return;
+                e.Cancel = true;
+                if (leaving) return;
+                leaving = true;
+                stop();
+                double from = m.Opacity;
+                start = System.DateTime.UtcNow;
+                t = new System.Windows.Forms.Timer();
+                t.Interval = 10;
+                t.Tick += delegate
+                {
+                    if (m.IsDisposed) { stop(); return; }
+                    double p = (System.DateTime.UtcNow - start).TotalMilliseconds / CloseMs;
+                    if (p < 1) { m.Opacity = System.Math.Max(0.01, from * Ease(1 - p)); return; }
+                    stop();
+                    closingNow = true;
+                    try { m.Close(); } finally { closingNow = false; leaving = false; }
+                };
+                t.Start();
+            };
+        }
+    }
+
     // ------------------------------------------------------------------ look (theme + accent)
 
     static class Theme
@@ -1356,6 +1592,8 @@ namespace UnlockedToolkit
         public static string Tint = "Soft";     // Off | Soft | Rich: how much of the accent colours the window
         public static bool Mica = true;         // Windows 11 see-through window material
         public static bool Motion = true;
+        // Motion is on here and Windows' own "Animation effects" setting is on too.
+        public static bool Animate { get { return Motion && SystemParameters.ClientAreaAnimation; } }
         public static bool Dark;
         public static Color Accent = Color.FromRgb(0x3B, 0x6C, 0xF6);
         public static event Action Changed;
@@ -1648,7 +1886,7 @@ namespace UnlockedToolkit
                 if (scroller == null) return;
                 scroller.ScrollToTop();
                 var content = scroller.Content as FrameworkElement;
-                if (content == null || !Theme.Motion || !w.IsVisible) return;
+                if (content == null || !Theme.Animate || !w.IsVisible) return;
                 var move = new TranslateTransform(0, 10);
                 content.RenderTransform = move;
                 var ease = new CubicEase();
@@ -6458,6 +6696,7 @@ namespace UnlockedToolkit
             trayMenu.Items.Add("Quit toolkit", null, delegate { Quit(); });
             trayMenu.Opening += delegate
             {
+                Fx.Off = !Theme.Motion;
                 pauseItem.Text = Paused ? "Resume everything" : "Pause everything for 1 hour";
                 profileItem.DropDownItems.Clear();
                 foreach (var row in vm.Profiles.Rows)
@@ -6470,6 +6709,9 @@ namespace UnlockedToolkit
                 if (vm.Profiles.Rows.Count > 0) profileItem.DropDownItems.Add(new WF.ToolStripSeparator());
                 profileItem.DropDownItems.Add("Manage profiles\u2026", null, delegate { ShowSettings("profiles"); });
             };
+
+            Fx.Menu(trayMenu);
+            Fx.Menu(profileItem.DropDown);
 
             tray = new WF.NotifyIcon();
             tray.Text = "Windows Unlocked Toolkit";
@@ -6895,9 +7137,11 @@ namespace UnlockedToolkit
             return w;
         }
 
+        bool flyoutClosing;
+
         void ToggleFlyout()
         {
-            if (flyout != null && flyout.IsVisible) { HideFlyout(); return; }
+            if (flyout != null && flyout.IsVisible && !flyoutClosing) { HideFlyout(); return; }
             if ((DateTime.Now - flyoutHidden).TotalMilliseconds < 300) return; // the click that just closed it
             if (flyout == null) flyout = BuildFlyout();
             Refresh();
@@ -6928,7 +7172,8 @@ namespace UnlockedToolkit
 
             var panel = flyout.FindName("Panel") as FrameworkElement;
             var slide = panel != null ? panel.RenderTransform as TranslateTransform : null;
-            if (Theme.Motion && slide != null)
+            flyoutClosing = false;
+            if (Theme.Animate && slide != null)
             {
                 var ease = new CubicEase();
                 ease.EasingMode = EasingMode.EaseOut;
@@ -6944,11 +7189,37 @@ namespace UnlockedToolkit
             }
         }
 
+        // Fades and sinks back toward the taskbar, the way it came, then hides.
         void HideFlyout()
         {
-            if (flyout == null || !flyout.IsVisible) return;
-            flyout.Hide();
+            if (flyout == null || !flyout.IsVisible || flyoutClosing) return;
             flyoutHidden = DateTime.Now;
+            var panel = flyout.FindName("Panel") as FrameworkElement;
+            var slide = panel != null ? panel.RenderTransform as TranslateTransform : null;
+            if (!Theme.Animate || slide == null)
+            {
+                flyout.Hide();
+                return;
+            }
+            flyoutClosing = true;
+            var ease = new CubicEase();
+            ease.EasingMode = EasingMode.EaseIn;
+            var move = new DoubleAnimation(10, TimeSpan.FromMilliseconds(130));
+            move.EasingFunction = ease;
+            var fade = new DoubleAnimation(0, TimeSpan.FromMilliseconds(130));
+            fade.EasingFunction = ease;
+            fade.Completed += delegate
+            {
+                if (!flyoutClosing) return; // opened again meanwhile
+                flyoutClosing = false;
+                flyout.Hide();
+                flyout.BeginAnimation(UIElement.OpacityProperty, null);
+                flyout.Opacity = 0;
+                slide.BeginAnimation(TranslateTransform.YProperty, null);
+                slide.Y = 0;
+            };
+            slide.BeginAnimation(TranslateTransform.YProperty, move);
+            flyout.BeginAnimation(UIElement.OpacityProperty, fade);
         }
 
         // ---- tray icon

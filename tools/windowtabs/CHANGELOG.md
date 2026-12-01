@@ -1,5 +1,10 @@
 # Window Tabs changelog
 
+## 1.4
+- The right-click menu on a tab fades and slides in, and fades out when it closes.
+- The tab row fades in when it appears and fades out when a group is ungrouped or merged into another.
+- With Windows' Animation effects turned off, these appear and go instantly.
+
 ## 1.3
 - Windows' Snap Layouts bar no longer drops down from the top of the screen while you're about to drop a window into a group. It comes back if you move off the title bar, and your Snap settings aren't touched.
 - The "Let go to add as a tab" highlight now fades away the moment the window leaves the title bar, so you can change your mind. Letting go anywhere else doesn't group anything.

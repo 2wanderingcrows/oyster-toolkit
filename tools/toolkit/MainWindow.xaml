@@ -1680,7 +1680,7 @@
               <Border Style="{StaticResource Row}">
                 <DockPanel>
                   <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" IsChecked="{Binding Motion, Mode=TwoWay}" AutomationProperties.Name="Motion"/>
-                  <StackPanel Margin="0,0,12,0"><TextBlock Text="Motion" Style="{StaticResource Label}"/><TextBlock Text="Animate the tray menu as it opens, and pages as you switch between them." Style="{StaticResource Hint}"/></StackPanel>
+                  <StackPanel Margin="0,0,12,0"><TextBlock Text="Motion" Style="{StaticResource Label}"/><TextBlock Text="Fade menus and windows in and out, and slide pages as you switch between them. Follows Windows' Animation effects setting." Style="{StaticResource Hint}"/></StackPanel>
                 </DockPanel>
               </Border>
             </StackPanel>

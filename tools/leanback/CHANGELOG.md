@@ -1,5 +1,9 @@
 # Leanback Mode changelog
 
+## 1.10
+- The tray menu fades in and out.
+- The quick menu opens and closes instantly when Windows' Animation effects are turned off.
+
 ## 1.9
 - Hold the Home button for a quick menu: switch modes, change the sound output, open the touch keyboard, task view, sleep, close the app in front, show the desktop, mute. The right stick changes the volume while it's open, and it shows the time and the controller's battery.
 - With a separate Leanback screen, sound moves to the TV's speakers in Leanback mode and back to your usual output on the desk. Pick another output or leave sound alone in the toolkit app.

@@ -1,5 +1,9 @@
 # Toolkit tray app changelog
 
+## 1.21
+- The tray menu and the quick panel now fade in and out instead of appearing and vanishing. The quick panel sinks back toward the taskbar as it closes.
+- The Motion switch (Appearance) covers these too, and everything follows Windows' Animation effects setting: with it off, things open and close instantly.
+
 ## 1.20
 - Sound page (Windows 10): a new switch, "Use it as the Windows volume icon", puts Sound Mixer in place of the speaker Windows shows. Windows 11 doesn't allow hiding its speaker, so the switch only shows on Windows 10.
 
