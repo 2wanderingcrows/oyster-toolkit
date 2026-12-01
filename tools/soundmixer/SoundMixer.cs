@@ -7,7 +7,8 @@
 //   - scroll on the tray icon to change the volume, middle-click to mute
 //   - apps keep the volume you gave them the next time they make sound
 //   - pin outputs (headphones, a TV) to switch to them automatically when they connect
-//   - the microphone right below, which works together with Mic Mute
+//   - the microphone right below, plus one shortcut that mutes every microphone in every app, with a
+//     small pill on screen while it's off (this used to be the separate Mic Mute tool)
 //
 // It only changes volumes and outputs in Windows; it doesn't record, read or send any audio and
 // never goes online.
@@ -28,7 +29,15 @@
 //   OpenMixer=                    open the mixer
 //   ShowOsd=true                  show a small panel when a shortcut changes something
 //   PreferredOutputs=             pinned outputs, best first (device ids joined with |)
+//   MicHotkey=Ctrl+Alt+M          mute or unmute every microphone (empty = no shortcut)
+//   MicMode=Toggle|HoldToTalk     press to mute and unmute, or stay muted except while you hold the shortcut
+//   MicIndicator=true             a small pill on screen while the microphone is off
+//   MicIndicatorPlace=Top|Bottom  where the pill goes on your main screen
+//   MicSound=true                 a soft click when it changes
+//   MicTrayIcon=false             a microphone icon of its own in the tray (click to mute or unmute)
+//   MicStartMuted=false           be muted when you sign in
 // volumes.ini: the volume each app had last time (RememberVolumes). status.ini: written for the toolkit tray app.
+// The tray app mutes the microphone with the named events Local\SoundMixer_MicToggle, _MicMute and _MicUnmute.
 //
 // Options:  --exit                       close the running copy
 //           --open                       open the mixer of the running copy
@@ -229,6 +238,9 @@ namespace SoundMixer
         public int ScrollStep = 2, HotkeyStep = 5;
         public string AppUp = "Ctrl+Alt+PageUp", AppDown = "Ctrl+Alt+PageDown", AppMute = "Ctrl+Alt+End", NextOutput = "Ctrl+Alt+Insert", OpenMixer = "";
         public List<string> Preferred = new List<string>();
+        // The microphone shortcut and its pill.
+        public string MicHotkey = "Ctrl+Alt+M";
+        public bool MicHold, MicPill = true, MicPillBottom, MicSound = true, MicTray, MicStartMuted;
 
         public static string PathOf { get { return Path.Combine(Program.Dir, "settings.ini"); } }
 
@@ -252,7 +264,21 @@ namespace SoundMixer
             s.OpenMixer = Ini.Get(d, "OpenMixer", s.OpenMixer);
             foreach (var id in Ini.Get(d, "PreferredOutputs", "").Split('|'))
                 if (id.Trim().Length > 0 && !s.Preferred.Contains(id.Trim())) s.Preferred.Add(id.Trim());
+            s.MicHotkey = Ini.Get(d, "MicHotkey", s.MicHotkey);
+            s.MicHold = Ini.Get(d, "MicMode", "Toggle").Equals("HoldToTalk", StringComparison.OrdinalIgnoreCase);
+            s.MicPill = Ini.Bool(d, "MicIndicator", true);
+            s.MicPillBottom = Ini.Get(d, "MicIndicatorPlace", "Top").Equals("Bottom", StringComparison.OrdinalIgnoreCase);
+            s.MicSound = Ini.Bool(d, "MicSound", true);
+            s.MicTray = Ini.Bool(d, "MicTrayIcon", false);
+            s.MicStartMuted = Ini.Bool(d, "MicStartMuted", false);
             return s;
+        }
+
+        public static void Save(string key, string value)
+        {
+            var d = new Dictionary<string, string>();
+            d[key] = value;
+            Ini.Update(PathOf, d);
         }
 
         public static void SavePreferred(List<string> ids)
@@ -510,12 +536,15 @@ namespace SoundMixer
                 volume = v;
                 Touch();
                 ApplyVolume(v / 100.0);
-                if (muted && v > 0) { muted = false; ApplyMute(false); }
+                if (muted && v > 0 && UnmuteOnDrag) { muted = false; ApplyMute(false); }
                 RaiseLevel();
             }
         }
 
         public bool Muted { get { return muted; } }
+
+        // Dragging a muted row's slider up unmutes it, except the microphone's (that stays a deliberate click).
+        protected virtual bool UnmuteOnDrag { get { return true; } }
 
         public void SetMuted(bool on)
         {
@@ -645,27 +674,40 @@ namespace SoundMixer
         public IAudioEndpointVolume Endpoint;
         public IAudioMeterInformation Meter;
         public string Id = "";
+        Mixer owner;
+        bool showOptions;
+        Settings cfg = new Settings();
 
         public MicVm()
         {
             Name = "Microphone";
+            // Muting goes through the microphone switch, so every microphone goes quiet and the pill shows.
             ToggleMute = new Cmd(delegate
             {
-                // Mic Mute mutes every microphone and shows its pill; let it do the switching when it runs.
-                EventWaitHandle h;
-                if (EventWaitHandle.TryOpenExisting("Local\\MicMute_" + (muted ? "Unmute" : "Mute"), out h))
-                {
-                    h.Set(); h.Dispose();
-                    muted = !muted;
-                    RaiseLevel();
-                    return;
-                }
+                if (owner != null && owner.Mic != null) { owner.Mic.Set(!muted, true); return; }
                 SetMuted(!muted);
             });
+            ToggleOptions = new Cmd(delegate
+            {
+                ShowOptions = !ShowOptions;
+                if (owner != null && ShowOptions) owner.CollapseOthers(null);
+            });
+            MoreSettings = new Cmd(delegate { if (owner != null) owner.OpenToolkit(); });
         }
+
+        public void Attach(Mixer owner) { this.owner = owner; }
 
         public override Geometry Glyph { get { return muted ? Glyphs.MicMuted : Glyphs.Mic; } }
         public override string MuteTip { get { return muted ? "Turn the microphone on" : "Turn the microphone off"; } }
+        protected override bool UnmuteOnDrag { get { return false; } }
+
+        // Called by the microphone switch when it mutes or unmutes (from a shortcut, the tray or Windows).
+        public void ShowMuted(bool on)
+        {
+            if (muted == on) return;
+            muted = on;
+            RaiseLevel();
+        }
 
         protected override void ApplyVolume(double v01)
         {
@@ -675,11 +717,42 @@ namespace SoundMixer
 
         protected override void ApplyMute(bool on)
         {
+            if (owner != null && owner.Mic != null) { owner.Mic.Set(on, true); return; }
             if (Endpoint == null) return;
             try { Guid g = Audio.Context; Endpoint.SetMute(on, ref g); } catch { }
         }
 
         public void Release() { Audio.Release(Endpoint); Audio.Release(Meter); Endpoint = null; Meter = null; }
+
+        // ---- the little options menu beside the mute button
+
+        public ICommand ToggleOptions { get; private set; }
+        public ICommand MoreSettings { get; private set; }
+
+        public bool ShowOptions { get { return showOptions; } set { if (showOptions == value) return; showOptions = value; Raise("ShowOptions"); Raise("OptionsChevron"); } }
+        public Geometry OptionsChevron { get { return showOptions ? Glyphs.Up : Glyphs.Down; } }
+
+        public void LoadSettings(Settings s)
+        {
+            cfg = s;
+            Raise("ShortcutText"); Raise("ShortcutChip"); Raise("Hold"); Raise("Press"); Raise("Pill"); Raise("Sound"); Raise("TrayIcon"); Raise("OptionsTip");
+        }
+
+        string Combo { get { return (cfg.MicHotkey ?? "").Trim(); } }
+        public string ShortcutText { get { return Combo.Length == 0 ? "No shortcut" : Combo.Replace("+", " + "); } }
+        public string ShortcutChip { get { return Combo.Length == 0 ? "Options" : Combo; } }
+        public string OptionsTip { get { return "Microphone options" + (Combo.Length > 0 ? ": " + ShortcutText + (cfg.MicHold ? " (hold to talk)" : " mutes every app") : ""); } }
+        public bool Hold { get { return cfg.MicHold; } set { if (value) Save("MicMode", "HoldToTalk"); } }
+        public bool Press { get { return !cfg.MicHold; } set { if (value) Save("MicMode", "Toggle"); } }
+        public bool Pill { get { return cfg.MicPill; } set { Save("MicIndicator", value ? "true" : "false"); } }
+        public bool Sound { get { return cfg.MicSound; } set { Save("MicSound", value ? "true" : "false"); } }
+        public bool TrayIcon { get { return cfg.MicTray; } set { Save("MicTrayIcon", value ? "true" : "false"); } }
+
+        void Save(string key, string value)
+        {
+            if (owner == null) return;
+            owner.SaveSetting(key, value);
+        }
     }
 
     class RouteVm
@@ -935,12 +1008,17 @@ namespace SoundMixer
         Hotkeys keys;
         Osd osd;
         Memory memory;
+        MicSwitch mic;
         string lastStatus = "";
+
+        public MicSwitch Mic { get { return mic; } }
 
         public Mixer(bool open)
         {
             Look.FromToolkit();
             memory = new Memory(Path.Combine(Program.Dir, "volumes.ini"));
+            Vm.Mic.Attach(this);
+            mic = new MicSwitch(this);
             ReloadSettings(true);
             Vm.OpenSettings = new Cmd(OpenToolkit);
             panel = BuildPanel();
@@ -948,6 +1026,7 @@ namespace SoundMixer
             tray = new Tray(this);
             keys = new Hotkeys(this);
             keys.Register(cfg);
+            mic.Start(cfg);
             tray.Visible = cfg.ShowTray;
             SystemIcon.Changed = delegate { if (tray != null) tray.Redraw(); };
             SystemIcon.Apply(cfg.ShowTray && cfg.ReplaceWindows && SystemIcon.Supported);
@@ -968,6 +1047,9 @@ namespace SoundMixer
                 Quit();
             });
             Listen("Open", delegate { if (!panel.IsVisible || warming) Show(); else panel.Activate(); });
+            Listen("MicToggle", delegate { mic.Set(!mic.Muted, true); });
+            Listen("MicMute", delegate { mic.Set(true, true); });
+            Listen("MicUnmute", delegate { mic.Set(false, true); });
             SystemEvents.UserPreferenceChanged += delegate { Look.FromToolkit(); tray.Redraw(); };
 
             SlowTick();
@@ -1043,6 +1125,8 @@ namespace SoundMixer
             bool wanted = cfg.ShowTray && cfg.ReplaceWindows && SystemIcon.Supported;
             cfg = Settings.Load();
             if (keys != null) keys.Register(cfg);
+            if (mic != null) mic.Configure(cfg);
+            Vm.Mic.LoadSettings(cfg);
             if (tray != null) tray.Visible = cfg.ShowTray;
             if (tray != null)
             {
@@ -1055,6 +1139,14 @@ namespace SoundMixer
         }
 
         public Settings Cfg { get { return cfg; } }
+
+        // A change from the mixer's own options menu: saved, then used at once.
+        public void SaveSetting(string key, string value)
+        {
+            Settings.Save(key, value);
+            ReloadSettings(true);
+            Program.Log("Settings changed in the mixer: " + key + "=" + value + ".");
+        }
 
         // ---- panel
 
@@ -1070,6 +1162,7 @@ namespace SoundMixer
             Look.FromToolkit();
             Refresh(true);
             Vm.ShowDevices = false;
+            Vm.Mic.ShowOptions = false;
             foreach (var a in Vm.Apps) a.Expanded = false;
             var h = new WindowInteropHelper(panel).EnsureHandle();
             warming = false;
@@ -1155,13 +1248,15 @@ namespace SoundMixer
             panel.Top = tl.Y;
         }
 
+        // One list open at a time. keep is the app whose list is opening (null: the microphone's options).
         public void CollapseOthers(AppVm keep)
         {
             foreach (var a in Vm.Apps) if (a != keep) a.Expanded = false;
             Vm.ShowDevices = false;
+            if (keep != null) Vm.Mic.ShowOptions = false;
         }
 
-        void OpenToolkit()
+        public void OpenToolkit()
         {
             Hide();
             string exe = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "WindowsUnlockedToolkit", "App", "WindowsUnlockedToolkit.exe");
@@ -1179,6 +1274,7 @@ namespace SoundMixer
         {
             tickCount++;
             ReloadSettings(false);
+            mic.Check();
             bool open = panel.IsVisible;
             // The panel refreshes every second; closed, it looks every two (for memory and pinned outputs).
             if (open || tickCount % 2 == 0) Refresh(open);
@@ -1423,6 +1519,7 @@ namespace SoundMixer
                 case "up": AppVolume(+1); return;
                 case "down": AppVolume(-1); return;
                 case "mute": AppVolume(0); return;
+                case "mic": mic.Set(!mic.Muted, true); return;
             }
         }
 
@@ -1502,8 +1599,18 @@ namespace SoundMixer
 
         // ---- for the toolkit tray app
 
+        List<DeviceInfo> statusOutputs = new List<DeviceInfo>();
+
+        // The microphone switch changed (a shortcut, the tray, Windows): show it in the mixer and tell the tray app.
+        public void MicChanged()
+        {
+            Vm.Mic.ShowMuted(mic.Muted);
+            if (!demo) WriteStatus(statusOutputs);
+        }
+
         void WriteStatus(List<DeviceInfo> outputs)
         {
+            statusOutputs = outputs;
             var sb = new StringBuilder();
             sb.AppendLine("Output=" + MasterName);
             sb.AppendLine("OutputId=" + masterId);
@@ -1516,6 +1623,11 @@ namespace SoundMixer
             sb.AppendLine("IconProblem=" + SystemIcon.Problem);
             sb.AppendLine("CanReplaceIcon=" + (SystemIcon.Supported ? "true" : "false"));
             sb.AppendLine("TakenHotkeys=" + (keys == null ? "" : string.Join(",", keys.Taken.ToArray())));
+            sb.AppendLine("MicMuted=" + (mic.Muted ? "true" : "false"));
+            sb.AppendLine("MicCount=" + mic.Count.ToString(CultureInfo.InvariantCulture));
+            sb.AppendLine("MicHotkey=" + cfg.MicHotkey);
+            sb.AppendLine("MicMode=" + (cfg.MicHold ? "HoldToTalk" : "Toggle"));
+            sb.AppendLine("MicHotkeyOk=" + (cfg.MicHold || keys == null || !keys.Taken.Contains(cfg.MicHotkey) ? "true" : "false"));
             string text = sb.ToString();
             if (text == lastStatus) return;
             lastStatus = text;
@@ -1528,9 +1640,406 @@ namespace SoundMixer
             memory.Save();
             if (keys != null) keys.Dispose();
             if (tray != null) tray.Dispose();
+            if (mic != null) mic.Dispose();
             try { File.Delete(Path.Combine(Program.Dir, "status.ini")); } catch { }
             Program.Log("Stopped.");
             Application.Current.Shutdown();
+        }
+    }
+
+    // ======================================================================
+    // The microphone switch: one shortcut mutes every microphone in every app (this used to be Mic Mute)
+    // ======================================================================
+
+    // It uses the switch Windows itself has for each microphone (Settings > System > Sound > Input), so apps
+    // hear nothing even if their own mute button still shows on. A microphone plugged in while muted is
+    // muted too. If something else turns a microphone back on, it follows that instead of fighting it.
+    class MicSwitch : IDisposable
+    {
+        [DllImport("user32.dll")] static extern short GetAsyncKeyState(int vk);
+        [DllImport("user32.dll")] static extern bool DestroyIcon(IntPtr h);
+        static Guid context = new Guid("6D3F0A8E-6E7B-4C1B-9B2A-4D1C2B8E5A11"); // the same mark Mic Mute used
+
+        readonly Mixer owner;
+        readonly MicPill pill = new MicPill();
+        readonly DispatcherTimer hold = new DispatcherTimer();
+        readonly HashSet<string> ours = new HashSet<string>(); // microphones it muted
+        WF.NotifyIcon icon;
+        SD.Icon iconImage;
+        int iconState = -1;
+        Settings cfg = new Settings();
+        bool muted, holding, started;
+        int count;
+
+        public MicSwitch(Mixer owner)
+        {
+            this.owner = owner;
+            hold.Interval = TimeSpan.FromMilliseconds(40);
+            hold.Tick += delegate { PollHold(); };
+        }
+
+        public bool Muted { get { return muted; } }
+        public int Count { get { return count; } }
+
+        public void Start(Settings s)
+        {
+            started = true;
+            Configure(s);
+            var state = Read();
+            count = state.Count;
+            muted = count > 0 && state.Values.All(m => m);
+            if (muted) foreach (var id in state.Keys) ours.Add(id);
+            if (s.MicStartMuted || s.MicHold) Set(true, false);
+            else { UpdateLook(false); owner.MicChanged(); }
+        }
+
+        public void Configure(Settings s)
+        {
+            bool wasHold = cfg.MicHold;
+            cfg = s;
+            if (!started) return;
+            uint mods, vk;
+            hold.IsEnabled = s.MicHold && Hotkeys.Parse(s.MicHotkey, out mods, out vk);
+            if (s.MicHold && !wasHold) { holding = false; Set(true, false); return; }
+            UpdateLook(false);
+        }
+
+        static Dictionary<string, bool> Read()
+        {
+            var state = new Dictionary<string, bool>();
+            Audio.ForEachCapture(delegate(string id, IAudioEndpointVolume v)
+            {
+                bool m;
+                state[id] = v.GetMute(out m) == 0 && m;
+            });
+            return state;
+        }
+
+        // Mutes or unmutes every microphone.
+        public void Set(bool on, bool announce)
+        {
+            if (!started) return;
+            int n = 0;
+            if (!on) ours.Clear();
+            Audio.ForEachCapture(delegate(string id, IAudioEndpointVolume v)
+            {
+                n++;
+                bool cur;
+                Guid g = context;
+                if (v.GetMute(out cur) != 0 || cur != on) v.SetMute(on, ref g);
+                if (on) ours.Add(id);
+            });
+            count = n;
+            bool changed = on != muted;
+            muted = on;
+            if (changed) Program.Log((on ? "Microphone muted" : "Microphone on") + " (" + n + (n == 1 ? " microphone)." : " microphones)."));
+            UpdateLook(announce && changed);
+            owner.MicChanged();
+        }
+
+        // Every second: keep it true.
+        public void Check()
+        {
+            if (!started) return;
+            var state = Read();
+            count = state.Count;
+            if (muted)
+            {
+                var add = new List<string>();
+                foreach (var kv in state)
+                {
+                    if (kv.Value) continue;
+                    if (ours.Contains(kv.Key) && !cfg.MicHold)
+                    {
+                        // Turned back on in Windows or another app: follow it.
+                        muted = false;
+                        ours.Clear();
+                        Program.Log("A microphone was turned on outside Sound Mixer; the microphone switch follows it.");
+                        UpdateLook(false);
+                        owner.MicChanged();
+                        return;
+                    }
+                    add.Add(kv.Key);
+                }
+                if (add.Count == 0) return;
+                Audio.ForEachCapture(delegate(string id, IAudioEndpointVolume v)
+                {
+                    if (!add.Contains(id)) return;
+                    Guid g = context;
+                    v.SetMute(true, ref g);
+                    ours.Add(id);
+                });
+                Program.Log("A microphone was plugged in while muted; muted it too.");
+            }
+            else if (!cfg.MicHold && count > 0 && state.Values.All(m => m))
+            {
+                // Muted in Windows or another app: show it.
+                muted = true;
+                foreach (var id in state.Keys) ours.Add(id);
+                UpdateLook(false);
+                owner.MicChanged();
+            }
+        }
+
+        // Hold to talk: muted except while every key of the shortcut is held down.
+        void PollHold()
+        {
+            uint mods, vk;
+            if (!Hotkeys.Parse(cfg.MicHotkey, out mods, out vk)) return;
+            bool down = Down((int)vk)
+                && ((mods & 2) == 0 || Down(0x11))
+                && ((mods & 1) == 0 || Down(0x12))
+                && ((mods & 4) == 0 || Down(0x10))
+                && ((mods & 8) == 0 || Down(0x5B) || Down(0x5C));
+            if (down == holding) return;
+            holding = down;
+            Set(!down, true);
+        }
+
+        static bool Down(int vk) { return (GetAsyncKeyState(vk) & 0x8000) != 0; }
+
+        string KeyText { get { return (cfg.MicHotkey ?? "").Trim(); } }
+
+        void UpdateLook(bool announce)
+        {
+            if (announce && cfg.MicSound && !cfg.MicHold) MicTone.Play(muted);
+            bool bottom = cfg.MicPillBottom;
+            if (!cfg.MicPill) pill.Hide();
+            else if (cfg.MicHold && holding) pill.Show(false, "Talking", bottom, 0);
+            else if (muted) pill.Show(true, cfg.MicHold && KeyText.Length > 0 ? "Hold " + KeyText + " to talk" : "Microphone off", bottom, 0);
+            else if (announce && !cfg.MicHold) pill.Show(false, "Microphone on", bottom, 1.2);
+            else pill.Hide();
+            UpdateIcon();
+        }
+
+        // A microphone icon of its own in the tray (optional): green when on, red when off. Click to switch.
+        void UpdateIcon()
+        {
+            if (!cfg.MicTray)
+            {
+                if (icon != null) icon.Visible = false;
+                return;
+            }
+            if (icon == null)
+            {
+                icon = new WF.NotifyIcon();
+                var menu = new WF.ContextMenuStrip();
+                menu.Items.Add("Mute or unmute", null, delegate { Set(!muted, true); });
+                menu.Items.Add("Open Sound Mixer", null, delegate { owner.Show(); });
+                icon.ContextMenuStrip = menu;
+                icon.MouseUp += delegate(object s, WF.MouseEventArgs e) { if (e.Button == WF.MouseButtons.Left) Set(!muted, true); };
+            }
+            int want = muted ? 1 : 0;
+            if (want != iconState)
+            {
+                iconState = want;
+                var old = iconImage;
+                using (var bmp = PaintIcon(WF.SystemInformation.SmallIconSize.Width, muted)) iconImage = SD.Icon.FromHandle(bmp.GetHicon());
+                icon.Icon = iconImage;
+                icon.Text = muted ? "Microphone off" : "Microphone on";
+                if (old != null) { DestroyIcon(old.Handle); old.Dispose(); }
+            }
+            icon.Visible = true;
+        }
+
+        public static SD.Bitmap PaintIcon(int size, bool isMuted)
+        {
+            var bmp = new SD.Bitmap(size, size);
+            using (var g = SD.Graphics.FromImage(bmp))
+            {
+                g.SmoothingMode = SD2.SmoothingMode.AntiAlias;
+                g.Clear(SD.Color.Transparent);
+                float s = size / 16f;
+                var tile = isMuted ? SD.Color.FromArgb(0xE5, 0x3E, 0x52) : SD.Color.FromArgb(0x16, 0xA3, 0x7B);
+                using (var b = new SD.SolidBrush(tile))
+                using (var p = new SD2.GraphicsPath())
+                {
+                    float r = 3.6f * s, d = r * 2;
+                    p.AddArc(0.5f * s, 0.5f * s, d, d, 180, 90);
+                    p.AddArc(15.5f * s - d, 0.5f * s, d, d, 270, 90);
+                    p.AddArc(15.5f * s - d, 15.5f * s - d, d, d, 0, 90);
+                    p.AddArc(0.5f * s, 15.5f * s - d, d, d, 90, 90);
+                    p.CloseFigure();
+                    g.FillPath(b, p);
+                }
+                using (var pen = new SD.Pen(SD.Color.White, 1.4f * s))
+                using (var white = new SD.SolidBrush(SD.Color.White))
+                using (var cap = new SD2.GraphicsPath())
+                {
+                    pen.StartCap = pen.EndCap = SD2.LineCap.Round;
+                    cap.AddArc(6 * s, 3 * s, 4 * s, 4 * s, 180, 180);
+                    cap.AddArc(6 * s, 6 * s, 4 * s, 4 * s, 0, 180);
+                    cap.CloseFigure();
+                    g.FillPath(white, cap);
+                    g.DrawArc(pen, 4.3f * s, 4.5f * s, 7.4f * s, 6.6f * s, 0, 180);
+                    g.DrawLine(pen, 8 * s, 11.2f * s, 8 * s, 13 * s);
+                    if (isMuted) g.DrawLine(pen, 3.6f * s, 3.4f * s, 12.4f * s, 12.6f * s);
+                }
+            }
+            return bmp;
+        }
+
+        public void Dispose()
+        {
+            hold.Stop();
+            pill.Close();
+            if (icon != null) { icon.Visible = false; icon.Dispose(); icon = null; }
+            Program.Log("The microphone stays " + (muted ? "muted." : "on."));
+        }
+    }
+
+    // The pill on screen while the microphone is off: a dot and a few words. Clicks go straight through it.
+    class MicPill
+    {
+        readonly Window win = new Window();
+        readonly System.Windows.Shapes.Ellipse dot = new System.Windows.Shapes.Ellipse();
+        readonly TextBlock text = new TextBlock();
+        readonly TranslateTransform slide = new TranslateTransform();
+        readonly DispatcherTimer hideLater = new DispatcherTimer();
+        bool want; // shown, or on its way in
+
+        public MicPill()
+        {
+            win.WindowStyle = WindowStyle.None;
+            win.AllowsTransparency = true;
+            win.Background = Brushes.Transparent;
+            win.ShowInTaskbar = false;
+            win.Topmost = true;
+            win.ShowActivated = false;
+            win.ResizeMode = ResizeMode.NoResize;
+            win.SizeToContent = SizeToContent.WidthAndHeight;
+            win.Focusable = false;
+            win.Title = "Microphone";
+            win.SourceInitialized += delegate
+            {
+                var h = new WindowInteropHelper(win).Handle;
+                SetWindowLong(h, -20, GetWindowLong(h, -20) | 0x80 | 0x20 | 0x8000000 | 0x8); // tool window, click-through, no activate, topmost
+            };
+            win.Content = Build();
+            hideLater.Tick += delegate { hideLater.Stop(); Hide(); };
+        }
+
+        public FrameworkElement Build()
+        {
+            var pillBox = new Border();
+            pillBox.Margin = new Thickness(12);
+            pillBox.CornerRadius = new CornerRadius(18);
+            pillBox.Padding = new Thickness(14, 8, 18, 9);
+            pillBox.Background = new SolidColorBrush(Color.FromArgb(0xF2, 0x20, 0x20, 0x26));
+            pillBox.BorderBrush = new SolidColorBrush(Color.FromArgb(0xFF, 0x46, 0x46, 0x50));
+            pillBox.BorderThickness = new Thickness(1);
+            pillBox.Effect = new System.Windows.Media.Effects.DropShadowEffect { BlurRadius = 16, ShadowDepth = 3, Direction = 270, Opacity = 0.3 };
+            pillBox.RenderTransform = slide;
+            var row = new StackPanel { Orientation = Orientation.Horizontal };
+            dot.Width = dot.Height = 10;
+            dot.VerticalAlignment = VerticalAlignment.Center;
+            text.Margin = new Thickness(10, 0, 0, 0);
+            text.FontSize = 14;
+            text.FontWeight = FontWeights.SemiBold;
+            text.Foreground = Brushes.White;
+            text.VerticalAlignment = VerticalAlignment.Center;
+            row.Children.Add(dot);
+            row.Children.Add(text);
+            pillBox.Child = row;
+            var root = new Grid();
+            root.Children.Add(pillBox);
+            TextElement.SetFontFamily(root, new FontFamily("Segoe UI Variable Text, Segoe UI"));
+            return root;
+        }
+
+        // seconds > 0: fades away after that long; 0: stays until hidden.
+        public void Show(bool isMuted, string label, bool bottom, double seconds)
+        {
+            dot.Fill = new SolidColorBrush(isMuted ? Color.FromRgb(0xFF, 0x4D, 0x5E) : Color.FromRgb(0x2E, 0xC4, 0x8D));
+            text.Text = label;
+            hideLater.Stop();
+            bool appear = !want || !win.IsVisible;
+            want = true;
+            if (!win.IsVisible) { win.Opacity = 0; win.Show(); }
+            win.UpdateLayout();
+            var wa = SystemParameters.WorkArea; // the main screen, in the same units as the window
+            win.Left = wa.Left + (wa.Width - win.ActualWidth) / 2;
+            win.Top = bottom ? wa.Bottom - win.ActualHeight - 12 : wa.Top + 6;
+            if (appear)
+            {
+                var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+                if (Look.Motion)
+                {
+                    win.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(win.Opacity, 1, TimeSpan.FromMilliseconds(180)) { EasingFunction = ease });
+                    slide.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(bottom ? 8 : -8, 0, TimeSpan.FromMilliseconds(220)) { EasingFunction = ease });
+                }
+                else { win.BeginAnimation(UIElement.OpacityProperty, null); win.Opacity = 1; }
+            }
+            if (seconds > 0)
+            {
+                hideLater.Interval = TimeSpan.FromSeconds(seconds);
+                hideLater.Start();
+            }
+        }
+
+        public void Hide()
+        {
+            hideLater.Stop();
+            if (!want) return;
+            want = false;
+            if (!win.IsVisible) return;
+            if (!Look.Motion) { win.BeginAnimation(UIElement.OpacityProperty, null); win.Hide(); return; }
+            var fade = new DoubleAnimation(win.Opacity, 0, TimeSpan.FromMilliseconds(220)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseIn } };
+            fade.Completed += delegate { if (!want) win.Hide(); };
+            win.BeginAnimation(UIElement.OpacityProperty, fade);
+        }
+
+        public void Close() { hideLater.Stop(); try { win.Close(); } catch { } }
+
+        // For the self-test.
+        public FrameworkElement TakeContent(bool isMuted, string label)
+        {
+            dot.Fill = new SolidColorBrush(isMuted ? Color.FromRgb(0xFF, 0x4D, 0x5E) : Color.FromRgb(0x2E, 0xC4, 0x8D));
+            text.Text = label;
+            var c = (FrameworkElement)win.Content;
+            win.Content = null;
+            return c;
+        }
+
+        [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr h, int i);
+        [DllImport("user32.dll")] static extern int SetWindowLong(IntPtr h, int i, int v);
+    }
+
+    // A short, soft two-note click: down when the microphone goes off, up when it comes back on.
+    static class MicTone
+    {
+        static byte[] up, down;
+
+        public static void Play(bool muted)
+        {
+            try
+            {
+                if (up == null) { up = Make(660, 990); down = Make(880, 520); }
+                new System.Media.SoundPlayer(new MemoryStream(muted ? down : up)).Play();
+            }
+            catch { }
+        }
+
+        static byte[] Make(double from, double to)
+        {
+            const int rate = 22050;
+            int n = rate * 90 / 1000;
+            var ms = new MemoryStream();
+            var w = new BinaryWriter(ms);
+            w.Write(Encoding.ASCII.GetBytes("RIFF")); w.Write(36 + n * 2); w.Write(Encoding.ASCII.GetBytes("WAVE"));
+            w.Write(Encoding.ASCII.GetBytes("fmt ")); w.Write(16); w.Write((short)1); w.Write((short)1); w.Write(rate); w.Write(rate * 2); w.Write((short)2); w.Write((short)16);
+            w.Write(Encoding.ASCII.GetBytes("data")); w.Write(n * 2);
+            double phase = 0;
+            for (int i = 0; i < n; i++)
+            {
+                double t = (double)i / n;
+                double f = t < 0.5 ? from : to;
+                phase += 2 * Math.PI * f / rate;
+                double env = Math.Sin(Math.PI * (t < 0.5 ? t * 2 : (t - 0.5) * 2)) * 0.18;
+                w.Write((short)(Math.Sin(phase) * env * short.MaxValue));
+            }
+            w.Flush();
+            return ms.ToArray();
         }
     }
 
@@ -2100,7 +2609,7 @@ namespace SoundMixer
         const uint MOD_ALT = 1, MOD_CONTROL = 2, MOD_SHIFT = 4, MOD_WIN = 8, MOD_NOREPEAT = 0x4000;
 
         readonly Mixer owner;
-        readonly string[] what = { "up", "down", "mute", "next", "open" };
+        readonly string[] what = { "up", "down", "mute", "next", "open", "mic" };
         readonly List<int> registered = new List<int>();
         public readonly List<string> Taken = new List<string>();
         string lastKey = "";
@@ -2113,7 +2622,8 @@ namespace SoundMixer
 
         public void Register(Settings s)
         {
-            string[] combos = { s.AppUp, s.AppDown, s.AppMute, s.NextOutput, s.OpenMixer };
+            // Hold to talk watches the microphone shortcut's keys itself, so it isn't registered then.
+            string[] combos = { s.AppUp, s.AppDown, s.AppMute, s.NextOutput, s.OpenMixer, s.MicHold ? "" : s.MicHotkey };
             string key = string.Join("|", combos);
             if (key == lastKey) return;
             lastKey = key;
@@ -2354,6 +2864,11 @@ namespace SoundMixer
                 vm.ShowDevices = false;
                 vm.Apps[1].Expanded = false;
 
+                // The microphone's options menu, open.
+                vm.Mic.ShowOptions = true;
+                Save(root, 396, Path.Combine(outDir, "mixer-mic-options.png"), report);
+                vm.Mic.ShowOptions = false;
+
                 SaveSite(root, Path.Combine(outDir, "site-soundmixer.png"), report);
 
                 // Dark. (A drawn panel only follows a theme change while it's in a window, so draw a new one too.)
@@ -2375,6 +2890,11 @@ namespace SoundMixer
                 osd2.Fill(null, Glyphs.Screen, "Playing on LG TV", -1, false);
                 Save(osd2.TakeContent(), 332, Path.Combine(outDir, "osd-output.png"), report);
 
+                Save(new MicPill().TakeContent(true, "Microphone off"), 220, Path.Combine(outDir, "mic-pill.png"), report);
+                Save(new MicPill().TakeContent(true, "Hold Ctrl+Alt+M to talk"), 300, Path.Combine(outDir, "mic-pill-hold.png"), report);
+                using (var bmp = MicSwitch.PaintIcon(64, true)) bmp.Save(Path.Combine(outDir, "tray-mic-muted.png"));
+                using (var bmp = MicSwitch.PaintIcon(64, false)) bmp.Save(Path.Combine(outDir, "tray-mic-on.png"));
+
                 for (int i = 0; i < 4; i++)
                 {
                     float v = new[] { 0f, 0.2f, 0.5f, 0.9f }[i];
@@ -2389,6 +2909,7 @@ namespace SoundMixer
                 bool ok = Hotkeys.Parse("Ctrl+Alt+PageUp", out mods, out vk) && mods == 3 && vk == 0x21;
                 ok &= Hotkeys.Parse("Ctrl+Shift+9", out mods, out vk) && mods == 6 && vk == 0x39;
                 ok &= !Hotkeys.Parse("", out mods, out vk);
+                ok &= Hotkeys.Parse("Ctrl+Alt+M", out mods, out vk) && mods == 3 && vk == 0x4D;
                 report.AppendLine("shortcut parsing " + (ok ? "OK" : "FAILED"));
                 if (!ok) rc = 1;
 
@@ -2399,6 +2920,9 @@ namespace SoundMixer
                     report.AppendLine("outputs: " + outs.Count + (outs.Count > 0 ? " (" + string.Join(", ", outs.Select(d => d.Name + (d.IsDefault ? " *" : "") + " " + d.Kind + " " + Math.Round(d.Volume * 100) + "%").ToArray()) + ")" : ""));
                     var ins = Audio.Devices(Audio.Capture, false);
                     report.AppendLine("inputs: " + ins.Count);
+                    int mics = 0;
+                    Audio.ForEachCapture(delegate(string id, IAudioEndpointVolume v) { bool m; v.GetMute(out m); mics++; });
+                    report.AppendLine("microphones the switch can reach: " + mics);
                     var ss = Audio.Sessions(outs);
                     report.AppendLine("apps with sound: " + ss.Count);
                     foreach (var s in ss) Audio.Release(s.Simple);
@@ -2778,6 +3302,34 @@ namespace SoundMixer
             }
             catch { return ""; }
             finally { Release(d); }
+        }
+
+        // Each microphone that is plugged in and turned on, with its volume control (released afterwards).
+        public static void ForEachCapture(Action<string, IAudioEndpointVolume> act)
+        {
+            IMMDeviceCollection col = null;
+            try
+            {
+                if (En.EnumAudioEndpoints(Capture, DEVICE_STATE_ACTIVE, out col) != 0 || col == null) return;
+                int n;
+                col.GetCount(out n);
+                for (int i = 0; i < n; i++)
+                {
+                    IMMDevice dev;
+                    if (col.Item(i, out dev) != 0 || dev == null) continue;
+                    object o = null;
+                    try
+                    {
+                        string id;
+                        if (dev.GetId(out id) != 0 || id == null) continue;
+                        if (dev.Activate(ref IID_EndpointVolume, CLSCTX_ALL, IntPtr.Zero, out o) == 0 && o != null) act(id, (IAudioEndpointVolume)o);
+                    }
+                    catch (Exception ex) { Program.Log("Couldn't reach a microphone: " + ex.Message); }
+                    finally { Release(o); Release(dev); }
+                }
+            }
+            catch (Exception ex) { Program.Log("Couldn't list microphones: " + ex.Message); }
+            finally { Release(col); }
         }
 
         // The outputs (or inputs) that are plugged in and turned on. With full=false only the id, name and kind are read.

@@ -1,5 +1,10 @@
 # Toolkit tray app changelog
 
+## 1.21
+- Mic Mute is part of Sound Mixer now, so its page moved into the Sound Mixer page as a Microphone section. Click it to open; it slides open smoothly and stays out of the way otherwise.
+- The Mic Mute tile in the tray menu is now Microphone. It mutes and unmutes every microphone through Sound Mixer.
+- Mic Mute is gone from All tools and from profiles. Profiles saved before still switch everything else as before.
+
 ## 1.20
 - Sound page (Windows 10): a new switch, "Use it as the Windows volume icon", puts Sound Mixer in place of the speaker Windows shows. Windows 11 doesn't allow hiding its speaker, so the switch only shows on Windows 10.
 

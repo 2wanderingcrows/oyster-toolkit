@@ -4,6 +4,8 @@
 # Windows, puts it in %LOCALAPPDATA%\SoundMixer, sets it to start when you sign in, and starts it.
 # Nothing is downloaded and no admin rights are needed.
 # Safe to run again: your settings.ini and the volumes it remembers are kept.
+# Mic Mute is part of Sound Mixer now: if the old Mic Mute tool is on this PC, its shortcut and
+# settings move into Sound Mixer's settings.ini and the old tool is removed.
 
 $ErrorActionPreference = 'Stop'
 $AppName  = 'SoundMixer'
@@ -57,12 +59,77 @@ try {
             'NextOutput=Ctrl+Alt+Insert',
             'OpenMixer=',
             'ShowOsd=true',
-            'PreferredOutputs='
+            'PreferredOutputs=',
+            '# The microphone: one shortcut mutes every microphone in every app. MicMode: Toggle or HoldToTalk.',
+            'MicHotkey=Ctrl+Alt+M',
+            'MicMode=Toggle',
+            'MicIndicator=true',
+            'MicIndicatorPlace=Top',
+            'MicSound=true',
+            'MicTrayIcon=false',
+            'MicStartMuted=false'
         )
         [System.IO.File]::WriteAllLines($settings, $lines)
         Say '     Created settings.ini.'
     } else {
         Say '     Keeping your settings.ini.'
+    }
+
+    # Mic Mute used to be a tool of its own. Bring its settings over, then stop it and remove it.
+    # The microphone stays muted or on as it was.
+    $oldDir = Join-Path $env:LOCALAPPDATA 'MicMute'
+    $oldExe = Join-Path $oldDir 'MicMute.exe'
+    $oldParked = Join-Path $env:LOCALAPPDATA 'WindowsUnlockedToolkit\turned-off\MicMute.run.txt'
+    $oldRun = $null
+    try { $oldRun = (Get-ItemProperty -Path $runKey -Name 'MicMute' -ErrorAction Stop).MicMute } catch { }
+    if ((Test-Path -LiteralPath $oldDir) -or $oldRun -or (Test-Path -LiteralPath $oldParked)) {
+        Say '     Moving Mic Mute into Sound Mixer...'
+        $old = @{}
+        $oldSettings = Join-Path $oldDir 'settings.ini'
+        if (Test-Path -LiteralPath $oldSettings) {
+            foreach ($line in [System.IO.File]::ReadAllLines($oldSettings)) {
+                $t = $line.Trim()
+                $i = $t.IndexOf('=')
+                if ($t.StartsWith('#') -or $i -le 0) { continue }
+                $old[$t.Substring(0, $i).Trim()] = $t.Substring($i + 1).Trim()
+            }
+        }
+        $map = [ordered]@{ 'Hotkey' = 'MicHotkey'; 'Mode' = 'MicMode'; 'Indicator' = 'MicIndicator'; 'IndicatorPlace' = 'MicIndicatorPlace';
+                           'Sound' = 'MicSound'; 'ShowTrayIcon' = 'MicTrayIcon'; 'StartMuted' = 'MicStartMuted' }
+        $carry = [ordered]@{}
+        foreach ($k in $map.Keys) { if ($old.ContainsKey($k)) { $carry[$map[$k]] = $old[$k] } }
+        if (Test-Path -LiteralPath $oldParked) {
+            # It was turned off in the toolkit: keep the shortcut, pill and icon off.
+            $carry['MicHotkey'] = ''
+            $carry['MicIndicator'] = 'false'
+            $carry['MicTrayIcon'] = 'false'
+        }
+        $lines = [System.Collections.Generic.List[string]]::new()
+        $lines.AddRange([System.IO.File]::ReadAllLines($settings))
+        foreach ($k in $carry.Keys) {
+            $found = $false
+            for ($n = 0; $n -lt $lines.Count; $n++) {
+                $t = $lines[$n].Trim()
+                if ($t.StartsWith($k + '=')) { $lines[$n] = $k + '=' + $carry[$k]; $found = $true; break }
+            }
+            if (-not $found) { $lines.Add($k + '=' + $carry[$k]) }
+        }
+        [System.IO.File]::WriteAllLines($settings, $lines.ToArray())
+        Say '     Your Mic Mute shortcut and settings are in Sound Mixer now.'
+
+        if (Test-Path -LiteralPath $oldExe) { Start-Process -FilePath $oldExe -ArgumentList '--exit' -WindowStyle Hidden -ErrorAction SilentlyContinue; Start-Sleep -Milliseconds 800 }
+        Get-Process -Name 'MicMute' -ErrorAction SilentlyContinue | Stop-Process -Force
+        Remove-ItemProperty -Path $runKey -Name 'MicMute' -ErrorAction SilentlyContinue
+        Remove-Item -LiteralPath $oldParked -Force -ErrorAction SilentlyContinue
+        Start-Sleep -Milliseconds 300
+        Remove-Item -LiteralPath $oldDir -Recurse -Force -ErrorAction SilentlyContinue
+        Remove-Item -LiteralPath (Join-Path $env:LOCALAPPDATA 'WindowsUnlockedToolkit\micmute') -Recurse -Force -ErrorAction SilentlyContinue
+        $versions = Join-Path $env:LOCALAPPDATA 'WindowsUnlockedToolkit\installed.ini'
+        if (Test-Path -LiteralPath $versions) {
+            $kept = @([System.IO.File]::ReadAllLines($versions) | Where-Object { -not $_.Trim().StartsWith('micmute=') })
+            [System.IO.File]::WriteAllLines($versions, [string[]]$kept)
+        }
+        Say '     Removed the old Mic Mute.'
     }
 
     Say '2/4  Building it with the compiler built into Windows...'
@@ -98,7 +165,8 @@ try {
         Say 'Click the Sound Mixer icon (three little faders) in the tray to set the volume of each app.'
         Say 'Tip: Windows may hide new tray icons. Drag it from the ^ arrow onto the taskbar to keep it in view.'
         Say 'Ctrl+Alt+PageUp and PageDown change the volume of the app in front, Ctrl+Alt+End mutes it,'
-        Say 'Ctrl+Alt+Insert switches to the next output.'
+        Say 'Ctrl+Alt+Insert switches to the next output. Ctrl+Alt+M mutes your microphone in every app'
+        Say '(the toolkit tray app shows your shortcuts if you changed them).'
         Say ''
         Say "Settings: the toolkit tray app (Sound page), or $settings"
         Say "Log file (handy if something doesn't work): $log"

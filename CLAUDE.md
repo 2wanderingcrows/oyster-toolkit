@@ -40,7 +40,10 @@ Create `tools/<id>/` (lowercase id, no spaces) with:
   rights before running that tool's installer (automatic updates skip such
   tools). Lower `order` sorts first. `detect` is a file that exists when the
   tool is installed; updates use it to find copies installed before versions
-  were recorded in `installed.ini`.
+  were recorded in `installed.ini`. Optional `"replaces": { "<old id>": "<old detect path>" }`
+  is for folding a retired tool into this one: a PC with the old tool gets this
+  one on its next update. This tool's `Install.ps1` must move the old tool's
+  settings over and remove it (see Sound Mixer, which took over Mic Mute).
 - `Install.ps1` and `Uninstall.ps1`. They run under Windows PowerShell 5.1
   (`powershell.exe`, not `pwsh`), from inside the tool's folder, with no
   arguments. Find sibling files with `Split-Path -Parent $MyInvocation.MyCommand.Path`.

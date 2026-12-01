@@ -1,10 +1,11 @@
 {
   "id": "soundmixer",
   "name": "Sound Mixer",
-  "version": "1.1",
-  "summary": "A volume mixer in the tray: set each app's volume, send apps to different speakers or headphones, and switch outputs in a click.",
+  "version": "1.3",
+  "summary": "A volume mixer in the tray: set each app's volume, send apps to other speakers or headphones, and mute your mic in every app with one shortcut.",
   "install": "Install.ps1",
   "uninstall": "Uninstall.ps1",
   "detect": "%LOCALAPPDATA%\\SoundMixer\\SoundMixer.exe",
+  "replaces": { "micmute": "%LOCALAPPDATA%\\MicMute\\MicMute.exe" },
   "admin": false
 }
