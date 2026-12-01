@@ -7,6 +7,10 @@
 - The microphone button in the mixer mutes every microphone, not just the main one. Dragging the microphone's slider no longer unmutes it.
 - The pill fades in and out instead of popping up.
 
+## 1.2
+- Sliders work like Windows 11's: the pointer stays an arrow, the dot in the knob grows when you point at it and shrinks a little while you hold it, and the volume shows above the knob while you drag.
+- The mixer closes with a short fade and slide toward the taskbar instead of vanishing.
+
 ## 1.1
 - A new tray icon: three mixer faders with teal knobs that follow the volume (crossed out when muted), so it's easy to tell apart from Windows' speaker.
 - On Windows 11 the icon goes on the taskbar next to the wifi and sound button the first time it runs, instead of under the ^ arrow.

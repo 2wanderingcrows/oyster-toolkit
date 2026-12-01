@@ -1098,6 +1098,14 @@ namespace SoundMixer
             w.PreviewKeyDown += delegate(object s, KeyEventArgs e) { if (e.Key == Key.Escape) { Hide(); e.Handled = true; } };
             w.SizeChanged += delegate { Place(); };
             // Scroll over a slider to change it, a little at a time.
+            // The value bubble above a slider's knob follows it while you drag.
+            DragDeltaEventHandler follow = delegate(object s, DragDeltaEventArgs e)
+            {
+                var thumb = e.OriginalSource as Thumb;
+                var tip = thumb == null || thumb.Template == null ? null : thumb.Template.FindName("Tip", thumb) as Popup;
+                if (tip != null && tip.IsOpen) { tip.HorizontalOffset += 0.01; tip.HorizontalOffset -= 0.01; }
+            };
+            w.AddHandler(Thumb.DragDeltaEvent, follow, true);
             w.AddHandler(UIElement.PreviewMouseWheelEvent, new MouseWheelEventHandler(delegate(object s, MouseWheelEventArgs e)
             {
                 var slider = FindParent<Slider>(e.OriginalSource as DependencyObject);
@@ -1166,6 +1174,7 @@ namespace SoundMixer
             foreach (var a in Vm.Apps) a.Expanded = false;
             var h = new WindowInteropHelper(panel).EnsureHandle();
             warming = false;
+            closing = false;
             panel.ShowActivated = true;
             // Opened hidden from view (cloaked) so the last picture of the panel never flashes up: it is laid
             // out, moved into place and drawn first, then uncloaked and faded in.
@@ -1207,14 +1216,31 @@ namespace SoundMixer
             panel.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(140)));
         }
 
+        // Closes with a short fade and a slide toward the taskbar, the way Windows' own flyouts go.
+        bool closing;
         public void Hide()
         {
-            if (!panel.IsVisible) return;
-            panel.BeginAnimation(UIElement.OpacityProperty, null);
-            panel.Opacity = 0;
-            panel.Hide();
+            if (!panel.IsVisible || closing) return;
             hiddenAt = DateTime.UtcNow;
             fast.Stop();
+            var slide = panel.FindName("Slide") as TranslateTransform;
+            if (!Look.Motion || slide == null || warming) { FinishHide(); return; }
+            closing = true;
+            var ease = new CubicEase { EasingMode = EasingMode.EaseIn };
+            var fade = new DoubleAnimation(panel.Opacity, 0, TimeSpan.FromMilliseconds(150)) { EasingFunction = ease };
+            fade.Completed += delegate { if (closing) FinishHide(); };
+            slide.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(0, taskbarEdge == "top" ? -12 : 12, TimeSpan.FromMilliseconds(150)) { EasingFunction = ease });
+            panel.BeginAnimation(UIElement.OpacityProperty, fade);
+        }
+
+        void FinishHide()
+        {
+            closing = false;
+            panel.BeginAnimation(UIElement.OpacityProperty, null);
+            panel.Opacity = 0;
+            var slide = panel.FindName("Slide") as TranslateTransform;
+            if (slide != null) { slide.BeginAnimation(TranslateTransform.YProperty, null); slide.Y = 0; }
+            panel.Hide();
             ReleaseHeld();
         }
 
@@ -1963,7 +1989,7 @@ namespace SoundMixer
             if (appear)
             {
                 var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
-                if (Look.Motion)
+                if (Animate)
                 {
                     win.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(win.Opacity, 1, TimeSpan.FromMilliseconds(180)) { EasingFunction = ease });
                     slide.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(bottom ? 8 : -8, 0, TimeSpan.FromMilliseconds(220)) { EasingFunction = ease });
@@ -1983,7 +2009,7 @@ namespace SoundMixer
             if (!want) return;
             want = false;
             if (!win.IsVisible) return;
-            if (!Look.Motion) { win.BeginAnimation(UIElement.OpacityProperty, null); win.Hide(); return; }
+            if (!Animate) { win.BeginAnimation(UIElement.OpacityProperty, null); win.Hide(); return; }
             var fade = new DoubleAnimation(win.Opacity, 0, TimeSpan.FromMilliseconds(220)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseIn } };
             fade.Completed += delegate { if (!want) win.Hide(); };
             win.BeginAnimation(UIElement.OpacityProperty, fade);
@@ -2001,6 +2027,19 @@ namespace SoundMixer
             return c;
         }
 
+        // The toolkit's Motion switch, and Windows' own Animation effects setting.
+        static bool Animate
+        {
+            get
+            {
+                if (!Look.Motion) return false;
+                int v = 1;
+                try { if (!SystemParametersInfo(0x1042, 0, ref v, 0)) v = 1; } catch { v = 1; } // SPI_GETCLIENTAREAANIMATION
+                return v != 0;
+            }
+        }
+
+        [DllImport("user32.dll")] static extern bool SystemParametersInfo(int action, int param, ref int value, int ini);
         [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr h, int i);
         [DllImport("user32.dll")] static extern int SetWindowLong(IntPtr h, int i, int v);
     }
