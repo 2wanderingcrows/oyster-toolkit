@@ -66,7 +66,7 @@ namespace OysterToolkit
 
     static class Program
     {
-        public const string Version = "1.29";
+        public const string Version = "1.30";
         public const string Site = "https://2wanderingcrows.github.io/oyster-toolkit/";
         public const string Repo = "https://github.com/2wanderingcrows/oyster-toolkit";
         public const string ShowEventName = "Local\\OysterToolkit_Show";
@@ -4325,6 +4325,8 @@ namespace OysterToolkit
         public ObservableCollection<SoundKey> Keys { get; private set; }
         public ObservableCollection<SoundOut> Outputs { get; private set; }
         public ICommand OpenMixer { get; private set; }
+        public ObservableCollection<Choice> SliderPresets { get; private set; }
+        public ObservableCollection<Choice> SliderSolids { get; private set; }
 
         public SoundVm(Shell shell)
         {
@@ -4341,7 +4343,70 @@ namespace OysterToolkit
             MicKey = MakeKey("MicHotkey", "Shortcut", "Mutes and unmutes every microphone, in every app. In Leanback Mode you can put it on a controller button too.", "Ctrl+Alt+M");
             ToggleMic = new Cmd(delegate { MicOpen = !MicOpen; });
             MuteMic = new Cmd(delegate { shell.SetMicMuted(!S.MicMuted); });
+            SliderPresets = new ObservableCollection<Choice>();
+            SliderSolids = new ObservableCollection<Choice>();
+            foreach (var p in SliderPresetList)
+                SliderPresets.Add(new Choice(p[0], p[1], SliderSwatch(p[0]), delegate(Choice c) { Put("SliderColors", c.Key); }));
+            foreach (var hex in SliderSolidList)
+                SliderSolids.Add(new Choice(hex, hex, Theme.Brush(hex), delegate(Choice c) { Put("SliderColors", c.Key); }));
+            Theme.Changed += delegate { SliderPresets[0].Swatch = SliderSwatch("Accent"); SliderPresets[0].RaiseAll(); Changed(); };
         }
+
+        // ---- slider colours (the same list Sound Mixer knows)
+
+        static readonly string[][] SliderPresetList =
+        {
+            new[] { "Accent", "Accent" }, new[] { "Ocean", "Ocean" }, new[] { "Sunset", "Sunset" },
+            new[] { "Aurora", "Aurora" }, new[] { "Forest", "Forest" }, new[] { "Graphite", "Graphite" }
+        };
+        static readonly string[] SliderSolidList = { "#3B82F6", "#14B8A6", "#22C55E", "#F59E0B", "#EF4444", "#EC4899", "#A855F7", "#64748B" };
+
+        static void SliderPair(string style, out Color a, out Color b)
+        {
+            switch (style)
+            {
+                case "Ocean": a = Theme.Parse("#2F8FE8", Theme.Accent); b = Theme.Parse("#20B8A0", Theme.Accent); return;
+                case "Sunset": a = Theme.Parse("#F2793A", Theme.Accent); b = Theme.Parse("#E0457A", Theme.Accent); return;
+                case "Aurora": a = Theme.Parse("#6E7CF5", Theme.Accent); b = Theme.Parse("#C95FD0", Theme.Accent); return;
+                case "Forest": a = Theme.Parse("#2E9E62", Theme.Accent); b = Theme.Parse("#8CC63F", Theme.Accent); return;
+                case "Graphite": a = b = Theme.Parse("#5B6472", Theme.Accent); return;
+            }
+            a = b = style != null && style.StartsWith("#") ? Theme.Parse(style, Theme.Accent) : Theme.Accent;
+        }
+
+        static Brush SliderSwatch(string style)
+        {
+            Color a, b;
+            SliderPair(style, out a, out b);
+            var g = new LinearGradientBrush(a, b, new Point(0, 0), new Point(1, 1));
+            g.Freeze();
+            return g;
+        }
+
+        void MarkSliders()
+        {
+            if (SliderPresets == null) return;
+            foreach (var c in SliderPresets) c.Mark(c.Key == SliderColors);
+            foreach (var c in SliderSolids) c.Mark(string.Equals(c.Key, SliderColors, StringComparison.OrdinalIgnoreCase));
+        }
+
+        public string SliderColors { get { return Ini.Get(cfg, "SliderColors", "Accent"); } }
+        public bool SliderGlow { get { return Ini.Bool(cfg, "SliderGlow", false); } set { Put("SliderGlow", value ? "true" : "false"); } }
+
+        // The preview on the page: the filled part, the live level over it, and the knob's dot.
+        Brush PreviewBrush(double soft)
+        {
+            Color a, b;
+            SliderPair(SliderColors, out a, out b);
+            Color bg = Theme.Dark ? Color.FromRgb(0x23, 0x23, 0x29) : Color.FromRgb(0xFB, 0xFB, 0xFD);
+            var g = new LinearGradientBrush(Theme.Mix(a, bg, soft), Theme.Mix(b, bg, soft), new Point(0, 0.5), new Point(1, 0.5));
+            g.Freeze();
+            return g;
+        }
+        public Brush PreviewFill { get { return PreviewBrush(Theme.Dark ? 0.38 : 0.42); } }
+        public Brush PreviewLevel { get { return PreviewBrush(0); } }
+        public Color PreviewGlowColor { get { Color a, b; SliderPair(SliderColors, out a, out b); return a; } }
+        public double PreviewGlowOpacity { get { return SliderGlow ? 0.8 : 0; } }
 
         void AddKey(string key, string label, string hint, string def) { Keys.Add(MakeKey(key, label, hint, def)); }
 
@@ -4360,6 +4425,7 @@ namespace OysterToolkit
             cfg = Ini.Read(P.SmxSettings);
             foreach (var kv in pending) cfg[kv.Key] = kv.Value;
             lastOutputs = null;
+            MarkSliders();
             StatusChanged();
         }
 
@@ -4391,6 +4457,7 @@ namespace OysterToolkit
         void Changed()
         {
             RaiseAll();
+            MarkSliders();
             foreach (var k in Keys) k.RaiseAll();
             MicKey.RaiseAll();
             foreach (var o in Outputs) o.RaiseAll();

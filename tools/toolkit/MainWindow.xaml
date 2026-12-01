@@ -1118,6 +1118,90 @@
             </StackPanel>
           </Border>
 
+          <TextBlock Text="Sliders" Style="{StaticResource Section}"/>
+          <Border Style="{StaticResource Card}">
+            <StackPanel>
+              <!-- A live preview of a slider in the chosen colours. -->
+              <Border Style="{StaticResource RowFirst}">
+                <Grid Height="34" Margin="4,0,4,0" AutomationProperties.Name="Preview">
+                  <Border Height="6" CornerRadius="3" Background="{DynamicResource Line}" VerticalAlignment="Center"/>
+                  <Grid Height="6" Width="230" HorizontalAlignment="Left" VerticalAlignment="Center">
+                    <Grid.Effect><DropShadowEffect BlurRadius="9" ShadowDepth="0" Color="{Binding PreviewGlowColor}" Opacity="{Binding PreviewGlowOpacity}"/></Grid.Effect>
+                    <Border CornerRadius="3" Background="{Binding PreviewFill}"/>
+                    <Border CornerRadius="3" Background="{Binding PreviewLevel}" Width="150" HorizontalAlignment="Left"/>
+                  </Grid>
+                  <Grid Width="20" Height="20" HorizontalAlignment="Left" Margin="221,0,0,0" VerticalAlignment="Center">
+                    <Ellipse Fill="#FFFFFF" Stroke="{DynamicResource Line}" StrokeThickness="1"><Ellipse.Effect><DropShadowEffect BlurRadius="5" ShadowDepth="1" Opacity="0.28"/></Ellipse.Effect></Ellipse>
+                    <Ellipse Width="10" Height="10" Fill="{Binding PreviewLevel}"/>
+                  </Grid>
+                </Grid>
+              </Border>
+              <Border Style="{StaticResource Row}">
+                <StackPanel>
+                  <TextBlock Text="Colours" Style="{StaticResource Label}" Margin="0,0,0,10"/>
+                  <ItemsControl ItemsSource="{Binding SliderPresets}" Focusable="False">
+                    <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate>
+                        <RadioButton GroupName="SliderColors" IsChecked="{Binding IsSelected, Mode=TwoWay}" Cursor="Hand" Margin="0,0,8,8" FocusVisualStyle="{x:Null}" AutomationProperties.Name="{Binding Label}">
+                          <RadioButton.Template>
+                            <ControlTemplate TargetType="RadioButton">
+                              <Border x:Name="Bg" CornerRadius="18" Height="36" Padding="5,0,13,0" BorderThickness="1" BorderBrush="{DynamicResource Line}" Background="Transparent">
+                                <StackPanel Orientation="Horizontal">
+                                  <Ellipse Width="24" Height="24" Fill="{Binding Swatch}" Stroke="{DynamicResource Line}" StrokeThickness="1"/>
+                                  <TextBlock Text="{Binding Label}" Margin="8,0,0,0" VerticalAlignment="Center" FontSize="13.5" Foreground="{DynamicResource Ink}"/>
+                                </StackPanel>
+                              </Border>
+                              <ControlTemplate.Triggers>
+                                <Trigger Property="IsChecked" Value="True">
+                                  <Setter TargetName="Bg" Property="BorderBrush" Value="{DynamicResource Accent}"/>
+                                  <Setter TargetName="Bg" Property="Background" Value="{DynamicResource Soft}"/>
+                                </Trigger>
+                                <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Bg" Property="BorderBrush" Value="{DynamicResource Ink}"/></Trigger>
+                              </ControlTemplate.Triggers>
+                            </ControlTemplate>
+                          </RadioButton.Template>
+                        </RadioButton>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                  <TextBlock Text="Or one colour" Style="{StaticResource Hint}" Margin="0,6,0,8"/>
+                  <ItemsControl ItemsSource="{Binding SliderSolids}" Focusable="False">
+                    <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate>
+                        <RadioButton GroupName="SliderColors" IsChecked="{Binding IsSelected, Mode=TwoWay}" Cursor="Hand" Margin="0,0,8,4" FocusVisualStyle="{x:Null}" AutomationProperties.Name="{Binding Label}">
+                          <RadioButton.Template>
+                            <ControlTemplate TargetType="RadioButton">
+                              <Grid Width="32" Height="32">
+                                <Ellipse x:Name="Ring" Stroke="Transparent" StrokeThickness="2"/>
+                                <Ellipse Width="22" Height="22" Fill="{Binding Swatch}"/>
+                              </Grid>
+                              <ControlTemplate.Triggers>
+                                <Trigger Property="IsChecked" Value="True"><Setter TargetName="Ring" Property="Stroke" Value="{DynamicResource Ink}"/></Trigger>
+                                <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Ring" Property="Stroke" Value="{DynamicResource Line}"/></Trigger>
+                                <MultiTrigger>
+                                  <MultiTrigger.Conditions><Condition Property="IsChecked" Value="True"/><Condition Property="IsMouseOver" Value="True"/></MultiTrigger.Conditions>
+                                  <Setter TargetName="Ring" Property="Stroke" Value="{DynamicResource Ink}"/>
+                                </MultiTrigger>
+                              </ControlTemplate.Triggers>
+                            </ControlTemplate>
+                          </RadioButton.Template>
+                        </RadioButton>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </StackPanel>
+              </Border>
+              <Border Style="{StaticResource Row}">
+                <DockPanel>
+                  <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" IsChecked="{Binding SliderGlow, Mode=TwoWay}" AutomationProperties.Name="Glow"/>
+                  <StackPanel Margin="0,0,12,0"><TextBlock Text="Glow" Style="{StaticResource Label}"/><TextBlock Text="A soft light around the filled part of each slider." Style="{StaticResource Hint}"/></StackPanel>
+                </DockPanel>
+              </Border>
+            </StackPanel>
+          </Border>
+
           <TextBlock Text="The mixer" Style="{StaticResource Section}"/>
           <Border Style="{StaticResource Card}">
             <StackPanel>

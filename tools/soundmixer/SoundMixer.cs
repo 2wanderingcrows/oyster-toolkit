@@ -28,6 +28,8 @@
 //   NextOutput=Ctrl+Alt+Insert    switch everything to the next output
 //   OpenMixer=                    open the mixer
 //   ShowOsd=true                  show a small panel when a shortcut changes something
+//   SliderColors=Accent           slider colours: Accent, Ocean, Sunset, Aurora, Forest, Graphite or #RRGGBB
+//   SliderGlow=false              a soft glow around the sliders' filled part
 //   PreferredOutputs=             pinned outputs, best first (device ids joined with |)
 //   MicHotkey=Ctrl+Alt+M          mute or unmute every microphone (empty = no shortcut)
 //   MicMode=Toggle|HoldToTalk     press to mute and unmute, or stay muted except while you hold the shortcut
@@ -234,7 +236,8 @@ namespace SoundMixer
 
     class Settings
     {
-        public bool ShowTray = true, ReplaceWindows = false, ShowMic = true, Remember = true, ScrollOnTray = true, MiddleMutes = true, Osd = true;
+        public bool ShowTray = true, ReplaceWindows = false, ShowMic = true, Remember = true, ScrollOnTray = true, MiddleMutes = true, Osd = true, SliderGlow = false;
+        public string SliderColors = "Accent";
         public int ScrollStep = 2, HotkeyStep = 5;
         public string AppUp = "Ctrl+Alt+PageUp", AppDown = "Ctrl+Alt+PageDown", AppMute = "Ctrl+Alt+End", NextOutput = "Ctrl+Alt+Insert", OpenMixer = "";
         public List<string> Preferred = new List<string>();
@@ -255,6 +258,8 @@ namespace SoundMixer
             s.ScrollOnTray = Ini.Bool(d, "ScrollOnTray", true);
             s.MiddleMutes = Ini.Bool(d, "MiddleClickMutes", true);
             s.Osd = Ini.Bool(d, "ShowOsd", true);
+            s.SliderColors = Ini.Get(d, "SliderColors", "Accent");
+            s.SliderGlow = Ini.Bool(d, "SliderGlow", false);
             s.ScrollStep = Ini.Int(d, "ScrollStep", 2, 1, 20);
             s.HotkeyStep = Ini.Int(d, "HotkeyStep", 5, 1, 25);
             s.AppUp = Ini.Get(d, "AppVolumeUp", s.AppUp);
@@ -377,7 +382,84 @@ namespace SoundMixer
             r["Hero"] = hero;
             r["Danger"] = Brush(Parse("#E5484D", Colors.Red));
             r["Live"] = Brush(Parse("#2EB67D", Colors.Green));
+            Bg = bg;
+            Sliders(sliderStyle, sliderGlow, false);
         }
+
+        // ---- slider colours: a preset (some are two-colour gradients) or one colour, with an optional glow.
+        // The brushes are made once and their colours animated, so a change fades over instead of snapping.
+
+        public static Color Bg = Colors.White;
+        static string sliderStyle = "Accent";
+        static bool sliderGlow;
+        static LinearGradientBrush fillBrush, levelBrush;
+        static SolidColorBrush dotBrush;
+        static System.Windows.Media.Effects.DropShadowEffect glow;
+
+        // The same list the toolkit's Sound page shows.
+        public static void SliderPair(string style, out Color a, out Color b)
+        {
+            switch (style)
+            {
+                case "Ocean": a = Parse("#2F8FE8", Accent); b = Parse("#20B8A0", Accent); return;
+                case "Sunset": a = Parse("#F2793A", Accent); b = Parse("#E0457A", Accent); return;
+                case "Aurora": a = Parse("#6E7CF5", Accent); b = Parse("#C95FD0", Accent); return;
+                case "Forest": a = Parse("#2E9E62", Accent); b = Parse("#8CC63F", Accent); return;
+                case "Graphite": a = b = Parse("#5B6472", Accent); return;
+            }
+            a = b = style != null && style.StartsWith("#") ? Parse(style, Accent) : Accent;
+        }
+
+        public static void Sliders(string style, bool glowOn, bool animate)
+        {
+            sliderStyle = style ?? "Accent";
+            sliderGlow = glowOn;
+            Color a, b;
+            SliderPair(sliderStyle, out a, out b);
+            if (Dark && Luma(a) < 0.18) a = Mix(a, Colors.White, 0.3);
+            if (Dark && Luma(b) < 0.18) b = Mix(b, Colors.White, 0.3);
+            // The filled part: a little deeper than before, so it reads clearly against the rail.
+            double soft = Dark ? 0.38 : 0.42;
+            bool motion = animate && Motion && fillBrush != null;
+            // WPF freezes brushes once they are in use, so each change builds fresh ones and fades them
+            // from the old colours (a brush that is still animating can't be frozen).
+            fillBrush = Pair(fillBrush, Mix(a, Bg, soft), Mix(b, Bg, soft), motion);
+            levelBrush = Pair(levelBrush, a, b, motion);
+            var dot = new SolidColorBrush(a);
+            if (motion && dotBrush.Color != a) dot.BeginAnimation(SolidColorBrush.ColorProperty, Fade(dotBrush.Color, a));
+            dotBrush = dot;
+            var g = new System.Windows.Media.Effects.DropShadowEffect { BlurRadius = 9, ShadowDepth = 0, Color = a, Opacity = glowOn ? 0.8 : 0 };
+            if (motion)
+            {
+                g.BeginAnimation(System.Windows.Media.Effects.DropShadowEffect.ColorProperty, Fade(glow.Color, a));
+                g.BeginAnimation(System.Windows.Media.Effects.DropShadowEffect.OpacityProperty,
+                    new DoubleAnimation(glow.Opacity, g.Opacity, TimeSpan.FromMilliseconds(300)) { EasingFunction = new CubicEase() });
+            }
+            glow = g;
+            var r = Application.Current.Resources;
+            r["SliderFill"] = fillBrush; r["SliderLevel"] = levelBrush; r["SliderDot"] = dotBrush; r["SliderGlow"] = glow;
+        }
+
+        static ColorAnimation Fade(Color from, Color to)
+        {
+            return new ColorAnimation(from, to, TimeSpan.FromMilliseconds(300)) { EasingFunction = new CubicEase() };
+        }
+
+        static LinearGradientBrush Pair(LinearGradientBrush old, Color a, Color b, bool motion)
+        {
+            var n = new LinearGradientBrush(a, b, new Point(0, 0.5), new Point(1, 0.5));
+            if (motion)
+            {
+                for (int i = 0; i < 2; i++)
+                {
+                    Color from = old.GradientStops[i].Color, to = n.GradientStops[i].Color;
+                    if (from != to) n.GradientStops[i].BeginAnimation(GradientStop.ColorProperty, Fade(from, to));
+                }
+            }
+            return n;
+        }
+
+        public static bool SlidersDiffer(string style, bool glowOn) { return style != sliderStyle || glowOn != sliderGlow; }
     }
 
     // ======================================================================
@@ -1124,6 +1206,7 @@ namespace SoundMixer
             cfgStamp = stamp;
             bool wanted = cfg.ShowTray && cfg.ReplaceWindows && SystemIcon.Supported;
             cfg = Settings.Load();
+            if (Look.SlidersDiffer(cfg.SliderColors, cfg.SliderGlow)) Look.Sliders(cfg.SliderColors, cfg.SliderGlow, !force);
             if (keys != null) keys.Register(cfg);
             if (mic != null) mic.Configure(cfg);
             Vm.Mic.LoadSettings(cfg);

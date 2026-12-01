@@ -1,5 +1,10 @@
 # Sound Mixer changelog
 
+## 1.6
+- The sliders are a little darker, so the filled part stands out.
+- Slider colours: pick a gradient (Ocean, Sunset, Aurora, Forest, Graphite), a single colour, or your Windows accent colour, with an optional soft glow. Colours change with a smooth fade.
+- The separate microphone icon in the tray is turned off once with this update, since the mixer has its own mute button. You can turn it back on in the Microphone settings.
+
 ## 1.5
 - Part of Oyster Toolkit now, the new name for Windows Unlocked Toolkit. Your settings, and whether it's turned on or off, carry over.
 

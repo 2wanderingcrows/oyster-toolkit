@@ -16,15 +16,16 @@
         <Setter.Value>
           <ControlTemplate TargetType="RepeatButton">
             <Grid Background="Transparent">
-              <Grid Height="6" VerticalAlignment="Center" Margin="0,0,-4,0">
-                <Border x:Name="F" CornerRadius="3" Background="{DynamicResource AccentSoft}"/>
-                <Border x:Name="M" CornerRadius="3" Background="{DynamicResource Accent}" RenderTransformOrigin="0,0.5" RenderTransform="{Binding PeakTransform}"/>
+              <Grid x:Name="Bar" Height="6" VerticalAlignment="Center" Margin="0,0,-4,0" Effect="{DynamicResource SliderGlow}">
+                <Border x:Name="F" CornerRadius="3" Background="{DynamicResource SliderFill}"/>
+                <Border x:Name="M" CornerRadius="3" Background="{DynamicResource SliderLevel}" RenderTransformOrigin="0,0.5" RenderTransform="{Binding PeakTransform}"/>
               </Grid>
             </Grid>
             <ControlTemplate.Triggers>
               <DataTrigger Binding="{Binding Muted}" Value="True">
                 <Setter TargetName="F" Property="Background" Value="{DynamicResource Off}"/>
                 <Setter TargetName="M" Property="Visibility" Value="Collapsed"/>
+                <Setter TargetName="Bar" Property="Effect" Value="{x:Null}"/>
               </DataTrigger>
             </ControlTemplate.Triggers>
           </ControlTemplate>
@@ -48,7 +49,7 @@
               <Ellipse Fill="#FFFFFF" Stroke="{DynamicResource Line}" StrokeThickness="1">
                 <Ellipse.Effect><DropShadowEffect BlurRadius="5" ShadowDepth="1" Opacity="0.28"/></Ellipse.Effect>
               </Ellipse>
-              <Ellipse x:Name="Dot" Width="10" Height="10" Fill="{DynamicResource Accent}" RenderTransformOrigin="0.5,0.5">
+              <Ellipse x:Name="Dot" Width="10" Height="10" Fill="{DynamicResource SliderDot}" RenderTransformOrigin="0.5,0.5">
                 <Ellipse.RenderTransform><ScaleTransform x:Name="DotScale" ScaleX="1" ScaleY="1"/></Ellipse.RenderTransform>
               </Ellipse>
             </Grid>
