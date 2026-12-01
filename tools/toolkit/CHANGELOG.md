@@ -1,7 +1,12 @@
 # Toolkit tray app changelog
 
-## 1.22
+## 1.23
 - Window Tabs page: a Glass slider sets how see-through the tab row is.
+
+## 1.22
+- Mic Mute is part of Sound Mixer now, so its page moved into the Sound Mixer page as a Microphone section. Click it to open; it slides open smoothly and stays out of the way otherwise.
+- The Mic Mute tile in the tray menu is now Microphone. It mutes and unmutes every microphone through Sound Mixer.
+- Mic Mute is gone from All tools and from profiles. Profiles saved before still switch everything else as before.
 
 ## 1.21
 - The tray menu and the quick panel now fade in and out instead of appearing and vanishing. The quick panel sinks back toward the taskbar as it closes.

@@ -15,7 +15,13 @@ It also does a few things Windows doesn't:
 - Scroll on the tray icon to change the volume, middle-click it to mute.
 - Apps get back the volume you gave them, every time they start playing.
 - Pin your headphones or TV, and sound switches to them whenever they connect.
-- Your microphone right below, working together with Mic Mute.
+- Your microphone right below, and one shortcut (Ctrl+Alt+M) that mutes it in
+  every app at once, with a small pill on screen while it's off. Or hold to
+  talk.
+
+Mic Mute used to be a separate tool. It's part of Sound Mixer now: if you had
+it, installing or updating Sound Mixer brings your shortcut and settings over
+and removes the old one.
 
 
 INSTALL
@@ -68,6 +74,23 @@ Shortcuts (work anywhere):
 
 A small panel near the bottom of the screen shows what changed.
 
+Your microphone:
+
+    Ctrl+Alt+M          mute or unmute every microphone, in every app
+
+It uses the same switch as Windows Settings, so apps hear nothing even if their
+own mute button still shows on. A microphone you plug in while muted is muted
+too. While it's off, a small "Microphone off" pill sits at the top of your main
+screen (clicks go straight through it). Click the microphone's icon in the
+mixer to do the same.
+
+Beside the microphone's name in the mixer is a small button with your
+shortcut on it. Click it for the microphone's options: press to mute or hold
+to talk (muted except while you hold the shortcut), the pill, a soft click
+sound, and a microphone icon of its own in the tray (green when on, red when
+off, click to switch). In Leanback Mode you can put the shortcut on a
+controller button too.
+
 On the tray icon: scroll to change the volume, middle-click to mute, right-click
 for Windows' sound settings.
 
@@ -94,12 +117,19 @@ Change all of this in the toolkit tray app (Sound page), or edit
     OpenMixer=                    a shortcut that opens the mixer
     ShowOsd=true                  the small panel when a shortcut changes something
     PreferredOutputs=             pinned outputs (the pin buttons fill this in)
+    MicHotkey=Ctrl+Alt+M          mute every microphone (empty: no shortcut)
+    MicMode=Toggle                Toggle (press to mute and unmute) or HoldToTalk
+    MicIndicator=true             the pill on screen while muted
+    MicIndicatorPlace=Top         Top or Bottom of your main screen
+    MicSound=true                 a soft click when it changes
+    MicTrayIcon=false             a microphone icon of its own in the tray
+    MicStartMuted=false           start muted each time you sign in
 
 
 REMOVE
 ------
-Double-click Uninstall.cmd. It stops Sound Mixer, removes it from startup and
-deletes its folder. If it took the place of Windows' volume icon, that icon
+Double-click Uninstall.cmd. It turns your microphone back on, stops Sound
+Mixer, removes it from startup and deletes its folder. If it took the place of Windows' volume icon, that icon
 comes back. Apps you sent to another output stay there: set them back
 to Default first if you want, or later in Settings > System > Sound > Volume
 mixer. You can also turn it off for a while in the toolkit tray app.
@@ -113,6 +143,10 @@ WHAT IT DOES (AND DOESN'T DO)
 - To show the moving level on each slider it reads how loud each app is right
   now, the same number Windows' mixer shows. Only while the mixer is open.
 - For the app shortcuts it looks at which app is in front when you press one.
+- The microphone switch only turns microphones off and on in Windows. It never
+  records or listens. The level on the microphone's slider is read only while
+  the mixer is open. Hold to talk checks whether your shortcut's keys are held
+  down, and nothing else you type.
 - It remembers each app's volume in %LOCALAPPDATA%\SoundMixer\volumes.ini, by
   program name (like spotify.exe). Delete a line to make it forget an app.
 - Sending an app to another output needs Windows 10 (April 2018 update) or
@@ -135,6 +169,11 @@ IF IT DOESN'T WORK
 - A shortcut does nothing: another app may already use it. The log says so
   (paste %LOCALAPPDATA%\SoundMixer\log.txt into File Explorer's address bar).
   Pick another shortcut in the toolkit.
+- The microphone shortcut does nothing: another app may use Ctrl+Alt+M. The
+  toolkit's Sound page warns about it; pick another shortcut there.
+- The microphone came back on by itself: another app or Windows Settings
+  turned it on. Sound Mixer follows that instead of fighting it; press the
+  shortcut to mute again.
 - An app isn't in the list: it shows up once it has made a sound since it
   started. Some apps only open their sound when they play.
 - An app didn't move to another output: some apps pick their output

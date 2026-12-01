@@ -76,6 +76,7 @@ def load_tools():
         meta["files"] = [(p.relative_to(folder).as_posix().replace("/", "\\"), p.read_bytes()) for p in files]
         meta.setdefault("order", 100)
         meta.setdefault("admin", False)
+        meta.setdefault("replaces", {})
         tools.append(meta)
     if not tools:
         fail("no tools found in tools/")
@@ -84,6 +85,9 @@ def load_tools():
 
 
 def tool_block(t):
+    replaces = "; ".join(
+        f"@{{ Id = {ps_quote(i)}; Detect = {ps_quote(d)} }}" for i, d in sorted(t["replaces"].items())
+    )
     files = ",\n".join(
         f"            @{{ Path = {ps_quote(path)}; Data = '{base64.b64encode(data).decode()}' }}"
         for path, data in t["files"]
@@ -94,6 +98,7 @@ def tool_block(t):
         f"        Summary = {ps_quote(t['summary'])}\n"
         f"        Install = {ps_quote(t['install'])}; Uninstall = {ps_quote(t['uninstall'])}\n"
         f"        Admin = {'$true' if t['admin'] else '$false'}; Detect = {ps_quote(t.get('detect', ''))}\n"
+        f"        Replaces = @({replaces})\n"
         "        Files = @(\n"
         f"{files}\n"
         "        )\n"
@@ -202,6 +207,10 @@ def build_manifest(tools, build):
         for key in ("name", "version", "summary", "detect"):
             lines.append(f"{t['id']}.{key}={clean(str(t.get(key, '')))}")
         lines.append(f"{t['id']}.admin={'true' if t['admin'] else 'false'}")
+        if t["replaces"]:
+            # Tools this one took over: a PC with one of them gets this one on its next update.
+            lines.append(f"{t['id']}.replaces=" + ",".join(
+                clean(f"{i}|{d}") for i, d in sorted(t["replaces"].items())))
     return "\r\n".join(lines) + "\r\n"
 
 
