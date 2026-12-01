@@ -2444,17 +2444,24 @@ namespace WindowTabs
             return IntPtr.Zero;
         }
 
+        // A real mouse move (as if from a mouse), to an absolute point on the main screen.
+        static void MoveTo(Point p)
+        {
+            var b = Screen.PrimaryScreen.Bounds;
+            int x = (int)Math.Round(p.X * 65535.0 / Math.Max(1, b.Width - 1)), y = (int)Math.Round(p.Y * 65535.0 / Math.Max(1, b.Height - 1));
+            N.mouse_event(0x8001, x, y, 0, IntPtr.Zero); // MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE
+        }
+
         // Presses the left button at "from", glides to "to", waits "hold" ms there, and lets go.
         static void Drag(Point from, Point to, int hold, MethodInvoker during)
         {
-            N.SetCursorPos(from.X, from.Y);
+            MoveTo(from);
             Pump(120);
             N.mouse_event(0x2, 0, 0, 0, IntPtr.Zero); // left down
             Pump(150);
             for (int i = 1; i <= 25; i++)
             {
-                N.SetCursorPos(from.X + (to.X - from.X) * i / 25, from.Y + (to.Y - from.Y) * i / 25);
-                N.mouse_event(0x1, 0, 0, 0, IntPtr.Zero); // a move, so the dragged window follows
+                MoveTo(new Point(from.X + (to.X - from.X) * i / 25, from.Y + (to.Y - from.Y) * i / 25));
                 Pump(20);
                 if (during != null) during();
             }
@@ -2634,7 +2641,7 @@ namespace WindowTabs
                 Pump(300);
                 var fb = W.Frame(live[1]);
                 fa = W.Frame(live[0]);
-                Program.Log("test: dragging from " + new Point(fb.Left + 120, fb.Top + 14) + ", window under it " + W.Title(N.GetAncestor(WindowAt(new Point(fb.Left + 120, fb.Top + 14)), N.GA_ROOT)) + ", foreground " + W.Title(N.GetForegroundWindow()));
+                Program.Log("test: screen " + Screen.PrimaryScreen.Bounds + ", dragging from " + new Point(fb.Left + 120, fb.Top + 14) + ", window under it " + W.Title(N.GetAncestor(WindowAt(new Point(fb.Left + 120, fb.Top + 14)), N.GA_ROOT)) + ", foreground " + W.Title(N.GetForegroundWindow()));
                 int hintsBefore = m.HintsShown;
                 Drag(new Point(fb.Left + 120, fb.Top + 14), new Point(fa.Left + 260, fa.Top + 14), 700, null);
                 Pump(800);
