@@ -1831,6 +1831,7 @@ namespace WindowTabs
 
         void OnMoveStart(IntPtr h)
         {
+            if (Quiet) Program.Log("Move started: " + W.Title(h));
             if (!S.DragToGroup || detached != IntPtr.Zero) return;
             var g = GroupOf(h);
             if (g != null && g.Tabs.Count > 1) return; // moving a whole group
@@ -1843,6 +1844,7 @@ namespace WindowTabs
 
         void OnMoveEnd(IntPtr h)
         {
+            if (Quiet) Program.Log("Move ended: " + W.Title(h) + (h == moving ? ", candidate " + W.Title(candidate) + ", highlight " + hint.IsUp : " (not tracked)"));
             if (h != moving) return;
             dragTimer.Stop();
             bool drop = hint.IsUp && candidate != IntPtr.Zero && N.IsWindow(candidate);
@@ -2632,6 +2634,7 @@ namespace WindowTabs
                 Pump(300);
                 var fb = W.Frame(live[1]);
                 fa = W.Frame(live[0]);
+                Program.Log("test: dragging from " + new Point(fb.Left + 120, fb.Top + 14) + ", window under it " + W.Title(N.GetAncestor(WindowAt(new Point(fb.Left + 120, fb.Top + 14)), N.GA_ROOT)) + ", foreground " + W.Title(N.GetForegroundWindow()));
                 int hintsBefore = m.HintsShown;
                 Drag(new Point(fb.Left + 120, fb.Top + 14), new Point(fa.Left + 260, fa.Top + 14), 700, null);
                 Pump(800);
