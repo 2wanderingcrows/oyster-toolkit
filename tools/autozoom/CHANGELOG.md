@@ -1,5 +1,9 @@
 # AutoZoom changelog
 
+## 1.2
+- A fresh install also adds ready-made levels for popular apps it finds on the PC (Discord, Slack, VS Code, Cursor, Spotify, Obsidian, Notion, Signal), so it works straight away.
+- In the toolkit app, Add an app now also offers "Click a window to add it" and a list of popular apps with ready-made levels.
+
 ## 1.1
 - Works with automatic updates and the setup app.
 
