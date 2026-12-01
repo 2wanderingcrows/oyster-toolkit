@@ -73,14 +73,15 @@
       "problem": "Every tool behind one tray icon, with quick switches and a settings page for each.",
       "bullets": [
         "One click between Leanback and desktop mode",
+        "**Profiles**: switch your Desk, Couch or Work setup in one click",
         "Controller speed, buttons and key combos without config files",
         "Glow colours and AutoZoom levels with live preview",
         "Light or dark, nine accent colours, three icon styles",
         "Pause everything for an hour"
       ],
-      "image": "assets/hero.svg",
-      "alt": "The toolkit's tray menu: a Leanback mode card, tiles for Leanback Mode, Controller mouse, Media Tab Jump and Hover glow, and a Pause everything button",
-      "mockup": true,
+      "image": "assets/toolkit.png",
+      "alt": "The toolkit's settings window on the Profiles page, with Desk, Couch and Work profiles, next to the tray menu with profile buttons, a Leanback mode card and on/off tiles for each tool",
+      "mockup": false,
       "accent": "#3b6cf6"
     },
     "startupminimizer": {

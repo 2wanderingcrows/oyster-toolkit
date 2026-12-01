@@ -41,6 +41,36 @@
         <TextBlock Text="Unlocked Toolkit" FontWeight="SemiBold" Margin="10,0,0,0" VerticalAlignment="Center"/>
       </DockPanel>
 
+      <!-- Profiles -->
+      <ItemsControl ItemsSource="{Binding ProfileRows}" Margin="12,0,8,6" Focusable="False" Visibility="{Binding HasProfiles, Converter={StaticResource Vis}}">
+        <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+        <ItemsControl.ItemTemplate>
+          <DataTemplate>
+            <Button Command="{Binding Use}" Margin="0,0,6,6" Cursor="Hand" ToolTip="{Binding Summary}" AutomationProperties.Name="{Binding Aria}" FocusVisualStyle="{x:Null}">
+              <Button.Template>
+                <ControlTemplate TargetType="Button">
+                  <Border x:Name="Bg" CornerRadius="15" Height="30" Padding="10,0,13,0" Background="{DynamicResource BgCard}" BorderBrush="{DynamicResource Line}" BorderThickness="1">
+                    <StackPanel Orientation="Horizontal">
+                      <Ellipse Width="9" Height="9" Fill="{Binding Tile}" VerticalAlignment="Center"/>
+                      <TextBlock x:Name="Label" Text="{Binding Name}" Margin="7,0,0,0" FontSize="13" VerticalAlignment="Center"/>
+                    </StackPanel>
+                  </Border>
+                  <ControlTemplate.Triggers>
+                    <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Bg" Property="Background" Value="{DynamicResource Soft}"/></Trigger>
+                    <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Bg" Property="BorderBrush" Value="{DynamicResource Ink}"/></Trigger>
+                    <DataTrigger Binding="{Binding IsActive}" Value="True">
+                      <Setter TargetName="Bg" Property="Background" Value="{DynamicResource Soft}"/>
+                      <Setter TargetName="Bg" Property="BorderBrush" Value="{DynamicResource Accent}"/>
+                      <Setter TargetName="Label" Property="FontWeight" Value="SemiBold"/>
+                    </DataTrigger>
+                  </ControlTemplate.Triggers>
+                </ControlTemplate>
+              </Button.Template>
+            </Button>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+
       <!-- Leanback hero -->
       <Border Margin="12,0,12,0" CornerRadius="12" Padding="16" Background="{Binding HeroBrush}" Visibility="{Binding LeanInstalled, Converter={StaticResource Vis}}">
         <StackPanel>

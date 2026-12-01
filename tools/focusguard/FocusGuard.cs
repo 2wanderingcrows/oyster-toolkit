@@ -315,34 +315,39 @@ namespace FocusGuard
             if (ok) { Done(hwnd, prev, why, pid, proc, times.Count == 1); return; }
 
             // Straight after a forced switch, Windows can still refuse. Try again a moment later.
-            retryIntruder = hwnd; retryTarget = prev; retryWhy = why; retryPid = pid; retryProc = proc;
-            retryFirst = times.Count == 1; retries = 0;
-            Native.SetTimer(IntPtr.Zero, IntPtr.Zero, 60, retryProc2);
+            var r = new Pending();
+            r.Intruder = hwnd; r.Target = prev; r.Why = why; r.Pid = pid; r.Proc = proc; r.First = times.Count == 1;
+            Schedule(r, 60);
         }
 
-        static IntPtr retryIntruder, retryTarget;
-        static string retryWhy, retryProc;
-        static uint retryPid;
-        static bool retryFirst;
-        static int retries;
-        static readonly Native.TimerProc retryProc2 = Retry;
+        class Pending { public IntPtr Intruder, Target; public string Why, Proc; public uint Pid; public bool First; public int Tries; }
+        static readonly Dictionary<IntPtr, Pending> pending = new Dictionary<IntPtr, Pending>();
+        static readonly Native.TimerProc retryProc = Retry;
+
+        static void Schedule(Pending r, uint ms)
+        {
+            IntPtr id = Native.SetTimer(IntPtr.Zero, IntPtr.Zero, ms, retryProc);
+            if (id == IntPtr.Zero) { Program.Log("Couldn't put the focus back after " + r.Proc + " took it."); return; }
+            pending[id] = r;
+        }
 
         static void Retry(IntPtr hwnd, uint msg, IntPtr id, uint time)
         {
             Native.KillTimer(IntPtr.Zero, id);
-            if (retryIntruder == IntPtr.Zero) return;
+            Pending r;
+            if (!pending.TryGetValue(id, out r)) return;
+            pending.Remove(id);
             IntPtr fg = Native.GetForegroundWindow();
-            if (fg == retryTarget) { Done(retryIntruder, retryTarget, retryWhy, retryPid, retryProc, retryFirst); retryIntruder = IntPtr.Zero; return; }
-            if (fg != retryIntruder) { current = fg; retryIntruder = IntPtr.Zero; return; } // you've moved on
+            if (fg == r.Target) { Done(r.Intruder, r.Target, r.Why, r.Pid, r.Proc, r.First); return; }
+            if (fg != r.Intruder) { if (pending.Count == 0) current = fg; return; } // you've moved on
             bool ok;
             busy++;
-            try { ok = BringBack(retryTarget); }
+            try { ok = BringBack(r.Target); }
             finally { busy--; }
-            if (ok) { Done(retryIntruder, retryTarget, retryWhy, retryPid, retryProc, retryFirst); retryIntruder = IntPtr.Zero; return; }
-            if (++retries < 4) { Native.SetTimer(IntPtr.Zero, IntPtr.Zero, (uint)(80 * retries), retryProc2); return; }
-            Program.Log("Couldn't put the focus back after " + retryProc + " took it.");
+            if (ok) { Done(r.Intruder, r.Target, r.Why, r.Pid, r.Proc, r.First); return; }
+            if (++r.Tries < 4) { Schedule(r, (uint)(80 * r.Tries)); return; }
+            Program.Log("Couldn't put the focus back after " + r.Proc + " took it.");
             current = fg;
-            retryIntruder = IntPtr.Zero;
         }
 
         static void Done(IntPtr hwnd, IntPtr prev, string why, uint pid, string proc, bool first)

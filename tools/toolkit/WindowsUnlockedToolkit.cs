@@ -24,6 +24,7 @@
 //
 // Options:
 //   --settings            start and open the settings window (used right after install)
+//   --profile <name>      switch to a saved profile (starts the toolkit if it isn't running)
 //   --exit                close the running copy (used by the installer and uninstaller)
 //   --make-icon <file.ico>  write the app icon (Install.ps1 builds it into the .exe for the taskbar and Start menu)
 //   --selftest <folder> [layout.amgp]   render every page to PNG with sample data and check bindings, then exit
@@ -63,11 +64,14 @@ namespace UnlockedToolkit
 
     static class Program
     {
-        public const string Version = "1.10";
+        public const string Version = "1.11";
         public const string Site = "https://2wanderingcrows.github.io/windows-unlocked-toolkit/";
         public const string Repo = "https://github.com/2wanderingcrows/windows-unlocked-toolkit";
         public const string ShowEventName = "Local\\WindowsUnlockedToolkit_Show";
         public const string ExitEventName = "Local\\WindowsUnlockedToolkit_Exit";
+        public const string ProfileEventName = "Local\\WindowsUnlockedToolkit_Profile";
+        public static string StartProfile; // "--profile Couch": switch to it once started
+        public static string ProfileRequest { get { return Path.Combine(P.Data, "switch-to-profile.txt"); } }
 
         [STAThread]
         static int Main(string[] args)
@@ -77,8 +81,17 @@ namespace UnlockedToolkit
             if (first == "--exit") return AskToExit();
             if (first == "--make-icon") return Shell.WriteAppIcon(args.Length > 1 ? args[1] : "toolkit.ico");
 
+            if (first == "--profile" && args.Length > 1) StartProfile = args[1];
+
             bool created;
             var mutex = new Mutex(true, "Local\\WindowsUnlockedToolkit", out created);
+            if (!created && StartProfile != null)
+            {
+                // already running: hand it the profile's name
+                try { Directory.CreateDirectory(P.Data); File.WriteAllText(ProfileRequest, StartProfile); } catch { }
+                Signal(ProfileEventName);
+                return 0;
+            }
             if (!created)
             {
                 Signal(ShowEventName); // already running: open its settings window instead
@@ -3387,6 +3400,644 @@ namespace UnlockedToolkit
         public bool HasProblem { get { return Problem.Length > 0; } }
     }
 
+    // ------------------------------------------------------------------ Profiles
+    // A profile is a snapshot of which tools are on and of each tool's settings file, kept as a small text file:
+    //   %LOCALAPPDATA%\WindowsUnlockedToolkit\profiles\<name>.wutprofile
+    //     Name=Couch   Color=#3B6CF6   Order=2   On.leanback=true   On.micmute=false ...
+    //     [[leanback]]  then the lines of LeanbackMode\settings.ini as they were, and so on for each tool
+    // Switching writes those files back (every tool reloads its settings file when it changes) and turns
+    // tools on or off. Lines that only make sense on this PC (where AntiMicroX is, Leanback's own tray icon)
+    // are never saved and never overwritten. Before each switch the current setup is kept in
+    // profiles\before-switch.txt, so Undo can put it back.
+
+    class Profile
+    {
+        public string Name = "", Color = "#3B6CF6", File;
+        public int Order;
+        public readonly Dictionary<string, bool> On = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+        public readonly Dictionary<string, List<string>> Parts = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+    }
+
+    static class Profiles
+    {
+        public const string Ext = ".wutprofile";
+        public static string Dir { get { return Path.Combine(P.Data, "profiles"); } }
+        static string UndoFile { get { return Path.Combine(Dir, "before-switch.txt"); } }
+
+        public static readonly string[] Palette = { "#3B6CF6", "#16A37B", "#D98E04", "#E5487A", "#7C5CFF", "#0E8FA3", "#F2643D", "#4B5563" };
+        public static readonly string[] Suggestions = { "Desk", "Couch", "Work", "Gaming", "Night" };
+
+        // The settings files a profile holds, and the lines in each that stay as they are on this PC.
+        class Part { public string Id; public Func<string> PathOf; public string[] Keep; }
+        static readonly Part[] Parts =
+        {
+            new Part { Id = "leanback", PathOf = delegate { return P.LeanSettings; }, Keep = new[] { "AntiMicroXPath", "AntiMicroXProfile", "ShowTrayIcon" } },
+            new Part { Id = "mediatabjump", PathOf = delegate { return P.MtjSettings; }, Keep = new string[0] },
+            new Part { Id = "autozoom", PathOf = delegate { return P.AzSettings; }, Keep = new string[0] },
+            new Part { Id = "micmute", PathOf = delegate { return P.MicSettings; }, Keep = new string[0] },
+            new Part { Id = "focusguard", PathOf = delegate { return P.FgSettings; }, Keep = new string[0] },
+        };
+
+        // What's on. Label is used in a profile's summary (null: not listed there).
+        class Switch { public string Id, Label; public Func<Snap, bool> Installed, Get; public Action<Shell, bool> Set; }
+        static readonly Switch[] Switches =
+        {
+            new Switch { Id = "leanback", Label = "Leanback Mode", Installed = s => s.LeanInstalled, Get = s => s.LeanEnabled, Set = (sh, on) => sh.SetLeanback(on) },
+            new Switch { Id = "mouse", Label = "controller mouse", Installed = s => s.AmxInstalled, Get = s => s.AmxEnabled, Set = (sh, on) => sh.SetMouse(on) },
+            new Switch { Id = "mediatabjump", Label = "Media Tab Jump", Installed = s => s.MtjInstalled, Get = s => s.MtjEnabled, Set = (sh, on) => sh.SetMtj(on) },
+            new Switch { Id = "glow", Label = null, Installed = s => s.MtjInstalled, Get = s => s.GlowOn, Set = (sh, on) => sh.SetGlowFile(on) },
+            new Switch { Id = "autozoom", Label = "AutoZoom", Installed = s => s.AzInstalled, Get = s => s.AzEnabled, Set = (sh, on) => sh.SetAz(on) },
+            new Switch { Id = "micmute", Label = "Mic Mute", Installed = s => s.MicInstalled, Get = s => s.MicEnabled, Set = (sh, on) => sh.SetMic(on) },
+            new Switch { Id = "focusguard", Label = "Focus Guard", Installed = s => s.FgInstalled, Get = s => s.FgEnabled, Set = (sh, on) => sh.SetFocusGuard(on) },
+        };
+
+        static string KeyOf(string raw)
+        {
+            string t = raw.Trim();
+            if (t.Length == 0 || t[0] == '#' || t[0] == ';' || t[0] == '[') return null;
+            int eq = t.IndexOf('=');
+            return eq > 0 ? t.Substring(0, eq).Trim() : null;
+        }
+
+        static bool Kept(Part part, string raw)
+        {
+            string k = KeyOf(raw);
+            if (k == null) return false;
+            foreach (var keep in part.Keep) if (keep.Equals(k, StringComparison.OrdinalIgnoreCase)) return true;
+            return false;
+        }
+
+        static string[] ReadLines(string path)
+        {
+            try { return File.Exists(path) ? File.ReadAllLines(path) : new string[0]; } catch { return new string[0]; }
+        }
+
+        // ---- files
+
+        public static string SafeName(string name)
+        {
+            var sb = new StringBuilder();
+            foreach (char c in (name ?? "").Trim())
+                if (Array.IndexOf(Path.GetInvalidFileNameChars(), c) < 0 && c != '=' && c != '[' && c != ']') sb.Append(c);
+            string s = sb.ToString().Trim().TrimEnd('.');
+            return s.Length > 40 ? s.Substring(0, 40).Trim() : s;
+        }
+
+        public static List<Profile> List()
+        {
+            var list = new List<Profile>();
+            if (Shell.Demo) return list;
+            try
+            {
+                if (Directory.Exists(Dir))
+                    foreach (var f in Directory.GetFiles(Dir, "*" + Ext))
+                    {
+                        var p = Read(f);
+                        if (p != null) list.Add(p);
+                    }
+            }
+            catch (Exception ex) { Log.Write("couldn't list profiles: " + ex.Message); }
+            list.Sort(delegate(Profile a, Profile b) { int c = a.Order.CompareTo(b.Order); return c != 0 ? c : string.Compare(a.Name, b.Name, StringComparison.OrdinalIgnoreCase); });
+            return list;
+        }
+
+        public static Profile Read(string path)
+        {
+            var p = new Profile();
+            p.File = path;
+            string section = null;
+            bool any = false;
+            string[] lines;
+            try { lines = File.ReadAllLines(path); } catch { return null; }
+            foreach (var raw in lines)
+            {
+                string t = raw.Trim();
+                if (t.StartsWith("[[") && t.EndsWith("]]") && t.Length > 4)
+                {
+                    section = t.Substring(2, t.Length - 4).Trim();
+                    if (!p.Parts.ContainsKey(section)) p.Parts[section] = new List<string>();
+                    any = true;
+                    continue;
+                }
+                if (section != null) { p.Parts[section].Add(raw); continue; }
+                string k = KeyOf(raw);
+                if (k == null) continue;
+                string v = t.Substring(t.IndexOf('=') + 1).Trim();
+                if (k.Equals("Name", StringComparison.OrdinalIgnoreCase)) p.Name = SafeName(v);
+                else if (k.Equals("Color", StringComparison.OrdinalIgnoreCase)) p.Color = v;
+                else if (k.Equals("Order", StringComparison.OrdinalIgnoreCase)) int.TryParse(v, out p.Order);
+                else if (k.StartsWith("On.", StringComparison.OrdinalIgnoreCase))
+                {
+                    p.On[k.Substring(3)] = !(v == "0" || v.Equals("false", StringComparison.OrdinalIgnoreCase) || v.Equals("off", StringComparison.OrdinalIgnoreCase));
+                    any = true;
+                }
+            }
+            if (!any) return null; // not a profile
+            if (p.Name.Length == 0) p.Name = SafeName(Path.GetFileNameWithoutExtension(path));
+            if (p.Name.Length == 0) p.Name = "Profile";
+            return p;
+        }
+
+        public static bool WriteTo(Profile p, string path)
+        {
+            if (Shell.Demo) return true;
+            var sb = new StringBuilder();
+            sb.AppendLine("# Windows Unlocked Toolkit profile: which tools are on, and their settings.");
+            sb.AppendLine("# Import it on the Profiles page of the toolkit's settings.");
+            sb.AppendLine("Name=" + p.Name);
+            sb.AppendLine("Color=" + p.Color);
+            sb.AppendLine("Order=" + p.Order.ToString(CultureInfo.InvariantCulture));
+            foreach (var kv in p.On) sb.AppendLine("On." + kv.Key + "=" + (kv.Value ? "true" : "false"));
+            foreach (var kv in p.Parts)
+            {
+                sb.AppendLine("[[" + kv.Key + "]]");
+                foreach (var line in kv.Value) sb.AppendLine(line);
+            }
+            return WriteText(path, sb.ToString());
+        }
+
+        static bool WriteText(string path, string text)
+        {
+            for (int attempt = 0; attempt < 6; attempt++)
+            {
+                try
+                {
+                    Directory.CreateDirectory(Path.GetDirectoryName(path));
+                    File.WriteAllText(path, text);
+                    return true;
+                }
+                catch (IOException) { Thread.Sleep(80); }
+                catch (UnauthorizedAccessException) { Thread.Sleep(80); }
+            }
+            Log.Write("couldn't save " + path);
+            return false;
+        }
+
+        public static bool Save(Profile p)
+        {
+            if (Shell.Demo) return true;
+            if (p.File == null)
+            {
+                string baseName = SafeName(p.Name);
+                if (baseName.Length == 0) baseName = "Profile";
+                string f = Path.Combine(Dir, baseName + Ext);
+                for (int i = 2; File.Exists(f); i++) f = Path.Combine(Dir, baseName + " " + i + Ext);
+                p.File = f;
+            }
+            return WriteTo(p, p.File);
+        }
+
+        public static void Delete(Profile p)
+        {
+            if (Shell.Demo || p.File == null) return;
+            try { File.Delete(p.File); } catch (Exception ex) { Log.Write("couldn't delete profile: " + ex.Message); }
+        }
+
+        // ---- snapshot and switch
+
+        public static Profile Capture(Shell shell, string name)
+        {
+            shell.Vm.FlushAll();
+            shell.Refresh();
+            var p = new Profile();
+            p.Name = name;
+            var s = shell.State;
+            foreach (var w in Switches) if (w.Installed(s)) p.On[w.Id] = w.Get(s);
+            foreach (var part in Parts)
+            {
+                string path = part.PathOf();
+                if (!File.Exists(path)) continue;
+                var lines = new List<string>();
+                foreach (var raw in ReadLines(path))
+                {
+                    string t = raw.Trim();
+                    if (t.StartsWith("[[") || Kept(part, raw)) continue;
+                    lines.Add(raw);
+                }
+                p.Parts[part.Id] = lines;
+            }
+            return p;
+        }
+
+        public static void Apply(Shell shell, Profile p, bool keepUndo)
+        {
+            if (Shell.Demo) return;
+            if (Shell.Paused) shell.Resume();
+            if (keepUndo)
+            {
+                var before = Capture(shell, Ini.Get(Ini.Read(P.Settings), "Profile", ""));
+                WriteTo(before, UndoFile);
+            }
+            else shell.Vm.FlushAll();
+            Log.Write("switching to profile " + p.Name);
+
+            foreach (var part in Parts)
+            {
+                List<string> mine;
+                if (!p.Parts.TryGetValue(part.Id, out mine)) continue;
+                string path = part.PathOf();
+                if (!Directory.Exists(Path.GetDirectoryName(path))) continue; // that tool isn't installed here
+                var lines = new List<string>();
+                foreach (var raw in mine) if (!Kept(part, raw)) lines.Add(raw);
+                foreach (var raw in ReadLines(path)) if (Kept(part, raw)) lines.Add(raw);
+                string text = string.Join(Environment.NewLine, lines) + Environment.NewLine;
+                string now = null;
+                try { if (File.Exists(path)) now = File.ReadAllText(path); } catch { }
+                if (now != text) WriteText(path, text);
+            }
+
+            shell.Refresh();
+            var s = shell.State;
+            foreach (var w in Switches)
+            {
+                bool want;
+                if (!p.On.TryGetValue(w.Id, out want) || !w.Installed(s) || w.Get(s) == want) continue;
+                w.Set(shell, want);
+            }
+            shell.Refresh();
+        }
+
+        public static Profile ReadUndo() { return Shell.Demo || !File.Exists(UndoFile) ? null : Read(UndoFile); }
+
+        // Whether the PC is still set up the way the profile says (tools it doesn't cover are ignored).
+        public static bool Matches(Shell shell, Profile p)
+        {
+            var s = shell.State;
+            foreach (var w in Switches)
+            {
+                bool want;
+                if (p.On.TryGetValue(w.Id, out want) && w.Installed(s) && w.Get(s) != want) return false;
+            }
+            foreach (var part in Parts)
+            {
+                List<string> mine;
+                if (!p.Parts.TryGetValue(part.Id, out mine)) continue;
+                string path = part.PathOf();
+                if (!File.Exists(path)) continue;
+                var want = Values(part, mine);
+                var have = Values(part, ReadLines(path));
+                if (want.Count != have.Count) return false;
+                foreach (var kv in want)
+                {
+                    string v;
+                    if (!have.TryGetValue(kv.Key, out v) || v != kv.Value) return false;
+                }
+            }
+            return true;
+        }
+
+        // key -> value; a key that appears on several lines (like Allow=) keeps all of them, in order.
+        static Dictionary<string, string> Values(Part part, IEnumerable<string> lines)
+        {
+            var d = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var raw in lines)
+            {
+                string k = KeyOf(raw);
+                if (k == null || Kept(part, raw)) continue;
+                string t = raw.Trim(), v = t.Substring(t.IndexOf('=') + 1).Trim(), was;
+                d[k] = d.TryGetValue(k, out was) ? was + "\n" + v : v;
+            }
+            return d;
+        }
+
+        // A cheap fingerprint of everything a profile covers, so the "changed since saved" check only runs when something changed.
+        public static string Fingerprint(Shell shell)
+        {
+            var sb = new StringBuilder();
+            var s = shell.State;
+            foreach (var w in Switches) sb.Append(w.Installed(s) && w.Get(s) ? '1' : '0');
+            foreach (var part in Parts)
+            {
+                try { string path = part.PathOf(); sb.Append('|').Append(File.Exists(path) ? File.GetLastWriteTimeUtc(path).Ticks : 0); }
+                catch { }
+            }
+            return sb.ToString();
+        }
+
+        // "Leanback Mode, Media Tab Jump and Mic Mute on · always Leanback"
+        public static string Describe(Profile p)
+        {
+            var on = new List<string>();
+            foreach (var w in Switches)
+            {
+                bool v;
+                if (w.Label != null && p.On.TryGetValue(w.Id, out v) && v) on.Add(w.Label);
+            }
+            string text;
+            if (on.Count == 0) text = "Every tool off";
+            else if (on.Count == 1) text = Cap(on[0]) + " on";
+            else text = Cap(string.Join(", ", on.GetRange(0, on.Count - 1))) + " and " + on[on.Count - 1] + " on";
+            List<string> lean;
+            bool leanOn;
+            if (p.Parts.TryGetValue("leanback", out lean) && p.On.TryGetValue("leanback", out leanOn) && leanOn)
+            {
+                string mode = "";
+                foreach (var raw in lean) { string k = KeyOf(raw); if (k != null && k.Equals("Mode", StringComparison.OrdinalIgnoreCase)) mode = raw.Substring(raw.IndexOf('=') + 1).Trim(); }
+                if (mode.Equals("TV", StringComparison.OrdinalIgnoreCase)) text += " · always Leanback";
+                else if (mode.Equals("Normal", StringComparison.OrdinalIgnoreCase)) text += " · always desktop";
+            }
+            return text;
+        }
+
+        static string Cap(string s) { return s.Length == 0 ? s : char.ToUpperInvariant(s[0]) + s.Substring(1); }
+
+        // For the self-test's pictures.
+        public static Profile Sample(string name, string color, int order, bool lean, bool mic, string mode)
+        {
+            var p = new Profile();
+            p.Name = name; p.Color = color; p.Order = order;
+            p.On["leanback"] = lean; p.On["mouse"] = lean; p.On["mediatabjump"] = true; p.On["glow"] = true; p.On["autozoom"] = !lean; p.On["micmute"] = mic;
+            p.Parts["leanback"] = new List<string> { "Mode=" + mode };
+            return p;
+        }
+    }
+
+    class ProfileRow : Obs
+    {
+        readonly ProfilesVm owner;
+        bool confirmDelete;
+        DispatcherTimer confirmTimer;
+        public Profile Data { get; set; }
+        public ICommand Use { get; private set; }
+        public ICommand SaveHere { get; private set; }
+        public ICommand Export { get; private set; }
+        public ICommand Delete { get; private set; }
+        public ICommand Recolor { get; private set; }
+
+        public ProfileRow(ProfilesVm owner, Profile p)
+        {
+            this.owner = owner;
+            Data = p;
+            Use = new Cmd(delegate { owner.Switch(this); });
+            SaveHere = new Cmd(delegate { owner.Overwrite(this); });
+            Export = new Cmd(delegate { owner.Export(this); });
+            Recolor = new Cmd(delegate { owner.Recolor(this); });
+            Delete = new Cmd(delegate
+            {
+                if (confirmDelete) { owner.Remove(this); return; }
+                confirmDelete = true;
+                RaiseAll();
+                if (confirmTimer == null)
+                {
+                    confirmTimer = new DispatcherTimer();
+                    confirmTimer.Interval = TimeSpan.FromSeconds(4);
+                    confirmTimer.Tick += delegate { confirmTimer.Stop(); confirmDelete = false; RaiseAll(); };
+                }
+                confirmTimer.Stop();
+                confirmTimer.Start();
+            });
+        }
+
+        public string Name { get { return Data.Name; } }
+        public string Initial { get { return Data.Name.Length > 0 ? Data.Name.Substring(0, 1).ToUpperInvariant() : "?"; } }
+        public Brush Tile { get { return Theme.Brush(Data.Color); } }
+        public string Summary { get { return Profiles.Describe(Data); } }
+        public bool IsActive { get { return string.Equals(owner.ActiveName, Data.Name, StringComparison.OrdinalIgnoreCase); } }
+        public bool NotActive { get { return !IsActive; } }
+        public bool Edited { get { return IsActive && owner.ActiveEdited; } }
+        public string StatusText { get { return Edited ? "In use, changed" : "In use"; } }
+        public string DeleteText { get { return confirmDelete ? "Delete for good?" : "Delete"; } }
+        public string Aria { get { return Data.Name + (IsActive ? ", in use" : "") + ". " + Summary; } }
+    }
+
+    class Chip
+    {
+        public string Label { get; set; }
+        public ICommand Pick { get; set; }
+    }
+
+    class ProfilesVm : Obs
+    {
+        readonly Shell shell;
+        string newName = "", note = "", fingerprint;
+        bool canUndo;
+        public string ActiveName { get; private set; }
+        public bool ActiveEdited { get; private set; }
+        public ObservableCollection<ProfileRow> Rows { get; private set; }
+        public ObservableCollection<Chip> Suggestions { get; private set; }
+        public ICommand SaveNew { get; private set; }
+        public ICommand Import { get; private set; }
+        public ICommand Undo { get; private set; }
+
+        public ProfilesVm(Shell shell)
+        {
+            this.shell = shell;
+            ActiveName = "";
+            Rows = new ObservableCollection<ProfileRow>();
+            Suggestions = new ObservableCollection<Chip>();
+            SaveNew = new Cmd(AddNew);
+            Import = new Cmd(ImportFile);
+            Undo = new Cmd(UndoSwitch);
+        }
+
+        public void Load()
+        {
+            Rows.Clear();
+            foreach (var p in Profiles.List()) Rows.Add(new ProfileRow(this, p));
+            if (!Shell.Demo) ActiveName = Ini.Get(Ini.Read(P.Settings), "Profile", "");
+            Changed(true);
+        }
+
+        public void Sample()
+        {
+            Rows.Clear();
+            Rows.Add(new ProfileRow(this, Profiles.Sample("Desk", "#3B6CF6", 1, false, true, "Normal")));
+            Rows.Add(new ProfileRow(this, Profiles.Sample("Couch", "#7C5CFF", 2, true, false, "Auto")));
+            Rows.Add(new ProfileRow(this, Profiles.Sample("Work", "#16A37B", 3, false, true, "Normal")));
+            ActiveName = "Couch";
+            Changed(false);
+        }
+
+        // Called about once a second: notices when the PC no longer matches the profile in use.
+        public void Check()
+        {
+            if (Shell.Demo) return;
+            string fp = Profiles.Fingerprint(shell) + "|" + ActiveName;
+            if (fp == fingerprint) return;
+            fingerprint = fp;
+            Profile active = Find(ActiveName);
+            bool edited = active != null && !Profiles.Matches(shell, active);
+            if (edited == ActiveEdited) return;
+            ActiveEdited = edited;
+            Changed(false);
+        }
+
+        void Changed(bool recheck)
+        {
+            if (recheck) fingerprint = null;
+            var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var r in Rows) used.Add(r.Name);
+            Suggestions.Clear();
+            foreach (var s in Profiles.Suggestions)
+            {
+                if (used.Contains(s)) continue;
+                string name = s;
+                var c = new Chip();
+                c.Label = name;
+                c.Pick = new Cmd(delegate { NewName = name; });
+                Suggestions.Add(c);
+            }
+            foreach (var r in Rows) r.RaiseAll();
+            RaiseAll();
+            shell.Fvm.Refresh();
+            if (recheck) Check();
+        }
+
+        Profile Find(string name)
+        {
+            foreach (var r in Rows) if (string.Equals(r.Name, name, StringComparison.OrdinalIgnoreCase)) return r.Data;
+            return null;
+        }
+
+        void SetActive(string name)
+        {
+            ActiveName = name ?? "";
+            ActiveEdited = false;
+            Ini.Update(P.Settings, Ini.Pairs("Profile", ActiveName));
+        }
+
+        public bool HasProfiles { get { return Rows.Count > 0; } }
+        public bool NoProfiles { get { return Rows.Count == 0; } }
+        public bool HasSuggestions { get { return Suggestions.Count > 0; } }
+        public string Note { get { return note; } }
+        public bool HasNote { get { return note.Length > 0; } }
+        public bool CanUndo { get { return canUndo; } }
+        public string NewName { get { return newName; } set { newName = value ?? ""; RaiseAll(); } }
+        public string SaveText
+        {
+            get
+            {
+                string n = Profiles.SafeName(newName);
+                return n.Length > 0 && Find(n) != null ? "Replace " + Find(n).Name : "Save";
+            }
+        }
+        public string ActiveText
+        {
+            get
+            {
+                if (ActiveName.Length == 0 || Find(ActiveName) == null) return "No profile in use";
+                return ActiveEdited ? ActiveName + ", changed" : ActiveName;
+            }
+        }
+
+        void Say(string text, bool undo)
+        {
+            note = text;
+            canUndo = undo;
+        }
+
+        public void Switch(ProfileRow row)
+        {
+            Profiles.Apply(shell, row.Data, true);
+            SetActive(row.Name);
+            Say("Switched to " + row.Name + ".", !Shell.Demo);
+            Changed(true);
+        }
+
+        public void SwitchTo(string name)
+        {
+            Profile p = Find(Profiles.SafeName(name));
+            if (p == null) { Log.Write("no profile called " + name); return; }
+            foreach (var r in Rows) if (r.Data == p) { Switch(r); return; }
+        }
+
+        void UndoSwitch()
+        {
+            var before = Profiles.ReadUndo();
+            if (before == null) { Say("", false); RaiseAll(); return; }
+            Profiles.Apply(shell, before, false);
+            SetActive(Find(before.Name) != null ? before.Name : "");
+            Say("Back to how it was.", false);
+            Changed(true);
+        }
+
+        void AddNew()
+        {
+            string name = Profiles.SafeName(newName);
+            if (name.Length == 0) name = Suggestions.Count > 0 ? Suggestions[0].Label : "Profile " + (Rows.Count + 1);
+            Profile old = Find(name);
+            var p = Profiles.Capture(shell, old != null ? old.Name : name);
+            if (old != null) { p.Color = old.Color; p.Order = old.Order; p.File = old.File; }
+            else
+            {
+                int max = 0;
+                foreach (var r in Rows) max = Math.Max(max, r.Data.Order);
+                p.Order = max + 1;
+                p.Color = Profiles.Palette[Rows.Count % Profiles.Palette.Length];
+            }
+            if (!Profiles.Save(p)) { Say("Couldn’t save the profile. The log has the details.", false); RaiseAll(); return; }
+            if (old != null) { foreach (var r in Rows) if (r.Data == old) r.Data = p; }
+            else Rows.Add(new ProfileRow(this, p));
+            SetActive(p.Name);
+            newName = "";
+            Say(old != null ? "Saved your current setup to " + p.Name + "." : "Saved " + p.Name + ". Change things, save another, then switch between them.", false);
+            Changed(true);
+        }
+
+        public void Overwrite(ProfileRow row)
+        {
+            var p = Profiles.Capture(shell, row.Name);
+            p.Color = row.Data.Color; p.Order = row.Data.Order; p.File = row.Data.File;
+            if (!Profiles.Save(p)) { Say("Couldn’t save the profile. The log has the details.", false); RaiseAll(); return; }
+            row.Data = p;
+            SetActive(p.Name);
+            Say("Saved your current setup to " + p.Name + ".", false);
+            Changed(true);
+        }
+
+        public void Recolor(ProfileRow row)
+        {
+            int i = Array.IndexOf(Profiles.Palette, row.Data.Color.ToUpperInvariant());
+            row.Data.Color = Profiles.Palette[(i + 1) % Profiles.Palette.Length];
+            Profiles.Save(row.Data);
+            row.RaiseAll();
+            shell.Fvm.Refresh();
+        }
+
+        public void Remove(ProfileRow row)
+        {
+            Profiles.Delete(row.Data);
+            Rows.Remove(row);
+            if (row.IsActive) SetActive("");
+            Say("Deleted " + row.Name + ".", false);
+            Changed(true);
+        }
+
+        public void Export(ProfileRow row)
+        {
+            if (Shell.Demo) return;
+            var dlg = new SaveFileDialog();
+            dlg.Title = "Export " + row.Name;
+            dlg.FileName = Profiles.SafeName(row.Name) + Profiles.Ext;
+            dlg.Filter = "Toolkit profile (*" + Profiles.Ext + ")|*" + Profiles.Ext;
+            if (dlg.ShowDialog() != true) return;
+            Say(Profiles.WriteTo(row.Data, dlg.FileName) ? "Exported " + row.Name + "." : "Couldn’t export " + row.Name + ".", false);
+            RaiseAll();
+        }
+
+        void ImportFile()
+        {
+            if (Shell.Demo) return;
+            var dlg = new OpenFileDialog();
+            dlg.Title = "Import a profile";
+            dlg.Filter = "Toolkit profile (*" + Profiles.Ext + ")|*" + Profiles.Ext + "|All files (*.*)|*.*";
+            if (dlg.ShowDialog() != true) return;
+            var p = Profiles.Read(dlg.FileName);
+            if (p == null) { Say("That file isn’t a toolkit profile.", false); RaiseAll(); return; }
+            string baseName = p.Name, name = baseName;
+            for (int i = 2; Find(name) != null; i++) name = baseName + " " + i;
+            p.Name = name;
+            p.File = null;
+            int max = 0;
+            foreach (var r in Rows) max = Math.Max(max, r.Data.Order);
+            p.Order = max + 1;
+            if (!Profiles.Save(p)) { Say("Couldn’t import the profile. The log has the details.", false); RaiseAll(); return; }
+            Rows.Add(new ProfileRow(this, p));
+            Say("Imported " + p.Name + ". Switch to it when you’re ready.", false);
+            Changed(true);
+        }
+    }
+
     // ------------------------------------------------------------------ Focus Guard page
 
     // An app on the Focus Guard page: one it held back recently, or one on the always / never lists.
@@ -4011,10 +4662,12 @@ namespace UnlockedToolkit
         public FocusVm Focus { get; private set; }
         public LookVm Look { get; private set; }
         public AboutVm About { get; private set; }
+        public ProfilesVm Profiles { get; private set; }
         public ObservableCollection<ToolCard> Tools { get; private set; }
 
         public MainVm(Shell shell)
         {
+            Profiles = new ProfilesVm(shell);
             Lean = new LeanVm(shell);
             Mtj = new MtjVm(shell);
             Az = new AzVm(shell);
@@ -4105,10 +4758,17 @@ namespace UnlockedToolkit
         public bool IsSm { get { return page == "sm"; } set { if (value) Page = "sm"; } }
         public bool IsMic { get { return page == "mic"; } set { if (value) Page = "mic"; } }
         public bool IsFocus { get { return page == "focus"; } set { if (value) Page = "focus"; } }
+        public bool IsProfiles { get { return page == "profiles"; } set { if (value) Page = "profiles"; } }
         public bool IsLook { get { return page == "look"; } set { if (value) Page = "look"; } }
         public bool IsAbout { get { return page == "about"; } set { if (value) Page = "about"; } }
         public string VersionText { get { return "Version " + Program.Version; } }
         public string FooterText { get { return Shell.Paused ? "Paused until " + Shell.PausedUntil.ToString("t", CultureInfo.CurrentCulture) : "Free and open source"; } }
+
+        // Saves edits still waiting on a short delay (sliders), so a profile sees them.
+        public void FlushAll()
+        {
+            Lean.Flush(); Mtj.Flush(); Az.Flush(); Sm.Flush(); Mic.Flush(); Focus.Flush();
+        }
 
         public void Refresh()
         {
@@ -4244,6 +4904,8 @@ namespace UnlockedToolkit
         }
 
         public bool LeanInstalled { get { return S.LeanInstalled; } }
+        public ObservableCollection<ProfileRow> ProfileRows { get { return shell.Vm.Profiles.Rows; } }
+        public bool HasProfiles { get { return shell.Vm.Profiles.HasProfiles; } }
 
         public Brush HeroBrush
         {
@@ -4347,16 +5009,32 @@ namespace UnlockedToolkit
             vm.Focus.Load();
             fgStamp = Stamp(P.FgSettings);
             fgRecentStamp = Stamp(P.FgRecent);
+            vm.Profiles.Load();
             Leanback.ShowOwnIcon(false); // one tray icon for everything
 
             trayMenu = new WF.ContextMenuStrip();
             trayMenu.Items.Add("Open settings", null, delegate { ShowSettings(null); });
             trayMenu.Items.Add("Switch Leanback / desktop mode", null, delegate { ToggleTv(); });
+            var profileItem = new WF.ToolStripMenuItem("Profile");
+            trayMenu.Items.Add(profileItem);
             var pauseItem = new WF.ToolStripMenuItem("Pause everything for 1 hour", null, delegate { if (Paused) Resume(); else PauseAll(); });
             trayMenu.Items.Add(pauseItem);
             trayMenu.Items.Add(new WF.ToolStripSeparator());
             trayMenu.Items.Add("Quit toolkit", null, delegate { Quit(); });
-            trayMenu.Opening += delegate { pauseItem.Text = Paused ? "Resume everything" : "Pause everything for 1 hour"; };
+            trayMenu.Opening += delegate
+            {
+                pauseItem.Text = Paused ? "Resume everything" : "Pause everything for 1 hour";
+                profileItem.DropDownItems.Clear();
+                foreach (var row in vm.Profiles.Rows)
+                {
+                    var r = row;
+                    var item = new WF.ToolStripMenuItem(r.Name, null, delegate { vm.Profiles.Switch(r); });
+                    item.Checked = r.IsActive;
+                    profileItem.DropDownItems.Add(item);
+                }
+                if (vm.Profiles.Rows.Count > 0) profileItem.DropDownItems.Add(new WF.ToolStripSeparator());
+                profileItem.DropDownItems.Add("Manage profiles\u2026", null, delegate { ShowSettings("profiles"); });
+            };
 
             tray = new WF.NotifyIcon();
             tray.Text = "Windows Unlocked Toolkit";
@@ -4382,9 +5060,16 @@ namespace UnlockedToolkit
 
             Listen(Program.ShowEventName, delegate { ShowSettings(null); });
             Listen(Program.ExitEventName, Quit);
+            Listen(Program.ProfileEventName, delegate
+            {
+                string name = null;
+                try { name = File.ReadAllText(Program.ProfileRequest).Trim(); File.Delete(Program.ProfileRequest); } catch { }
+                if (!string.IsNullOrEmpty(name)) vm.Profiles.SwitchTo(name);
+            });
             Updater.Start();
 
             if (showSettings) ShowSettings(null);
+            if (Program.StartProfile != null) vm.Profiles.SwitchTo(Program.StartProfile);
         }
 
         void Listen(string name, Action action)
@@ -4502,6 +5187,7 @@ namespace UnlockedToolkit
             if (fr != fgRecentStamp) { fgRecentStamp = fr; vm.Focus.LoadRecent(); }
 
             if (Paused && DateTime.Now >= PausedUntil) Resume();
+            vm.Profiles.Check();
 
             string key = s.Key() + Paused;
             if (key == lastKey) return;
@@ -4592,6 +5278,14 @@ namespace UnlockedToolkit
 
         public void SetGlow(bool on)
         {
+            SetGlowFile(on);
+            if (on && State.MtjInstalled && !State.MtjEnabled) SetMtj(true); // the glow needs Media Tab Jump running
+            Refresh();
+        }
+
+        // Only the glow's own switch (profiles turn Media Tab Jump on or off separately).
+        public void SetGlowFile(bool on)
+        {
             if (!Demo)
             {
                 try
@@ -4601,8 +5295,6 @@ namespace UnlockedToolkit
                 }
                 catch (Exception ex) { Log.Write("couldn't change the hover glow: " + ex.Message); }
             }
-            if (on && State.MtjInstalled && !State.MtjEnabled) SetMtj(true); // the glow needs Media Tab Jump running
-            Refresh();
         }
 
         // Stops what's running for an hour (startup entries stay as they are). Comes back on its own.
@@ -4966,6 +5658,7 @@ namespace UnlockedToolkit
                 shell.Vm.Sm.Sample();
                 shell.Vm.Az.Sample();
                 shell.Vm.Focus.Sample();
+                shell.Vm.Profiles.Sample();
                 s.Status = Ini.Pairs("Mode", "TV", "Why", "controller on", "Controller", "8BitDo (2DC8:301A)", "LastController", "8BitDo (2DC8:301A)", "Mouse", "on", "Hotkey", "Ctrl+Alt+T");
                 shell.Vm.Lean.LoadSettings();
                 shell.Vm.Lean.LoadLayout(layoutPath);
@@ -4974,7 +5667,7 @@ namespace UnlockedToolkit
                 report.AppendLine("controller layout " + (layoutPath != null && File.Exists(layoutPath) ? "loaded: " + shell.Vm.Lean.ActionLabel("A") + " on A" : "not given"));
 
                 var main = Detach(shell.BuildMain());
-                foreach (var page in new[] { "home", "lean", "mtj", "az", "sm", "mic", "focus", "look", "about" })
+                foreach (var page in new[] { "home", "lean", "mtj", "az", "sm", "mic", "focus", "profiles", "look", "about" })
                 {
                     shell.Vm.Page = page;
                     Save(main, 1100, Path.Combine(outDir, "settings-" + page + ".png"), report);
@@ -4994,6 +5687,10 @@ namespace UnlockedToolkit
                 var fly = Detach(shell.BuildFlyout());
                 shell.Fvm.Refresh();
                 Save(fly, 360, Path.Combine(outDir, "tray-menu.png"), report);
+
+                // The picture on the website: the Profiles page with the tray menu beside it.
+                shell.Vm.Page = "profiles";
+                SaveSite(Detach(shell.BuildMain()), Detach(shell.BuildFlyout()), Path.Combine(outDir, "site-toolkit.png"), report);
 
                 foreach (var style in new[] { "Lock", "Dot", "Mode" })
                     using (var bmp = Shell.DrawIcon(64, style, Theme.Accent, true, true)) bmp.Save(Path.Combine(outDir, "icon-" + style.ToLowerInvariant() + ".png"));
@@ -5075,6 +5772,58 @@ namespace UnlockedToolkit
             return root;
         }
 
+        // Renders at twice the size; height may be infinite (then the content's own height).
+        static BitmapSource Snapshot(FrameworkElement root, double width, double height)
+        {
+            for (int i = 0; i < 3; i++)
+            {
+                Ui.Settle();
+                root.Measure(new Size(width, height));
+                root.Arrange(new Rect(0, 0, width, double.IsInfinity(height) ? root.DesiredSize.Height : height));
+                root.UpdateLayout();
+            }
+            double h = double.IsInfinity(height) ? root.DesiredSize.Height : height; // includes the margin (the tray menu's shadow)
+            var rtb = new RenderTargetBitmap((int)Math.Ceiling(width * 2), (int)Math.Ceiling(h * 2), 192, 192, PixelFormats.Pbgra32);
+            rtb.Render(root);
+            rtb.Freeze();
+            return rtb;
+        }
+
+        static void SaveSite(FrameworkElement main, FrameworkElement fly, string file, StringBuilder report)
+        {
+            const double W = 1200, H = 640;
+            var win = Snapshot(main, 1100, 720);
+            var menu = Snapshot(fly, 360, double.PositiveInfinity);
+
+            var stage = new Grid();
+            stage.Width = W; stage.Height = H;
+            stage.Background = new LinearGradientBrush(Color.FromRgb(0xE6, 0xEC, 0xFF), Color.FromRgb(0xF3, 0xEC, 0xFF), 30);
+
+            double ww = 800, wh = ww * win.PixelHeight / win.PixelWidth;
+            var winImg = new Image();
+            winImg.Source = win; winImg.Width = ww; winImg.Height = wh; winImg.Stretch = Stretch.Fill;
+            winImg.Clip = new RectangleGeometry(new Rect(0, 0, ww, wh), 12, 12);
+            var frame = new Border();
+            frame.Child = winImg;
+            frame.HorizontalAlignment = HorizontalAlignment.Left; frame.VerticalAlignment = VerticalAlignment.Top;
+            frame.Margin = new Thickness(36, (H - wh) / 2, 0, 0);
+            frame.Effect = new System.Windows.Media.Effects.DropShadowEffect { BlurRadius = 34, ShadowDepth = 8, Direction = 270, Opacity = 0.16 };
+            stage.Children.Add(frame);
+
+            double mh = Math.Min(H - 24, menu.PixelHeight / 2.0), mw = mh * menu.PixelWidth / menu.PixelHeight;
+            var menuImg = new Image();
+            menuImg.Source = menu; menuImg.Width = mw; menuImg.Height = mh; menuImg.Stretch = Stretch.Fill;
+            menuImg.HorizontalAlignment = HorizontalAlignment.Left; menuImg.VerticalAlignment = VerticalAlignment.Top;
+            menuImg.Margin = new Thickness(W - mw - 18, (H - mh) / 2, 0, 0);
+            stage.Children.Add(menuImg);
+
+            var bmp = Snapshot(stage, W, H);
+            var enc = new PngBitmapEncoder();
+            enc.Frames.Add(BitmapFrame.Create(bmp));
+            using (var f = File.Create(file)) enc.Save(f);
+            report.AppendLine("rendered " + System.IO.Path.GetFileName(file) + " " + W + "x" + H);
+        }
+
         static void Save(FrameworkElement root, double width0, string file, StringBuilder report)
         {
             for (int i = 0; i < 3; i++)
@@ -5085,7 +5834,8 @@ namespace UnlockedToolkit
                 root.UpdateLayout();
             }
             int width = (int)Math.Ceiling(root.ActualWidth), height = (int)Math.Ceiling(root.ActualHeight);
-            var rtb = new RenderTargetBitmap(Math.Max(1, width), Math.Max(1, height), 96, 96, PixelFormats.Pbgra32);
+            // Twice the pixels, so the pictures stay sharp on the website.
+            var rtb = new RenderTargetBitmap(Math.Max(1, width * 2), Math.Max(1, height * 2), 192, 192, PixelFormats.Pbgra32);
             rtb.Render(root);
             var enc = new PngBitmapEncoder();
             enc.Frames.Add(BitmapFrame.Create(rtb));
