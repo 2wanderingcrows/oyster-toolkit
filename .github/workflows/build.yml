@@ -111,6 +111,18 @@ jobs:
           Get-Content (Join-Path $shots 'selftest.txt') -ErrorAction SilentlyContinue
           if ($p.ExitCode -ne 0) { Write-Host "::error::tray app self-test failed (exit $($p.ExitCode))"; exit 1 }
 
+      - name: Check Window Tabs groups, switches and restores real windows
+        timeout-minutes: 5
+        shell: powershell
+        run: |
+          $exe = Join-Path $env:RUNNER_TEMP 'bin\WindowTabs.exe'
+          $dir = Join-Path $env:RUNNER_TEMP 'screenshots\windowtabs'
+          $p = Start-Process -FilePath $exe -ArgumentList '--selftest', "`"$dir`"" -Wait -PassThru
+          Get-Content (Join-Path $dir 'selftest.txt') -ErrorAction SilentlyContinue
+          Write-Host '--- log ---'
+          Get-Content (Join-Path $dir 'log.txt') -ErrorAction SilentlyContinue
+          if ($p.ExitCode -ne 0) { Write-Host "::error::Window Tabs self-test failed (exit $($p.ExitCode))"; exit 1 }
+
       - name: Check Leanback Mode finds the controller layer in the layouts
         shell: powershell
         run: |

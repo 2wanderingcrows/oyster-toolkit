@@ -1,0 +1,2753 @@
+// Window Tabs  (part of Windows Unlocked Toolkit)
+// ---------------------------------------------------------------------------
+// Drag one window onto the top of another and they become tabs, like tabs in a browser: one window
+// on screen, one button on the taskbar, a row of tabs floating just above it. Click a tab (or scroll
+// over the tabs, or press Ctrl+Alt+PageUp / PageDown) to switch. Drag a tab sideways to reorder it,
+// or pull it down off the row to take that window back out.
+//
+// Groups can be named and saved. A saved group opens again in one go (starting any app that isn't
+// running), and "Keep these apps together" groups those apps by themselves whenever they open.
+//
+// How it works: the tabs that aren't showing are hidden windows (the same as an app that is "closed
+// to the tray"), moved to the same place and size as the one that is. Nothing is injected into other
+// apps and nothing goes online. If Window Tabs closes or is updated, every hidden window is shown
+// again first; after an update the groups come back by themselves.
+//
+// Files next to this program (%LOCALAPPDATA%\WindowTabs):
+//   settings.ini   the toolkit tray app edits it; you can too; changes apply within a second
+//     DragToGroup=true        drop a window on another window's title bar to make tabs
+//     HoldShift=false         only group while Shift is held during the drop
+//     DropDelayMs=350         how long a window has to hover over a title bar before it can be dropped
+//     NextTab=Ctrl+Alt+PageDown   PrevTab=Ctrl+Alt+PageUp   shortcuts for the group in front
+//     TopTabs=Hover|Always    for windows touching the top of the screen (maximized): tabs show
+//                             when you point at the top edge, or always, inside the title bar
+//     Theme=Auto|Light|Dark   Accent=Auto|#RRGGBB   MaxTabWidth=220
+//     Exclude=<process name>  never tab this app (one line per app)
+//   groups.ini     saved groups ([Name], Color=, Keep=true|false, Tab=<exe path>|<window title>)
+//   state.ini      the groups open right now, so they survive an update (written by this program)
+//   status.ini     for the tray app: Groups=, Tabs=, HotkeysOk=, Open=<name>|<tabs>|<apps>
+//   log.txt
+//
+// Options:
+//   --exit            show every hidden tab and close the running copy (installer, tray app)
+//   --rescue          show any windows a copy that was stopped by force left hidden (uninstaller)
+//   --open "<name>"   open a saved group (tray app)
+//   --ungroup-all     take every window out of its group (tray app)
+//   --selftest <dir>  check grouping, switching, closing and restoring with test windows (CI)
+//
+// Built on your PC with the C# compiler that ships with Windows (.NET Framework 4.x, C# 5).
+// ---------------------------------------------------------------------------
+
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
+using System.Drawing.Text;
+using System.Globalization;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Threading;
+using System.Windows.Forms;
+using Microsoft.Win32;
+
+namespace WindowTabs
+{
+    // ======================================================================
+    // Windows functions
+    // ======================================================================
+
+    static class N
+    {
+        [StructLayout(LayoutKind.Sequential)]
+        public struct RECT
+        {
+            public int Left, Top, Right, Bottom;
+            public Rectangle ToRect() { return Rectangle.FromLTRB(Left, Top, Right, Bottom); }
+        }
+        [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X, Y; }
+        [StructLayout(LayoutKind.Sequential)] public struct SIZE { public int cx, cy; }
+        [StructLayout(LayoutKind.Sequential)]
+        public struct WINDOWPLACEMENT
+        {
+            public int length, flags, showCmd;
+            public POINT ptMinPosition, ptMaxPosition;
+            public RECT rcNormalPosition;
+        }
+        [StructLayout(LayoutKind.Sequential, Pack = 1)]
+        public struct BLENDFUNCTION { public byte BlendOp, BlendFlags, SourceConstantAlpha, AlphaFormat; }
+        [StructLayout(LayoutKind.Sequential)]
+        public struct MONITORINFO { public int cbSize; public RECT rcMonitor, rcWork; public int dwFlags; }
+        [StructLayout(LayoutKind.Sequential)]
+        public struct COPYDATASTRUCT { public IntPtr dwData; public int cbData; public IntPtr lpData; }
+
+        public delegate void WinEventProc(IntPtr hook, uint ev, IntPtr hwnd, int idObject, int idChild, uint thread, uint time);
+        public delegate bool EnumProc(IntPtr hwnd, IntPtr lParam);
+
+        public const int GWL_STYLE = -16, GWL_EXSTYLE = -20;
+        public const int WS_CAPTION = 0x00C00000, WS_THICKFRAME = 0x00040000, WS_CHILD = 0x40000000;
+        public const int WS_EX_TOOLWINDOW = 0x80, WS_EX_NOACTIVATE = 0x08000000, WS_EX_TRANSPARENT = 0x20,
+                         WS_EX_LAYERED = 0x80000, WS_EX_TOPMOST = 0x8;
+        public const uint GW_OWNER = 4, GW_HWNDPREV = 3, GA_ROOT = 2;
+        public const int SW_HIDE = 0, SW_SHOWNORMAL = 1, SW_SHOWMINIMIZED = 2, SW_SHOWMAXIMIZED = 3, SW_SHOWNOACTIVATE = 4,
+                         SW_SHOW = 5, SW_MINIMIZE = 6, SW_SHOWMINNOACTIVE = 7, SW_SHOWNA = 8, SW_RESTORE = 9;
+        public const int WPF_ASYNCWINDOWPLACEMENT = 4, WPF_RESTORETOMAXIMIZED = 2;
+        public const uint SWP_NOSIZE = 1, SWP_NOMOVE = 2, SWP_NOZORDER = 4, SWP_NOACTIVATE = 0x10, SWP_SHOWWINDOW = 0x40,
+                          SWP_NOOWNERZORDER = 0x200, SWP_ASYNCWINDOWPOS = 0x4000;
+        public static readonly IntPtr HWND_TOP = IntPtr.Zero, HWND_TOPMOST = new IntPtr(-1);
+        public const uint EVENT_SYSTEM_FOREGROUND = 3, EVENT_SYSTEM_MOVESIZESTART = 0xA, EVENT_SYSTEM_MOVESIZEEND = 0xB,
+                          EVENT_SYSTEM_MINIMIZESTART = 0x16, EVENT_SYSTEM_MINIMIZEEND = 0x17,
+                          EVENT_OBJECT_DESTROY = 0x8001, EVENT_OBJECT_SHOW = 0x8002, EVENT_OBJECT_HIDE = 0x8003,
+                          EVENT_OBJECT_LOCATIONCHANGE = 0x800B, EVENT_OBJECT_NAMECHANGE = 0x800C;
+        public const uint WINEVENT_OUTOFCONTEXT = 0, WINEVENT_SKIPOWNPROCESS = 2;
+        public const int WM_CLOSE = 0x10, WM_HOTKEY = 0x312, WM_COPYDATA = 0x4A, WM_GETICON = 0x7F, WM_QUERYENDSESSION = 0x11,
+                         WM_ENDSESSION = 0x16, WM_MOUSEACTIVATE = 0x21, WM_MOUSEWHEEL = 0x20A, MA_NOACTIVATE = 3;
+        public const int VK_LBUTTON = 1, VK_RBUTTON = 2, VK_SHIFT = 0x10, SM_SWAPBUTTON = 23;
+
+        [DllImport("user32.dll")] public static extern IntPtr SetWinEventHook(uint min, uint max, IntPtr mod, WinEventProc proc, uint pid, uint thread, uint flags);
+        [DllImport("user32.dll")] public static extern bool UnhookWinEvent(IntPtr hook);
+        [DllImport("user32.dll")] public static extern bool EnumWindows(EnumProc proc, IntPtr lParam);
+        [DllImport("user32.dll")] public static extern bool IsWindow(IntPtr h);
+        [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+        [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h);
+        [DllImport("user32.dll")] public static extern bool IsZoomed(IntPtr h);
+        [DllImport("user32.dll")] public static extern bool IsHungAppWindow(IntPtr h);
+        [DllImport("user32.dll")] public static extern int GetWindowLong(IntPtr h, int index);
+        [DllImport("user32.dll")] public static extern IntPtr GetWindow(IntPtr h, uint cmd);
+        [DllImport("user32.dll")] public static extern IntPtr GetAncestor(IntPtr h, uint flags);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowText(IntPtr h, StringBuilder sb, int max);
+        [DllImport("user32.dll")] public static extern int GetWindowTextLength(IntPtr h);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassName(IntPtr h, StringBuilder sb, int max);
+        [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+        [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
+        [DllImport("user32.dll")] public static extern bool GetWindowPlacement(IntPtr h, ref WINDOWPLACEMENT wp);
+        [DllImport("user32.dll")] public static extern bool SetWindowPlacement(IntPtr h, ref WINDOWPLACEMENT wp);
+        [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int cmd);
+        [DllImport("user32.dll")] public static extern bool ShowWindowAsync(IntPtr h, int cmd);
+        [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
+        [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+        [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+        [DllImport("user32.dll")] public static extern bool BringWindowToTop(IntPtr h);
+        [DllImport("user32.dll")] public static extern bool AttachThreadInput(uint a, uint b, bool attach);
+        [DllImport("kernel32.dll")] public static extern uint GetCurrentThreadId();
+        [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, int msg, IntPtr w, IntPtr l);
+        [DllImport("user32.dll")] public static extern IntPtr SendMessageTimeout(IntPtr h, int msg, IntPtr w, IntPtr l, uint flags, uint timeout, out IntPtr result);
+        [DllImport("user32.dll", EntryPoint = "GetClassLongPtrW")] static extern IntPtr GetClassLongPtr64(IntPtr h, int index);
+        [DllImport("user32.dll", EntryPoint = "GetClassLongW")] static extern IntPtr GetClassLong32(IntPtr h, int index);
+        public static IntPtr GetClassLongPtr(IntPtr h, int index) { return IntPtr.Size == 8 ? GetClassLongPtr64(h, index) : GetClassLong32(h, index); }
+        [DllImport("user32.dll")] public static extern bool RegisterHotKey(IntPtr h, int id, int mods, int vk);
+        [DllImport("user32.dll")] public static extern bool UnregisterHotKey(IntPtr h, int id);
+        [DllImport("user32.dll")] public static extern bool GetCursorPos(out POINT p);
+        [DllImport("user32.dll")] public static extern short GetAsyncKeyState(int vk);
+        [DllImport("user32.dll")] public static extern int GetSystemMetrics(int index);
+        [DllImport("user32.dll")] public static extern IntPtr MonitorFromWindow(IntPtr h, uint flags);
+        [DllImport("user32.dll")] public static extern bool GetMonitorInfo(IntPtr mon, ref MONITORINFO mi);
+        [DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr h);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindow(string cls, string title);
+        [DllImport("user32.dll")] public static extern bool UpdateLayeredWindow(IntPtr h, IntPtr dstDc, ref POINT dst, ref SIZE size, IntPtr srcDc, ref POINT src, int key, ref BLENDFUNCTION blend, int flags);
+        [DllImport("user32.dll")] public static extern IntPtr GetDC(IntPtr h);
+        [DllImport("user32.dll")] public static extern int ReleaseDC(IntPtr h, IntPtr dc);
+        [DllImport("user32.dll")] public static extern bool SetProcessDpiAwarenessContext(IntPtr value);
+        [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+        [DllImport("gdi32.dll")] public static extern IntPtr CreateCompatibleDC(IntPtr dc);
+        [DllImport("gdi32.dll")] public static extern bool DeleteDC(IntPtr dc);
+        [DllImport("gdi32.dll")] public static extern IntPtr SelectObject(IntPtr dc, IntPtr obj);
+        [DllImport("gdi32.dll")] public static extern bool DeleteObject(IntPtr obj);
+        [DllImport("dwmapi.dll")] public static extern int DwmGetWindowAttribute(IntPtr h, int attr, out RECT value, int size);
+        [DllImport("dwmapi.dll")] public static extern int DwmGetWindowAttribute(IntPtr h, int attr, out int value, int size);
+        [DllImport("kernel32.dll")] public static extern IntPtr OpenProcess(int access, bool inherit, int pid);
+        [DllImport("kernel32.dll")] public static extern bool CloseHandle(IntPtr h);
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] public static extern bool QueryFullProcessImageName(IntPtr h, int flags, StringBuilder sb, ref int size);
+        [DllImport("kernel32.dll")] public static extern ulong GetTickCount64();
+        [DllImport("advapi32.dll")] public static extern bool OpenProcessToken(IntPtr process, int access, out IntPtr token);
+        [DllImport("advapi32.dll")] public static extern bool GetTokenInformation(IntPtr token, int cls, out int info, int size, out int ret);
+    }
+
+    // ======================================================================
+    // Facts about other windows
+    // ======================================================================
+
+    class ProcInfo { public string Exe = "", Name = ""; public bool Elevated; public DateTime At; }
+
+    static class W
+    {
+        public static readonly int MyPid = Process.GetCurrentProcess().Id;
+        static readonly Dictionary<int, ProcInfo> procs = new Dictionary<int, ProcInfo>();
+        static bool? meElevated;
+
+        // Windows that belong to Windows itself, never tabbed.
+        static readonly HashSet<string> BadClasses = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "Shell_TrayWnd", "Shell_SecondaryTrayWnd", "Progman", "WorkerW", "ApplicationFrameWindow",
+            "Windows.UI.Core.CoreWindow", "MultitaskingViewFrame", "TaskManagerWindow", "#32770"
+        };
+        static readonly HashSet<string> BadProcs = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "ApplicationFrameHost", "TextInputHost", "ShellExperienceHost", "StartMenuExperienceHost", "SearchHost", "SearchApp",
+            "LockApp", "WindowsUnlockedToolkit", "LeanbackMode", "MediaTabJump", "AutoZoom", "MicMute", "StartupMinimizer",
+            "FocusGuard", "WindowTabs", "antimicrox", "Taskmgr", "ScreenClippingHost", "SnippingTool_Overlay"
+        };
+
+        public static string Title(IntPtr h)
+        {
+            int n = N.GetWindowTextLength(h);
+            if (n <= 0) return "";
+            var sb = new StringBuilder(n + 2);
+            N.GetWindowText(h, sb, sb.Capacity);
+            return sb.ToString();
+        }
+
+        public static string ClassOf(IntPtr h)
+        {
+            var sb = new StringBuilder(256);
+            N.GetClassName(h, sb, sb.Capacity);
+            return sb.ToString();
+        }
+
+        public static int Pid(IntPtr h) { uint pid; N.GetWindowThreadProcessId(h, out pid); return (int)pid; }
+        public static int Style(IntPtr h) { return N.GetWindowLong(h, N.GWL_STYLE); }
+        public static int ExStyle(IntPtr h) { return N.GetWindowLong(h, N.GWL_EXSTYLE); }
+
+        public static bool Cloaked(IntPtr h)
+        {
+            int c;
+            try { return N.DwmGetWindowAttribute(h, 14, out c, 4) == 0 && c != 0; } catch { return false; }
+        }
+
+        // The visible frame (without the invisible resize borders Windows 10 and 11 add).
+        public static Rectangle Frame(IntPtr h)
+        {
+            N.RECT r;
+            try
+            {
+                if (N.DwmGetWindowAttribute(h, 9, out r, Marshal.SizeOf(typeof(N.RECT))) == 0 && r.Right > r.Left) return r.ToRect();
+            }
+            catch { }
+            N.GetWindowRect(h, out r);
+            return r.ToRect();
+        }
+
+        public static Rectangle Bounds(IntPtr h) { N.RECT r; N.GetWindowRect(h, out r); return r.ToRect(); }
+
+        static double systemScale = 0;
+        public static double Scale(IntPtr h)
+        {
+            try { uint d = N.GetDpiForWindow(h); if (d > 0) return d / 96.0; } catch { }
+            if (systemScale == 0)
+            {
+                try { using (var g = Graphics.FromHwnd(IntPtr.Zero)) systemScale = g.DpiX / 96.0; } catch { systemScale = 1; }
+            }
+            return systemScale;
+        }
+
+        public static N.MONITORINFO Monitor(IntPtr h)
+        {
+            var mi = new N.MONITORINFO();
+            mi.cbSize = Marshal.SizeOf(typeof(N.MONITORINFO));
+            N.GetMonitorInfo(N.MonitorFromWindow(h, 2), ref mi);
+            return mi;
+        }
+
+        public static N.WINDOWPLACEMENT Placement(IntPtr h)
+        {
+            var wp = new N.WINDOWPLACEMENT();
+            wp.length = Marshal.SizeOf(typeof(N.WINDOWPLACEMENT));
+            N.GetWindowPlacement(h, ref wp);
+            return wp;
+        }
+
+        public static bool Fullscreen(IntPtr h, Rectangle frame)
+        {
+            if ((Style(h) & N.WS_CAPTION) == N.WS_CAPTION) return false;
+            var m = Monitor(h).rcMonitor.ToRect();
+            return frame.Left <= m.Left && frame.Top <= m.Top && frame.Right >= m.Right && frame.Bottom >= m.Bottom;
+        }
+
+        public static ProcInfo Proc(int pid)
+        {
+            ProcInfo pi;
+            if (procs.TryGetValue(pid, out pi) && (DateTime.UtcNow - pi.At).TotalSeconds < 60) return pi;
+            pi = null;
+            IntPtr hp = N.OpenProcess(0x1000, false, pid); // PROCESS_QUERY_LIMITED_INFORMATION
+            if (hp != IntPtr.Zero)
+            {
+                try
+                {
+                    var sb = new StringBuilder(1024);
+                    int size = sb.Capacity;
+                    if (N.QueryFullProcessImageName(hp, 0, sb, ref size))
+                    {
+                        pi = new ProcInfo();
+                        pi.Exe = sb.ToString();
+                        pi.Name = Path.GetFileNameWithoutExtension(pi.Exe);
+                        pi.At = DateTime.UtcNow;
+                        pi.Elevated = !MeElevated() && ElevatedProcess(hp);
+                    }
+                }
+                finally { N.CloseHandle(hp); }
+            }
+            if (pi != null) procs[pid] = pi; else procs.Remove(pid);
+            return pi;
+        }
+
+        static bool ElevatedProcess(IntPtr hp)
+        {
+            IntPtr tok;
+            if (!N.OpenProcessToken(hp, 8, out tok)) return true; // can't look inside: treat as out of reach
+            try { int e, len; return N.GetTokenInformation(tok, 20, out e, 4, out len) && e != 0; }
+            finally { N.CloseHandle(tok); }
+        }
+
+        static bool MeElevated()
+        {
+            if (meElevated == null)
+            {
+                try
+                {
+                    var id = System.Security.Principal.WindowsIdentity.GetCurrent();
+                    meElevated = new System.Security.Principal.WindowsPrincipal(id).IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator);
+                }
+                catch { meElevated = false; }
+            }
+            return meElevated.Value;
+        }
+
+        public static string ExeOf(IntPtr h) { var pi = Proc(Pid(h)); return pi == null ? "" : pi.Exe; }
+
+        // A normal app window that can become a tab. Hidden tabs skip the visibility checks.
+        public static bool Tabbable(IntPtr h, bool mustBeVisible, HashSet<string> exclude)
+        {
+            if (h == IntPtr.Zero || !N.IsWindow(h)) return false;
+            if (mustBeVisible && (!N.IsWindowVisible(h) || Cloaked(h))) return false;
+            if (N.GetAncestor(h, N.GA_ROOT) != h || N.GetWindow(h, N.GW_OWNER) != IntPtr.Zero) return false;
+            int st = Style(h), ex = ExStyle(h);
+            if ((st & N.WS_CHILD) != 0) return false;
+            if ((ex & (N.WS_EX_TOOLWINDOW | N.WS_EX_NOACTIVATE | N.WS_EX_TRANSPARENT)) != 0) return false;
+            if ((st & N.WS_CAPTION) != N.WS_CAPTION && (st & N.WS_THICKFRAME) == 0) return false;
+            if (BadClasses.Contains(ClassOf(h))) return false;
+            int pid = Pid(h);
+            if (pid == MyPid || pid == 0) return false;
+            var pi = Proc(pid);
+            if (pi == null || pi.Elevated || BadProcs.Contains(pi.Name) || (exclude != null && exclude.Contains(pi.Name))) return false;
+            if (mustBeVisible)
+            {
+                var b = Bounds(h);
+                if (b.Width < 160 || b.Height < 100) return false;
+            }
+            return true;
+        }
+
+        // The window's own icon, or its program's.
+        public static Bitmap IconOf(IntPtr h, string exe)
+        {
+            IntPtr hi = IntPtr.Zero, res;
+            foreach (int type in new int[] { 1, 2, 0 }) // ICON_BIG, ICON_SMALL2, ICON_SMALL
+            {
+                if (N.SendMessageTimeout(h, N.WM_GETICON, new IntPtr(type), IntPtr.Zero, 2, 150, out res) != IntPtr.Zero && res != IntPtr.Zero) { hi = res; break; }
+            }
+            if (hi == IntPtr.Zero) hi = N.GetClassLongPtr(h, -14);
+            if (hi == IntPtr.Zero) hi = N.GetClassLongPtr(h, -34);
+            try
+            {
+                if (hi != IntPtr.Zero) using (var ic = Icon.FromHandle(hi)) return ic.ToBitmap();
+            }
+            catch { }
+            try
+            {
+                if (exe.Length > 0 && File.Exists(exe)) using (var ic = Icon.ExtractAssociatedIcon(exe)) if (ic != null) return ic.ToBitmap();
+            }
+            catch { }
+            return null;
+        }
+
+        // Brings a window to the front, even when Windows would rather flash its taskbar button.
+        public static void Focus(IntPtr h)
+        {
+            if (h == IntPtr.Zero || N.GetForegroundWindow() == h) return;
+            if (N.IsIconic(h)) N.ShowWindow(h, N.SW_RESTORE);
+            if (N.SetForegroundWindow(h)) return;
+            IntPtr fg = N.GetForegroundWindow();
+            uint pid, other = fg == IntPtr.Zero ? 0u : N.GetWindowThreadProcessId(fg, out pid), me = N.GetCurrentThreadId();
+            bool attached = other != 0 && other != me && N.AttachThreadInput(me, other, true);
+            try { N.BringWindowToTop(h); N.SetForegroundWindow(h); }
+            finally { if (attached) N.AttachThreadInput(me, other, false); }
+        }
+
+        public static void ShowPlaced(IntPtr h, N.WINDOWPLACEMENT wp, bool activate)
+        {
+            bool max = wp.showCmd == N.SW_SHOWMAXIMIZED || ((wp.showCmd == N.SW_SHOWMINIMIZED || wp.showCmd == N.SW_SHOWMINNOACTIVE) && (wp.flags & N.WPF_RESTORETOMAXIMIZED) != 0);
+            wp.length = Marshal.SizeOf(typeof(N.WINDOWPLACEMENT));
+            wp.flags = (wp.flags & N.WPF_RESTORETOMAXIMIZED);
+            if (N.IsHungAppWindow(h)) wp.flags |= N.WPF_ASYNCWINDOWPLACEMENT;
+            wp.showCmd = max ? N.SW_SHOWMAXIMIZED : (activate ? N.SW_SHOWNORMAL : N.SW_SHOWNOACTIVATE);
+            N.SetWindowPlacement(h, ref wp);
+        }
+
+        public static void Hide(IntPtr h)
+        {
+            if (N.IsHungAppWindow(h)) N.ShowWindowAsync(h, N.SW_HIDE); else N.ShowWindow(h, N.SW_HIDE);
+        }
+
+        public static List<IntPtr> TopLevel()
+        {
+            var list = new List<IntPtr>();
+            N.EnumWindows(delegate(IntPtr h, IntPtr l) { list.Add(h); return true; }, IntPtr.Zero);
+            return list;
+        }
+    }
+
+    // ======================================================================
+    // Settings, saved groups, colors
+    // ======================================================================
+
+    class Settings
+    {
+        public bool DragToGroup = true, HoldShift = false;
+        public int DropDelayMs = 350, MaxTabWidth = 220;
+        public string NextTab = "Ctrl+Alt+PageDown", PrevTab = "Ctrl+Alt+PageUp";
+        public string Theme = "Auto", Accent = "Auto", TopTabs = "Hover";
+        public HashSet<string> Exclude = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        public static Settings Load(string path)
+        {
+            var s = new Settings();
+            string[] lines;
+            try { if (!File.Exists(path)) return s; lines = File.ReadAllLines(path); } catch { return s; }
+            foreach (var raw in lines)
+            {
+                string line = raw.Trim();
+                if (line.Length == 0 || line[0] == '#' || line[0] == ';') continue;
+                int eq = line.IndexOf('=');
+                if (eq <= 0) continue;
+                string k = line.Substring(0, eq).Trim().ToLowerInvariant(), v = line.Substring(eq + 1).Trim();
+                switch (k)
+                {
+                    case "dragtogroup": s.DragToGroup = Bool(v, true); break;
+                    case "holdshift": s.HoldShift = Bool(v, false); break;
+                    case "dropdelayms": s.DropDelayMs = Math.Max(0, Math.Min(3000, Int(v, 350))); break;
+                    case "maxtabwidth": s.MaxTabWidth = Math.Max(100, Math.Min(400, Int(v, 220))); break;
+                    case "nexttab": s.NextTab = v; break;
+                    case "prevtab": s.PrevTab = v; break;
+                    case "theme": s.Theme = v; break;
+                    case "accent": s.Accent = v; break;
+                    case "toptabs": s.TopTabs = v; break;
+                    case "exclude":
+                        if (v.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) v = v.Substring(0, v.Length - 4);
+                        if (v.Length > 0) s.Exclude.Add(v);
+                        break;
+                }
+            }
+            return s;
+        }
+
+        public static bool Bool(string v, bool def)
+        {
+            v = (v ?? "").Trim().ToLowerInvariant();
+            if (v == "true" || v == "1" || v == "yes" || v == "on") return true;
+            if (v == "false" || v == "0" || v == "no" || v == "off") return false;
+            return def;
+        }
+
+        public static int Int(string v, int def)
+        {
+            int n;
+            return int.TryParse((v ?? "").Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out n) ? n : def;
+        }
+
+        public static bool ParseHotkey(string text, out int mods, out int vk)
+        {
+            mods = 0; vk = 0;
+            if (string.IsNullOrEmpty(text)) return false;
+            foreach (var part in text.Split('+'))
+            {
+                string p = part.Trim();
+                string l = p.ToLowerInvariant();
+                if (l == "ctrl" || l == "control") mods |= 2;
+                else if (l == "alt") mods |= 1;
+                else if (l == "shift") mods |= 4;
+                else if (l == "win" || l == "windows") mods |= 8;
+                else
+                {
+                    Keys k;
+                    if (l == "pgdn") k = Keys.PageDown;
+                    else if (l == "pgup") k = Keys.PageUp;
+                    else if (!Enum.TryParse(p, true, out k)) return false;
+                    vk = (int)k;
+                }
+            }
+            return vk != 0;
+        }
+    }
+
+    class SavedTab { public string Exe = "", Title = ""; }
+
+    class SavedGroup
+    {
+        public string Name = "", Color = "";
+        public bool Keep;
+        public List<SavedTab> Tabs = new List<SavedTab>();
+
+        public int CountExe(string exe)
+        {
+            int n = 0;
+            foreach (var t in Tabs) if (string.Equals(t.Exe, exe, StringComparison.OrdinalIgnoreCase)) n++;
+            return n;
+        }
+    }
+
+    static class Saved
+    {
+        public static List<SavedGroup> Load(string path)
+        {
+            var list = new List<SavedGroup>();
+            string[] lines;
+            try { if (!File.Exists(path)) return list; lines = File.ReadAllLines(path); } catch { return list; }
+            SavedGroup cur = null;
+            foreach (var raw in lines)
+            {
+                string line = raw.Trim();
+                if (line.Length == 0 || line[0] == '#' || line[0] == ';') continue;
+                if (line.StartsWith("[") && line.EndsWith("]"))
+                {
+                    cur = new SavedGroup();
+                    cur.Name = line.Substring(1, line.Length - 2).Trim();
+                    if (cur.Name.Length > 0) list.Add(cur); else cur = null;
+                    continue;
+                }
+                if (cur == null) continue;
+                int eq = line.IndexOf('=');
+                if (eq <= 0) continue;
+                string k = line.Substring(0, eq).Trim().ToLowerInvariant(), v = line.Substring(eq + 1).Trim();
+                if (k == "color") cur.Color = v;
+                else if (k == "keep") cur.Keep = Settings.Bool(v, false);
+                else if (k == "tab")
+                {
+                    var t = new SavedTab();
+                    int bar = v.IndexOf('|');
+                    t.Exe = (bar < 0 ? v : v.Substring(0, bar)).Trim();
+                    t.Title = bar < 0 ? "" : v.Substring(bar + 1).Trim();
+                    if (t.Exe.Length > 0) cur.Tabs.Add(t);
+                }
+            }
+            return list;
+        }
+
+        public static void Write(string path, List<SavedGroup> list)
+        {
+            var sb = new StringBuilder();
+            sb.AppendLine("# Window Tabs saved groups. Right-click a tab and choose Save group to add one.");
+            sb.AppendLine("# Keep=true groups these apps by themselves whenever they open. Tab=<program>|<window title when saved>");
+            foreach (var g in list)
+            {
+                sb.AppendLine();
+                sb.AppendLine("[" + g.Name + "]");
+                if (g.Color.Length > 0) sb.AppendLine("Color=" + g.Color);
+                sb.AppendLine("Keep=" + (g.Keep ? "true" : "false"));
+                foreach (var t in g.Tabs) sb.AppendLine("Tab=" + t.Exe + "|" + t.Title.Replace("\r", " ").Replace("\n", " "));
+            }
+            Files.WriteAll(path, sb.ToString());
+        }
+
+        public static string CleanName(string name)
+        {
+            var sb = new StringBuilder();
+            foreach (char c in (name ?? "").Trim()) if (c != '[' && c != ']' && c != '\r' && c != '\n' && c != '|') sb.Append(c);
+            string s = sb.ToString().Trim();
+            return s.Length > 60 ? s.Substring(0, 60) : s;
+        }
+    }
+
+    static class Files
+    {
+        public static void WriteAll(string path, string text)
+        {
+            for (int i = 0; i < 6; i++)
+            {
+                try { File.WriteAllText(path, text, new UTF8Encoding(false)); return; }
+                catch (IOException) { Thread.Sleep(60); }
+                catch (UnauthorizedAccessException) { Thread.Sleep(60); }
+            }
+        }
+
+        public static DateTime Stamp(string path)
+        {
+            try { return File.Exists(path) ? File.GetLastWriteTimeUtc(path) : DateTime.MinValue; } catch { return DateTime.MinValue; }
+        }
+    }
+
+    static class Look
+    {
+        public static readonly string[][] Swatches =
+        {
+            new[] { "Blue", "#3B82F6" }, new[] { "Indigo", "#6366F1" }, new[] { "Purple", "#A855F7" }, new[] { "Pink", "#EC4899" },
+            new[] { "Red", "#EF4444" }, new[] { "Orange", "#F97316" }, new[] { "Yellow", "#EAB308" }, new[] { "Green", "#22C55E" },
+            new[] { "Teal", "#14B8A6" }, new[] { "Graphite", "#64748B" }
+        };
+
+        static bool? darkCache; static DateTime darkAt;
+        public static bool Dark(Settings s)
+        {
+            if (string.Equals(s.Theme, "Dark", StringComparison.OrdinalIgnoreCase)) return true;
+            if (string.Equals(s.Theme, "Light", StringComparison.OrdinalIgnoreCase)) return false;
+            if (darkCache == null || (DateTime.UtcNow - darkAt).TotalSeconds > 2)
+            {
+                bool dark = false;
+                try
+                {
+                    using (var k = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"))
+                    {
+                        object v = k == null ? null : k.GetValue("AppsUseLightTheme");
+                        if (v is int) dark = (int)v == 0;
+                    }
+                }
+                catch { }
+                darkCache = dark; darkAt = DateTime.UtcNow;
+            }
+            return darkCache.Value;
+        }
+
+        static Color accentCache = Color.Empty; static DateTime accentAt;
+        public static Color Accent(Settings s, string groupColor)
+        {
+            Color c;
+            if (TryParse(groupColor, out c)) return c;
+            if (TryParse(s.Accent, out c)) return c;
+            if (accentCache != Color.Empty && (DateTime.UtcNow - accentAt).TotalSeconds < 2) return accentCache;
+            accentCache = SystemAccent();
+            accentAt = DateTime.UtcNow;
+            return accentCache;
+        }
+
+        static Color SystemAccent()
+        {
+            try
+            {
+                using (var k = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\DWM"))
+                {
+                    object v = k == null ? null : k.GetValue("AccentColor");
+                    if (v is int)
+                    {
+                        int abgr = (int)v;
+                        return Color.FromArgb(255, abgr & 0xFF, (abgr >> 8) & 0xFF, (abgr >> 16) & 0xFF);
+                    }
+                }
+            }
+            catch { }
+            return Color.FromArgb(0x3B, 0x82, 0xF6);
+        }
+
+        public static bool TryParse(string hex, out Color c)
+        {
+            c = Color.Empty;
+            hex = (hex ?? "").Trim().TrimStart('#');
+            int v;
+            if (hex.Length != 6 || !int.TryParse(hex, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out v)) return false;
+            c = Color.FromArgb(255, (v >> 16) & 0xFF, (v >> 8) & 0xFF, v & 0xFF);
+            return true;
+        }
+
+        public static bool Light(Color c) { return (0.299 * c.R + 0.587 * c.G + 0.114 * c.B) / 255.0 > 0.66; }
+
+        public static GraphicsPath Round(RectangleF r, float radius)
+        {
+            float d = Math.Min(radius * 2, Math.Min(r.Width, r.Height));
+            var p = new GraphicsPath();
+            if (d <= 0.5f) { p.AddRectangle(r); return p; }
+            p.AddArc(r.X, r.Y, d, d, 180, 90);
+            p.AddArc(r.Right - d, r.Y, d, d, 270, 90);
+            p.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90);
+            p.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
+            p.CloseFigure();
+            return p;
+        }
+
+        // Puts a drawn bitmap on a layered window at a screen position (per-pixel transparency).
+        public static void Present(IntPtr hwnd, Bitmap bmp, Point at)
+        {
+            IntPtr screen = N.GetDC(IntPtr.Zero), mem = N.CreateCompatibleDC(screen), hb = IntPtr.Zero, old = IntPtr.Zero;
+            try
+            {
+                hb = bmp.GetHbitmap(Color.FromArgb(0));
+                old = N.SelectObject(mem, hb);
+                var size = new N.SIZE(); size.cx = bmp.Width; size.cy = bmp.Height;
+                var src = new N.POINT();
+                var dst = new N.POINT(); dst.X = at.X; dst.Y = at.Y;
+                var blend = new N.BLENDFUNCTION(); blend.BlendOp = 0; blend.SourceConstantAlpha = 255; blend.AlphaFormat = 1;
+                N.UpdateLayeredWindow(hwnd, screen, ref dst, ref size, mem, ref src, 0, ref blend, 2);
+            }
+            finally
+            {
+                if (old != IntPtr.Zero) N.SelectObject(mem, old);
+                if (hb != IntPtr.Zero) N.DeleteObject(hb);
+                N.DeleteDC(mem);
+                N.ReleaseDC(IntPtr.Zero, screen);
+            }
+        }
+    }
+
+    // ======================================================================
+    // A group of windows shown as tabs
+    // ======================================================================
+
+    class Tab
+    {
+        public IntPtr H;
+        public int Pid;
+        public string Exe = "", Title = "";
+        public Bitmap Icon;
+        public DateTime IconAt;
+        public bool Hidden;      // hidden by us because another tab is showing
+        public DateTime Grace;   // ignore visibility changes until then (we just changed it)
+    }
+
+    class Group
+    {
+        public readonly List<Tab> Tabs = new List<Tab>();
+        public int Active = -1;
+        public string Color = "", Saved = "";
+        public Strip Strip;
+        public N.WINDOWPLACEMENT Place;
+        public bool HavePlace;
+        public DateTime RevealUntil;
+        public Tab Current { get { return Active >= 0 && Active < Tabs.Count ? Tabs[Active] : null; } }
+        public int IndexOf(IntPtr h) { for (int i = 0; i < Tabs.Count; i++) if (Tabs[i].H == h) return i; return -1; }
+        public string Apps()
+        {
+            var names = new List<string>();
+            foreach (var t in Tabs)
+            {
+                string n = Program.AppName(t.Exe);
+                if (!names.Contains(n)) names.Add(n);
+            }
+            return string.Join(", ", names.ToArray());
+        }
+    }
+
+    // ======================================================================
+    // The row of tabs above a group's window
+    // ======================================================================
+
+    class Strip : Form
+    {
+        readonly Manager mgr;
+        public readonly Group G;
+        public Rectangle Capsule;   // the visible pill, in screen pixels
+        public bool IsUp, Inside;
+        double s = 1;
+        int tabW, tabH, pad, gap, margin;
+        int hover = -1; bool hoverClose;
+        string drawn = "";
+        Point origin;
+        int press = -1; Point pressAt; bool dragging;
+        Font fontReg, fontBold; double fontScale;
+
+        public Strip(Manager m, Group g)
+        {
+            mgr = m; G = g;
+            FormBorderStyle = FormBorderStyle.None;
+            ShowInTaskbar = false;
+            StartPosition = FormStartPosition.Manual;
+            Text = "Window Tabs";
+            Bounds = new Rectangle(-32000, -32000, 10, 10);
+            CreateHandle();
+        }
+
+        protected override CreateParams CreateParams
+        {
+            get
+            {
+                var cp = base.CreateParams;
+                cp.ExStyle |= N.WS_EX_LAYERED | N.WS_EX_TOOLWINDOW | N.WS_EX_NOACTIVATE;
+                return cp;
+            }
+        }
+
+        protected override bool ShowWithoutActivation { get { return true; } }
+
+        protected override void WndProc(ref Message m)
+        {
+            if (m.Msg == N.WM_MOUSEACTIVATE) { m.Result = new IntPtr(N.MA_NOACTIVATE); return; }
+            if (m.Msg == N.WM_MOUSEWHEEL)
+            {
+                int delta = (short)((m.WParam.ToInt64() >> 16) & 0xFFFF);
+                if (delta != 0) mgr.Cycle(G, delta > 0 ? -1 : 1, true);
+                return;
+            }
+            base.WndProc(ref m);
+        }
+
+        int R(double v) { return (int)Math.Round(v * s); }
+
+        public bool FitsAbove(Rectangle frame, double scale, Rectangle work)
+        {
+            s = scale;
+            int capH = R(30) + 2 * R(3);
+            return frame.Top - R(5) - capH >= work.Top;
+        }
+
+        // Lays out the tabs for this window and shows, moves or hides the row.
+        public void Place(Rectangle frame, double scale, Rectangle work, bool inside, bool show, bool dark, Color accent)
+        {
+            if (!show) { HideStrip(); return; }
+            s = scale; Inside = inside;
+            tabH = R(30); pad = R(3); gap = R(2); margin = R(12);
+            int n = Math.Max(1, G.Tabs.Count);
+            int avail = Math.Max(R(220), frame.Width - R(36)) - 2 * pad;
+            tabW = Math.Max(R(92), Math.Min(R(mgr.S.MaxTabWidth), (avail - gap * (n - 1)) / n));
+            int capW = 2 * pad + n * tabW + (n - 1) * gap, capH = tabH + 2 * pad;
+            int x = inside ? frame.Left + (frame.Width - capW) / 2 : frame.Left + R(10);
+            int y = inside ? frame.Top + R(5) : frame.Top - R(5) - capH;
+            x = Math.Max(work.Left + R(2), Math.Min(work.Right - capW - R(2), x));
+            Capsule = new Rectangle(x, y, capW, capH);
+
+            var key = new StringBuilder();
+            key.Append(capW).Append('x').Append(capH).Append('|').Append(G.Active).Append('|').Append(hover).Append(hoverClose)
+               .Append('|').Append(dark).Append(accent.ToArgb()).Append('|').Append(s);
+            foreach (var t in G.Tabs) key.Append('|').Append(t.Title).Append(t.Icon != null);
+            var at = new Point(x - margin, y - margin);
+            string k = key.ToString();
+            if (k != drawn || !IsUp)
+            {
+                using (var bmp = Draw(dark, accent)) Look.Present(Handle, bmp, at);
+                drawn = k;
+                origin = at;
+            }
+            else if (at != origin)
+            {
+                N.SetWindowPos(Handle, IntPtr.Zero, at.X, at.Y, 0, 0, N.SWP_NOSIZE | N.SWP_NOZORDER | N.SWP_NOACTIVATE);
+                origin = at;
+            }
+            if (!IsUp) { N.ShowWindow(Handle, N.SW_SHOWNA); IsUp = true; }
+        }
+
+        public void HideStrip()
+        {
+            if (!IsUp) return;
+            N.ShowWindow(Handle, N.SW_HIDE);
+            IsUp = false;
+            hover = -1;
+        }
+
+        public void Redraw() { drawn = ""; }
+
+        RectangleF TabRect(int i)
+        {
+            return new RectangleF(margin + pad + i * (tabW + gap), margin + pad, tabW, tabH);
+        }
+
+        PointF CloseCenter(RectangleF r) { return new PointF(r.Right - R(14), r.Y + r.Height / 2f); }
+
+        void Fonts()
+        {
+            if (fontReg != null && fontScale == s) return;
+            if (fontReg != null) { fontReg.Dispose(); fontBold.Dispose(); }
+            fontReg = new Font("Segoe UI", (float)(12.5 * s), FontStyle.Regular, GraphicsUnit.Pixel);
+            try { fontBold = new Font("Segoe UI Semibold", (float)(12.5 * s), FontStyle.Regular, GraphicsUnit.Pixel); }
+            catch { fontBold = new Font("Segoe UI", (float)(12.5 * s), FontStyle.Bold, GraphicsUnit.Pixel); }
+            fontScale = s;
+        }
+
+        public Bitmap Draw(bool dark, Color accent)
+        {
+            Fonts();
+            int n = Math.Max(1, G.Tabs.Count);
+            int capW = 2 * pad + n * tabW + (n - 1) * gap, capH = tabH + 2 * pad;
+            var bmp = new Bitmap(capW + 2 * margin, capH + 2 * margin, PixelFormat.Format32bppArgb);
+            using (var g = Graphics.FromImage(bmp))
+            {
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+                g.Clear(Color.Transparent);
+
+                var cap = new RectangleF(margin, margin, capW, capH);
+                float radius = R(10);
+
+                // soft shadow
+                for (int i = 1; i <= 6; i++)
+                {
+                    float grow = margin * i / 7f;
+                    var r = new RectangleF(cap.X - grow * 0.6f, cap.Y - grow * 0.35f + grow * 0.3f, cap.Width + grow * 1.2f, cap.Height + grow * 0.7f);
+                    using (var p = Look.Round(r, radius + grow * 0.6f))
+                    using (var b = new SolidBrush(Color.FromArgb(dark ? 11 : 7, 0, 0, 0))) g.FillPath(b, p);
+                }
+
+                Color bg = dark ? Color.FromArgb(244, 30, 31, 36) : Color.FromArgb(246, 251, 251, 253);
+                Color border = dark ? Color.FromArgb(46, 255, 255, 255) : Color.FromArgb(28, 0, 0, 0);
+                Color text = dark ? Color.FromArgb(225, 236, 237, 242) : Color.FromArgb(225, 24, 26, 32);
+                Color hoverBg = dark ? Color.FromArgb(26, 255, 255, 255) : Color.FromArgb(16, 0, 0, 0);
+                using (var p = Look.Round(cap, radius))
+                {
+                    using (var b = new SolidBrush(bg)) g.FillPath(b, p);
+                    using (var pen = new Pen(border, 1f)) g.DrawPath(pen, p);
+                }
+
+                for (int i = 0; i < G.Tabs.Count; i++)
+                {
+                    var t = G.Tabs[i];
+                    var r = TabRect(i);
+                    bool active = i == G.Active, hov = i == hover;
+                    Color fg = text;
+                    if (active)
+                    {
+                        using (var p = Look.Round(r, R(8)))
+                        using (var b = new LinearGradientBrush(r, Lighter(accent, 0.10), accent, LinearGradientMode.Vertical)) g.FillPath(b, p);
+                        fg = Look.Light(accent) ? Color.FromArgb(235, 20, 20, 24) : Color.White;
+                    }
+                    else if (hov)
+                    {
+                        using (var p = Look.Round(r, R(8)))
+                        using (var b = new SolidBrush(hoverBg)) g.FillPath(b, p);
+                    }
+                    else if (i > 0 && i - 1 != G.Active && i - 1 != hover)
+                    {
+                        using (var pen = new Pen(Color.FromArgb(dark ? 30 : 24, fg.R, fg.G, fg.B), 1f))
+                            g.DrawLine(pen, r.X - gap / 2f, r.Y + R(8), r.X - gap / 2f, r.Bottom - R(8));
+                    }
+
+                    int ic = R(16);
+                    var iconRect = new Rectangle((int)(r.X + R(9)), (int)(r.Y + (r.Height - ic) / 2f), ic, ic);
+                    if (t.Icon != null) g.DrawImage(t.Icon, iconRect);
+                    else
+                    {
+                        using (var p = Look.Round(iconRect, R(4)))
+                        using (var b = new SolidBrush(Color.FromArgb(active ? 70 : 40, fg.R, fg.G, fg.B))) g.FillPath(b, p);
+                    }
+
+                    bool showClose = active || hov;
+                    var textRect = new RectangleF(r.X + R(31), r.Y, r.Width - R(31) - (showClose ? R(26) : R(10)), r.Height);
+                    using (var sf = new StringFormat(StringFormatFlags.NoWrap))
+                    using (var b = new SolidBrush(active ? fg : Color.FromArgb(hov ? 240 : 200, fg.R, fg.G, fg.B)))
+                    {
+                        sf.Trimming = StringTrimming.EllipsisCharacter;
+                        sf.LineAlignment = StringAlignment.Center;
+                        string title = t.Title.Length > 0 ? t.Title : Program.AppName(t.Exe);
+                        g.DrawString(title, active ? fontBold : fontReg, b, textRect, sf);
+                    }
+
+                    if (showClose)
+                    {
+                        var c = CloseCenter(r);
+                        float rad = R(9);
+                        if (hov && hoverClose)
+                            using (var b = new SolidBrush(Color.FromArgb(active ? 60 : 36, fg.R, fg.G, fg.B))) g.FillEllipse(b, c.X - rad, c.Y - rad, rad * 2, rad * 2);
+                        float a = R(3.6);
+                        using (var pen = new Pen(Color.FromArgb(active ? 230 : 190, fg.R, fg.G, fg.B), (float)(1.4 * s)))
+                        {
+                            pen.StartCap = pen.EndCap = LineCap.Round;
+                            g.DrawLine(pen, c.X - a, c.Y - a, c.X + a, c.Y + a);
+                            g.DrawLine(pen, c.X - a, c.Y + a, c.X + a, c.Y - a);
+                        }
+                    }
+                }
+            }
+            return bmp;
+        }
+
+        static Color Lighter(Color c, double by)
+        {
+            return Color.FromArgb(c.A, (int)(c.R + (255 - c.R) * by), (int)(c.G + (255 - c.G) * by), (int)(c.B + (255 - c.B) * by));
+        }
+
+        int Hit(Point client, out bool onClose)
+        {
+            onClose = false;
+            for (int i = 0; i < G.Tabs.Count; i++)
+            {
+                var r = TabRect(i);
+                if (r.Contains(client))
+                {
+                    var c = CloseCenter(r);
+                    double dx = client.X - c.X, dy = client.Y - c.Y;
+                    onClose = (i == G.Active || i == hover) && dx * dx + dy * dy <= R(10) * R(10);
+                    return i;
+                }
+            }
+            return -1;
+        }
+
+        public bool Pointed
+        {
+            get
+            {
+                if (!IsUp) return false;
+                var p = Cursor.Position;
+                var r = Capsule; r.Inflate(R(8), R(8));
+                return r.Contains(p);
+            }
+        }
+
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            base.OnMouseMove(e);
+            if (press >= 0 && (Control.MouseButtons & MouseButtons.Left) != 0)
+            {
+                var p = Cursor.Position;
+                if (!dragging && (Math.Abs(p.X - pressAt.X) > R(6) || Math.Abs(p.Y - pressAt.Y) > R(6))) dragging = true;
+                if (!dragging) return;
+                bool outside = p.Y < Capsule.Top - R(26) || p.Y > Capsule.Bottom + R(26);
+                if (outside && G.Tabs.Count > 1 && press < G.Tabs.Count)
+                {
+                    var t = G.Tabs[press];
+                    press = -1; dragging = false;
+                    Capture = false;
+                    mgr.BeginDetach(G, t.H, p);
+                    return;
+                }
+                int slot = (p.X - Capsule.Left - pad) / Math.Max(1, tabW + gap);
+                slot = Math.Max(0, Math.Min(G.Tabs.Count - 1, slot));
+                if (slot != press && press < G.Tabs.Count) { mgr.MoveTab(G, press, slot); press = slot; hover = slot; }
+                return;
+            }
+            bool onClose;
+            int h = Hit(e.Location, out onClose);
+            if (h != hover || onClose != hoverClose) { hover = h; hoverClose = onClose; mgr.Refresh(G); }
+        }
+
+        protected override void OnMouseLeave(EventArgs e)
+        {
+            base.OnMouseLeave(e);
+            if (press >= 0) return;
+            if (hover != -1) { hover = -1; hoverClose = false; mgr.Refresh(G); }
+        }
+
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            base.OnMouseDown(e);
+            bool onClose;
+            int i = Hit(e.Location, out onClose);
+            if (e.Button == MouseButtons.Left && i >= 0) { press = i; pressAt = Cursor.Position; dragging = false; }
+            else if (e.Button == MouseButtons.Middle && i >= 0) mgr.CloseTab(G, i);
+            else if (e.Button == MouseButtons.Right) ShowMenu(i < 0 ? G.Active : i);
+        }
+
+        protected override void OnMouseUp(MouseEventArgs e)
+        {
+            base.OnMouseUp(e);
+            if (e.Button != MouseButtons.Left || press < 0) return;
+            int i = press;
+            press = -1;
+            if (dragging) { dragging = false; return; }
+            bool onClose;
+            int at = Hit(e.Location, out onClose);
+            if (at != i || i >= G.Tabs.Count) return;
+            if (onClose) mgr.CloseTab(G, i); else mgr.Activate(G, i, true);
+        }
+
+        void ShowMenu(int i)
+        {
+            if (i < 0 || i >= G.Tabs.Count) return;
+            IntPtr h = G.Tabs[i].H;
+            var menu = new ContextMenuStrip();
+            menu.ShowImageMargin = false;
+            menu.Font = new Font("Segoe UI", 9f);
+            menu.Items.Add("Take out of the group", null, delegate { mgr.TakeOut(G, h); });
+            menu.Items.Add("Close this tab", null, delegate { int k = G.IndexOf(h); if (k >= 0) mgr.CloseTab(G, k); });
+            menu.Items.Add(new ToolStripSeparator());
+            if (G.Saved.Length > 0)
+            {
+                var sg = mgr.FindSaved(G.Saved);
+                var saved = new ToolStripMenuItem("Saved as \u201C" + G.Saved + "\u201D");
+                saved.Enabled = false;
+                menu.Items.Add(saved);
+                if (sg != null)
+                {
+                    var keep = new ToolStripMenuItem("Keep these apps together");
+                    keep.Checked = sg.Keep;
+                    keep.Click += delegate { mgr.SetKeep(sg.Name, !sg.Keep); };
+                    menu.Items.Add(keep);
+                }
+                menu.Items.Add("Update the saved group", null, delegate { mgr.SaveGroup(G, G.Saved, sg != null && sg.Keep); });
+            }
+            else menu.Items.Add("Save group\u2026", null, delegate { mgr.AskSave(G); });
+            var color = new ToolStripMenuItem("Color");
+            var auto = new ToolStripMenuItem("Windows accent");
+            auto.Checked = G.Color.Length == 0;
+            auto.Click += delegate { mgr.SetColor(G, ""); };
+            color.DropDownItems.Add(auto);
+            foreach (var sw in Look.Swatches)
+            {
+                string hex = sw[1];
+                Color c; Look.TryParse(hex, out c);
+                var item = new ToolStripMenuItem(sw[0], Swatch(c));
+                item.Checked = string.Equals(G.Color, hex, StringComparison.OrdinalIgnoreCase);
+                item.Click += delegate { mgr.SetColor(G, hex); };
+                color.DropDownItems.Add(item);
+            }
+            menu.Items.Add(color);
+            menu.Items.Add(new ToolStripSeparator());
+            menu.Items.Add("Ungroup these tabs", null, delegate { mgr.Ungroup(G); });
+            menu.Closed += delegate { BeginInvoke(new MethodInvoker(menu.Dispose)); };
+            menu.Show(Cursor.Position);
+        }
+
+        static Bitmap Swatch(Color c)
+        {
+            var b = new Bitmap(14, 14, PixelFormat.Format32bppArgb);
+            using (var g = Graphics.FromImage(b))
+            {
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                g.Clear(Color.Transparent);
+                using (var br = new SolidBrush(c)) g.FillEllipse(br, 1, 1, 12, 12);
+            }
+            return b;
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing && fontReg != null) { fontReg.Dispose(); fontBold.Dispose(); fontReg = null; }
+            base.Dispose(disposing);
+        }
+    }
+
+    // ======================================================================
+    // The highlight that says "let go to add as a tab"
+    // ======================================================================
+
+    class DropHint : Form
+    {
+        public bool IsUp;
+        Rectangle at = Rectangle.Empty;
+
+        public DropHint()
+        {
+            FormBorderStyle = FormBorderStyle.None;
+            ShowInTaskbar = false;
+            StartPosition = FormStartPosition.Manual;
+            Text = "Window Tabs drop";
+            Bounds = new Rectangle(-32000, -32000, 10, 10);
+            CreateHandle();
+        }
+
+        protected override CreateParams CreateParams
+        {
+            get
+            {
+                var cp = base.CreateParams;
+                cp.ExStyle |= N.WS_EX_LAYERED | N.WS_EX_TOOLWINDOW | N.WS_EX_NOACTIVATE | N.WS_EX_TRANSPARENT | N.WS_EX_TOPMOST;
+                return cp;
+            }
+        }
+
+        protected override bool ShowWithoutActivation { get { return true; } }
+
+        public void ShowAt(Rectangle band, Color accent, double s)
+        {
+            if (IsUp && band == at) return;
+            at = band;
+            int w = Math.Max(40, band.Width), h = Math.Max(20, band.Height);
+            using (var bmp = new Bitmap(w, h, PixelFormat.Format32bppArgb))
+            {
+                using (var g = Graphics.FromImage(bmp))
+                {
+                    g.SmoothingMode = SmoothingMode.AntiAlias;
+                    g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+                    g.Clear(Color.Transparent);
+                    float inset = (float)(2 * s);
+                    var r = new RectangleF(inset, inset, w - 2 * inset, h - 2 * inset);
+                    using (var p = Look.Round(r, (float)(10 * s)))
+                    {
+                        using (var b = new SolidBrush(Color.FromArgb(70, accent))) g.FillPath(b, p);
+                        using (var pen = new Pen(Color.FromArgb(230, accent), (float)(2 * s))) g.DrawPath(pen, p);
+                    }
+                    using (var f = new Font("Segoe UI Semibold", (float)(12.5 * s), FontStyle.Regular, GraphicsUnit.Pixel))
+                    {
+                        string label = "Let go to add as a tab";
+                        var size = g.MeasureString(label, f);
+                        float pw = size.Width + (float)(28 * s), ph = Math.Min(r.Height - 4, (float)(26 * s));
+                        var pill = new RectangleF((w - pw) / 2f, (h - ph) / 2f, pw, ph);
+                        using (var p = Look.Round(pill, ph / 2f))
+                        using (var b = new SolidBrush(accent)) g.FillPath(b, p);
+                        using (var sf = new StringFormat())
+                        using (var b = new SolidBrush(Look.Light(accent) ? Color.Black : Color.White))
+                        {
+                            sf.Alignment = StringAlignment.Center;
+                            sf.LineAlignment = StringAlignment.Center;
+                            g.DrawString(label, f, b, pill, sf);
+                        }
+                    }
+                }
+                Look.Present(Handle, bmp, band.Location);
+            }
+            N.SetWindowPos(Handle, N.HWND_TOPMOST, 0, 0, 0, 0, N.SWP_NOMOVE | N.SWP_NOSIZE | N.SWP_NOACTIVATE | N.SWP_SHOWWINDOW);
+            IsUp = true;
+        }
+
+        public void HideHint()
+        {
+            if (!IsUp) return;
+            N.ShowWindow(Handle, N.SW_HIDE);
+            IsUp = false;
+            at = Rectangle.Empty;
+        }
+    }
+
+    // ======================================================================
+    // Asks for a name when saving a group
+    // ======================================================================
+
+    class SaveDialog : Form
+    {
+        public readonly TextBox NameBox = new TextBox();
+        public readonly CheckBox KeepBox = new CheckBox();
+
+        public SaveDialog(string suggested, bool dark)
+        {
+            Text = "Save group";
+            FormBorderStyle = FormBorderStyle.FixedDialog;
+            MaximizeBox = MinimizeBox = false;
+            ShowInTaskbar = true;
+            TopMost = true;
+            StartPosition = FormStartPosition.Manual;
+            Font = new Font("Segoe UI", 9.75f);
+            AutoScaleMode = AutoScaleMode.Font;
+            ClientSize = new Size(380, 178);
+            Color back = dark ? Color.FromArgb(32, 33, 38) : Color.FromArgb(250, 250, 252);
+            Color fore = dark ? Color.FromArgb(236, 237, 242) : Color.FromArgb(24, 26, 32);
+            BackColor = back; ForeColor = fore;
+
+            var label = new Label();
+            label.Text = "Name this group";
+            label.Font = new Font("Segoe UI Semibold", 11f);
+            label.AutoSize = true;
+            label.Location = new Point(18, 16);
+            Controls.Add(label);
+
+            NameBox.Text = suggested;
+            NameBox.Location = new Point(20, 50);
+            NameBox.Width = 340;
+            NameBox.MaxLength = 60;
+            if (dark) { NameBox.BackColor = Color.FromArgb(46, 47, 54); NameBox.ForeColor = fore; NameBox.BorderStyle = BorderStyle.FixedSingle; }
+            Controls.Add(NameBox);
+
+            KeepBox.Text = "Keep these apps together: when one opens, it joins the others";
+            KeepBox.Location = new Point(20, 86);
+            KeepBox.Size = new Size(350, 40);
+            Controls.Add(KeepBox);
+
+            var ok = new Button(); ok.Text = "Save"; ok.DialogResult = DialogResult.OK; ok.Location = new Point(194, 134); ok.Size = new Size(80, 30);
+            var cancel = new Button(); cancel.Text = "Cancel"; cancel.DialogResult = DialogResult.Cancel; cancel.Location = new Point(282, 134); cancel.Size = new Size(80, 30);
+            if (dark) foreach (var b in new[] { ok, cancel }) { b.FlatStyle = FlatStyle.Flat; b.BackColor = Color.FromArgb(52, 53, 60); b.ForeColor = fore; b.FlatAppearance.BorderColor = Color.FromArgb(80, 82, 90); }
+            Controls.Add(ok); Controls.Add(cancel);
+            AcceptButton = ok; CancelButton = cancel;
+            var p = Cursor.Position;
+            var wa = Screen.FromPoint(p).WorkingArea;
+            Location = new Point(Math.Max(wa.Left, Math.Min(wa.Right - Width, p.X - Width / 2)), Math.Max(wa.Top, Math.Min(wa.Bottom - Height, p.Y + 20)));
+            Shown += delegate { Activate(); NameBox.SelectAll(); NameBox.Focus(); };
+        }
+    }
+
+    // ======================================================================
+    // The hidden window that receives shortcuts and commands from the tray app
+    // ======================================================================
+
+    class Host : NativeWindow
+    {
+        public const string Title = "WindowTabs.Host.5c1e";
+        readonly Manager mgr;
+        public Host(Manager m)
+        {
+            mgr = m;
+            var cp = new CreateParams();
+            cp.Caption = Title;
+            cp.Style = 0;
+            CreateHandle(cp);
+        }
+
+        protected override void WndProc(ref Message m)
+        {
+            try
+            {
+                if (m.Msg == N.WM_HOTKEY) { mgr.OnHotkey(m.WParam.ToInt32()); return; }
+                if (m.Msg == N.WM_COPYDATA)
+                {
+                    var cds = (N.COPYDATASTRUCT)Marshal.PtrToStructure(m.LParam, typeof(N.COPYDATASTRUCT));
+                    string cmd = cds.cbData > 0 ? Marshal.PtrToStringUni(cds.lpData, cds.cbData / 2) : "";
+                    mgr.Command(cmd);
+                    m.Result = new IntPtr(1);
+                    return;
+                }
+                if (m.Msg == N.WM_QUERYENDSESSION) { mgr.ShowAll(false); m.Result = new IntPtr(1); return; }
+            }
+            catch (Exception ex) { Program.Log("Host: " + ex.Message); }
+            base.WndProc(ref m);
+        }
+    }
+
+    class Pending { public string Saved = ""; public SavedTab Tab; public HashSet<IntPtr> Before; public DateTime Until; }
+
+    // ======================================================================
+    // Everything else: groups, switching, dragging, saving
+    // ======================================================================
+
+    class Manager : IDisposable
+    {
+        public Settings S = new Settings();
+        public readonly string Dir, SettingsPath, GroupsPath, StatePath, StatusPath;
+        public readonly List<Group> Groups = new List<Group>();
+        public List<SavedGroup> SavedList = new List<SavedGroup>();
+        readonly Dictionary<IntPtr, Group> byHwnd = new Dictionary<IntPtr, Group>();
+        readonly Host host;
+        readonly DropHint hint;
+        readonly System.Windows.Forms.Timer tick, dragTimer;
+        readonly N.WinEventProc evProc;
+        readonly List<IntPtr> hooks = new List<IntPtr>();
+        readonly List<MethodInvoker> later = new List<MethodInvoker>();
+        DateTime settingsStamp = DateTime.MinValue, groupsStamp = DateTime.MinValue, lastFileCheck = DateTime.MinValue;
+        bool stateDirty, statusDirty, frozen;
+        DateTime dirtyAt;
+        IntPtr moving, candidate, detached;
+        DateTime candidateSince;
+        Size movingSize;
+        Point grab;
+        readonly Dictionary<IntPtr, DateTime> fresh = new Dictionary<IntPtr, DateTime>();
+        readonly List<Pending> pending = new List<Pending>();
+        readonly Dictionary<string, IntPtr> anchors = new Dictionary<string, IntPtr>(StringComparer.OrdinalIgnoreCase);
+        bool hotkeysOk = true;
+        IntPtr nearTopWindow; DateTime nearTopSince;
+        public bool Quiet; // self-test: no files outside its folder, no dialogs
+
+        public Manager(string dir)
+        {
+            Dir = dir;
+            SettingsPath = Path.Combine(dir, "settings.ini");
+            GroupsPath = Path.Combine(dir, "groups.ini");
+            StatePath = Path.Combine(dir, "state.ini");
+            StatusPath = Path.Combine(dir, "status.ini");
+            host = new Host(this);
+            hint = new DropHint();
+            tick = new System.Windows.Forms.Timer();
+            tick.Interval = 100;
+            tick.Tick += delegate { Safe(Tick); };
+            dragTimer = new System.Windows.Forms.Timer();
+            dragTimer.Interval = 30;
+            dragTimer.Tick += delegate { Safe(DragTick); };
+            evProc = OnEvent;
+        }
+
+        static void Safe(MethodInvoker a)
+        {
+            try { a(); } catch (Exception ex) { Program.Log("Error: " + ex); }
+        }
+
+        public void Start(bool restore)
+        {
+            LoadFiles(true);
+            hooks.Add(N.SetWinEventHook(N.EVENT_SYSTEM_FOREGROUND, N.EVENT_SYSTEM_MINIMIZEEND, IntPtr.Zero, evProc, 0, 0, N.WINEVENT_OUTOFCONTEXT | N.WINEVENT_SKIPOWNPROCESS));
+            hooks.Add(N.SetWinEventHook(N.EVENT_OBJECT_DESTROY, N.EVENT_OBJECT_HIDE, IntPtr.Zero, evProc, 0, 0, N.WINEVENT_OUTOFCONTEXT | N.WINEVENT_SKIPOWNPROCESS));
+            hooks.Add(N.SetWinEventHook(N.EVENT_OBJECT_LOCATIONCHANGE, N.EVENT_OBJECT_NAMECHANGE, IntPtr.Zero, evProc, 0, 0, N.WINEVENT_OUTOFCONTEXT | N.WINEVENT_SKIPOWNPROCESS));
+            if (restore) RestoreState();
+            tick.Start();
+            WriteStatus();
+        }
+
+        public void Dispose()
+        {
+            tick.Stop();
+            dragTimer.Stop();
+            foreach (var h in hooks) if (h != IntPtr.Zero) N.UnhookWinEvent(h);
+            hooks.Clear();
+            N.UnregisterHotKey(host.Handle, 1);
+            N.UnregisterHotKey(host.Handle, 2);
+            foreach (var g in Groups) if (g.Strip != null) { g.Strip.Close(); g.Strip.Dispose(); }
+            Groups.Clear();
+            byHwnd.Clear();
+            hint.Close();
+            hint.Dispose();
+            host.DestroyHandle();
+        }
+
+        public Group GroupOf(IntPtr h) { Group g; return byHwnd.TryGetValue(h, out g) ? g : null; }
+
+        bool Ours(IntPtr h)
+        {
+            if (h == hint.Handle || h == host.Handle) return true;
+            foreach (var g in Groups) if (g.Strip != null && g.Strip.Handle == h) return true;
+            return false;
+        }
+
+        // ---------------------------------------------------------- files
+
+        void LoadFiles(bool force)
+        {
+            var st = Files.Stamp(SettingsPath);
+            if (force || st != settingsStamp)
+            {
+                settingsStamp = st;
+                S = Settings.Load(SettingsPath);
+                RegisterHotkeys();
+                foreach (var g in Groups) if (g.Strip != null) g.Strip.Redraw();
+                if (!force) Program.Log("Settings reloaded.");
+            }
+            var gs = Files.Stamp(GroupsPath);
+            if (force || gs != groupsStamp)
+            {
+                groupsStamp = gs;
+                SavedList = Saved.Load(GroupsPath);
+                foreach (var g in Groups)
+                {
+                    if (g.Saved.Length == 0) continue;
+                    var sg = FindSaved(g.Saved);
+                    if (sg == null) g.Saved = "";
+                }
+                statusDirty = true;
+            }
+        }
+
+        void RegisterHotkeys()
+        {
+            N.UnregisterHotKey(host.Handle, 1);
+            N.UnregisterHotKey(host.Handle, 2);
+            hotkeysOk = true;
+            int mods, vk;
+            if (Settings.ParseHotkey(S.NextTab, out mods, out vk) && !N.RegisterHotKey(host.Handle, 1, mods, vk)) { hotkeysOk = false; Program.Log("Another app already uses " + S.NextTab); }
+            if (Settings.ParseHotkey(S.PrevTab, out mods, out vk) && !N.RegisterHotKey(host.Handle, 2, mods, vk)) { hotkeysOk = false; Program.Log("Another app already uses " + S.PrevTab); }
+            statusDirty = true;
+        }
+
+        public SavedGroup FindSaved(string name)
+        {
+            foreach (var sg in SavedList) if (string.Equals(sg.Name, name, StringComparison.OrdinalIgnoreCase)) return sg;
+            return null;
+        }
+
+        void Dirty() { stateDirty = true; statusDirty = true; dirtyAt = DateTime.UtcNow; }
+
+        // ---------------------------------------------------------- events
+
+        void OnEvent(IntPtr hook, uint ev, IntPtr h, int idObject, int idChild, uint thread, uint time)
+        {
+            if (idObject != 0 || idChild != 0 || h == IntPtr.Zero) return;
+            try
+            {
+                Group g;
+                switch (ev)
+                {
+                    case N.EVENT_OBJECT_LOCATIONCHANGE:
+                        if (byHwnd.TryGetValue(h, out g) && g.Current != null && g.Current.H == h) UpdateStrip(g);
+                        break;
+                    case N.EVENT_OBJECT_NAMECHANGE:
+                        if (byHwnd.TryGetValue(h, out g)) { int i = g.IndexOf(h); if (i >= 0) g.Tabs[i].Title = W.Title(h); UpdateStrip(g); }
+                        break;
+                    case N.EVENT_SYSTEM_FOREGROUND:
+                    case N.EVENT_SYSTEM_MINIMIZESTART:
+                    case N.EVENT_SYSTEM_MINIMIZEEND:
+                        foreach (var x in Groups.ToArray()) UpdateStrip(x);
+                        break;
+                    case N.EVENT_SYSTEM_MOVESIZESTART:
+                        OnMoveStart(h);
+                        break;
+                    case N.EVENT_SYSTEM_MOVESIZEEND:
+                        OnMoveEnd(h);
+                        break;
+                    case N.EVENT_OBJECT_DESTROY:
+                        if (byHwnd.TryGetValue(h, out g)) Remove(g, h, false, false);
+                        fresh.Remove(h);
+                        break;
+                    case N.EVENT_OBJECT_SHOW:
+                        if (byHwnd.ContainsKey(h)) Reconcile();
+                        else if ((pending.Count > 0 || AnyKeep()) && N.GetAncestor(h, N.GA_ROOT) == h) fresh[h] = DateTime.UtcNow;
+                        break;
+                    case N.EVENT_OBJECT_HIDE:
+                        if (byHwnd.ContainsKey(h)) Reconcile();
+                        break;
+                }
+            }
+            catch (Exception ex) { Program.Log("Event " + ev.ToString("X") + ": " + ex.Message); }
+        }
+
+        bool AnyKeep() { foreach (var sg in SavedList) if (sg.Keep) return true; return false; }
+
+        public void OnHotkey(int id)
+        {
+            IntPtr fg = N.GetForegroundWindow();
+            var g = GroupOf(fg);
+            if (g == null)
+            {
+                foreach (var x in Groups) if (x.Strip != null && x.Strip.Handle == fg) g = x;
+            }
+            if (g != null) Cycle(g, id == 1 ? 1 : -1, true);
+        }
+
+        public void Command(string cmd)
+        {
+            Program.Log("Command: " + cmd);
+            int tabAt = cmd.IndexOf('\t');
+            string verb = (tabAt < 0 ? cmd : cmd.Substring(0, tabAt)).Trim().ToLowerInvariant();
+            string arg = tabAt < 0 ? "" : cmd.Substring(tabAt + 1);
+            if (verb == "exit") { Exit(); return; }
+            if (verb == "open") { LoadFiles(false); OpenSaved(arg); return; }
+            if (verb == "ungroupall") { foreach (var g in Groups.ToArray()) Ungroup(g); return; }
+            if (verb == "reload") { LoadFiles(true); return; }
+        }
+
+        // Remembers the groups (so a copy started in the next few minutes brings them back), then shows every tab.
+        public void Stop()
+        {
+            SaveState(true);
+            frozen = true;
+            ShowAll(true);
+        }
+
+        public void Exit()
+        {
+            Stop();
+            try { File.Delete(StatusPath); } catch { }
+            Program.Log("Stopped. Every tab is a window again.");
+            Application.ExitThread();
+        }
+
+        // ---------------------------------------------------------- the core: join, switch, remove
+
+        Tab MakeTab(IntPtr h)
+        {
+            var t = new Tab();
+            t.H = h;
+            t.Pid = W.Pid(h);
+            t.Exe = W.ExeOf(h);
+            t.Title = W.Title(h);
+            t.Icon = W.IconOf(h, t.Exe);
+            t.IconAt = DateTime.UtcNow;
+            return t;
+        }
+
+        // Adds window "moving" to the group "target" is in (making a group if there isn't one) as the tab in front.
+        public Group Join(IntPtr moving, IntPtr target)
+        {
+            if (moving == target || !W.Tabbable(moving, false, S.Exclude) || !N.IsWindow(target)) return null;
+            var tg = GroupOf(target);
+            if (tg == null && !W.Tabbable(target, false, S.Exclude)) return null;
+            var old = GroupOf(moving);
+            if (old != null)
+            {
+                if (old == tg) return tg;
+                Remove(old, moving, true, false);
+                tg = GroupOf(target);
+            }
+            if (tg == null)
+            {
+                tg = new Group();
+                tg.Tabs.Add(MakeTab(target));
+                tg.Active = 0;
+                tg.Place = W.Placement(target);
+                tg.HavePlace = true;
+                tg.Strip = new Strip(this, tg);
+                Groups.Add(tg);
+                byHwnd[target] = tg;
+            }
+            var t = MakeTab(moving);
+            int at = Math.Min(tg.Tabs.Count, tg.Active + 1);
+            tg.Tabs.Insert(at, t);
+            byHwnd[moving] = tg;
+            SwitchTo(tg, at, true);
+            Program.Log("Grouped \"" + t.Title + "\" with " + (tg.Tabs.Count - 1) + " other window(s).");
+            Dirty();
+            return tg;
+        }
+
+        // Shows tab i (at the group's place and size) and hides the one that was showing.
+        void SwitchTo(Group g, int i, bool focus)
+        {
+            if (i < 0 || i >= g.Tabs.Count) return;
+            var from = g.Current;
+            var to = g.Tabs[i];
+            if (from == to)
+            {
+                if (to.Hidden || !N.IsWindowVisible(to.H)) { to.Hidden = false; to.Grace = DateTime.UtcNow.AddMilliseconds(700); if (g.HavePlace) W.ShowPlaced(to.H, g.Place, focus); else N.ShowWindow(to.H, N.SW_SHOW); }
+                if (focus) W.Focus(to.H);
+                UpdateStrip(g);
+                return;
+            }
+            if (from != null && N.IsWindow(from.H) && !from.Hidden && N.IsWindowVisible(from.H))
+            {
+                g.Place = W.Placement(from.H);
+                g.HavePlace = true;
+            }
+            g.Active = i;
+            to.Hidden = false;
+            to.Grace = DateTime.UtcNow.AddMilliseconds(700);
+            if (g.HavePlace) W.ShowPlaced(to.H, g.Place, focus);
+            else N.ShowWindow(to.H, focus ? N.SW_SHOW : N.SW_SHOWNA);
+            if (focus) W.Focus(to.H);
+            if (from != null && N.IsWindow(from.H))
+            {
+                from.Hidden = true;
+                from.Grace = DateTime.UtcNow.AddMilliseconds(700);
+                W.Hide(from.H);
+            }
+            g.RevealUntil = DateTime.UtcNow.AddMilliseconds(1600);
+            UpdateStrip(g);
+            Dirty();
+        }
+
+        // Takes a window out of its group. alive: the window still exists. showIt: show it if it was hidden.
+        void Remove(Group g, IntPtr h, bool alive, bool showIt)
+        {
+            int i = g.IndexOf(h);
+            if (i < 0) return;
+            var t = g.Tabs[i];
+            bool wasActive = i == g.Active;
+            if (wasActive && alive && N.IsWindowVisible(h) && !N.IsIconic(h)) { g.Place = W.Placement(h); g.HavePlace = true; }
+            bool wasFront = wasActive && N.GetForegroundWindow() == h;
+            g.Tabs.RemoveAt(i);
+            byHwnd.Remove(h);
+            if (t.Icon != null) t.Icon.Dispose();
+            if (alive && showIt && t.Hidden && g.HavePlace) W.ShowPlaced(h, g.Place, false);
+            if (i < g.Active) g.Active--;
+            Dirty();
+            if (g.Tabs.Count <= 1)
+            {
+                IntPtr last = g.Tabs.Count == 1 ? g.Tabs[0].H : IntPtr.Zero;
+                Dissolve(g);
+                if (last != IntPtr.Zero && wasActive && (wasFront || !alive)) W.Focus(last);
+                return;
+            }
+            if (wasActive)
+            {
+                g.Active = -1;
+                SwitchTo(g, Math.Min(i, g.Tabs.Count - 1), wasFront || !alive);
+            }
+            else UpdateStrip(g);
+        }
+
+        // Ends a group: every window in it is shown, in the group's place.
+        void Dissolve(Group g)
+        {
+            foreach (var t in g.Tabs)
+            {
+                byHwnd.Remove(t.H);
+                if (t.Hidden && N.IsWindow(t.H))
+                {
+                    if (g.HavePlace) W.ShowPlaced(t.H, g.Place, false); else N.ShowWindow(t.H, N.SW_SHOWNA);
+                }
+                if (t.Icon != null) t.Icon.Dispose();
+            }
+            g.Tabs.Clear();
+            Groups.Remove(g);
+            var st = g.Strip;
+            g.Strip = null;
+            if (st != null)
+            {
+                st.HideStrip();
+                later.Add(delegate { st.Close(); st.Dispose(); });
+            }
+            Dirty();
+        }
+
+        public void Activate(Group g, int i, bool focus) { if (Groups.Contains(g)) SwitchTo(g, i, focus); }
+
+        public void Cycle(Group g, int dir, bool focus)
+        {
+            if (!Groups.Contains(g) || g.Tabs.Count < 2) return;
+            int n = g.Tabs.Count;
+            SwitchTo(g, ((g.Active + dir) % n + n) % n, focus);
+        }
+
+        public void MoveTab(Group g, int from, int to)
+        {
+            if (from == to || from < 0 || to < 0 || from >= g.Tabs.Count || to >= g.Tabs.Count) return;
+            var cur = g.Current;
+            var t = g.Tabs[from];
+            g.Tabs.RemoveAt(from);
+            g.Tabs.Insert(to, t);
+            g.Active = g.Tabs.IndexOf(cur);
+            UpdateStrip(g);
+            Dirty();
+        }
+
+        public void CloseTab(Group g, int i)
+        {
+            if (i < 0 || i >= g.Tabs.Count) return;
+            var t = g.Tabs[i];
+            if (i != g.Active) SwitchTo(g, i, true); // so a "save changes?" question shows up in front
+            N.PostMessage(t.H, N.WM_CLOSE, IntPtr.Zero, IntPtr.Zero);
+        }
+
+        // Right-click > Take out: the window comes out a little lower and to the right, not maximized.
+        public void TakeOut(Group g, IntPtr h)
+        {
+            if (!Groups.Contains(g) || g.IndexOf(h) < 0) return;
+            var wp = g.Place;
+            var cur = g.Current;
+            if (cur != null && !cur.Hidden && N.IsWindow(cur.H)) wp = W.Placement(cur.H);
+            Remove(g, h, true, false);
+            double s = W.Scale(h);
+            int off = (int)(32 * s);
+            wp.rcNormalPosition.Left += off; wp.rcNormalPosition.Right += off;
+            wp.rcNormalPosition.Top += off; wp.rcNormalPosition.Bottom += off;
+            wp.showCmd = N.SW_SHOWNORMAL;
+            wp.flags = 0;
+            W.ShowPlaced(h, wp, true);
+            W.Focus(h);
+        }
+
+        public void Ungroup(Group g)
+        {
+            if (!Groups.Contains(g)) return;
+            var front = g.Current;
+            Dissolve(g);
+            if (front != null) W.Focus(front.H);
+        }
+
+        public void SetColor(Group g, string hex)
+        {
+            g.Color = hex ?? "";
+            if (g.Strip != null) g.Strip.Redraw();
+            UpdateStrip(g);
+            if (g.Saved.Length > 0)
+            {
+                var sg = FindSaved(g.Saved);
+                if (sg != null) { sg.Color = g.Color; WriteSaved(); }
+            }
+            Dirty();
+        }
+
+        public void Refresh(Group g) { UpdateStrip(g); }
+
+        // Shows every hidden tab (on exit, sign-out, or when something went wrong).
+        public void ShowAll(bool focusFront)
+        {
+            IntPtr front = IntPtr.Zero;
+            foreach (var g in Groups.ToArray())
+            {
+                var cur = g.Current;
+                if (cur != null && N.GetForegroundWindow() == cur.H) front = cur.H;
+                Dissolve(g);
+            }
+            if (focusFront && front != IntPtr.Zero)
+                N.SetWindowPos(front, N.HWND_TOP, 0, 0, 0, 0, N.SWP_NOMOVE | N.SWP_NOSIZE | N.SWP_NOACTIVATE);
+        }
+
+        // ---------------------------------------------------------- keeping up with the windows
+
+        void Tick()
+        {
+            if (later.Count > 0) { var run = later.ToArray(); later.Clear(); foreach (var a in run) Safe(a); }
+            if (frozen) return;
+            var now = DateTime.UtcNow;
+            if ((now - lastFileCheck).TotalMilliseconds > 1000) { lastFileCheck = now; LoadFiles(false); }
+            Reconcile();
+            foreach (var g in Groups.ToArray())
+            {
+                foreach (var t in g.Tabs)
+                {
+                    string title = W.Title(t.H);
+                    if (title != t.Title) t.Title = title;
+                    if ((now - t.IconAt).TotalSeconds > 20)
+                    {
+                        t.IconAt = now;
+                        var ic = W.IconOf(t.H, t.Exe);
+                        if (ic != null) { if (t.Icon != null) t.Icon.Dispose(); t.Icon = ic; if (g.Strip != null) g.Strip.Redraw(); }
+                    }
+                }
+                UpdateStrip(g);
+            }
+            CheckFresh();
+            CheckPending();
+            if (stateDirty && (now - dirtyAt).TotalMilliseconds > 800) SaveState(false);
+            if (statusDirty) WriteStatus();
+        }
+
+        // Notices windows that closed, hid themselves (closed to the tray) or came back by themselves.
+        void Reconcile()
+        {
+            var now = DateTime.UtcNow;
+            foreach (var g in Groups.ToArray())
+            {
+                foreach (var t in g.Tabs.ToArray())
+                {
+                    if (!Groups.Contains(g)) break;
+                    if (!N.IsWindow(t.H) || W.Pid(t.H) != t.Pid) { Remove(g, t.H, false, false); continue; }
+                    if (now < t.Grace) continue;
+                    bool vis = N.IsWindowVisible(t.H);
+                    if (t.Hidden && vis)
+                    {
+                        // The app showed this tab itself (a notification, a reminder): bring it to the front of its group.
+                        int i = g.IndexOf(t.H);
+                        if (i >= 0) SwitchTo(g, i, false);
+                    }
+                    else if (!t.Hidden && !vis)
+                    {
+                        // The tab in front hid itself, like an app that closes to the tray.
+                        Remove(g, t.H, true, false);
+                    }
+                }
+            }
+        }
+
+        void UpdateStrip(Group g)
+        {
+            if (g.Strip == null || !Groups.Contains(g)) return;
+            var t = g.Current;
+            if (t == null) { g.Strip.HideStrip(); return; }
+            bool vis = N.IsWindow(t.H) && N.IsWindowVisible(t.H) && !N.IsIconic(t.H) && !W.Cloaked(t.H);
+            Rectangle f = vis ? W.Frame(t.H) : Rectangle.Empty;
+            if (vis && W.Fullscreen(t.H, f)) vis = false;
+            if (!vis) { g.Strip.HideStrip(); return; }
+            double sc = W.Scale(t.H);
+            var mon = W.Monitor(t.H);
+            Rectangle work = mon.rcWork.ToRect();
+            bool inside = !g.Strip.FitsAbove(f, sc, work);
+            bool show = true;
+            if (inside && !string.Equals(S.TopTabs, "Always", StringComparison.OrdinalIgnoreCase))
+            {
+                var now = DateTime.UtcNow;
+                show = now < g.RevealUntil || g.Strip.Pointed || moving != IntPtr.Zero || detached != IntPtr.Zero;
+                N.POINT p;
+                if (!show && N.GetCursorPos(out p) && p.X >= f.Left && p.X < f.Right && p.Y >= f.Top - 2 && p.Y <= f.Top + (int)(6 * sc))
+                {
+                    if (nearTopWindow != t.H) { nearTopWindow = t.H; nearTopSince = now; }
+                    else if ((now - nearTopSince).TotalMilliseconds > 250) show = true;
+                }
+                else if (!show && nearTopWindow == t.H) nearTopWindow = IntPtr.Zero;
+            }
+            g.Strip.Place(f, sc, work, inside, show, Look.Dark(S), Look.Accent(S, g.Color));
+            if (g.Strip.IsUp) PlaceZ(g.Strip, t.H);
+        }
+
+        // Keeps the tabs just above their window in the stack of windows.
+        static void PlaceZ(Strip st, IntPtr active)
+        {
+            IntPtr prev = N.GetWindow(active, N.GW_HWNDPREV);
+            if (prev == st.Handle) return;
+            IntPtr after;
+            if ((W.ExStyle(active) & N.WS_EX_TOPMOST) != 0) after = N.HWND_TOPMOST;
+            else if (N.GetForegroundWindow() == active || prev == IntPtr.Zero) after = N.HWND_TOP;
+            else after = prev;
+            N.SetWindowPos(st.Handle, after, 0, 0, 0, 0, N.SWP_NOMOVE | N.SWP_NOSIZE | N.SWP_NOACTIVATE | N.SWP_NOOWNERZORDER);
+        }
+
+        // ---------------------------------------------------------- dragging a window onto another
+
+        void OnMoveStart(IntPtr h)
+        {
+            if (!S.DragToGroup || detached != IntPtr.Zero) return;
+            var g = GroupOf(h);
+            if (g != null && g.Tabs.Count > 1) return; // moving a whole group
+            if (!W.Tabbable(h, true, S.Exclude)) return;
+            moving = h;
+            movingSize = W.Bounds(h).Size;
+            candidate = IntPtr.Zero;
+            dragTimer.Start();
+        }
+
+        void OnMoveEnd(IntPtr h)
+        {
+            if (h != moving) return;
+            dragTimer.Stop();
+            bool drop = hint.IsUp && candidate != IntPtr.Zero && N.IsWindow(candidate);
+            IntPtr target = candidate;
+            hint.HideHint();
+            moving = IntPtr.Zero;
+            candidate = IntPtr.Zero;
+            if (!drop) return;
+            // Let Windows finish the move (and any snap) first.
+            var once = new System.Windows.Forms.Timer();
+            once.Interval = 60;
+            once.Tick += delegate { once.Stop(); once.Dispose(); Safe(delegate { Join(h, target); }); };
+            once.Start();
+        }
+
+        void DragTick()
+        {
+            if (detached != IntPtr.Zero) { DetachTick(); return; }
+            if (moving == IntPtr.Zero || !N.IsWindow(moving)) { dragTimer.Stop(); hint.HideHint(); moving = IntPtr.Zero; return; }
+            if (W.Bounds(moving).Size != movingSize) { dragTimer.Stop(); hint.HideHint(); moving = IntPtr.Zero; return; } // resizing
+            Track(moving);
+        }
+
+        // Finds what the dragged window would drop on, and shows the highlight once it has hovered long enough.
+        void Track(IntPtr dragged)
+        {
+            if (S.HoldShift && (N.GetAsyncKeyState(N.VK_SHIFT) & 0x8000) == 0) { candidate = IntPtr.Zero; hint.HideHint(); return; }
+            N.POINT p;
+            N.GetCursorPos(out p);
+            Rectangle band;
+            IntPtr target = FindTarget(new Point(p.X, p.Y), dragged, out band);
+            if (target != candidate) { candidate = target; candidateSince = DateTime.UtcNow; hint.HideHint(); return; }
+            if (target == IntPtr.Zero) return;
+            if ((DateTime.UtcNow - candidateSince).TotalMilliseconds >= S.DropDelayMs)
+            {
+                var g = GroupOf(target);
+                hint.ShowAt(band, Look.Accent(S, g == null ? "" : g.Color), W.Scale(target));
+            }
+        }
+
+        // The window whose title bar (or tab row) is under the pointer, if it can take a tab.
+        public IntPtr FindTarget(Point p, IntPtr dragged, out Rectangle band)
+        {
+            band = Rectangle.Empty;
+            var dg = GroupOf(dragged);
+            foreach (var g in Groups)
+            {
+                if (g == dg || g.Strip == null || !g.Strip.IsUp || g.Current == null) continue;
+                var r = g.Strip.Capsule;
+                r.Inflate(4, 4);
+                if (r.Contains(p)) { band = g.Strip.Capsule; band.Inflate(3, 3); return g.Current.H; }
+            }
+            foreach (var h in W.TopLevel())
+            {
+                if (h == dragged || Ours(h)) continue;
+                if (!N.IsWindowVisible(h) || N.IsIconic(h) || W.Cloaked(h)) continue;
+                int ex = W.ExStyle(h);
+                if ((ex & (N.WS_EX_TRANSPARENT | N.WS_EX_TOOLWINDOW | N.WS_EX_NOACTIVATE)) != 0) continue;
+                var f = W.Frame(h);
+                if (!f.Contains(p)) continue;
+                // the top window under the pointer
+                if (!W.Tabbable(h, true, S.Exclude)) return IntPtr.Zero;
+                var g = GroupOf(h);
+                if (g != null && g == dg) return IntPtr.Zero;
+                double s = W.Scale(h);
+                int title = (int)(38 * s);
+                var mon = W.Monitor(h).rcMonitor.ToRect();
+                if (p.Y > f.Top + title) return IntPtr.Zero;
+                if (p.Y <= mon.Top + (int)(3 * s)) return IntPtr.Zero; // the top edge snaps windows to full size
+                band = new Rectangle(f.Left, f.Top, f.Width, title);
+                return h;
+            }
+            return IntPtr.Zero;
+        }
+
+        // ---------------------------------------------------------- pulling a tab out
+
+        public void BeginDetach(Group g, IntPtr h, Point cursor)
+        {
+            if (!Groups.Contains(g) || g.IndexOf(h) < 0) return;
+            var wp = g.Place;
+            var cur = g.Current;
+            if (cur != null && !cur.Hidden && N.IsWindow(cur.H)) wp = W.Placement(cur.H);
+            Remove(g, h, true, false);
+            wp.showCmd = N.SW_SHOWNORMAL;
+            wp.flags = 0;
+            W.ShowPlaced(h, wp, true);
+            var b = W.Bounds(h);
+            double s = W.Scale(h);
+            grab = new Point(Math.Min(b.Width / 2, (int)(160 * s)), (int)(20 * s));
+            N.SetWindowPos(h, N.HWND_TOP, cursor.X - grab.X, cursor.Y - grab.Y, 0, 0, N.SWP_NOSIZE | N.SWP_SHOWWINDOW);
+            detached = h;
+            candidate = IntPtr.Zero;
+            dragTimer.Start();
+        }
+
+        void DetachTick()
+        {
+            int button = N.GetSystemMetrics(N.SM_SWAPBUTTON) != 0 ? N.VK_RBUTTON : N.VK_LBUTTON;
+            N.POINT p;
+            N.GetCursorPos(out p);
+            if (!N.IsWindow(detached)) { detached = IntPtr.Zero; dragTimer.Stop(); hint.HideHint(); return; }
+            if ((N.GetAsyncKeyState(button) & 0x8000) == 0)
+            {
+                IntPtr h = detached;
+                detached = IntPtr.Zero;
+                dragTimer.Stop();
+                bool drop = hint.IsUp && candidate != IntPtr.Zero && N.IsWindow(candidate);
+                IntPtr target = candidate;
+                hint.HideHint();
+                candidate = IntPtr.Zero;
+                if (drop) Join(h, target); else W.Focus(h);
+                return;
+            }
+            N.SetWindowPos(detached, IntPtr.Zero, p.X - grab.X, p.Y - grab.Y, 0, 0, N.SWP_NOSIZE | N.SWP_NOZORDER | N.SWP_NOACTIVATE);
+            Track(detached);
+        }
+
+        // ---------------------------------------------------------- saved groups
+
+        public void AskSave(Group g)
+        {
+            if (!Groups.Contains(g) || Quiet) return;
+            string suggested = g.Apps();
+            if (suggested.Length > 40) suggested = suggested.Substring(0, 40).Trim();
+            using (var d = new SaveDialog(suggested, Look.Dark(S)))
+            {
+                if (d.ShowDialog() != DialogResult.OK) return;
+                string name = Saved.CleanName(d.NameBox.Text);
+                if (name.Length == 0) return;
+                SaveGroup(g, name, d.KeepBox.Checked);
+            }
+        }
+
+        public SavedGroup SaveGroup(Group g, string name, bool keep)
+        {
+            if (!Groups.Contains(g)) return null;
+            name = Saved.CleanName(name);
+            if (name.Length == 0) return null;
+            var sg = new SavedGroup();
+            sg.Name = name;
+            sg.Color = g.Color;
+            sg.Keep = keep;
+            foreach (var t in g.Tabs)
+            {
+                var st = new SavedTab();
+                st.Exe = t.Exe;
+                st.Title = t.Title;
+                if (st.Exe.Length > 0) sg.Tabs.Add(st);
+            }
+            var old = FindSaved(name);
+            if (old != null) SavedList[SavedList.IndexOf(old)] = sg; else SavedList.Add(sg);
+            foreach (var x in Groups) if (x != g && string.Equals(x.Saved, name, StringComparison.OrdinalIgnoreCase)) x.Saved = "";
+            g.Saved = name;
+            WriteSaved();
+            Program.Log("Saved group \"" + name + "\" (" + sg.Tabs.Count + " tabs" + (keep ? ", kept together" : "") + ").");
+            Dirty();
+            return sg;
+        }
+
+        public void SetKeep(string name, bool keep)
+        {
+            var sg = FindSaved(name);
+            if (sg == null) return;
+            sg.Keep = keep;
+            WriteSaved();
+        }
+
+        void WriteSaved()
+        {
+            Saved.Write(GroupsPath, SavedList);
+            groupsStamp = Files.Stamp(GroupsPath);
+            statusDirty = true;
+        }
+
+        // The tabbable windows on screen, front to back.
+        List<IntPtr> AppWindows()
+        {
+            var list = new List<IntPtr>();
+            foreach (var h in W.TopLevel()) if (W.Tabbable(h, true, S.Exclude)) list.Add(h);
+            return list;
+        }
+
+        IntPtr Match(SavedTab st, List<IntPtr> wins, HashSet<IntPtr> used)
+        {
+            IntPtr loose = IntPtr.Zero, grouped = IntPtr.Zero;
+            foreach (var h in wins)
+            {
+                if (used.Contains(h) || !string.Equals(W.ExeOf(h), st.Exe, StringComparison.OrdinalIgnoreCase)) continue;
+                if (st.Title.Length > 0 && W.Title(h) == st.Title) return h;
+                if (GroupOf(h) == null) { if (loose == IntPtr.Zero) loose = h; }
+                else if (grouped == IntPtr.Zero) grouped = h;
+            }
+            return loose != IntPtr.Zero ? loose : grouped;
+        }
+
+        public void OpenSaved(string name)
+        {
+            var sg = FindSaved(name);
+            if (sg == null) { Program.Log("No saved group called \"" + name + "\"."); return; }
+            foreach (var g in Groups)
+            {
+                if (!string.Equals(g.Saved, sg.Name, StringComparison.OrdinalIgnoreCase) || g.Current == null) continue;
+                SwitchTo(g, g.Active, true);
+                return;
+            }
+            var wins = AppWindows();
+            var used = new HashSet<IntPtr>();
+            var picked = new List<IntPtr>();
+            foreach (var st in sg.Tabs)
+            {
+                IntPtr h = Match(st, wins, used);
+                if (h != IntPtr.Zero) { used.Add(h); picked.Add(h); }
+                else Launch(sg, st);
+            }
+            anchors.Remove(sg.Name);
+            if (picked.Count == 0) return;
+            IntPtr first = picked[0];
+            var og = GroupOf(first);
+            if (og != null) Remove(og, first, true, true);
+            anchors[sg.Name] = first;
+            Group grp = null;
+            for (int i = 1; i < picked.Count; i++)
+            {
+                var o = GroupOf(picked[i]);
+                if (o != null) Remove(o, picked[i], true, true);
+                var j = Join(picked[i], first);
+                if (j != null) grp = j;
+            }
+            if (grp != null)
+            {
+                grp.Saved = sg.Name;
+                grp.Color = sg.Color;
+                if (grp.Strip != null) grp.Strip.Redraw();
+                SwitchTo(grp, 0, true);
+            }
+            else W.Focus(first);
+            Program.Log("Opened saved group \"" + sg.Name + "\": " + picked.Count + " window(s) found, " + (sg.Tabs.Count - picked.Count) + " starting.");
+        }
+
+        void Launch(SavedGroup sg, SavedTab st)
+        {
+            if (!File.Exists(st.Exe)) { Program.Log("Can't start " + st.Exe + " (not found)."); return; }
+            var p = new Pending();
+            p.Saved = sg.Name;
+            p.Tab = st;
+            p.Before = new HashSet<IntPtr>(W.TopLevel());
+            p.Until = DateTime.UtcNow.AddSeconds(30);
+            try
+            {
+                var psi = new ProcessStartInfo(st.Exe);
+                psi.UseShellExecute = true;
+                psi.WorkingDirectory = Path.GetDirectoryName(st.Exe);
+                Process.Start(psi);
+                pending.Add(p);
+            }
+            catch (Exception ex) { Program.Log("Couldn't start " + st.Exe + ": " + ex.Message); }
+        }
+
+        void CheckPending()
+        {
+            if (pending.Count == 0) return;
+            var now = DateTime.UtcNow;
+            List<IntPtr> wins = null;
+            foreach (var p in pending.ToArray())
+            {
+                if (now > p.Until) { pending.Remove(p); continue; }
+                if (wins == null) wins = AppWindows();
+                foreach (var h in wins)
+                {
+                    if (p.Before.Contains(h) || GroupOf(h) != null) continue;
+                    if (!string.Equals(W.ExeOf(h), p.Tab.Exe, StringComparison.OrdinalIgnoreCase)) continue;
+                    pending.Remove(p);
+                    p.Before.Add(h);
+                    AttachToSaved(p.Saved, h);
+                    break;
+                }
+            }
+        }
+
+        void AttachToSaved(string name, IntPtr h)
+        {
+            var sg = FindSaved(name);
+            foreach (var g in Groups)
+            {
+                if (!string.Equals(g.Saved, name, StringComparison.OrdinalIgnoreCase) || g.Current == null) continue;
+                Join(h, g.Current.H);
+                return;
+            }
+            IntPtr a;
+            if (anchors.TryGetValue(name, out a) && a != h && N.IsWindow(a) && N.IsWindowVisible(a))
+            {
+                var g = Join(h, a);
+                if (g != null)
+                {
+                    g.Saved = name;
+                    if (sg != null) { g.Color = sg.Color; if (g.Strip != null) g.Strip.Redraw(); }
+                    Dirty();
+                }
+                return;
+            }
+            anchors[name] = h;
+        }
+
+        // "Keep these apps together": a window that just opened joins the others from its saved group.
+        void CheckFresh()
+        {
+            if (fresh.Count == 0) return;
+            var now = DateTime.UtcNow;
+            foreach (var kv in new List<KeyValuePair<IntPtr, DateTime>>(fresh))
+            {
+                if ((now - kv.Value).TotalMilliseconds < 700) continue;
+                fresh.Remove(kv.Key);
+                IntPtr h = kv.Key;
+                if (GroupOf(h) != null || !W.Tabbable(h, true, S.Exclude)) continue;
+                string exe = W.ExeOf(h);
+                if (exe.Length == 0) continue;
+                foreach (var sg in SavedList)
+                {
+                    if (!sg.Keep) continue;
+                    int want = sg.CountExe(exe);
+                    if (want == 0) continue;
+                    Group live = null;
+                    foreach (var g in Groups) if (string.Equals(g.Saved, sg.Name, StringComparison.OrdinalIgnoreCase)) live = g;
+                    if (live != null)
+                    {
+                        int have = 0;
+                        foreach (var t in live.Tabs) if (string.Equals(t.Exe, exe, StringComparison.OrdinalIgnoreCase)) have++;
+                        if (have < want && live.Current != null) { Join(h, live.Current.H); break; }
+                        continue;
+                    }
+                    IntPtr partner = IntPtr.Zero;
+                    foreach (var w in AppWindows())
+                    {
+                        if (w == h || GroupOf(w) != null) continue;
+                        string e2 = W.ExeOf(w);
+                        if (sg.CountExe(e2) == 0) continue;
+                        if (string.Equals(e2, exe, StringComparison.OrdinalIgnoreCase) && want < 2) continue;
+                        partner = w;
+                        break;
+                    }
+                    if (partner == IntPtr.Zero) continue;
+                    var made = Join(h, partner);
+                    if (made != null)
+                    {
+                        made.Saved = sg.Name;
+                        made.Color = sg.Color;
+                        if (made.Strip != null) made.Strip.Redraw();
+                        Program.Log("Kept together: " + sg.Name);
+                        Dirty();
+                    }
+                    break;
+                }
+            }
+        }
+
+        // ---------------------------------------------------------- surviving updates and restarts
+
+        static string BootStamp()
+        {
+            var boot = DateTime.UtcNow - TimeSpan.FromMilliseconds(N.GetTickCount64());
+            return boot.ToString("yyyy-MM-ddTHH:mm", CultureInfo.InvariantCulture);
+        }
+
+        static bool SameBoot(string stamp)
+        {
+            DateTime a, b;
+            if (!DateTime.TryParseExact(stamp, "yyyy-MM-ddTHH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out a)) return false;
+            DateTime.TryParseExact(BootStamp(), "yyyy-MM-ddTHH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out b);
+            return Math.Abs((a - b).TotalMinutes) <= 2;
+        }
+
+        public void SaveState(bool exiting)
+        {
+            stateDirty = false;
+            if (frozen) return;
+            var sb = new StringBuilder();
+            sb.AppendLine("# Window Tabs: the groups open right now. Written by Window Tabs; used to bring them back after an update.");
+            sb.AppendLine("Boot=" + BootStamp());
+            if (exiting) sb.AppendLine("Exited=" + DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ss", CultureInfo.InvariantCulture));
+            foreach (var g in Groups)
+            {
+                var cur = g.Current;
+                sb.AppendLine("Group=" + (cur == null ? 0 : cur.H.ToInt64()) + "|" + g.Color + "|" + g.Saved);
+                foreach (var t in g.Tabs) sb.AppendLine("Tab=" + t.H.ToInt64() + "|" + t.Pid);
+            }
+            try { Directory.CreateDirectory(Dir); } catch { }
+            Files.WriteAll(StatePath, sb.ToString());
+        }
+
+        class StateGroup { public long Active; public string Color = "", Saved = ""; public List<long[]> Tabs = new List<long[]>(); }
+
+        static List<StateGroup> ReadState(string path, out bool usable)
+        {
+            usable = false;
+            var list = new List<StateGroup>();
+            string[] lines;
+            try { if (!File.Exists(path)) return list; lines = File.ReadAllLines(path); } catch { return list; }
+            string boot = "", exited = "";
+            StateGroup cur = null;
+            foreach (var raw in lines)
+            {
+                string line = raw.Trim();
+                int eq = line.IndexOf('=');
+                if (line.StartsWith("#") || eq <= 0) continue;
+                string k = line.Substring(0, eq), v = line.Substring(eq + 1);
+                var f = v.Split('|');
+                long a, b;
+                if (k == "Boot") boot = v;
+                else if (k == "Exited") exited = v;
+                else if (k == "Group")
+                {
+                    cur = new StateGroup();
+                    long.TryParse(f[0], out cur.Active);
+                    if (f.Length > 1) cur.Color = f[1];
+                    if (f.Length > 2) cur.Saved = f[2];
+                    list.Add(cur);
+                }
+                else if (k == "Tab" && cur != null && f.Length >= 2 && long.TryParse(f[0], out a) && long.TryParse(f[1], out b))
+                    cur.Tabs.Add(new long[] { a, b });
+            }
+            if (!SameBoot(boot)) return list;
+            usable = true;
+            DateTime ex;
+            // After a normal stop, only an update (a quick restart) brings the groups back.
+            if (exited.Length > 0 && DateTime.TryParseExact(exited, "yyyy-MM-ddTHH:mm:ss", CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out ex)
+                && (DateTime.UtcNow - ex).TotalMinutes > 10) usable = false;
+            return list;
+        }
+
+        static bool Alive(long[] tab)
+        {
+            var h = new IntPtr(tab[0]);
+            return N.IsWindow(h) && W.Pid(h) == (int)tab[1];
+        }
+
+        void RestoreState()
+        {
+            bool usable;
+            var list = ReadState(StatePath, out usable);
+            if (list.Count == 0) return;
+            if (!usable) { Rescue(StatePath); return; }
+            int made = 0;
+            foreach (var sg in list)
+            {
+                var alive = new List<IntPtr>();
+                foreach (var t in sg.Tabs) if (Alive(t) && GroupOf(new IntPtr(t[0])) == null && W.Tabbable(new IntPtr(t[0]), false, S.Exclude)) alive.Add(new IntPtr(t[0]));
+                if (alive.Count < 2)
+                {
+                    foreach (var h in alive) if (!N.IsWindowVisible(h)) N.ShowWindow(h, N.SW_SHOWNA);
+                    continue;
+                }
+                IntPtr front = new IntPtr(sg.Active);
+                int fi = alive.IndexOf(front);
+                if (fi < 0 || !N.IsWindowVisible(front))
+                {
+                    fi = 0;
+                    for (int i = 0; i < alive.Count; i++) if (N.IsWindowVisible(alive[i])) { fi = i; break; }
+                    front = alive[fi];
+                }
+                if (!N.IsWindowVisible(front)) N.ShowWindow(front, N.SW_SHOWNA);
+                var g = new Group();
+                g.Color = sg.Color;
+                g.Saved = sg.Saved;
+                g.Place = W.Placement(front);
+                g.HavePlace = true;
+                foreach (var h in alive)
+                {
+                    var t = MakeTab(h);
+                    g.Tabs.Add(t);
+                    byHwnd[h] = g;
+                }
+                g.Active = fi;
+                g.Strip = new Strip(this, g);
+                Groups.Add(g);
+                for (int i = 0; i < g.Tabs.Count; i++)
+                {
+                    if (i == fi) continue;
+                    var t = g.Tabs[i];
+                    t.Hidden = true;
+                    t.Grace = DateTime.UtcNow.AddMilliseconds(700);
+                    if (N.IsWindowVisible(t.H)) W.Hide(t.H);
+                }
+                UpdateStrip(g);
+                made++;
+            }
+            if (made > 0) Program.Log("Brought back " + made + " group(s).");
+            Dirty();
+        }
+
+        // Shows windows a stopped copy left hidden. Used at start (after a crash in an old session) and by the uninstaller.
+        public static int Rescue(string statePath)
+        {
+            bool usable;
+            var list = ReadState(statePath, out usable);
+            int shown = 0;
+            foreach (var sg in list)
+            {
+                IntPtr front = new IntPtr(sg.Active);
+                bool haveFront = false;
+                N.WINDOWPLACEMENT wp = new N.WINDOWPLACEMENT();
+                foreach (var t in sg.Tabs)
+                    if (t[0] == sg.Active && Alive(t) && N.IsWindowVisible(front)) { wp = W.Placement(front); haveFront = true; }
+                foreach (var t in sg.Tabs)
+                {
+                    if (!Alive(t)) continue;
+                    var h = new IntPtr(t[0]);
+                    if (N.IsWindowVisible(h)) continue;
+                    if (haveFront) W.ShowPlaced(h, wp, false); else N.ShowWindow(h, N.SW_SHOWNA);
+                    shown++;
+                }
+            }
+            try { File.Delete(statePath); } catch { }
+            if (shown > 0) Program.Log("Showed " + shown + " window(s) left hidden by an earlier copy.");
+            return shown;
+        }
+
+        void WriteStatus()
+        {
+            statusDirty = false;
+            if (frozen) return;
+            int tabs = 0;
+            foreach (var g in Groups) tabs += g.Tabs.Count;
+            var sb = new StringBuilder();
+            sb.AppendLine("Running=true");
+            sb.AppendLine("Groups=" + Groups.Count);
+            sb.AppendLine("Tabs=" + tabs);
+            sb.AppendLine("HotkeysOk=" + (hotkeysOk ? "true" : "false"));
+            foreach (var g in Groups) sb.AppendLine("Open=" + g.Saved + "|" + g.Tabs.Count + "|" + g.Apps().Replace("|", " "));
+            try { Directory.CreateDirectory(Dir); } catch { }
+            Files.WriteAll(StatusPath, sb.ToString());
+        }
+    }
+
+    // ======================================================================
+    // A plain window from a separate process, for the self-test
+    // ======================================================================
+
+    static class TestWindow
+    {
+        public static void Run(string[] args)
+        {
+            var f = new Form();
+            f.Text = args.Length > 1 ? args[1] : "Window Tabs test";
+            f.StartPosition = FormStartPosition.Manual;
+            int x = 100, y = 100;
+            if (args.Length > 3) { int.TryParse(args[2], out x); int.TryParse(args[3], out y); }
+            f.Bounds = new Rectangle(x, y, 640, 420);
+            f.BackColor = Color.FromArgb(245, 246, 248);
+            var l = new Label();
+            l.Text = f.Text;
+            l.Font = new Font("Segoe UI", 20f);
+            l.AutoSize = true;
+            l.Location = new Point(24, 24);
+            f.Controls.Add(l);
+            Application.Run(f);
+        }
+    }
+
+    // ======================================================================
+    // Self-test (CI): real windows in another process, grouped and switched
+    // ======================================================================
+
+    static class SelfTest
+    {
+        static readonly StringBuilder report = new StringBuilder();
+        static int failures;
+
+        static void Check(bool ok, string what)
+        {
+            report.AppendLine((ok ? "PASS  " : "FAIL  ") + what);
+            if (!ok) failures++;
+        }
+
+        static void Pump(int ms)
+        {
+            var until = DateTime.UtcNow.AddMilliseconds(ms);
+            while (DateTime.UtcNow < until) { Application.DoEvents(); Thread.Sleep(15); }
+        }
+
+        static bool Near(Rectangle a, Rectangle b, int tol)
+        {
+            return Math.Abs(a.Left - b.Left) <= tol && Math.Abs(a.Top - b.Top) <= tol && Math.Abs(a.Width - b.Width) <= tol && Math.Abs(a.Height - b.Height) <= tol;
+        }
+
+        static IntPtr WaitWindow(string title)
+        {
+            var until = DateTime.UtcNow.AddSeconds(15);
+            while (DateTime.UtcNow < until)
+            {
+                IntPtr h = N.FindWindow(null, title);
+                if (h != IntPtr.Zero && N.IsWindowVisible(h)) return h;
+                Pump(100);
+            }
+            return IntPtr.Zero;
+        }
+
+        static int VisibleCount(Group g)
+        {
+            int n = 0;
+            foreach (var t in g.Tabs) if (N.IsWindowVisible(t.H)) n++;
+            return n;
+        }
+
+        public static int Run(string dir)
+        {
+            var procs = new List<Process>();
+            Manager m = null;
+            try { Directory.CreateDirectory(dir); } catch { }
+            foreach (var f in new[] { "settings.ini", "groups.ini", "state.ini", "status.ini" }) try { File.Delete(Path.Combine(dir, f)); } catch { }
+            Program.SetLog(Path.Combine(dir, "log.txt"));
+            string exe = Application.ExecutablePath;
+            try
+            {
+                string[] names = { "WT Test Alpha", "WT Test Bravo", "WT Test Charlie" };
+                int[][] spots = { new[] { 120, 160 }, new[] { 420, 260 }, new[] { 720, 360 } };
+                for (int i = 0; i < 3; i++)
+                    procs.Add(Process.Start(exe, "--testwindow \"" + names[i] + "\" " + spots[i][0] + " " + spots[i][1]));
+                IntPtr a = WaitWindow(names[0]), b = WaitWindow(names[1]), c = WaitWindow(names[2]);
+                Check(a != IntPtr.Zero && b != IntPtr.Zero && c != IntPtr.Zero, "three test windows opened");
+                if (a == IntPtr.Zero || b == IntPtr.Zero || c == IntPtr.Zero) return Finish(dir, procs, m);
+
+                m = new Manager(dir);
+                m.Quiet = true;
+                m.Start(false);
+                Pump(200);
+                Check(W.Tabbable(a, true, null), "a normal app window can be a tab");
+                Check(!W.Tabbable(N.FindWindow(null, Host.Title), false, null), "the toolkit's own windows can't");
+
+                Rectangle frameA = W.Frame(a);
+                var g = m.Join(b, a);
+                Pump(400);
+                Check(g != null && m.Groups.Count == 1 && g.Tabs.Count == 2, "dropping Bravo on Alpha makes a group of two");
+                if (g == null) return Finish(dir, procs, m);
+                Check(N.IsWindowVisible(b) && !N.IsWindowVisible(a), "only the new tab (Bravo) is showing");
+                Check(Near(W.Frame(b), frameA, 4), "Bravo took Alpha's place and size");
+                Check(g.Strip != null && g.Strip.IsUp, "the tab row is showing");
+                if (g.Strip != null && g.Strip.IsUp)
+                    Check(Math.Abs(g.Strip.Capsule.Bottom - W.Frame(b).Top) <= (int)(12 * W.Scale(b)), "the tab row sits right above the window");
+
+                m.Join(c, a);
+                Pump(400);
+                Check(g.Tabs.Count == 3 && VisibleCount(g) == 1 && N.IsWindowVisible(c), "a third window joins as the tab in front");
+
+                m.Activate(g, g.IndexOf(a), false);
+                Pump(300);
+                Check(N.IsWindowVisible(a) && VisibleCount(g) == 1, "clicking a tab switches to it");
+
+                m.Cycle(g, 1, false);
+                Pump(300);
+                Check(VisibleCount(g) == 1 && g.Current != null && g.Current.H != a, "next tab works");
+
+                // Move the group and check the next tab follows.
+                var cur = g.Current.H;
+                var before = W.Bounds(cur);
+                N.SetWindowPos(cur, IntPtr.Zero, before.Left + 60, before.Top + 40, before.Width + 30, before.Height, N.SWP_NOZORDER | N.SWP_NOACTIVATE);
+                Pump(300);
+                var moved = W.Frame(cur);
+                m.Cycle(g, 1, false);
+                Pump(300);
+                Check(Near(W.Frame(g.Current.H), moved, 4), "after moving and resizing, the next tab opens in the same place");
+                if (g.Strip != null) Check(g.Strip.IsUp && Math.Abs(g.Strip.Capsule.Bottom - moved.Top) <= (int)(12 * W.Scale(cur)), "the tab row followed the window");
+
+                // Maximized groups stay maximized.
+                N.ShowWindow(g.Current.H, N.SW_SHOWMAXIMIZED);
+                Pump(300);
+                m.Cycle(g, 1, false);
+                Pump(300);
+                Check(N.IsZoomed(g.Current.H) && VisibleCount(g) == 1, "a maximized group stays maximized when switching");
+                N.ShowWindow(g.Current.H, N.SW_RESTORE);
+                Pump(300);
+
+                // Tab order.
+                var first = g.Tabs[0];
+                m.MoveTab(g, 0, 2);
+                Check(g.Tabs[2] == first && g.Current != null, "tabs can be reordered");
+
+                // Close a hidden tab's app: its tab goes away.
+                var hiddenTab = g.Tabs[(g.Active + 1) % g.Tabs.Count];
+                Process victim = null;
+                foreach (var p in procs) if (p.Id == hiddenTab.Pid) victim = p;
+                if (victim != null) { victim.Kill(); victim.WaitForExit(5000); }
+                Pump(600);
+                Check(g.Tabs.Count == 2 && VisibleCount(g) == 1, "when an app in a tab closes, its tab goes away");
+
+                // The window in front hides itself (like closing to the tray): the other tab comes forward.
+                var front = g.Current.H;
+                N.ShowWindow(front, N.SW_HIDE);
+                Pump(1200);
+                Check(m.Groups.Count == 0 && !N.IsWindowVisible(front), "when the tab in front closes to the tray, the group ends and the last window shows");
+                int shownNow = 0;
+                foreach (var h in new[] { a, b, c }) if (N.IsWindow(h) && N.IsWindowVisible(h)) shownNow++;
+                Check(shownNow == 1, "the remaining window is showing");
+                N.ShowWindow(front, N.SW_SHOWNA);
+                Pump(400);
+
+                // Survive a restart (an update): save, show everything, then a new copy regroups.
+                var live = new List<IntPtr>();
+                foreach (var h in new[] { a, b, c }) if (N.IsWindow(h) && N.IsWindowVisible(h)) live.Add(h);
+                Check(live.Count == 2, "two test windows left");
+                if (live.Count < 2) return Finish(dir, procs, m);
+                g = m.Join(live[1], live[0]);
+                Pump(400);
+                m.Stop();
+                Pump(300);
+                Check(N.IsWindowVisible(live[0]) && N.IsWindowVisible(live[1]) && m.Groups.Count == 0, "stopping shows every tab again");
+                m.Dispose();
+                m = new Manager(dir);
+                m.Quiet = true;
+                m.Start(true);
+                Pump(500);
+                Check(m.Groups.Count == 1 && m.Groups[0].Tabs.Count == 2 && VisibleCount(m.Groups[0]) == 1, "after a restart the group comes back");
+
+                // Render the tab row in both themes (for the screenshots).
+                if (m.Groups.Count == 1 && m.Groups[0].Strip != null)
+                {
+                    var strip = m.Groups[0].Strip;
+                    try
+                    {
+                        using (var bmp = strip.Draw(true, Look.Accent(m.S, "#6366F1"))) bmp.Save(Path.Combine(dir, "tabs-dark.png"), ImageFormat.Png);
+                        using (var bmp = strip.Draw(false, Look.Accent(m.S, "#3B82F6"))) bmp.Save(Path.Combine(dir, "tabs-light.png"), ImageFormat.Png);
+                        Check(true, "the tab row draws in light and dark");
+                    }
+                    catch (Exception ex) { Check(false, "drawing the tab row: " + ex.Message); }
+                }
+
+                // Saved groups.
+                if (m.Groups.Count == 1)
+                {
+                    var sg = m.SaveGroup(m.Groups[0], "Test [group]", true);
+                    var reread = Saved.Load(m.GroupsPath);
+                    Check(sg != null && reread.Count == 1 && reread[0].Name == "Test group" && reread[0].Tabs.Count == 2 && reread[0].Keep, "saving a group writes groups.ini");
+                    m.Ungroup(m.Groups[0]);
+                    Pump(300);
+                    Check(m.Groups.Count == 0 && N.IsWindowVisible(live[0]) && N.IsWindowVisible(live[1]), "ungrouping shows both windows");
+                    m.Command("open\tTest group");
+                    Pump(500);
+                    Check(m.Groups.Count == 1 && m.Groups[0].Tabs.Count == 2 && m.Groups[0].Saved == "Test group", "opening a saved group regroups its windows");
+                    m.Command("ungroupall");
+                    Pump(300);
+                    Check(m.Groups.Count == 0, "ungroup all");
+                }
+
+                // Drop targets: the top of a window takes a drop, the middle doesn't.
+                N.SetWindowPos(live[0], N.HWND_TOP, 300, 300, 640, 420, N.SWP_NOACTIVATE);
+                Pump(300);
+                var fa = W.Frame(live[0]);
+                Rectangle band;
+                IntPtr hit = m.FindTarget(new Point(fa.Left + 200, fa.Top + 12), live[1], out band);
+                Check(hit == live[0], "pointing at a title bar finds a drop target");
+                hit = m.FindTarget(new Point(fa.Left + 200, fa.Top + 200), live[1], out band);
+                Check(hit == IntPtr.Zero, "pointing at the middle of a window doesn't");
+
+                // Hotkeys parse.
+                int mods, vk;
+                Check(Settings.ParseHotkey("Ctrl+Alt+PageDown", out mods, out vk) && mods == 3 && vk == (int)Keys.PageDown, "shortcuts are read");
+
+                // Rescue: hide one listed window and check --rescue shows it.
+                g = m.Join(live[1], live[0]);
+                Pump(300);
+                m.SaveState(false);
+                m.Dispose(); // like being stopped by force: the hidden tab stays hidden
+                m = null;
+                IntPtr stillHidden = N.IsWindowVisible(live[0]) ? live[1] : live[0];
+                Check(!N.IsWindowVisible(stillHidden), "a copy stopped by force leaves a tab hidden");
+                Manager.Rescue(Path.Combine(dir, "state.ini"));
+                Pump(300);
+                Check(N.IsWindowVisible(stillHidden), "the uninstaller's rescue shows it again");
+            }
+            catch (Exception ex) { Check(false, "unexpected error: " + ex); }
+            return Finish(dir, procs, m);
+        }
+
+        static int Finish(string dir, List<Process> procs, Manager m)
+        {
+            try { if (m != null) { m.ShowAll(false); m.Dispose(); } } catch { }
+            foreach (var p in procs) try { if (!p.HasExited) p.Kill(); } catch { }
+            report.AppendLine(failures == 0 ? "All checks passed." : failures + " check(s) failed.");
+            try { File.WriteAllText(Path.Combine(dir, "selftest.txt"), report.ToString()); } catch { }
+            return failures == 0 ? 0 : 1;
+        }
+    }
+
+    // ======================================================================
+    // Start-up
+    // ======================================================================
+
+    static class Program
+    {
+        static string logPath;
+        static Manager manager;
+
+        public static string DataDir
+        {
+            get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "WindowTabs"); }
+        }
+
+        public static void SetLog(string path) { logPath = path; }
+
+        static readonly Dictionary<string, string> appNames = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        public static string AppName(string exe)
+        {
+            if (string.IsNullOrEmpty(exe)) return "App";
+            string name;
+            if (appNames.TryGetValue(exe, out name)) return name;
+            name = Path.GetFileNameWithoutExtension(exe);
+            try
+            {
+                var vi = FileVersionInfo.GetVersionInfo(exe);
+                if (!string.IsNullOrEmpty(vi.FileDescription) && vi.FileDescription.Trim().Length > 0 && vi.FileDescription.Length <= 40) name = vi.FileDescription.Trim();
+            }
+            catch { }
+            appNames[exe] = name;
+            return name;
+        }
+
+        static void EnableDpi()
+        {
+            try { if (N.SetProcessDpiAwarenessContext(new IntPtr(-4))) return; } catch { }
+            try { N.SetProcessDPIAware(); } catch { }
+        }
+
+        static bool Send(string cmd, uint timeout)
+        {
+            IntPtr host = N.FindWindow(null, Host.Title);
+            if (host == IntPtr.Zero) return false;
+            IntPtr text = Marshal.StringToHGlobalUni(cmd);
+            IntPtr block = Marshal.AllocHGlobal(Marshal.SizeOf(typeof(N.COPYDATASTRUCT)));
+            try
+            {
+                var cds = new N.COPYDATASTRUCT();
+                cds.dwData = IntPtr.Zero;
+                cds.cbData = (cmd.Length + 1) * 2;
+                cds.lpData = text;
+                Marshal.StructureToPtr(cds, block, false);
+                IntPtr res;
+                return N.SendMessageTimeout(host, N.WM_COPYDATA, IntPtr.Zero, block, 2, timeout, out res) != IntPtr.Zero;
+            }
+            finally { Marshal.FreeHGlobal(block); Marshal.FreeHGlobal(text); }
+        }
+
+        [STAThread]
+        static int Main(string[] args)
+        {
+            string first = args.Length > 0 ? args[0].ToLowerInvariant() : "";
+            if (first == "--testwindow") { Application.EnableVisualStyles(); TestWindow.Run(args); return 0; }
+            EnableDpi();
+            string dir = DataDir;
+
+            if (first == "--selftest")
+            {
+                Application.EnableVisualStyles();
+                return SelfTest.Run(args.Length > 1 ? args[1] : Path.Combine(Path.GetTempPath(), "WindowTabsTest"));
+            }
+            if (first == "--exit")
+            {
+                Send("exit", 8000);
+                for (int i = 0; i < 40 && N.FindWindow(null, Host.Title) != IntPtr.Zero; i++) Thread.Sleep(100);
+                return 0;
+            }
+            if (first == "--rescue")
+            {
+                if (N.FindWindow(null, Host.Title) == IntPtr.Zero) { SetLog(Path.Combine(dir, "log.txt")); Manager.Rescue(Path.Combine(dir, "state.ini")); }
+                return 0;
+            }
+            if (first == "--open") return Send("open\t" + (args.Length > 1 ? args[1] : ""), 15000) ? 0 : 1;
+            if (first == "--ungroup-all") return Send("ungroupall", 8000) ? 0 : 1;
+
+            bool created;
+            var mutex = new Mutex(true, "Local\\WindowTabs", out created);
+            if (!created) return 0;
+            try { Directory.CreateDirectory(dir); } catch { }
+            logPath = Path.Combine(dir, "log.txt");
+            Application.EnableVisualStyles();
+            Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
+            Application.ThreadException += delegate(object s, ThreadExceptionEventArgs e) { Log("Error: " + e.Exception); };
+            AppDomain.CurrentDomain.UnhandledException += delegate(object s, UnhandledExceptionEventArgs e)
+            {
+                Log("Fatal: " + e.ExceptionObject);
+                try { if (manager != null) manager.ShowAll(false); } catch { }
+            };
+            Log("Started.");
+            try
+            {
+                manager = new Manager(dir);
+                manager.Start(true);
+                Application.Run();
+            }
+            catch (Exception ex)
+            {
+                Log("Error: " + ex);
+                try { if (manager != null) manager.ShowAll(false); } catch { }
+                return 1;
+            }
+            finally { GC.KeepAlive(mutex); }
+            return 0;
+        }
+
+        static readonly object gate = new object();
+        public static void Log(string text)
+        {
+            if (logPath == null) return;
+            lock (gate)
+            {
+                try
+                {
+                    var fi = new FileInfo(logPath);
+                    if (fi.Exists && fi.Length > 256 * 1024) { File.Delete(logPath + ".old"); File.Move(logPath, logPath + ".old"); }
+                    File.AppendAllText(logPath, DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture) + "  " + text + Environment.NewLine);
+                }
+                catch { }
+            }
+        }
+    }
+}

@@ -87,6 +87,20 @@ Every call app has its own mute button. Press one shortcut and your microphone i
 </details>
 
 <details>
+<summary><b>Window Tabs</b> (beta): drag windows together into tabs.</summary>
+
+Chat, music and notes in three windows you keep hunting for. Drag them together and they become tabs, like in a browser.
+
+- **Drag a window onto another's title bar** to make tabs
+- One window and one taskbar button per group
+- Switch with a click, the scroll wheel or Ctrl+Alt+PageDown
+- Pull a tab off the row to take it back out
+- **Save a group** and reopen it in one go, or keep its apps together whenever they open
+
+[More about Window Tabs](tools/windowtabs)
+</details>
+
+<details>
 <summary><b>Tray app</b>: one tray icon with switches and settings for every tool.</summary>
 
 Every tool behind one tray icon, with quick switches and a settings page for each.

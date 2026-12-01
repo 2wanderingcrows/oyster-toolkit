@@ -1,0 +1,98 @@
+WINDOW TABS (BETA)
+==================
+
+> Part of [Windows Unlocked Toolkit](../../README.md). The easiest way to
+> install it is the toolkit's setup app, which lets you pick this tool from a
+> list. The steps below are for installing it on its own from this folder.
+
+Put any windows together as tabs, like tabs in a browser. A chat app, a music
+player and a notes window become one window with three tabs, one button on the
+taskbar, and a small row of tabs floating just above it.
+
+This is a beta. It has been tested with test windows on Windows, not yet with
+every app. If an app misbehaves as a tab, take it out (see below) and add it to
+the Exclude list.
+
+
+INSTALL
+-------
+1. Download this folder (or the whole repo as a zip) and extract it.
+2. Double-click Install.cmd.
+   If Windows asks whether to run it, choose Run (or More info > Run anyway).
+3. Wait for "Done!", then press any key to close the window.
+
+It starts automatically each time you sign in.
+
+
+USE
+---
+Make tabs: drag a window by its title bar onto the title bar of another window.
+After a moment the title bar lights up and says "Let go to add as a tab". Let
+go, and the two windows are now tabs. Drop more windows on the same title bar,
+or on the row of tabs, to add them.
+
+Switch tabs:
+- Click a tab.
+- Scroll the mouse wheel over the row of tabs.
+- Press Ctrl+Alt+PageDown for the next tab, Ctrl+Alt+PageUp for the one before.
+
+Rearrange: drag a tab left or right.
+
+Take a window out: drag its tab down (or up) off the row, and it follows your
+pointer as its own window. Drop it on another window's title bar to move it to
+that group instead. Or right-click the tab and choose Take out of the group.
+
+Close a tab: click the x on the tab, or middle-click the tab. This closes that
+app's window, the same as its own close button.
+
+Maximized windows: when a window fills the screen there is no room above it, so
+the tabs stay out of the way. Point at the very top edge of the screen above the
+window for a moment and they slide in. You can have them always show inside the
+title bar instead.
+
+Right-click a tab for more:
+- Save group: give the group a name so you can open it again later. If you turn
+  on "Keep these apps together", the apps in the group join each other as tabs
+  whenever they open, for example right after you sign in.
+- Color: pick a color for the group's tabs.
+- Ungroup these tabs: every tab becomes its own window again.
+
+In the toolkit tray app (Window Tabs page) you can open or delete saved groups,
+change the shortcuts, require Shift while dropping, change how long a window has
+to hover before it can be dropped, and pick light or dark tabs.
+
+
+REMOVE
+------
+Double-click Uninstall.cmd. Every tab becomes a normal window again first.
+
+
+PRIVACY
+-------
+Window Tabs watches which windows open, move and close, and reads their titles
+and icons to draw the tabs. Saved groups store each app's program path and the
+window title it had when you saved it, in groups.ini on your PC. It doesn't
+read what's inside windows, doesn't change other apps, and never goes online.
+
+
+HOW IT WORKS AND TROUBLESHOOTING
+--------------------------------
+The tabs you aren't looking at are hidden windows, put in the same place and
+size as the one you are. When Window Tabs stops or updates, it shows every
+hidden window again first, and after an update your groups come back by
+themselves.
+
+- A window disappeared. Open the toolkit tray app and choose Ungroup all on the
+  Window Tabs page, or run Uninstall.cmd. Both show every hidden window.
+- A window doesn't light up when I drag it. Windows that run as administrator,
+  Store apps like Settings and Calculator, and small dialog boxes can't be tabs.
+  Also check that Drag to group is on and that you aren't required to hold Shift.
+- It groups windows when I don't want it to. Turn on Hold Shift to group in the
+  tray app, or make the wait longer.
+- An app doesn't behave well as a tab. Add a line Exclude=<program name> to
+  settings.ini, for example Exclude=Teams.
+- The shortcuts don't work. Another app may already use them. The tray app
+  page says so and lets you pick others.
+
+Files are in %LOCALAPPDATA%\WindowTabs: settings.ini, groups.ini (saved groups),
+state.ini (the groups open now) and log.txt.
