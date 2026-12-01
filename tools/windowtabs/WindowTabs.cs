@@ -140,6 +140,8 @@ namespace WindowTabs
         [DllImport("user32.dll")] public static extern bool RegisterHotKey(IntPtr h, int id, int mods, int vk);
         [DllImport("user32.dll")] public static extern bool UnregisterHotKey(IntPtr h, int id);
         [DllImport("user32.dll")] public static extern bool GetCursorPos(out POINT p);
+        [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+        [DllImport("user32.dll")] public static extern void mouse_event(int flags, int dx, int dy, int data, IntPtr extra);
         [DllImport("user32.dll")] public static extern short GetAsyncKeyState(int vk);
         [DllImport("user32.dll")] public static extern int GetSystemMetrics(int index);
         [DllImport("user32.dll")] public static extern IntPtr MonitorFromWindow(IntPtr h, uint flags);
@@ -1308,6 +1310,7 @@ namespace WindowTabs
         readonly Dictionary<string, IntPtr> anchors = new Dictionary<string, IntPtr>(StringComparer.OrdinalIgnoreCase);
         bool hotkeysOk = true;
         IntPtr nearTopWindow; DateTime nearTopSince;
+        public bool HintUp { get { return hint.IsUp; } }
         public bool Quiet; // self-test: no files outside its folder, no dialogs
 
         public Manager(string dir)
@@ -2433,6 +2436,25 @@ namespace WindowTabs
             return IntPtr.Zero;
         }
 
+        // Presses the left button at "from", glides to "to", waits "hold" ms there, and lets go.
+        static void Drag(Point from, Point to, int hold, MethodInvoker during)
+        {
+            N.SetCursorPos(from.X, from.Y);
+            Pump(120);
+            N.mouse_event(0x2, 0, 0, 0, IntPtr.Zero); // left down
+            Pump(150);
+            for (int i = 1; i <= 25; i++)
+            {
+                N.SetCursorPos(from.X + (to.X - from.X) * i / 25, from.Y + (to.Y - from.Y) * i / 25);
+                N.mouse_event(0x1, 0, 0, 0, IntPtr.Zero); // a move, so the dragged window follows
+                Pump(20);
+                if (during != null) during();
+            }
+            var until = DateTime.UtcNow.AddMilliseconds(hold);
+            while (DateTime.UtcNow < until) { Pump(40); if (during != null) during(); }
+            N.mouse_event(0x4, 0, 0, 0, IntPtr.Zero); // left up
+        }
+
         static int VisibleCount(Group g)
         {
             int n = 0;
@@ -2594,6 +2616,29 @@ namespace WindowTabs
                 // Hotkeys parse.
                 int mods, vk;
                 Check(Settings.ParseHotkey("Ctrl+Alt+PageDown", out mods, out vk) && mods == 3 && vk == (int)Keys.PageDown, "shortcuts are read");
+
+                // Real mouse drags (the way people use it), if this desktop takes simulated input.
+                N.SetWindowPos(live[1], N.HWND_TOP, 1000, 520, 640, 420, N.SWP_NOACTIVATE);
+                N.SetWindowPos(live[0], IntPtr.Zero, 300, 300, 640, 420, N.SWP_NOACTIVATE | N.SWP_NOZORDER);
+                Pump(300);
+                var fb = W.Frame(live[1]);
+                fa = W.Frame(live[0]);
+                bool hintSeen = false;
+                Drag(new Point(fb.Left + 120, fb.Top + 14), new Point(fa.Left + 260, fa.Top + 14), 700, delegate { if (m.HintUp) hintSeen = true; });
+                Pump(800);
+                Check(hintSeen, "dragging a window by its title bar over another lights it up");
+                Check(m.Groups.Count == 1 && m.Groups[0].Tabs.Count == 2, "letting go there makes them tabs");
+                if (m.Groups.Count == 1 && m.Groups[0].Strip != null && m.Groups[0].Strip.IsUp)
+                {
+                    var cap = m.Groups[0].Strip.Capsule;
+                    var tabPoint = new Point(cap.Left + cap.Width / 4, cap.Top + cap.Height / 2);
+                    Drag(tabPoint, new Point(tabPoint.X + 80, tabPoint.Y + 260), 0, null);
+                    Pump(600);
+                    Check(m.Groups.Count == 0 && N.IsWindowVisible(live[0]) && N.IsWindowVisible(live[1]), "pulling a tab down off the row takes it out");
+                }
+                else Check(false, "the tab row shows after a mouse drop");
+                m.Command("ungroupall");
+                Pump(300);
 
                 // Rescue: hide one listed window and check --rescue shows it.
                 g = m.Join(live[1], live[0]);
