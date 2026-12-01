@@ -16,7 +16,7 @@
 //   ShowTrayIcon=true          its own tray icon (click to mute or unmute)
 //   StartMuted=false           be muted when you sign in
 //
-// status.ini, written next to it for the toolkit tray app: Muted=true|false, Hotkey=...
+// status.ini, written next to it for the toolkit tray app: Muted=true|false, Hotkey=..., HotkeyOk=false when another app has the shortcut
 // The tray app switches it with the named events Local\MicMute_Toggle, Local\MicMute_Mute, Local\MicMute_Unmute.
 //
 // Options:  --exit   close the running copy (installer, uninstaller)
@@ -381,7 +381,7 @@ namespace MicMute
 
         void WriteStatus()
         {
-            try { File.WriteAllText(statusPath, "Muted=" + (muted ? "true" : "false") + Environment.NewLine + "Hotkey=" + KeyText(hotkey) + Environment.NewLine + "Mode=" + (holdToTalk ? "HoldToTalk" : "Toggle") + Environment.NewLine); }
+            try { File.WriteAllText(statusPath, "Muted=" + (muted ? "true" : "false") + Environment.NewLine + "Hotkey=" + KeyText(hotkey) + Environment.NewLine + "Mode=" + (holdToTalk ? "HoldToTalk" : "Toggle") + Environment.NewLine + "HotkeyOk=" + (holdToTalk || registered ? "true" : "false") + Environment.NewLine); }
             catch { }
         }
 

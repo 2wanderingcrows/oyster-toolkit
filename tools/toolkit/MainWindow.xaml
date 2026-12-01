@@ -763,7 +763,12 @@
                   <Border DockPanel.Dock="Right" CornerRadius="8" Background="{DynamicResource Soft}" Padding="12,6" VerticalAlignment="Center">
                     <TextBlock Text="{Binding HotkeyText}" FontWeight="SemiBold"/>
                   </Border>
-                  <StackPanel Margin="0,0,12,0"><TextBlock Text="Shortcut" Style="{StaticResource CardTitle}"/><TextBlock Text="Works in every app. Use Ctrl or Alt with a key, or a function key. In Leanback Mode you can put it on a controller button too." Style="{StaticResource Hint}" TextWrapping="Wrap"/></StackPanel>
+                  <StackPanel Margin="0,0,12,0">
+                    <TextBlock Text="Shortcut" Style="{StaticResource CardTitle}"/>
+                    <TextBlock Text="Works in every app. Use Ctrl or Alt with a key, or a function key. In Leanback Mode you can put it on a controller button too." Style="{StaticResource Hint}" TextWrapping="Wrap"/>
+                    <TextBlock Text="{Binding TakenText}" Style="{StaticResource Hint}" Foreground="#C2410C" TextWrapping="Wrap" Margin="0,6,0,0" Visibility="{Binding HotkeyTaken, Converter={StaticResource Vis}}"/>
+                    <TextBlock Text="{Binding RecordNote}" Style="{StaticResource Hint}" Foreground="#C2410C" TextWrapping="Wrap" Margin="0,6,0,0" Visibility="{Binding HasRecordNote, Converter={StaticResource Vis}}"/>
+                  </StackPanel>
                 </DockPanel>
               </Border>
               <Border Style="{StaticResource Row}">
@@ -808,7 +813,7 @@
               <Border Style="{StaticResource Row}">
                 <DockPanel>
                   <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" IsChecked="{Binding ShowTray, Mode=TwoWay}" AutomationProperties.Name="Microphone icon in the tray"/>
-                  <StackPanel Margin="0,0,12,0"><TextBlock Text="Microphone icon in the tray" Style="{StaticResource Label}"/><TextBlock Text="Green when it's on, red when it's off. Click it to switch." Style="{StaticResource Hint}"/></StackPanel>
+                  <StackPanel Margin="0,0,12,0"><TextBlock Text="Microphone icon in the tray" Style="{StaticResource Label}"/><TextBlock Text="Green when it's on, red when it's off. Click it to switch. New icons start under the ^ arrow; drag it onto the taskbar to keep it in sight." Style="{StaticResource Hint}"/></StackPanel>
                 </DockPanel>
               </Border>
               <Border Style="{StaticResource Row}">

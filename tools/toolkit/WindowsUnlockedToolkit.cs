@@ -732,7 +732,7 @@ namespace UnlockedToolkit
         public bool MtjInstalled, MtjRunning, MtjEnabled, GlowOn;
         public bool AzInstalled, AzRunning, AzEnabled;
         public bool SmInstalled, SmEnabled;
-        public bool MicInstalled, MicRunning, MicEnabled, MicMuted;
+        public bool MicInstalled, MicRunning, MicEnabled, MicMuted, MicHotkeyOk = true;
         public Dictionary<string, string> Status = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
         public bool Tv { get { return LeanRunning && Ini.Get(Status, "Mode", "") == "TV"; } }
@@ -744,7 +744,7 @@ namespace UnlockedToolkit
             sb.Append(LeanInstalled).Append(LeanRunning).Append(LeanEnabled).Append(AmxInstalled).Append(AmxRunning).Append(AmxEnabled)
               .Append(MtjInstalled).Append(MtjRunning).Append(MtjEnabled).Append(GlowOn)
               .Append(AzInstalled).Append(AzRunning).Append(AzEnabled)
-              .Append(SmInstalled).Append(SmEnabled).Append(MicInstalled).Append(MicRunning).Append(MicEnabled).Append(MicMuted);
+              .Append(SmInstalled).Append(SmEnabled).Append(MicInstalled).Append(MicRunning).Append(MicEnabled).Append(MicMuted).Append(MicHotkeyOk);
             foreach (var kv in Status) sb.Append('|').Append(kv.Key).Append('=').Append(kv.Value);
             return sb.ToString();
         }
@@ -2883,10 +2883,14 @@ namespace UnlockedToolkit
             var claimed = new HashSet<int>();
             foreach (var e in ListStartupApps(later))
             {
-                for (int i = 0; i < rules.Count; i++)
-                    if (rules[i][0].Equals(e.ProcName, StringComparison.OrdinalIgnoreCase) && rules[i][1] == e.Title) claimed.Add(i);
                 bool min = false;
-                foreach (var r in rules) if (r[0].Equals(e.ProcName, StringComparison.OrdinalIgnoreCase) && r[1] == e.Title) min = true;
+                for (int i = 0; i < rules.Count; i++)
+                    if (SameRule(e.ProcName, e.Title, rules[i]))
+                    {
+                        if (!min) e.Title = rules[i][1]; // keep the rule as it was written
+                        claimed.Add(i);
+                        min = true;
+                    }
                 bool lat = e.CanLater && later.Contains(e.LaterKey);
                 e.SetMode(lat ? (min ? "latermin" : "later") : (min ? "min" : "normal"));
                 Entries.Add(e);
@@ -3132,8 +3136,18 @@ namespace UnlockedToolkit
             var m = Regex.Match(args ?? "", @"--processStart\s+""?([^""\s]+)", RegexOptions.IgnoreCase);
             if (m.Success) exe = m.Groups[1].Value;
             string name = Path.GetFileName(exe ?? "");
-            if (name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) return name.Substring(0, name.Length - 4);
-            return "";
+            if (!name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) return "";
+            name = name.Substring(0, name.Length - 4);
+            // Web app shortcuts start the browser through a small proxy; the windows belong to the browser.
+            if (name.EndsWith("_proxy", StringComparison.OrdinalIgnoreCase)) name = name.Substring(0, name.Length - 6);
+            return name;
+        }
+
+        // "^Google Keep" and "^Google Keep$" are the same rule as far as the page is concerned.
+        static bool SameRule(string proc, string title, string[] rule)
+        {
+            return rule[0].Equals(proc, StringComparison.OrdinalIgnoreCase)
+                && rule[1].TrimEnd('$').Equals(title.TrimEnd('$'), StringComparison.OrdinalIgnoreCase);
         }
 
         static void SplitCommand(string cmd, out string exe, out string rest)
@@ -3248,7 +3262,7 @@ namespace UnlockedToolkit
         public bool Recording
         {
             get { return recording; }
-            set { recording = value; RaiseAll(); }
+            set { recording = value; recordNote = ""; RaiseAll(); }
         }
 
         // While recording, the settings window passes key presses here. A shortcut needs Ctrl or Alt,
@@ -3261,7 +3275,8 @@ namespace UnlockedToolkit
             bool fkey = key >= Key.F1 && key <= Key.F24;
             bool pause = key == Key.Pause || key == Key.Scroll;
             if ((mods & (ModifierKeys.Control | ModifierKeys.Alt)) == 0 && !fkey && !pause) return true;
-            var wf = (WF.Keys)KeyInterop.VirtualKeyFromKey(key);
+            int vk = KeyInterop.VirtualKeyFromKey(key);
+            var wf = (WF.Keys)vk;
             var parts = new List<string>();
             if ((mods & ModifierKeys.Control) != 0) parts.Add("Ctrl");
             if ((mods & ModifierKeys.Alt) != 0) parts.Add("Alt");
@@ -3269,13 +3284,44 @@ namespace UnlockedToolkit
             string name = wf.ToString();
             if (wf >= WF.Keys.D0 && wf <= WF.Keys.D9) name = name.Substring(1);
             parts.Add(name);
+            string combo = string.Join("+", parts.ToArray());
+            if (!combo.Equals(Hotkey, StringComparison.OrdinalIgnoreCase) && !Free(mods, vk))
+            {
+                recordNote = combo.Replace("+", " + ") + " is already used by another app. Try another.";
+                RaiseAll();
+                return true;
+            }
+            recordNote = "";
             recording = false;
-            Put("Hotkey", string.Join("+", parts.ToArray()));
+            Put("Hotkey", combo);
             Log.Write("Mic Mute shortcut set to " + Hotkey);
             return true;
         }
 
         public bool Muted { get { return S.MicMuted; } }
+
+        // Mic Mute reports when another app already owns the shortcut.
+        public bool HotkeyTaken { get { return S.MicRunning && !S.MicHotkeyOk && !Hold; } }
+        public string TakenText { get { return Hotkey.Replace("+", " + ") + " is already used by another app, so it does nothing. Click Change and pick another shortcut."; } }
+        string recordNote = "";
+        public string RecordNote { get { return recordNote; } }
+        public bool HasRecordNote { get { return recordNote.Length > 0; } }
+
+        [DllImport("user32.dll")] static extern bool RegisterHotKey(IntPtr hwnd, int id, uint mods, uint vk);
+        [DllImport("user32.dll")] static extern bool UnregisterHotKey(IntPtr hwnd, int id);
+
+        // True if no other app holds this shortcut (tries it for a moment, then lets it go).
+        static bool Free(ModifierKeys mods, int vk)
+        {
+            if (Shell.Demo) return true;
+            uint m = 0x4000;
+            if ((mods & ModifierKeys.Alt) != 0) m |= 1;
+            if ((mods & ModifierKeys.Control) != 0) m |= 2;
+            if ((mods & ModifierKeys.Shift) != 0) m |= 4;
+            if (!RegisterHotKey(IntPtr.Zero, 0x5A17, m, (uint)vk)) return false;
+            UnregisterHotKey(IntPtr.Zero, 0x5A17);
+            return true;
+        }
         public bool Hold { get { return Ini.Get(cfg, "Mode", "Toggle").Equals("HoldToTalk", StringComparison.OrdinalIgnoreCase); } }
         public bool ModeToggle { get { return !Hold; } set { if (value) Put("Mode", "Toggle"); } }
         public bool ModeHold { get { return Hold; } set { if (value) Put("Mode", "HoldToTalk"); } }
@@ -3295,6 +3341,7 @@ namespace UnlockedToolkit
             {
                 if (!S.MicRunning) return "Turn it on from All tools to use the shortcut.";
                 string k = Hotkey.Replace("+", " + ");
+                if (HotkeyTaken) return (Muted ? "Every app hears nothing. " : "") + "Your shortcut isn't working: another app uses " + k + ".";
                 if (Hold) return Muted ? "Hold " + k + " to talk. Every app hears nothing until you do." : "Talking while you hold " + k + ".";
                 return Muted ? "Every app hears nothing. Press " + k + " anywhere to unmute." : "Press " + k + " anywhere to mute it in every app.";
             }
@@ -4100,7 +4147,9 @@ namespace UnlockedToolkit
             s.MicInstalled = Mic.Installed;
             s.MicRunning = s.MicInstalled && Procs.Running("MicMute");
             s.MicEnabled = Mic.Enabled;
-            s.MicMuted = s.MicRunning && Ini.Bool(Ini.Read(P.MicStatus), "Muted", false);
+            var micStatus = s.MicRunning ? Ini.Read(P.MicStatus) : new Dictionary<string, string>();
+            s.MicMuted = Ini.Bool(micStatus, "Muted", false);
+            s.MicHotkeyOk = Ini.Bool(micStatus, "HotkeyOk", true);
             s.Status = s.LeanRunning ? Ini.Read(P.LeanStatus) : new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             State = s;
 
