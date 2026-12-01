@@ -1,6 +1,7 @@
 # Toolkit tray app changelog
 
 ## 1.28
+- Window Tabs page: a "One taskbar button per group" switch (on by default).
 - Window Tabs page: Tab style (Full or Icons only).
 - Window Tabs page: a Compact tabs switch tucks the tabs into a small bar on the window's top edge.
 - Window Tabs page: a Glass slider sets how see-through the tab row is.

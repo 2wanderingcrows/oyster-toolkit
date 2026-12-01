@@ -26,6 +26,8 @@
 //     TabStyle=Full|Icons     Icons: each tab shows only its app's icon (full title on hover)
 //     CompactTabs=false       true: tabs always tuck into a small bar on the window's top edge, and
 //                             slide down when you point at it (snapped windows always work this way)
+//     TaskbarGroups=true      a group has one taskbar button with a tab-count badge; right-click it
+//                             for its tabs, Ungroup and Save group
 //     Exclude=<process name>  never tab this app (one line per app)
 //   groups.ini     saved groups ([Name], Color=, Keep=true|false, Tab=<exe path>|<window title>)
 //   state.ini      the groups open right now, so they survive an update (written by this program)
@@ -37,6 +39,7 @@
 //   --rescue          show any windows a copy that was stopped by force left hidden (uninstaller)
 //   --open "<name>"   open a saved group (tray app)
 //   --ungroup-all     take every window out of its group (tray app)
+//   --group <id> <switch|ungroup|save> [window]   from a group's taskbar menu
 //   --selftest <dir>  check grouping, switching, closing and restoring with test windows (CI)
 //
 // Built on your PC with the C# compiler that ships with Windows (.NET Framework 4.x, C# 5).
@@ -491,6 +494,7 @@ namespace WindowTabs
         public bool DragToGroup = true, HoldShift = false;
         public int DropDelayMs = 0, MaxTabWidth = 220;
         public int Glass = 60; // 0 = solid row, 100 = the most see-through glass
+        public bool TaskbarGroups = true; // one taskbar button per group, with a tab count and a menu
         public bool Compact = false; // always tuck the tabs into a small bar on the window's top edge
         public bool IconTabs = false; // TabStyle=Icons: each tab is just its app's icon, like a pinned browser tab
         public string NextTab = "Win+Alt+PageDown", PrevTab = "Win+Alt+PageUp";
@@ -515,6 +519,7 @@ namespace WindowTabs
                     case "holdshift": s.HoldShift = Bool(v, false); break;
                     case "dropdelayms": { int dd = Math.Max(0, Math.Min(3000, Int(v, 0))); s.DropDelayMs = dd == 350 ? 0 : dd; break; } // 350 was the old default
                     case "compacttabs": s.Compact = Bool(v, false); break;
+                    case "taskbargroups": s.TaskbarGroups = Bool(v, true); break;
                     case "tabstyle": s.IconTabs = v.Trim().Equals("Icons", StringComparison.OrdinalIgnoreCase); break;
                     case "glass": s.Glass = Math.Max(0, Math.Min(100, Int(v, 60))); break;
                     case "maxtabwidth": s.MaxTabWidth = Math.Max(100, Math.Min(400, Int(v, 220))); break;
@@ -783,8 +788,282 @@ namespace WindowTabs
     // A group of windows shown as tabs
     // ======================================================================
 
+    // ======================================================================
+    // One taskbar button per group
+    // ======================================================================
+    //
+    // Every window in a group gets the same AppUserModelID, which Windows uses to decide which taskbar button a
+    // window belongs to. Only the tab in front is ever shown, so the group has one button that stays put while
+    // you switch tabs. The button gets a small badge with the number of tabs, and its right-click menu (a jump
+    // list kept for that ID) lists the tabs plus Ungroup, Save group and Close all tabs. Taking a window out of
+    // its group gives it back the ID it had before.
+
+    static class Taskbar
+    {
+        public const string Prefix = "WindowsUnlocked.WindowTabs.";
+
+        [StructLayout(LayoutKind.Sequential, Pack = 4)]
+        public struct PropKey
+        {
+            public Guid Fmt; public int Pid;
+            public PropKey(Guid g, int p) { Fmt = g; Pid = p; }
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        public struct PropVar
+        {
+            public ushort vt; ushort r1, r2, r3; public IntPtr p; public IntPtr p2;
+        }
+
+        [ComImport, Guid("886D8EEB-8CF2-4446-8D02-CDBA1DBDCF99"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        public interface IPropertyStore
+        {
+            [PreserveSig] int GetCount(out uint c);
+            [PreserveSig] int GetAt(uint i, out PropKey k);
+            [PreserveSig] int GetValue(ref PropKey k, out PropVar v);
+            [PreserveSig] int SetValue(ref PropKey k, ref PropVar v);
+            [PreserveSig] int Commit();
+        }
+
+        [ComImport, Guid("92CA9DCD-5622-4BBA-A805-5E9F541BD8C9"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        public interface IObjectArray
+        {
+            [PreserveSig] int GetCount(out uint c);
+            [PreserveSig] int GetAt(uint i, ref Guid riid, [MarshalAs(UnmanagedType.Interface)] out object o);
+        }
+
+        [ComImport, Guid("5632B1A4-E38A-400A-928A-D4CD63230295"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        public interface IObjectCollection
+        {
+            [PreserveSig] int GetCount(out uint c);
+            [PreserveSig] int GetAt(uint i, ref Guid riid, [MarshalAs(UnmanagedType.Interface)] out object o);
+            [PreserveSig] int AddObject([MarshalAs(UnmanagedType.Interface)] object o);
+            [PreserveSig] int AddFromArray(IObjectArray a);
+            [PreserveSig] int RemoveObjectAt(uint i);
+            [PreserveSig] int Clear();
+        }
+
+        [ComImport, Guid("6332DEBF-87B5-4670-90C0-5E57B408A49E"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        public interface ICustomDestinationList
+        {
+            [PreserveSig] int SetAppID([MarshalAs(UnmanagedType.LPWStr)] string id);
+            [PreserveSig] int BeginList(out uint minSlots, ref Guid riid, [MarshalAs(UnmanagedType.Interface)] out object removed);
+            [PreserveSig] int AppendCategory([MarshalAs(UnmanagedType.LPWStr)] string name, IObjectArray items);
+            [PreserveSig] int AppendKnownCategory(int cat);
+            [PreserveSig] int AddUserTasks(IObjectArray tasks);
+            [PreserveSig] int CommitList();
+            [PreserveSig] int GetRemovedDestinations(ref Guid riid, [MarshalAs(UnmanagedType.Interface)] out object o);
+            [PreserveSig] int DeleteList([MarshalAs(UnmanagedType.LPWStr)] string id);
+            [PreserveSig] int AbortList();
+        }
+
+        [ComImport, Guid("000214F9-0000-0000-C000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        public interface IShellLinkW
+        {
+            [PreserveSig] int GetPath(IntPtr file, int cch, IntPtr fd, int flags);
+            [PreserveSig] int GetIDList(out IntPtr pidl);
+            [PreserveSig] int SetIDList(IntPtr pidl);
+            [PreserveSig] int GetDescription(IntPtr name, int cch);
+            [PreserveSig] int SetDescription([MarshalAs(UnmanagedType.LPWStr)] string name);
+            [PreserveSig] int GetWorkingDirectory(IntPtr dir, int cch);
+            [PreserveSig] int SetWorkingDirectory([MarshalAs(UnmanagedType.LPWStr)] string dir);
+            [PreserveSig] int GetArguments(IntPtr args, int cch);
+            [PreserveSig] int SetArguments([MarshalAs(UnmanagedType.LPWStr)] string args);
+            [PreserveSig] int GetHotkey(out short key);
+            [PreserveSig] int SetHotkey(short key);
+            [PreserveSig] int GetShowCmd(out int cmd);
+            [PreserveSig] int SetShowCmd(int cmd);
+            [PreserveSig] int GetIconLocation(IntPtr path, int cch, out int index);
+            [PreserveSig] int SetIconLocation([MarshalAs(UnmanagedType.LPWStr)] string path, int index);
+            [PreserveSig] int SetRelativePath([MarshalAs(UnmanagedType.LPWStr)] string path, int reserved);
+            [PreserveSig] int Resolve(IntPtr hwnd, int flags);
+            [PreserveSig] int SetPath([MarshalAs(UnmanagedType.LPWStr)] string file);
+        }
+
+        [ComImport, Guid("EA1AFB91-9E28-4B86-90E9-9E9F8A5EEFAF"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        public interface ITaskbarList3
+        {
+            [PreserveSig] int HrInit();
+            [PreserveSig] int AddTab(IntPtr h);
+            [PreserveSig] int DeleteTab(IntPtr h);
+            [PreserveSig] int ActivateTab(IntPtr h);
+            [PreserveSig] int SetActiveAlt(IntPtr h);
+            [PreserveSig] int MarkFullscreenWindow(IntPtr h, bool full);
+            [PreserveSig] int SetProgressValue(IntPtr h, ulong done, ulong total);
+            [PreserveSig] int SetProgressState(IntPtr h, int flags);
+            [PreserveSig] int RegisterTab(IntPtr tab, IntPtr main);
+            [PreserveSig] int UnregisterTab(IntPtr tab);
+            [PreserveSig] int SetTabOrder(IntPtr tab, IntPtr before);
+            [PreserveSig] int SetTabActive(IntPtr tab, IntPtr main, int reserved);
+            [PreserveSig] int ThumbBarAddButtons(IntPtr h, uint n, IntPtr buttons);
+            [PreserveSig] int ThumbBarUpdateButtons(IntPtr h, uint n, IntPtr buttons);
+            [PreserveSig] int ThumbBarSetImageList(IntPtr h, IntPtr list);
+            [PreserveSig] int SetOverlayIcon(IntPtr h, IntPtr icon, [MarshalAs(UnmanagedType.LPWStr)] string description);
+            [PreserveSig] int SetThumbnailTooltip(IntPtr h, [MarshalAs(UnmanagedType.LPWStr)] string tip);
+            [PreserveSig] int SetThumbnailClip(IntPtr h, IntPtr clip);
+        }
+
+        [DllImport("shell32.dll")] static extern int SHGetPropertyStoreForWindow(IntPtr h, ref Guid riid, [MarshalAs(UnmanagedType.Interface)] out IPropertyStore store);
+        [DllImport("ole32.dll")] static extern int PropVariantClear(ref PropVar v);
+        [DllImport("user32.dll")] static extern bool DestroyIcon(IntPtr h);
+
+        static readonly Guid AppModel = new Guid("9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3");
+        static PropKey KeyId = new PropKey(AppModel, 5);
+        static PropKey KeyNoPin = new PropKey(AppModel, 9);
+        static PropKey KeySeparator = new PropKey(AppModel, 6);
+        static PropKey KeyTitle = new PropKey(new Guid("F29F85E0-4FF9-1068-AB91-08002B27B3D9"), 2);
+        static Guid IidStore = new Guid("886D8EEB-8CF2-4446-8D02-CDBA1DBDCF99");
+        static Guid IidArray = new Guid("92CA9DCD-5622-4BBA-A805-5E9F541BD8C9");
+
+        static void Release(object o) { try { if (o != null && Marshal.IsComObject(o)) Marshal.ReleaseComObject(o); } catch { } }
+
+        // The window's own AppUserModelID, or null if it has none (or Windows won't say).
+        public static string GetId(IntPtr h)
+        {
+            IPropertyStore st = null;
+            try
+            {
+                if (SHGetPropertyStoreForWindow(h, ref IidStore, out st) != 0 || st == null) return null;
+                PropVar v;
+                if (st.GetValue(ref KeyId, out v) != 0) return null;
+                string id = v.vt == 31 ? Marshal.PtrToStringUni(v.p) : null;
+                PropVariantClear(ref v);
+                return id;
+            }
+            catch { return null; }
+            finally { Release(st); }
+        }
+
+        // Sets (or with null, removes) the window's AppUserModelID. Group IDs also can't be pinned.
+        public static bool SetId(IntPtr h, string id)
+        {
+            IPropertyStore st = null;
+            try
+            {
+                if (SHGetPropertyStoreForWindow(h, ref IidStore, out st) != 0 || st == null) return false;
+                bool ours = id != null && id.StartsWith(Prefix, StringComparison.Ordinal);
+                var pin = new PropVar();
+                if (ours) { pin.vt = 11; pin.p = new IntPtr(0xFFFF); }
+                st.SetValue(ref KeyNoPin, ref pin);
+                var v = new PropVar();
+                if (id != null) { v.vt = 31; v.p = Marshal.StringToCoTaskMemUni(id); }
+                int hr = st.SetValue(ref KeyId, ref v);
+                if (id != null) PropVariantClear(ref v);
+                st.Commit();
+                return hr == 0;
+            }
+            catch { return false; }
+            finally { Release(st); }
+        }
+
+        static ITaskbarList3 list;
+        static bool listFailed;
+
+        static ITaskbarList3 List()
+        {
+            if (list != null || listFailed) return list;
+            try
+            {
+                var o = Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("56FDF344-FD6D-11D0-958A-006097C9A090")));
+                list = (ITaskbarList3)o;
+                list.HrInit();
+            }
+            catch { listFailed = true; list = null; }
+            return list;
+        }
+
+        // Puts a small badge with the number of tabs on the window's taskbar button (count 0 clears it).
+        public static void Badge(IntPtr h, int count, Color accent)
+        {
+            var l = List();
+            if (l == null) return;
+            if (count <= 0) { try { l.SetOverlayIcon(h, IntPtr.Zero, null); } catch { } return; }
+            IntPtr icon = IntPtr.Zero;
+            try
+            {
+                using (var bmp = new Bitmap(32, 32, PixelFormat.Format32bppArgb))
+                {
+                    using (var g = Graphics.FromImage(bmp))
+                    {
+                        g.SmoothingMode = SmoothingMode.AntiAlias;
+                        g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+                        g.Clear(Color.Transparent);
+                        using (var ring = new SolidBrush(Color.White)) g.FillEllipse(ring, 1, 1, 30, 30);
+                        using (var fill = new SolidBrush(accent)) g.FillEllipse(fill, 3, 3, 26, 26);
+                        string s = count > 9 ? "9+" : count.ToString(CultureInfo.InvariantCulture);
+                        using (var f = new Font("Segoe UI", count > 9 ? 11f : 15f, FontStyle.Bold, GraphicsUnit.Pixel))
+                        using (var sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
+                            g.DrawString(s, f, Brushes.White, new RectangleF(0, 0, 32, 32.5f), sf);
+                    }
+                    icon = bmp.GetHicon();
+                }
+                l.SetOverlayIcon(h, icon, count + " tabs");
+            }
+            catch { }
+            finally { if (icon != IntPtr.Zero) DestroyIcon(icon); }
+        }
+
+        public struct Item { public string Title, Args, Icon; public int IconIndex; public bool Separator; }
+
+        static object Link(string exe, Item it)
+        {
+            var link = (IShellLinkW)Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("00021401-0000-0000-C000-000000000046")));
+            var store = (IPropertyStore)link;
+            if (it.Separator)
+            {
+                var sep = new PropVar(); sep.vt = 11; sep.p = new IntPtr(0xFFFF);
+                store.SetValue(ref KeySeparator, ref sep);
+            }
+            else
+            {
+                link.SetPath(exe);
+                link.SetArguments(it.Args);
+                link.SetIconLocation(string.IsNullOrEmpty(it.Icon) ? exe : it.Icon, it.IconIndex);
+                var t = new PropVar(); t.vt = 31; t.p = Marshal.StringToCoTaskMemUni(it.Title);
+                store.SetValue(ref KeyTitle, ref t);
+                PropVariantClear(ref t);
+            }
+            store.Commit();
+            return link;
+        }
+
+        // Replaces the right-click menu of the taskbar button for "id" with these items (under Tasks).
+        public static bool SetMenu(string id, string exe, List<Item> items)
+        {
+            ICustomDestinationList dl = null;
+            IObjectCollection col = null;
+            try
+            {
+                dl = (ICustomDestinationList)Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("77F10CF0-3DB5-4966-B520-B7C54FD35ED6")));
+                if (dl.SetAppID(id) != 0) return false;
+                uint slots; object removed;
+                if (dl.BeginList(out slots, ref IidArray, out removed) != 0) return false;
+                Release(removed);
+                col = (IObjectCollection)Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("2D3468C1-36A7-43B6-AC24-D3F02FD9607A")));
+                foreach (var it in items) col.AddObject(Link(exe, it));
+                if (dl.AddUserTasks((IObjectArray)col) != 0) { dl.AbortList(); return false; }
+                return dl.CommitList() == 0;
+            }
+            catch { try { if (dl != null) dl.AbortList(); } catch { } return false; }
+            finally { Release(col); Release(dl); }
+        }
+
+        public static void DropMenu(string id)
+        {
+            ICustomDestinationList dl = null;
+            try
+            {
+                dl = (ICustomDestinationList)Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("77F10CF0-3DB5-4966-B520-B7C54FD35ED6")));
+                dl.DeleteList(id);
+            }
+            catch { }
+            finally { Release(dl); }
+        }
+    }
+
     class Tab
     {
+        public string AppId;     // the taskbar ID we gave the window (its group's)
         public IntPtr H;
         public int Pid;
         public string Exe = "", Title = "";
@@ -805,6 +1084,8 @@ namespace WindowTabs
         public Rectangle SnapFrame; // where Windows snapped the group; other tabs shown there count as snapped too
         public Rectangle Spot; // the visible frame of the tab in front when it was last seen (not maximized); snapped sizes live here
         public DateTime RevealUntil;
+        public string AppId, MenuKey, BadgeKey; // its taskbar button: ID, and what its menu and badge show now
+        public DateTime MenuAt, BadgeAt;
         public bool DragNear;      // a drag is near the top of this group's window (its hover bar is open for a drop)
         public Tab Current { get { return Active >= 0 && Active < Tabs.Count ? Tabs[Active] : null; } }
         public int IndexOf(IntPtr h) { for (int i = 0; i < Tabs.Count; i++) if (Tabs[i].H == h) return i; return -1; }
@@ -2640,6 +2921,155 @@ namespace WindowTabs
             if (verb == "open") { LoadFiles(false); OpenSaved(arg); return; }
             if (verb == "ungroupall") { foreach (var g in Groups.ToArray()) Ungroup(g); return; }
             if (verb == "reload") { LoadFiles(true); return; }
+            if (verb == "group") { GroupCommand(arg.Split('\t')); return; }
+        }
+
+        // ---------------------------------------------------------- the group's taskbar button
+
+        readonly Dictionary<IntPtr, string> tagged = new Dictionary<IntPtr, string>(); // window -> its own taskbar ID (null: none)
+        readonly HashSet<string> menus = new HashSet<string>();
+        bool taskbarSwept;
+
+        string GroupAppId(Group g)
+        {
+            if (g.AppId != null) return g.AppId;
+            // Reuse a small set of IDs so Windows doesn't keep a menu file for every group ever made.
+            for (int n = 1; ; n++)
+            {
+                string id = Taskbar.Prefix + "Group" + n;
+                bool used = false;
+                foreach (var x in Groups) if (x != g && x.AppId == id) used = true;
+                if (!used) { g.AppId = id; return id; }
+            }
+        }
+
+        void Tag(Group g, Tab t)
+        {
+            if (!S.TaskbarGroups || t == null) return;
+            string id = GroupAppId(g);
+            if (t.AppId == id || !N.IsWindow(t.H) || N.IsHungAppWindow(t.H)) return;
+            if (!tagged.ContainsKey(t.H))
+            {
+                string own = Taskbar.GetId(t.H);
+                if (own != null && own.StartsWith(Taskbar.Prefix, StringComparison.Ordinal)) own = null;
+                tagged[t.H] = own;
+            }
+            Taskbar.SetId(t.H, id);
+            t.AppId = id;
+        }
+
+        void Untag(IntPtr h)
+        {
+            string own;
+            if (!tagged.TryGetValue(h, out own)) return;
+            tagged.Remove(h);
+            if (!N.IsWindow(h) || N.IsHungAppWindow(h)) return;
+            Taskbar.Badge(h, 0, Color.Empty);
+            Taskbar.SetId(h, own);
+        }
+
+        // Keeps every group's windows on one taskbar button with a badge and menu, and gives windows that
+        // left a group their own button back.
+        void TaskbarTick()
+        {
+            if (!taskbarSwept)
+            {
+                // A copy stopped by force can leave group IDs behind: windows not in a group get theirs back.
+                taskbarSwept = true;
+                foreach (var h in W.TopLevel())
+                {
+                    if (byHwnd.ContainsKey(h) || N.IsHungAppWindow(h)) continue;
+                    string id = Taskbar.GetId(h);
+                    if (id != null && id.StartsWith(Taskbar.Prefix, StringComparison.Ordinal)) Taskbar.SetId(h, null);
+                }
+            }
+            if (tagged.Count > 0)
+                foreach (var h in new List<IntPtr>(tagged.Keys))
+                    if (!S.TaskbarGroups || !byHwnd.ContainsKey(h) || !N.IsWindow(h)) Untag(h);
+            if (!S.TaskbarGroups) { TaskbarOff(); return; }
+            var now = DateTime.UtcNow;
+            var live = new HashSet<string>();
+            foreach (var g in Groups)
+            {
+                foreach (var t in g.Tabs) Tag(g, t);
+                var cur = g.Current;
+                if (cur == null || g.AppId == null) continue;
+                live.Add(g.AppId);
+                // The badge belongs to the button of the window in front; it's redrawn now and then in case Explorer restarted.
+                string bk = cur.H.ToInt64() + "|" + g.Tabs.Count + "|" + Look.Accent(S, g.Color).ToArgb();
+                if ((bk != g.BadgeKey || (now - g.BadgeAt).TotalSeconds > 20) && N.IsWindowVisible(cur.H))
+                {
+                    Taskbar.Badge(cur.H, g.Tabs.Count, Look.Accent(S, g.Color));
+                    g.BadgeKey = bk; g.BadgeAt = now;
+                }
+                var mk = new StringBuilder(g.AppId);
+                foreach (var t in g.Tabs) mk.Append('|').Append(t.H.ToInt64()).Append(MenuTitle(t));
+                string key = mk.ToString();
+                if (key != g.MenuKey && (now - g.MenuAt).TotalMilliseconds > 1500)
+                {
+                    g.MenuAt = now;
+                    if (SetGroupMenu(g)) { g.MenuKey = key; menus.Add(g.AppId); }
+                }
+            }
+            if (menus.Count > live.Count || menus.Count > 0)
+                foreach (var id in new List<string>(menus))
+                    if (!live.Contains(id)) { Taskbar.DropMenu(id); menus.Remove(id); }
+        }
+
+        static string MenuTitle(Tab t)
+        {
+            string s = (t.Title ?? "").Trim();
+            if (s.Length == 0) s = Program.AppName(t.Exe);
+            return s.Length > 60 ? s.Substring(0, 59).TrimEnd() + "..." : s;
+        }
+
+        bool SetGroupMenu(Group g)
+        {
+            string exe = Application.ExecutablePath;
+            string q = "\"" + g.AppId + "\"";
+            var items = new List<Taskbar.Item>();
+            foreach (var t in g.Tabs)
+            {
+                var it = new Taskbar.Item();
+                it.Title = MenuTitle(t);
+                it.Args = "--group " + q + " switch " + t.H.ToInt64().ToString(CultureInfo.InvariantCulture);
+                it.Icon = File.Exists(t.Exe) ? t.Exe : exe;
+                items.Add(it);
+            }
+            items.Add(new Taskbar.Item { Separator = true });
+            items.Add(new Taskbar.Item { Title = "Ungroup", Args = "--group " + q + " ungroup", Icon = exe });
+            items.Add(new Taskbar.Item { Title = g.Saved.Length > 0 ? "Save group again..." : "Save group...", Args = "--group " + q + " save", Icon = exe });
+            bool ok = Taskbar.SetMenu(g.AppId, exe, items);
+            if (!ok) Program.Log("Couldn't set the taskbar menu for a group.");
+            return ok;
+        }
+
+        // Every window gets its own taskbar button back, and the group menus go away.
+        void TaskbarOff()
+        {
+            foreach (var h in new List<IntPtr>(tagged.Keys)) Untag(h);
+            foreach (var g in Groups) { foreach (var t in g.Tabs) t.AppId = null; g.MenuKey = null; g.BadgeKey = null; }
+            foreach (var id in menus) Taskbar.DropMenu(id);
+            menus.Clear();
+        }
+
+        // From a group's taskbar menu (a second copy started with --group passes it on).
+        void GroupCommand(string[] a)
+        {
+            if (a.Length < 2) return;
+            Group g = null;
+            foreach (var x in Groups) if (x.AppId == a[0]) g = x;
+            if (g == null) return;
+            string what = a[1].Trim().ToLowerInvariant();
+            if (what == "switch" && a.Length > 2)
+            {
+                long v;
+                if (!long.TryParse(a[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out v)) return;
+                int i = g.IndexOf(new IntPtr(v));
+                if (i >= 0) SwitchTo(g, i, true);
+            }
+            else if (what == "ungroup") Ungroup(g);
+            else if (what == "save") { if (g.Current != null) W.Focus(g.Current.H); AskSave(g); }
         }
 
         // Remembers the groups (so a copy started in the next few minutes brings them back), then shows every tab.
@@ -2648,6 +3078,7 @@ namespace WindowTabs
             SaveState(true);
             frozen = true;
             ShowAll(true);
+            Safe(TaskbarOff);
         }
 
         public void Exit()
@@ -2731,6 +3162,7 @@ namespace WindowTabs
                 g.Spot = N.IsZoomed(from.H) || N.IsIconic(from.H) ? Rectangle.Empty : W.Frame(from.H);
             }
             W.NoAnimation(to.H, from == null ? IntPtr.Zero : from.H);
+            Tag(g, to); // before it shows, so it lands on the group's taskbar button
             g.Active = i;
             to.Hidden = false;
             to.Grace = DateTime.UtcNow.AddMilliseconds(700);
@@ -2900,6 +3332,7 @@ namespace WindowTabs
             if (later.Count > 0) { var run = later.ToArray(); later.Clear(); foreach (var a in run) Safe(a); }
             if (frozen) return;
             var now = DateTime.UtcNow;
+            Safe(TaskbarTick);
             if ((now - lastFileCheck).TotalMilliseconds > 1000) { lastFileCheck = now; LoadFiles(false); }
             Reconcile();
             foreach (var g in Groups.ToArray())
@@ -3788,6 +4221,13 @@ namespace WindowTabs
                 }
             }
             try { File.Delete(statePath); } catch { }
+            // and give every window its own taskbar button back
+            foreach (var h in W.TopLevel())
+            {
+                if (N.IsHungAppWindow(h)) continue;
+                string id = Taskbar.GetId(h);
+                if (id != null && id.StartsWith(Taskbar.Prefix, StringComparison.Ordinal)) Taskbar.SetId(h, null);
+            }
             if (shown > 0) Program.Log("Showed " + shown + " window(s) left hidden by an earlier copy.");
             return shown;
         }
@@ -3968,6 +4408,17 @@ namespace WindowTabs
                 Check(g != null && m.Groups.Count == 1 && g.Tabs.Count == 2, "dropping Bravo on Alpha makes a group of two");
                 if (g == null) return Finish(dir, procs, m);
                 Check(N.IsWindowVisible(b) && !N.IsWindowVisible(a), "only the new tab (Bravo) is showing");
+                {
+                    string ida = Taskbar.GetId(a), idb = Taskbar.GetId(b);
+                    Program.Log("test: taskbar IDs " + ida + " / " + idb + ", menu " + (g.MenuKey != null));
+                    Check(idb != null && idb.StartsWith(Taskbar.Prefix) && ida == idb, "both tabs share one taskbar button");
+                    Check(g.MenuKey != null, "the group's taskbar button has its menu");
+                    m.Command("group\t" + g.AppId + "\tswitch\t" + a.ToInt64());
+                    Pump(300);
+                    Check(g.Current != null && g.Current.H == a && N.IsWindowVisible(a) && !N.IsWindowVisible(b), "picking a tab in the taskbar menu switches to it");
+                    m.Command("group\t" + g.AppId + "\tswitch\t" + b.ToInt64());
+                    Pump(300);
+                }
                 Check(Near(W.Frame(b), frameA, 4), "Bravo took Alpha's place and size");
                 Check(g.Strip != null && g.Strip.IsUp, "the tab row is showing");
                 if (g.Strip != null && g.Strip.IsUp)
@@ -4116,6 +4567,7 @@ namespace WindowTabs
                     m.Ungroup(m.Groups[0]);
                     Pump(300);
                     Check(m.Groups.Count == 0 && N.IsWindowVisible(live[0]) && N.IsWindowVisible(live[1]), "ungrouping shows both windows");
+                    Check(Taskbar.GetId(live[0]) == null && Taskbar.GetId(live[1]) == null, "ungrouped windows get their own taskbar buttons back");
                     m.Command("open\tTest group");
                     Pump(500);
                     Check(m.Groups.Count == 1 && m.Groups[0].Tabs.Count == 2 && m.Groups[0].Saved == "Test group", "opening a saved group regroups its windows");
@@ -4370,6 +4822,8 @@ namespace WindowTabs
             try { N.SetProcessDPIAware(); } catch { }
         }
 
+        [DllImport("user32.dll")] static extern bool AllowSetForegroundWindow(int pid);
+
         static bool Send(string cmd, uint timeout)
         {
             IntPtr host = N.FindWindow(null, Host.Title);
@@ -4415,6 +4869,14 @@ namespace WindowTabs
             }
             if (first == "--open") return Send("open\t" + (args.Length > 1 ? args[1] : ""), 15000) ? 0 : 1;
             if (first == "--ungroup-all") return Send("ungroupall", 8000) ? 0 : 1;
+            if (first == "--group")
+            {
+                // From a group's taskbar menu: Windows let this copy come to the front, so pass that on to the running one.
+                try { AllowSetForegroundWindow(-1); } catch { }
+                var parts = new List<string>();
+                for (int i = 1; i < args.Length; i++) parts.Add(args[i]);
+                return Send("group\t" + string.Join("\t", parts.ToArray()), 8000) ? 0 : 1;
+            }
 
             bool created;
             var mutex = new Mutex(true, "Local\\WindowTabs", out created);

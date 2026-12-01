@@ -5419,7 +5419,7 @@ namespace UnlockedToolkit
 
     class TabsVm : Obs
     {
-        static readonly string[] Known = { "DragToGroup", "HoldShift", "DropDelayMs", "NextTab", "PrevTab", "TopTabs", "Theme", "Glass", "CompactTabs", "TabStyle" };
+        static readonly string[] Known = { "DragToGroup", "HoldShift", "DropDelayMs", "NextTab", "PrevTab", "TopTabs", "Theme", "Glass", "CompactTabs", "TabStyle", "TaskbarGroups" };
         readonly Shell shell;
         readonly Debounce save;
         readonly List<string> other = new List<string>(); // comments, Exclude= lines and other settings, kept as they are
@@ -5639,6 +5639,12 @@ namespace UnlockedToolkit
         {
             get { return Icons; }
             set { if (value) Put("TabStyle", "Icons"); }
+        }
+
+        public bool TaskbarGroups
+        {
+            get { return Ini.Bool(values, "TaskbarGroups", true); }
+            set { Put("TaskbarGroups", value ? "true" : "false"); }
         }
 
         public bool CompactTabs
