@@ -1,9 +1,13 @@
 # Toolkit tray app changelog
 
-## 1.24
+## 1.28
 - Window Tabs page: Tab style (Full or Icons only).
 - Window Tabs page: a Compact tabs switch tucks the tabs into a small bar on the window's top edge.
 - Window Tabs page: a Glass slider sets how see-through the tab row is.
+
+## 1.27
+- A small dot now appears on the corner of the tray icon when something needs you: an update is waiting and automatic updates are off, an update didn't finish, or the toolkit was updated and the tray app needs a restart. It fades in and out, and stays sharp at any display scaling.
+- Click the icon and the panel shows what's new or what went wrong, with a button to update, try again or restart. The dot goes away once it's handled. With automatic updates on, normal updates install quietly and show no dot.
 
 ## 1.23
 - New Game Mode page: turn a mode on or off, pick Freeze, Calm or Close for each app, add recommended modes, link a game, save a mode to the desktop, and change the shortcut.
