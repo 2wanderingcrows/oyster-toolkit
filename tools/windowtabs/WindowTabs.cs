@@ -22,7 +22,7 @@
 //     TopTabs=Hover|Always    for windows touching the top of the screen (maximized): tabs show
 //                             when you point at the top edge, or always, inside the title bar
 //     Theme=Auto|Light|Dark   Accent=Auto|#RRGGBB   MaxTabWidth=220
-//     Glass=60                0 = solid tab row, up to 100 = most see-through (blurred)
+//     Glass=60                0 = solid tab row; above 0 each tab is a frosted pill, 100 = most see-through
 //     CompactTabs=false       true: tabs always tuck into a small bar on the window's top edge, and
 //                             slide down when you point at it (snapped windows always work this way)
 //     Exclude=<process name>  never tab this app (one line per app)
@@ -951,7 +951,7 @@ namespace WindowTabs
             if (want != openTarget) StartOpen(want);
             s = scale; Inside = inside;
             lastDark = dark; lastAccent = accent;
-            tabH = R(30); pad = R(3); gap = R(2); margin = R(12);
+            tabH = R(30); pad = R(3); gap = mgr.S.Glass > 0 ? R(6) : R(2); margin = R(12);
             int n = Math.Max(1, G.Tabs.Count);
             int avail = Math.Max(R(220), frame.Width - R(36)) - 2 * pad;
             tabW = Math.Max(R(92), Math.Min(R(mgr.S.MaxTabWidth), (avail - gap * (n - 1)) / n));
@@ -1048,57 +1048,42 @@ namespace WindowTabs
             hover = -1;
         }
 
-        public void Redraw() { drawn = ""; shapeKey = ""; }
-
-        // Glass: Windows blurs what is behind the row (the see-through parts of the drawing), and the row is
-        // painted a little translucent over it, with a soft light along the top edge.
-        [StructLayout(LayoutKind.Sequential)] struct AccentPolicy { public int State, Flags, Color, Anim; }
-        [StructLayout(LayoutKind.Sequential)] struct CompositionData { public int Attribute; public IntPtr Data; public int Size; }
-        [DllImport("user32.dll")] static extern int SetWindowCompositionAttribute(IntPtr h, ref CompositionData d);
-        [DllImport("user32.dll")] static extern int SetWindowRgn(IntPtr h, IntPtr rgn, bool redraw);
-        string shapeKey = "";
-
+        public void Redraw() { drawn = ""; }
         double GlassLevel { get { return Math.Max(0, Math.Min(100, mgr.S.Glass)) / 100.0; } }
 
-        // The blur follows the row's own rounded shape exactly (a window region), so nothing glassy
-        // shows around it. While the row is tucked or sliding (hover bar), there's no blur.
-        void ApplyShape()
+        // One frosted glass tab: a soft shadow beneath, a milky fill that lets a little through,
+        // a sheen over the top half and a thin light along the top edge.
+        void GlassPill(Graphics g, RectangleF r, bool dark, double gl, bool hot)
         {
-            if (!IsHandleCreated) return;
-            bool on = mgr.S.Glass > 0 && (!hoverMode || open >= 1) && tabW > 0;
-            int capW = 2 * pad + Math.Max(1, G.Tabs.Count) * tabW + (Math.Max(1, G.Tabs.Count) - 1) * gap, capH = tabH + 2 * pad;
-            string k = on ? "on|" + capW + "x" + capH + "|" + Inside + "|" + s : "off";
-            if (k == shapeKey) return;
-            shapeKey = k;
-            try
+            float rad = R(8);
+            for (int k = 1; k <= 3; k++)
             {
-                if (on)
-                {
-                    var cap = new RectangleF(margin, margin, capW, capH);
-                    using (var path = Inside ? Look.Round(cap, R(10)) : TopRound(cap, R(10), R(8)))
-                    using (var rg = new Region(path))
-                    using (var g = Graphics.FromHwnd(Handle))
-                        SetWindowRgn(Handle, rg.GetHrgn(g), true); // Windows owns the region from here
-                }
-                else SetWindowRgn(Handle, IntPtr.Zero, true);
-                SetAccent(on ? 3 : 0); // 3 = ACCENT_ENABLE_BLURBEHIND, 0 = off
+                var sr = r; sr.Inflate(k * 0.8f, k * 0.6f); sr.Offset(0, k * 0.7f + 0.5f);
+                using (var p = Look.Round(sr, rad + k)) using (var b = new SolidBrush(Color.FromArgb(dark ? 22 : 12, 0, 0, 0))) g.FillPath(b, p);
             }
-            catch (Exception ex) { Program.Log("Glass: " + ex.Message); }
+            using (var p = Look.Round(r, rad))
+            {
+                int a = (int)Math.Round(250 - 70 * gl) + (hot ? 12 : 0);
+                Color fill = dark ? Color.FromArgb(Math.Min(255, a), hot ? 52 : 40, hot ? 54 : 42, hot ? 62 : 48) : Color.FromArgb(Math.Min(255, a), 252, 252, 254);
+                using (var b = new SolidBrush(fill)) g.FillPath(b, p);
+                using (var b = new LinearGradientBrush(new RectangleF(r.X, r.Y - 1, r.Width, r.Height * 0.55f + 2),
+                    Color.FromArgb((int)((dark ? 30 : 110) * gl), 255, 255, 255), Color.FromArgb(0, 255, 255, 255), LinearGradientMode.Vertical))
+                {
+                    var clip = g.Clip;
+                    g.SetClip(p);
+                    g.FillRectangle(b, new RectangleF(r.X, r.Y, r.Width, r.Height * 0.55f));
+                    g.Clip = clip;
+                }
+                using (var pen = new Pen(dark ? Color.FromArgb(54, 255, 255, 255) : Color.FromArgb(34, 0, 0, 0), 1f)) g.DrawPath(pen, p);
+            }
+            var rim = r; rim.Inflate(-1f, -1f);
+            using (var rp = Look.Round(rim, rad - 1))
+            using (var b = new LinearGradientBrush(new RectangleF(rim.X, rim.Y - 1, rim.Width, rim.Height / 2f + 2),
+                Color.FromArgb((int)((dark ? 50 : 210) * gl), 255, 255, 255), Color.FromArgb(0, 255, 255, 255), LinearGradientMode.Vertical))
+            using (var pen = new Pen(b, 1f))
+                g.DrawPath(pen, rp);
         }
 
-        void SetAccent(int state)
-        {
-            var accent = new AccentPolicy(); accent.State = state;
-            int size = Marshal.SizeOf(typeof(AccentPolicy));
-            IntPtr mem = Marshal.AllocHGlobal(size);
-            try
-            {
-                Marshal.StructureToPtr(accent, mem, false);
-                var d = new CompositionData(); d.Attribute = 19; d.Data = mem; d.Size = size; // WCA_ACCENT_POLICY
-                SetWindowCompositionAttribute(Handle, ref d);
-            }
-            finally { Marshal.FreeHGlobal(mem); }
-        }
 
         RectangleF TabRect(int i)
         {
@@ -1162,7 +1147,6 @@ namespace WindowTabs
         // Draws the row (or, in hover mode, the handle and the part of the row that has slid down) and puts it on screen.
         void Render()
         {
-            ApplyShape();
             using (var full = Draw(lastDark, lastAccent))
             {
                 if (!hoverMode || open >= 1) { Look.Present(Handle, full, origin, level); return; }
@@ -1171,6 +1155,7 @@ namespace WindowTabs
                     using (var g = Graphics.FromImage(outb))
                     {
                         g.SmoothingMode = SmoothingMode.AntiAlias;
+                        g.PixelOffsetMode = PixelOffsetMode.HighQuality;
                         g.Clear(Color.Transparent);
                         double e = Fx.Ease(open);
                         int clipTop = Math.Max(0, winTop - origin.Y);
@@ -1182,18 +1167,36 @@ namespace WindowTabs
                             g.DrawImageUnscaled(full, 0, dy);
                             g.ResetClip();
                         }
-                        // the handle: a small pill hanging from the top edge, fading as the row comes down over it
+                        // the pod: like Windows' own Snap bar, a small rounded bar resting on the top edge with a soft
+                        // shadow under it, always there while the tabs are tucked away
                         int a = (int)Math.Round(255 * (1 - e));
                         if (a > 2)
                         {
-                            float hw = R(46), hh = Math.Max(3, R(5));
-                            var hr = new RectangleF(margin + Capsule.Width / 2f - hw / 2f, clipTop + R(3), hw, hh);
+                            float hw = R(112), hh = Math.Max(6, R(9));
+                            var hr = new RectangleF(margin + Capsule.Width / 2f - hw / 2f, clipTop + R(4), hw, hh);
+                            for (int k = 1; k <= 4; k++)
+                            {
+                                var sr = hr; sr.Inflate(k * 1.1f, k * 0.7f); sr.Offset(0, k * 0.8f + 0.5f);
+                                using (var path = Look.Round(sr, sr.Height / 2f))
+                                using (var b = new SolidBrush(Color.FromArgb(a * (lastDark ? 34 : 20) / 255, 0, 0, 0))) g.FillPath(b, path);
+                            }
                             using (var path = Look.Round(hr, hh / 2f))
                             {
-                                using (var b = new SolidBrush(Color.FromArgb(a * (lastDark ? 200 : 150) / 255, lastDark ? Color.White : Color.FromArgb(40, 40, 46))))
+                                using (var b = new SolidBrush(Color.FromArgb(a * 250 / 255, lastDark ? Color.FromArgb(62, 63, 68) : Color.FromArgb(249, 249, 250))))
                                     g.FillPath(b, path);
-                                using (var pen = new Pen(Color.FromArgb(a * 70 / 255, lastDark ? Color.Black : Color.White), 1f))
+                                using (var pen = new Pen(Color.FromArgb(a * (lastDark ? 60 : 46) / 255, lastDark ? Color.White : Color.Black), 1f))
                                     g.DrawPath(pen, path);
+                            }
+                            // a tiny dot per tab, so you can tell at a glance it's a group of n
+                            int n = Math.Min(6, G.Tabs.Count);
+                            float dot = Math.Max(2, R(3)), dgap = R(4);
+                            float total = n * dot + (n - 1) * dgap, dx0 = hr.X + (hr.Width - total) / 2f, dy0 = hr.Y + (hr.Height - dot) / 2f;
+                            for (int k = 0; k < n; k++)
+                            {
+                                bool cur = k == Math.Min(G.Active, n - 1);
+                                Color dc = cur ? lastAccent : (lastDark ? Color.FromArgb(170, 255, 255, 255) : Color.FromArgb(120, 0, 0, 0));
+                                using (var b = new SolidBrush(Color.FromArgb(a * dc.A / 255, dc.R, dc.G, dc.B)))
+                                    g.FillEllipse(b, dx0 + k * (dot + dgap), dy0, dot, dot);
                             }
                         }
                     }
@@ -1281,6 +1284,8 @@ namespace WindowTabs
                 Color border = dark ? Color.FromArgb((int)(46 + 18 * gl), 255, 255, 255) : Color.FromArgb((int)(28 + 6 * gl), 0, 0, 0);
                 Color text = dark ? Color.FromArgb(225, 236, 237, 242) : Color.FromArgb(225, 24, 26, 32);
                 Color hoverBg = dark ? Color.FromArgb(26, 255, 255, 255) : Color.FromArgb(16, 0, 0, 0);
+                // Glass: no row behind the tabs at all. Each tab is its own frosted pill (drawn below).
+                if (gl <= 0)
                 using (var p = Inside ? Look.Round(cap, radius) : TopRound(cap, radius, R(8)))
                 {
                     using (var b = new SolidBrush(bg)) g.FillPath(b, p);
@@ -1325,6 +1330,7 @@ namespace WindowTabs
                         using (var pen = new Pen(dark ? Color.FromArgb(60, 255, 255, 255) : Color.FromArgb(40, 0, 0, 0), 1f)) g.DrawPath(pen, p);
                     }
                     Color fg = text;
+                    if (gl > 0) GlassPill(g, r, dark, gl, hov && !active);
                     if (active)
                     {
                         using (var p = Look.Round(r, R(8)))
@@ -1350,12 +1356,12 @@ namespace WindowTabs
                             using (var pen = new Pen(Color.FromArgb(150, accent), (float)Math.Max(1, s))) g.DrawPath(pen, p);
                         }
                     }
-                    else if (hov)
+                    else if (hov && gl <= 0)
                     {
                         using (var p = Look.Round(r, R(8)))
                         using (var b = new SolidBrush(hoverBg)) g.FillPath(b, p);
                     }
-                    else if (!animating && i > 0 && i - 1 != G.Active && i - 1 != hover && !IsPicked(i - 1))
+                    else if (gl <= 0 && !animating && i > 0 && i - 1 != G.Active && i - 1 != hover && !IsPicked(i - 1))
                     {
                         using (var pen = new Pen(Color.FromArgb(dark ? 30 : 24, fg.R, fg.G, fg.B), 1f))
                             g.DrawLine(pen, r.X - gap / 2f, r.Y + R(8), r.X - gap / 2f, r.Bottom - R(8));
@@ -3836,6 +3842,13 @@ namespace WindowTabs
         }
         static IntPtr WindowAt(Point p) { var q = new N.POINT(); q.X = p.X; q.Y = p.Y; return WindowFromPoint(q); }
 
+        static bool IsAboveFor(IntPtr strip, IntPtr win)
+        {
+            IntPtr h = win;
+            for (int i = 0; i < 400; i++) { h = N.GetWindow(h, N.GW_HWNDPREV); if (h == IntPtr.Zero) return false; if (h == strip) return true; }
+            return false;
+        }
+
         static int VisibleCount(Group g)
         {
             int n = 0;
@@ -4101,6 +4114,14 @@ namespace WindowTabs
                     m.Cycle(g, 1, true);
                     Pump(500);
                     Check(Near(W.Frame(g.Current.H), snappedFrame, 3) && VisibleCount(g) == 1, "switching tabs keeps the snapped size and spot");
+                    // Click inside the snapped window, then on the desktop: the bar stays on the window's top edge.
+                    var sf = W.Frame(g.Current.H);
+                    MoveTo(new Point(sf.Left + sf.Width / 2, sf.Top + sf.Height / 2));
+                    Pump(100);
+                    N.mouse_event(0x2, 0, 0, 0, IntPtr.Zero); N.mouse_event(0x4, 0, 0, 0, IntPtr.Zero);
+                    Pump(2200); // past the reveal after switching
+                    Check(g.Strip != null && g.Strip.IsUp && g.Strip.Collapsed && N.IsWindowVisible(g.Strip.Handle) && IsAboveFor(g.Strip.Handle, g.Current.H),
+                        "after clicking in a snapped window its bar is still showing on top of it");
                 }
                 else Program.Log("test: this desktop didn't snap, snap checks skipped");
 

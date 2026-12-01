@@ -2,11 +2,11 @@
 
 ## 1.5
 - Pick several tabs at once: Ctrl+click adds or removes a tab, Shift+click picks a range. Drag any picked tab off the row and they all come out together as a new group; drop them on another group to merge them in.
-- Snapped windows keep their tabs. Halves, thirds, quarters and maximized windows have no room above them, so the tabs tuck into a small bar on the window's top edge. Point at it and they slide down; move away and they tuck back up.
+- Snapped windows keep their tabs. Halves, thirds, quarters and maximized windows have no room above them, so the tabs tuck into a small bar resting on the window's top edge, styled like Windows' own Snap bar, with a dot per tab. It stays there; point at it and the tabs slide down, move away and they tuck back up.
 - Switching tabs in a snapped group keeps the snapped size and spot.
 - New "Compact tabs" switch in the toolkit uses that small bar on every window, snapped or not.
 - Point at a tab whose title is cut off and a small label shows the full title, like browser tabs.
-- The tab row is now glass: what's behind the row itself shows through, softly blurred, with a light sheen along the top so it stands out from the window. Nothing glassy shows around the row. Set how strong it is with the Glass slider in the toolkit, or turn it off for a solid row.
+- Glass tabs: each tab is its own frosted glass pill with a soft shadow and a light sheen along the top, with nothing behind or between them. Set how see-through they are with the Glass slider in the toolkit, or turn it off for the solid row.
 
 ## 1.4
 - The right-click menu on a tab fades and slides in, and fades out when it closes.
