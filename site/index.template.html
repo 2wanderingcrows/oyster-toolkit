@@ -177,6 +177,15 @@
   .picker button:hover { transform:scale(1.2); }
   .picker button[aria-pressed="true"] { outline:2px solid var(--text); }
 
+  /* Ko-fi support: small fixed pill, heart warms on hover */
+  .kofi { position:fixed; right:18px; bottom:18px; z-index:50; display:inline-flex; align-items:center; gap:8px; padding:8px 14px 8px 12px; border-radius:999px; background:var(--card, #fff); color:var(--muted); border:1px solid rgba(128,128,128,.28); font-size:.84rem; text-decoration:none; box-shadow:0 2px 10px rgba(0,0,0,.08); opacity:.85; transition:opacity .2s, color .2s, transform .2s, box-shadow .2s; }
+  .kofi svg { width:15px; height:15px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linejoin:round; transition:fill .2s, stroke .2s; }
+  .kofi:hover, .kofi:focus-visible { opacity:1; color:var(--text); transform:translateY(-1px); box-shadow:0 4px 16px rgba(0,0,0,.14); }
+  .kofi:hover svg, .kofi:focus-visible svg { fill:#e5568a; stroke:#e5568a; }
+  .kofi::after { content:attr(data-tip); position:absolute; right:0; bottom:calc(100% + 10px); width:250px; padding:10px 12px; border-radius:10px; background:var(--text); color:var(--bg, #fff); font-size:.8rem; line-height:1.4; opacity:0; transform:translateY(4px); pointer-events:none; transition:opacity .2s, transform .2s; }
+  .kofi:hover::after, .kofi:focus-visible::after { opacity:1; transform:none; }
+  @media (prefers-reduced-motion:reduce) { .kofi, .kofi::after, .kofi svg { transition:none; } }
+
   footer { padding:48px 0 64px; color:var(--muted); font-size:.88rem; text-align:center; }
   footer .made { font-size:1rem; color:var(--text); margin-bottom:6px; }
 
@@ -333,10 +342,12 @@
   </div>
 </section>
 
+<a class="kofi" href="https://ko-fi.com/wanderingcrow" target="_blank" rel="noopener" data-tip="If you&rsquo;ve enjoyed anything I&rsquo;ve put out, a donation would be greatly appreciated. Thanks!!"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.5C5 15.5 3 12 3 8.8A4.3 4.3 0 0 1 12 6.6A4.3 4.3 0 0 1 21 8.8C21 12 19 15.5 12 20.5Z"/></svg>Support on Ko-fi</a>
+
 <footer>
   <div class="wrap">
     <p class="made">Made with help from Claude.</p>
-    <p>MIT licensed · Build {{BUILD}} · <a href="{{REPO_URL}}">Source on GitHub</a> · <a href="{{REPO_URL}}/blob/main/CODE_SIGNING_POLICY.md">Code signing policy</a></p>
+    <p>MIT licensed · Build {{BUILD}} · <a href="{{REPO_URL}}">Source on GitHub</a> · <a href="https://ko-fi.com/wanderingcrow">Support on Ko-fi</a> · <a href="{{REPO_URL}}/blob/main/CODE_SIGNING_POLICY.md">Code signing policy</a></p>
   </div>
 </footer>
 

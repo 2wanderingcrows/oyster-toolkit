@@ -66,9 +66,10 @@ namespace OysterToolkit
 
     static class Program
     {
-        public const string Version = "1.30";
+        public const string Version = "1.31";
         public const string Site = "https://2wanderingcrows.github.io/oyster-toolkit/";
         public const string Repo = "https://github.com/2wanderingcrows/oyster-toolkit";
+        public const string Kofi = "https://ko-fi.com/wanderingcrow";
         public const string ShowEventName = "Local\\OysterToolkit_Show";
         public const string ExitEventName = "Local\\OysterToolkit_Exit";
         public const string ProfileEventName = "Local\\OysterToolkit_Profile";
@@ -2104,6 +2105,8 @@ namespace OysterToolkit
     abstract class Obs : INotifyPropertyChanged
     {
         public event PropertyChangedEventHandler PropertyChanged;
+
+        public ICommand OpenKofi { get { return new Cmd(delegate { Procs.Open(Program.Kofi); }); } }
 
         protected void Raise([CallerMemberName] string name = null)
         {

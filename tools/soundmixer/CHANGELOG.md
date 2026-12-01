@@ -1,5 +1,8 @@
 # Sound Mixer changelog
 
+## 1.7
+- Added Support on Ko-fi to the tray menu.
+
 ## 1.6
 - The sliders are a little darker, so the filled part stands out.
 - Slider colours: pick a gradient (Ocean, Sunset, Aurora, Forest, Graphite), a single colour, or your Windows accent colour, with an optional soft glow. Colours change with a smooth fade.

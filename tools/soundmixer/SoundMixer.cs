@@ -2258,6 +2258,8 @@ namespace SoundMixer
             menu.Items.Add("Sound settings", null, delegate { MixerVm.Open("ms-settings:sound", "mmsys.cpl"); });
             menu.Items.Add("Windows volume mixer", null, delegate { MixerVm.Open("ms-settings:apps-volume", "sndvol.exe"); });
             menu.Items.Add(new WF.ToolStripSeparator());
+            var kofi = menu.Items.Add("Support on Ko-fi", null, delegate { MixerVm.Open("https://ko-fi.com/wanderingcrow", null); });
+            kofi.ToolTipText = "If you\u2019ve enjoyed anything I\u2019ve put out, a donation would be greatly appreciated. Thanks!!";
             menu.Items.Add("Quit Sound Mixer", null, delegate { SystemIcon.Apply(false); owner.Quit(); });
             icon.ContextMenuStrip = menu;
             icon.MouseUp += delegate(object s, WF.MouseEventArgs e)

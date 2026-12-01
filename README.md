@@ -237,6 +237,11 @@ with the last few lines.
 California and Oregon outage board, quizzes and browser games, with no ads or
 tracking.
 
+## Support
+
+If you've enjoyed anything I've put out, a donation would be greatly appreciated. Thanks!!
+[Support on Ko-fi](https://ko-fi.com/wanderingcrow)
+
 ## License
 
 [MIT](LICENSE). Made with help from Claude.

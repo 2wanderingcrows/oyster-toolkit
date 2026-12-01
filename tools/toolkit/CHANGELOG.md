@@ -1,5 +1,8 @@
 # Toolkit tray app changelog
 
+## 1.31
+- A small Support on Ko-fi link in the tray panel, the settings sidebar and the Updates and about page. Hover it for a note. It is only a link; nothing changes if you ignore it.
+
 ## 1.30
 - New Sliders section on the Sound page: choose Sound Mixer slider colours (gradients or one colour) and a glow, with a live preview.
 
