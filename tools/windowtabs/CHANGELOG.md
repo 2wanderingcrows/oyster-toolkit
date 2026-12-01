@@ -1,5 +1,8 @@
 # Window Tabs changelog
 
+## 1.2
+- The tab row's bottom corners are now rounded like the window's, instead of sharp.
+
 ## 1.1
 - The tab row now stays on top of its window while you drag or resize it, instead of slipping behind other windows, and only touches the screen when something actually changed (no flicker).
 - The blue "let go to add as a tab" highlight now appears the instant you reach a title bar (the wait is 0 by default; the slider in the toolkit still lets you add one).

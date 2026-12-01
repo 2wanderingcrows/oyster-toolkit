@@ -932,7 +932,7 @@ namespace WindowTabs
                 Color border = dark ? Color.FromArgb(46, 255, 255, 255) : Color.FromArgb(28, 0, 0, 0);
                 Color text = dark ? Color.FromArgb(225, 236, 237, 242) : Color.FromArgb(225, 24, 26, 32);
                 Color hoverBg = dark ? Color.FromArgb(26, 255, 255, 255) : Color.FromArgb(16, 0, 0, 0);
-                using (var p = Inside ? Look.Round(cap, radius) : TopRound(cap, radius))
+                using (var p = Inside ? Look.Round(cap, radius) : TopRound(cap, radius, R(8)))
                 {
                     using (var b = new SolidBrush(bg)) g.FillPath(b, p);
                     using (var pen = new Pen(border, 1f)) g.DrawPath(pen, p);
@@ -1001,14 +1001,24 @@ namespace WindowTabs
         }
 
         // Rounded on top, square at the bottom, with no line along the bottom: the row looks like part of the window.
-        static GraphicsPath TopRound(RectangleF r, float rad)
+        // The row above a window: its top corners round like a tab, its bottom corners round like a
+        // Windows 11 window (8 px at 100%), so no sharp corners stick out past the window's own.
+        static GraphicsPath TopRound(RectangleF r, float rad, float bottom)
         {
             var p = new GraphicsPath();
-            float d = rad * 2;
-            p.AddLine(r.Left, r.Bottom, r.Left, r.Top + rad);
+            float d = rad * 2, e = Math.Min(bottom * 2, r.Height - d);
             p.AddArc(r.Left, r.Top, d, d, 180, 90);
             p.AddArc(r.Right - d, r.Top, d, d, 270, 90);
-            p.AddLine(r.Right, r.Top + rad, r.Right, r.Bottom);
+            if (e > 0.5f)
+            {
+                p.AddArc(r.Right - e, r.Bottom - e, e, e, 0, 90);
+                p.AddArc(r.Left, r.Bottom - e, e, e, 90, 90);
+            }
+            else
+            {
+                p.AddLine(r.Right, r.Bottom, r.Left, r.Bottom);
+            }
+            p.CloseFigure();
             return p;
         }
 
