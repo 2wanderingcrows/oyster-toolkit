@@ -1098,14 +1098,6 @@ namespace SoundMixer
             w.PreviewKeyDown += delegate(object s, KeyEventArgs e) { if (e.Key == Key.Escape) { Hide(); e.Handled = true; } };
             w.SizeChanged += delegate { Place(); };
             // Scroll over a slider to change it, a little at a time.
-            // The value bubble above a slider's knob follows it while you drag.
-            DragDeltaEventHandler follow = delegate(object s, DragDeltaEventArgs e)
-            {
-                var thumb = e.OriginalSource as Thumb;
-                var tip = thumb == null || thumb.Template == null ? null : thumb.Template.FindName("Tip", thumb) as Popup;
-                if (tip != null && tip.IsOpen) { tip.HorizontalOffset += 0.01; tip.HorizontalOffset -= 0.01; }
-            };
-            w.AddHandler(Thumb.DragDeltaEvent, follow, true);
             w.AddHandler(UIElement.PreviewMouseWheelEvent, new MouseWheelEventHandler(delegate(object s, MouseWheelEventArgs e)
             {
                 var slider = FindParent<Slider>(e.OriginalSource as DependencyObject);
