@@ -956,6 +956,7 @@ namespace SoundMixer
             OpenSoundSettings = new Cmd(delegate { Open("ms-settings:sound", "mmsys.cpl"); });
             OpenWindowsMixer = new Cmd(delegate { Open("ms-settings:apps-volume", "sndvol.exe"); });
             OpenSettings = new Cmd(delegate { });
+            OpenKofi = new Cmd(delegate { Open("https://ko-fi.com/wanderingcrow", null); });
         }
 
         public static void Open(string uri, string fallback)
@@ -971,6 +972,7 @@ namespace SoundMixer
         public ICommand OpenSoundSettings { get; private set; }
         public ICommand OpenWindowsMixer { get; private set; }
         public ICommand OpenSettings { get; set; }
+        public ICommand OpenKofi { get; private set; }
 
         public DeviceVm Output { get { return output; } set { output = value; Raise("Output"); Raise("OutputSub"); } }
         public bool ShowDevices { get { return showDevices; } set { showDevices = value; Raise("ShowDevices"); Raise("Chevron"); Raise("OutputSub"); } }
