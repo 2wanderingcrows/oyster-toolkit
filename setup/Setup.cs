@@ -795,6 +795,7 @@ namespace UnlockedToolkitSetup
                 case "startupminimizer": return Gradient("#16A37B", "#0B5F6E");
                 case "micmute": return Gradient("#FF5E7E", "#B5245A");
                 case "focusguard": return Gradient("#BC82F3", "#7B4DFF");
+                case "soundmixer": return Gradient("#2DD4BF", "#0E8A9E");
                 case "windowtabs": return Gradient("#7F87FF", "#4338CA");
                 case "toolkit": return Gradient("#0E8FA3", "#16A37B");
             }

@@ -104,13 +104,25 @@ You're halfway through a sentence and some app grabs the focus, and your words l
 </details>
 
 <details>
+<summary><b>Sound Mixer</b>: a volume for every app, right in the tray.</summary>
+
+Music too loud, call too quiet, game on the wrong speakers. Set each app's volume and output in one click from the tray.
+
+- **A slider for every app**, with a live level so you see what's making noise
+- **Send any app to other speakers or headphones**, or switch where all sound plays
+- **Shortcuts for the app in front**: Ctrl+Alt+PageUp, PageDown and End
+- Scroll on the tray icon for volume, middle-click to mute
+- Apps get back their volume every time they start playing
+- Pin your headphones or TV to switch to them when they connect
+
+[More about Sound Mixer](tools/soundmixer)
 <summary><b>Window Tabs</b> (beta): drag windows together into tabs.</summary>
 
 Chat, music and notes in three windows you keep hunting for. Drag them together and they become tabs, like in a browser.
 
 - **Drag a window onto another's title bar** to make tabs
 - One window and one taskbar button per group
-- Switch with a click, the scroll wheel or Ctrl+Alt+PageDown
+- Switch with a click, the scroll wheel or Win+Alt+PageDown
 - Pull a tab off the row to take it back out
 - **Save a group** and reopen it in one go, or keep its apps together whenever they open
 

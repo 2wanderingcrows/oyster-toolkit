@@ -1,7 +1,7 @@
 // Windows Unlocked Toolkit  (tray app)
 // ---------------------------------------------------------------------------
 // One icon in the system tray for every tool in the toolkit:
-//   - left-click: a small menu with quick switches (Leanback mode, controller mouse, Media Tab Jump, glow, AutoZoom, Mic Mute, Focus Guard)
+//   - left-click: a small menu with quick switches (Leanback mode, controller mouse, Media Tab Jump, glow, AutoZoom, Mic Mute, Focus Guard, Sound Mixer)
 //   - "Open settings": a window with a page per tool, plus appearance and updates
 //
 // The tools keep running as their own small background apps, so a problem in one can't take down the
@@ -13,6 +13,7 @@
 //   Startup Minimizer %LOCALAPPDATA%\StartupMinimizer\settings.ini (read at sign-in; "--apply" updates Windows' startup list)
 //   Mic Mute         %LOCALAPPDATA%\MicMute\settings.ini (it reloads on save), status.ini (it writes)
 //   Focus Guard      %LOCALAPPDATA%\FocusGuard\settings.ini (it reloads on save), recent.txt (it writes)
+//   Sound Mixer      %LOCALAPPDATA%\SoundMixer\settings.ini (it reloads on save), status.ini (it writes)
 //   Window Tabs      %LOCALAPPDATA%\WindowTabs\settings.ini (it reloads on save), groups.ini (saved groups, both edit), status.ini (it writes)
 // Its own settings and log are in %LOCALAPPDATA%\WindowsUnlockedToolkit.
 // Automatic updates (on unless you turn them off): every few hours it downloads the small manifest.ini
@@ -65,13 +66,15 @@ namespace UnlockedToolkit
 
     static class Program
     {
-        public const string Version = "1.15";
+        public const string Version = "1.17";
         public const string Site = "https://2wanderingcrows.github.io/windows-unlocked-toolkit/";
         public const string Repo = "https://github.com/2wanderingcrows/windows-unlocked-toolkit";
         public const string ShowEventName = "Local\\WindowsUnlockedToolkit_Show";
         public const string ExitEventName = "Local\\WindowsUnlockedToolkit_Exit";
         public const string ProfileEventName = "Local\\WindowsUnlockedToolkit_Profile";
         public static string StartProfile; // "--profile Couch": switch to it once started
+        public static string StartPage;    // "--settings --page sound": open settings on that page
+        public static string PageRequest { get { return Path.Combine(P.Data, "open-page.txt"); } }
         public static string ProfileRequest { get { return Path.Combine(P.Data, "switch-to-profile.txt"); } }
 
         [STAThread]
@@ -83,6 +86,7 @@ namespace UnlockedToolkit
             if (first == "--make-icon") return Shell.WriteAppIcon(args.Length > 1 ? args[1] : "toolkit.ico");
 
             if (first == "--profile" && args.Length > 1) StartProfile = args[1];
+            for (int i = 0; i + 1 < args.Length; i++) if (args[i].ToLowerInvariant() == "--page") StartPage = args[i + 1].ToLowerInvariant();
 
             bool created;
             var mutex = new Mutex(true, "Local\\WindowsUnlockedToolkit", out created);
@@ -95,6 +99,7 @@ namespace UnlockedToolkit
             }
             if (!created)
             {
+                if (StartPage != null) { try { Directory.CreateDirectory(P.Data); File.WriteAllText(PageRequest, StartPage); } catch { } }
                 Signal(ShowEventName); // already running: open its settings window instead
                 return 0;
             }
@@ -109,7 +114,7 @@ namespace UnlockedToolkit
                 };
                 Ui.LoadTheme(app);
                 var shell = new Shell(false);
-                shell.Start(first == "--settings");
+                shell.Start(first == "--settings" || StartPage != null);
                 app.Run();
             }
             catch (Exception ex)
@@ -191,6 +196,10 @@ namespace UnlockedToolkit
         public static string FgSettings { get { return Path.Combine(FgDir, "settings.ini"); } }
         public static string FgRecent { get { return Path.Combine(FgDir, "recent.txt"); } }
 
+        public static string SmxDir { get { return Path.Combine(Local, "SoundMixer"); } }
+        public static string SmxExe { get { return Path.Combine(SmxDir, "SoundMixer.exe"); } }
+        public static string SmxSettings { get { return Path.Combine(SmxDir, "settings.ini"); } }
+        public static string SmxStatus { get { return Path.Combine(SmxDir, "status.ini"); } }
         public static string WtDir { get { return Path.Combine(Local, "WindowTabs"); } }
         public static string WtExe { get { return Path.Combine(WtDir, "WindowTabs.exe"); } }
         public static string WtSettings { get { return Path.Combine(WtDir, "settings.ini"); } }
@@ -760,6 +769,16 @@ namespace UnlockedToolkit
         public static void Stop() { Procs.RunAndWait(P.FgExe, "--exit", 3000); Thread.Sleep(1200); Procs.Kill("FocusGuard"); }
     }
 
+    static class Smx
+    {
+        public const string RunName = "SoundMixer";
+        public static bool Installed { get { return File.Exists(P.SmxExe); } }
+        public static bool Enabled { get { return !Startup.RunParked(RunName); } }
+        public static void Start() { Procs.Start(P.SmxExe, ""); }
+        public static void Stop() { Procs.RunAndWait(P.SmxExe, "--exit", 3000); Thread.Sleep(900); Procs.Kill("SoundMixer"); }
+        // Opens the mixer panel of the running copy (or starts it, which opens it).
+        public static void Open() { Procs.Start(P.SmxExe, "--open"); }
+        public static void UseOutput(string id) { Procs.RunAndWait(P.SmxExe, "--set-output \"" + id + "\"", 5000); }
     static class Wt
     {
         public const string RunName = "WindowTabs";
@@ -785,6 +804,8 @@ namespace UnlockedToolkit
         public bool SmInstalled, SmEnabled;
         public bool MicInstalled, MicRunning, MicEnabled, MicMuted, MicHotkeyOk = true;
         public bool FgInstalled, FgRunning, FgEnabled;
+        public bool SmxInstalled, SmxRunning, SmxEnabled;
+        public Dictionary<string, string> SmxStatus = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         public bool WtInstalled, WtRunning, WtEnabled;
         public Dictionary<string, string> Status = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
@@ -798,8 +819,9 @@ namespace UnlockedToolkit
               .Append(MtjInstalled).Append(MtjRunning).Append(MtjEnabled).Append(GlowOn)
               .Append(AzInstalled).Append(AzRunning).Append(AzEnabled)
               .Append(SmInstalled).Append(SmEnabled).Append(MicInstalled).Append(MicRunning).Append(MicEnabled).Append(MicMuted).Append(MicHotkeyOk)
-              .Append(FgInstalled).Append(FgRunning).Append(FgEnabled)
+              .Append(FgInstalled).Append(FgRunning).Append(FgEnabled).Append(SmxInstalled).Append(SmxRunning).Append(SmxEnabled)
               .Append(WtInstalled).Append(WtRunning).Append(WtEnabled);
+            foreach (var kv in SmxStatus) sb.Append('|').Append(kv.Key).Append('=').Append(kv.Value);
             foreach (var kv in Status) sb.Append('|').Append(kv.Key).Append('=').Append(kv.Value);
             return sb.ToString();
         }
@@ -1767,6 +1789,7 @@ namespace UnlockedToolkit
         public const string Sm = "M 4,4 H 20 A 1.5,1.5 0 0 1 21.5,5.5 V 16 A 1.5,1.5 0 0 1 20,17.5 H 4 A 1.5,1.5 0 0 1 2.5,16 V 5.5 A 1.5,1.5 0 0 1 4,4 Z M 8,13.5 H 16 M 9,21 H 15";
         public const string Mic = "M 9,6 A 3,3 0 0 1 15,6 V 11 A 3,3 0 0 1 9,11 Z M 5.5,10.5 A 6.5,6.5 0 0 0 18.5,10.5 M 12,17 V 21";
         public const string Focus = "M 12,2.5 L 19.5,5.5 V 11 C 19.5,15.6 16.4,19.3 12,21.5 C 7.6,19.3 4.5,15.6 4.5,11 V 5.5 Z M 8.8,11.6 L 11,13.8 L 15.4,9.4";
+        public const string Sound = "M 3.5,9 H 7.5 L 12.5,4.5 V 19.5 L 7.5,15 H 3.5 Z M 15.5,9.5 A 3.5,3.5 0 0 1 15.5,14.5 M 18,6.5 A 7.5,7.5 0 0 1 18,17.5";
         public const string Tabs = "M 3,9 V 6.5 A 1.5,1.5 0 0 1 4.5,5 H 9.5 A 1.5,1.5 0 0 1 11,6.5 V 9 M 11,9 V 6.5 A 1.5,1.5 0 0 1 12.5,5 H 17.5 A 1.5,1.5 0 0 1 19,6.5 V 9 M 3,9 H 21 V 18.5 A 1.5,1.5 0 0 1 19.5,20 H 4.5 A 1.5,1.5 0 0 1 3,18.5 Z";
         public const string Profiles = "M 12,3 L 21,7.5 L 12,12 L 3,7.5 Z M 3,12 L 12,16.5 L 21,12 M 3,16.5 L 12,21 L 21,16.5";
 
@@ -3006,7 +3029,7 @@ namespace UnlockedToolkit
         public static readonly HashSet<string> NotApps = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
             "WindowsUnlockedToolkit", "ApplicationFrameHost", "TextInputHost", "ShellExperienceHost", "StartMenuExperienceHost",
-            "SearchHost", "LockApp", "SystemSettings", "explorer", "AutoZoom", "LeanbackMode", "MediaTabJump", "MicMute", "StartupMinimizer", "FocusGuard", "WindowTabs"
+            "SearchHost", "LockApp", "SystemSettings", "explorer", "AutoZoom", "LeanbackMode", "MediaTabJump", "MicMute", "StartupMinimizer", "FocusGuard", "SoundMixer", "WindowTabs"
         };
 
         readonly Shell shell;
@@ -3406,7 +3429,7 @@ namespace UnlockedToolkit
         // The toolkit's own startup entries aren't listed: they're managed on their own pages.
         static readonly HashSet<string> Ours = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
-            "WindowsUnlockedToolkit", "MediaTabJump", "AutoZoom", "StartupMinimizer", "MicMute", "FocusGuard", "WindowTabs", "Leanback Mode.lnk", "AntiMicroX (controller mouse).lnk", "desktop.ini"
+            "WindowsUnlockedToolkit", "MediaTabJump", "AutoZoom", "StartupMinimizer", "MicMute", "FocusGuard", "SoundMixer", "WindowTabs", "Leanback Mode.lnk", "AntiMicroX (controller mouse).lnk", "desktop.ini"
         };
         static readonly string[][] Tiles =
         {
@@ -3969,6 +3992,290 @@ namespace UnlockedToolkit
         public bool HasProblem { get { return Problem.Length > 0; } }
     }
 
+    // ------------------------------------------------------------------ Sound Mixer page
+
+    // One of Sound Mixer's shortcuts, with its own Change button.
+    class SoundKey : Obs
+    {
+        public string Key, Label, Hint, Default;
+        public SoundVm Owner;
+        public ICommand Record { get; set; }
+        public ICommand Clear { get; set; }
+        public string LabelText { get { return Label; } }
+        public string HintText { get { return Hint; } }
+        public string Combo { get { return Owner.Get(Key, Default); } }
+        public bool Recording { get { return Owner.RecordingKey == Key; } }
+        public string ComboText { get { return Recording ? "Press the new shortcut…" : Combo.Length == 0 ? "None" : Combo.Replace("+", " + "); } }
+        public string RecordText { get { return Recording ? "Cancel" : "Change"; } }
+        public bool CanClear { get { return Combo.Length > 0 && !Recording; } }
+        public bool Taken { get { return Owner.IsTaken(Combo); } }
+        public string TakenText { get { return Combo.Replace("+", " + ") + " is already used by another app, so it does nothing here. Pick another."; } }
+    }
+
+    // An output Sound Mixer reported, with its pin.
+    class SoundOut : Obs
+    {
+        public string Id, Name, Detail, Kind;
+        public bool IsDefault;
+        public SoundVm Owner;
+        public ICommand Use { get; set; }
+        public string NameText { get { return Name; } }
+        public string DetailText { get { return IsDefault ? (Detail.Length > 0 ? Detail + " · in use" : "In use") : Detail; } }
+        public bool CanUse { get { return !IsDefault; } }
+        public string GlyphData
+        {
+            get
+            {
+                if (Kind == "Headphones") return "M 4,16 V 12.5 A 8,8 0 0 1 20,12.5 V 16 M 4,14.5 H 7.5 V 20.5 H 5.5 A 1.5,1.5 0 0 1 4,19 Z M 20,14.5 H 16.5 V 20.5 H 18.5 A 1.5,1.5 0 0 0 20,19 Z";
+                if (Kind == "Screen") return "M 4,5 H 20 A 1.5,1.5 0 0 1 21.5,6.5 V 15.5 A 1.5,1.5 0 0 1 20,17 H 4 A 1.5,1.5 0 0 1 2.5,15.5 V 6.5 A 1.5,1.5 0 0 1 4,5 Z M 8.5,20.5 H 15.5 M 12,17 V 20.5";
+                return Glyphs.Sound;
+            }
+        }
+        public Geometry Glyph { get { return Glyphs.Get(GlyphData); } }
+        public bool Pinned
+        {
+            get { return Owner.PinRank(Id) >= 0; }
+            set { Owner.Pin(Id, value); }
+        }
+        public string PinText { get { int r = Owner.PinRank(Id); return r < 0 ? "" : r == 0 ? "First choice" : "Choice " + (r + 1); } }
+    }
+
+    class SoundVm : Obs
+    {
+        readonly Shell shell;
+        readonly Debounce save;
+        Dictionary<string, string> cfg = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        readonly Dictionary<string, string> pending = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        string recordingKey, recordNote = "";
+        string lastOutputs = null;
+        public ObservableCollection<SoundKey> Keys { get; private set; }
+        public ObservableCollection<SoundOut> Outputs { get; private set; }
+        public ICommand OpenMixer { get; private set; }
+
+        public SoundVm(Shell shell)
+        {
+            this.shell = shell;
+            save = new Debounce(250, Save);
+            Keys = new ObservableCollection<SoundKey>();
+            Outputs = new ObservableCollection<SoundOut>();
+            OpenMixer = new Cmd(delegate { if (!Shell.Demo) Smx.Open(); });
+            AddKey("AppVolumeUp", "Louder", "The app in front gets louder. Hold to keep going.", "Ctrl+Alt+PageUp");
+            AddKey("AppVolumeDown", "Quieter", "The app in front gets quieter.", "Ctrl+Alt+PageDown");
+            AddKey("AppMute", "Mute the app in front", "Press again to unmute it.", "Ctrl+Alt+End");
+            AddKey("NextOutput", "Next output", "Everything switches to the next speakers or headphones.", "Ctrl+Alt+Insert");
+            AddKey("OpenMixer", "Open the mixer", "The same as clicking the speaker icon in the tray.", "");
+        }
+
+        void AddKey(string key, string label, string hint, string def)
+        {
+            var k = new SoundKey { Key = key, Label = label, Hint = hint, Default = def, Owner = this };
+            k.Record = new Cmd(delegate { RecordingKey = RecordingKey == key ? null : key; });
+            k.Clear = new Cmd(delegate { Put(key, ""); });
+            Keys.Add(k);
+        }
+
+        Snap S { get { return shell.State; } }
+
+        public void Load()
+        {
+            cfg = Ini.Read(P.SmxSettings);
+            foreach (var kv in pending) cfg[kv.Key] = kv.Value;
+            lastOutputs = null;
+            StatusChanged();
+        }
+
+        public void Flush() { save.Flush(); }
+
+        public string Get(string key, string fallback) { return Ini.Get(cfg, key, fallback); }
+
+        void Put(string key, string value)
+        {
+            if (Ini.Get(cfg, key, null) == value) return;
+            cfg[key] = value;
+            pending[key] = value;
+            save.Kick();
+            Changed();
+        }
+
+        void Save()
+        {
+            if (pending.Count == 0) return;
+            if (Smx.Installed || Shell.Demo)
+            {
+                var d = new Dictionary<string, string>(pending, StringComparer.OrdinalIgnoreCase);
+                if (!Shell.Demo) Ini.Update(P.SmxSettings, d);
+                shell.NoteOwnWrite(P.SmxSettings);
+            }
+            pending.Clear();
+        }
+
+        void Changed()
+        {
+            RaiseAll();
+            foreach (var k in Keys) k.RaiseAll();
+            foreach (var o in Outputs) o.RaiseAll();
+        }
+
+        // Called about once a second with what Sound Mixer reports.
+        string lastState;
+        public void StatusChanged()
+        {
+            var st = S.SmxStatus;
+            var key = new StringBuilder().Append(S.SmxInstalled).Append(S.SmxRunning).Append(S.SmxEnabled).Append(Shell.Paused);
+            foreach (var kv in st) key.Append('|').Append(kv.Key).Append('=').Append(kv.Value);
+            if (key.ToString() == lastState && lastOutputs != null) return;
+            lastState = key.ToString();
+            var sb = new StringBuilder();
+            int n;
+            int.TryParse(Ini.Get(st, "Outputs", "0"), out n);
+            for (int i = 1; i <= n; i++) sb.Append(Ini.Get(st, "Output" + i, "")).Append('\n');
+            string all = sb.ToString();
+            if (all != lastOutputs)
+            {
+                lastOutputs = all;
+                Outputs.Clear();
+                foreach (var line in all.Split('\n'))
+                {
+                    var f = line.Split('|');
+                    if (f.Length < 3) continue;
+                    var o = new SoundOut { Id = f[0], Kind = f[2], IsDefault = f.Length > 3 && f[3] == "default", Owner = this };
+                    o.Name = f[1]; o.Detail = "";
+                    int open = f[1].IndexOf(" (", StringComparison.Ordinal);
+                    if (open > 0 && f[1].EndsWith(")")) { o.Name = f[1].Substring(0, open); o.Detail = f[1].Substring(open + 2, f[1].Length - open - 3); }
+                    string id = o.Id;
+                    o.Use = new Cmd(delegate { if (!Shell.Demo) Procs.Background(delegate { Smx.UseOutput(id); }, shell.Refresh); });
+                    Outputs.Add(o);
+                }
+            }
+            Changed();
+        }
+
+        // ---- pinned outputs (PreferredOutputs=id|id, best first)
+
+        List<string> Pins()
+        {
+            var list = new List<string>();
+            foreach (var id in Get("PreferredOutputs", "").Split('|')) if (id.Trim().Length > 0) list.Add(id.Trim());
+            return list;
+        }
+
+        public int PinRank(string id) { return Pins().IndexOf(id); }
+
+        public void Pin(string id, bool on)
+        {
+            var list = Pins();
+            list.Remove(id);
+            if (on) list.Add(id);
+            Put("PreferredOutputs", string.Join("|", list.ToArray()));
+        }
+
+        // ---- shortcuts
+
+        public string RecordingKey
+        {
+            get { return recordingKey; }
+            set { recordingKey = value; recordNote = ""; Changed(); }
+        }
+        public string RecordNote { get { return recordNote; } }
+        public bool HasRecordNote { get { return recordNote.Length > 0; } }
+
+        public bool IsTaken(string combo)
+        {
+            if (combo.Length == 0 || !S.SmxRunning) return false;
+            foreach (var t in Ini.Get(S.SmxStatus, "TakenHotkeys", "").Split(','))
+                if (t.Trim().Equals(combo, StringComparison.OrdinalIgnoreCase)) return true;
+            return false;
+        }
+
+        // While recording, the settings window passes key presses here (same rules as Mic Mute's shortcut).
+        public bool OfferKey(Key key, ModifierKeys mods)
+        {
+            if (recordingKey == null) return false;
+            if (key == Key.Escape) { RecordingKey = null; return true; }
+            if (key == Key.LeftCtrl || key == Key.RightCtrl || key == Key.LeftAlt || key == Key.RightAlt || key == Key.LeftShift || key == Key.RightShift || key == Key.LWin || key == Key.RWin) return true;
+            bool fkey = key >= Key.F1 && key <= Key.F24;
+            if ((mods & (ModifierKeys.Control | ModifierKeys.Alt)) == 0 && !fkey && key != Key.Pause && key != Key.Scroll) return true;
+            int vk = KeyInterop.VirtualKeyFromKey(key);
+            var wf = (WF.Keys)vk;
+            var parts = new List<string>();
+            if ((mods & ModifierKeys.Control) != 0) parts.Add("Ctrl");
+            if ((mods & ModifierKeys.Alt) != 0) parts.Add("Alt");
+            if ((mods & ModifierKeys.Shift) != 0) parts.Add("Shift");
+            string name = wf.ToString();
+            if (wf >= WF.Keys.D0 && wf <= WF.Keys.D9) name = name.Substring(1);
+            if (wf == WF.Keys.Prior) name = "PageUp";
+            if (wf == WF.Keys.Next) name = "PageDown";
+            parts.Add(name);
+            string combo = string.Join("+", parts.ToArray());
+            foreach (var k in Keys)
+                if (k.Key != recordingKey && k.Combo.Equals(combo, StringComparison.OrdinalIgnoreCase))
+                {
+                    recordNote = combo.Replace("+", " + ") + " is already the shortcut for “" + k.Label + "”.";
+                    Changed();
+                    return true;
+                }
+            string target = recordingKey;
+            recordingKey = null;
+            recordNote = "";
+            Put(target, combo);
+            Log.Write("Sound Mixer shortcut " + target + " set to " + combo);
+            return true;
+        }
+
+        // ---- switches
+
+        public bool ShowTray { get { return Ini.Bool(cfg, "ShowTrayIcon", true); } set { Put("ShowTrayIcon", value ? "true" : "false"); } }
+        public bool ShowMic { get { return Ini.Bool(cfg, "ShowMic", true); } set { Put("ShowMic", value ? "true" : "false"); } }
+        public bool Remember { get { return Ini.Bool(cfg, "RememberVolumes", true); } set { Put("RememberVolumes", value ? "true" : "false"); } }
+        public bool ScrollOnTray { get { return Ini.Bool(cfg, "ScrollOnTray", true); } set { Put("ScrollOnTray", value ? "true" : "false"); } }
+        public bool MiddleMutes { get { return Ini.Bool(cfg, "MiddleClickMutes", true); } set { Put("MiddleClickMutes", value ? "true" : "false"); } }
+        public bool Osd { get { return Ini.Bool(cfg, "ShowOsd", true); } set { Put("ShowOsd", value ? "true" : "false"); } }
+        public double Step
+        {
+            get { return Math.Max(1, Math.Min(20, Ini.Num(cfg, "HotkeyStep", 5))); }
+            set { Put("HotkeyStep", ((int)Math.Round(value)).ToString(CultureInfo.InvariantCulture)); }
+        }
+        public string StepText { get { return Step.ToString("0", CultureInfo.InvariantCulture) + "%"; } }
+
+        // ---- the banner
+
+        public bool CanOpen { get { return S.SmxRunning && !Shell.Paused; } }
+        public string HeroTitle
+        {
+            get
+            {
+                if (!S.SmxRunning) return "Sound Mixer isn't running";
+                string o = Ini.Get(S.SmxStatus, "Output", "");
+                return o.Length == 0 ? "No speakers or headphones found" : "Playing on " + o;
+            }
+        }
+        public string HeroSub
+        {
+            get
+            {
+                if (!S.SmxRunning) return "Turn it on from All tools to get the mixer in the tray.";
+                if (Ini.Bool(S.SmxStatus, "Muted", false)) return "Muted. Click the speaker icon in the tray to set each app's volume.";
+                return "Volume " + Ini.Get(S.SmxStatus, "Volume", "0") + "%. Click the speaker icon in the tray to set each app's volume.";
+            }
+        }
+        public bool PerApp { get { return !S.SmxRunning || Ini.Bool(S.SmxStatus, "PerAppOutput", true); } }
+        public bool NoPerApp { get { return !PerApp; } }
+        public bool HasOutputs { get { return Outputs.Count > 0; } }
+        public bool NoOutputs { get { return Outputs.Count == 0; } }
+
+        public string Problem
+        {
+            get
+            {
+                if (!S.SmxInstalled) return "Sound Mixer isn't installed on this PC. Get it from the toolkit website (Updates and about).";
+                if (Shell.Paused) return "The toolkit is paused. Sound Mixer comes back when you resume.";
+                if (!S.SmxEnabled) return "Sound Mixer is turned off. Turn it on from All tools.";
+                return "";
+            }
+        }
+        public bool HasProblem { get { return Problem.Length > 0; } }
+    }
+
     // ------------------------------------------------------------------ Profiles
     // A profile is a snapshot of which tools are on and of each tool's settings file, kept as a small text file:
     //   %LOCALAPPDATA%\WindowsUnlockedToolkit\profiles\<name>.wutprofile
@@ -4005,6 +4312,7 @@ namespace UnlockedToolkit
             new Part { Id = "autozoom", PathOf = delegate { return P.AzSettings; }, Keep = new string[0] },
             new Part { Id = "micmute", PathOf = delegate { return P.MicSettings; }, Keep = new string[0] },
             new Part { Id = "focusguard", PathOf = delegate { return P.FgSettings; }, Keep = new string[0] },
+            new Part { Id = "soundmixer", PathOf = delegate { return P.SmxSettings; }, Keep = new string[0] },
             new Part { Id = "windowtabs", PathOf = delegate { return P.WtSettings; }, Keep = new string[0] },
         };
 
@@ -4019,6 +4327,7 @@ namespace UnlockedToolkit
             new Switch { Id = "autozoom", Label = "AutoZoom", Installed = s => s.AzInstalled, Get = s => s.AzEnabled, Set = (sh, on) => sh.SetAz(on) },
             new Switch { Id = "micmute", Label = "Mic Mute", Installed = s => s.MicInstalled, Get = s => s.MicEnabled, Set = (sh, on) => sh.SetMic(on) },
             new Switch { Id = "focusguard", Label = "Focus Guard", Installed = s => s.FgInstalled, Get = s => s.FgEnabled, Set = (sh, on) => sh.SetFocusGuard(on) },
+            new Switch { Id = "soundmixer", Label = "Sound Mixer", Installed = s => s.SmxInstalled, Get = s => s.SmxEnabled, Set = (sh, on) => sh.SetSoundMixer(on) },
             new Switch { Id = "windowtabs", Label = "Window Tabs", Installed = s => s.WtInstalled, Get = s => s.WtEnabled, Set = (sh, on) => sh.SetWindowTabs(on) },
         };
 
@@ -5158,8 +5467,8 @@ namespace UnlockedToolkit
             set { if (value) Put("Theme", "Dark"); }
         }
 
-        public string NextText { get { return Ini.Get(values, "NextTab", "Ctrl+Alt+PageDown"); } }
-        public string PrevText { get { return Ini.Get(values, "PrevTab", "Ctrl+Alt+PageUp"); } }
+        public string NextText { get { return Ini.Get(values, "NextTab", "Win+Alt+PageDown"); } }
+        public string PrevText { get { return Ini.Get(values, "PrevTab", "Win+Alt+PageUp"); } }
         public bool HotkeysTaken { get { return On && !Ini.Bool(status, "HotkeysOk", true); } }
 
         int GroupsOpen { get { return (int)Ini.Num(status, "Groups", 0); } }
@@ -5602,6 +5911,7 @@ namespace UnlockedToolkit
         public SmVm Sm { get; private set; }
         public MicVm Mic { get; private set; }
         public FocusVm Focus { get; private set; }
+        public SoundVm Sound { get; private set; }
         public TabsVm WinTabs { get; private set; }
         public LookVm Look { get; private set; }
         public AboutVm About { get; private set; }
@@ -5621,6 +5931,7 @@ namespace UnlockedToolkit
             Sm = new SmVm(shell);
             Mic = new MicVm(shell);
             Focus = new FocusVm(shell);
+            Sound = new SoundVm(shell);
             WinTabs = new TabsVm(shell);
             Look = new LookVm(shell);
             About = new AboutVm();
@@ -5692,6 +6003,16 @@ namespace UnlockedToolkit
             fg.Open = new Cmd(delegate { Page = "focus"; });
             Tools.Add(fg);
 
+            var smx = new ToolCard();
+            smx.Id = "soundmixer"; smx.NameText = "Sound Mixer"; smx.MonoText = "V";
+            smx.TileBrush = Theme.Tool("ToolTeal"); smx.GlyphData = Glyphs.Sound;
+            smx.BlurbText = "A volume for every app in the tray, and any app on any speakers or headphones.";
+            smx.GetInstalled = delegate { return shell.State.SmxInstalled; };
+            smx.GetOn = delegate { return shell.State.SmxEnabled; };
+            smx.GetRunning = delegate { return shell.State.SmxRunning; };
+            smx.SetOn = shell.SetSoundMixer;
+            smx.Open = new Cmd(delegate { Page = "sound"; });
+            Tools.Add(smx);
             var wt = new ToolCard();
             wt.Id = "windowtabs"; wt.NameText = "Window Tabs"; wt.MonoText = "T";
             wt.TileBrush = Theme.Tool("ToolIndigo"); wt.GlyphData = Glyphs.Tabs;
@@ -5717,6 +6038,7 @@ namespace UnlockedToolkit
         public bool IsSm { get { return page == "sm"; } set { if (value) Page = "sm"; } }
         public bool IsMic { get { return page == "mic"; } set { if (value) Page = "mic"; } }
         public bool IsFocus { get { return page == "focus"; } set { if (value) Page = "focus"; } }
+        public bool IsSound { get { return page == "sound"; } set { if (value) Page = "sound"; } }
         public bool IsWinTabs { get { return page == "tabs"; } set { if (value) Page = "tabs"; } }
         public bool IsProfiles { get { return page == "profiles"; } set { if (value) Page = "profiles"; } }
         public bool IsLook { get { return page == "look"; } set { if (value) Page = "look"; } }
@@ -5765,7 +6087,7 @@ namespace UnlockedToolkit
         // Saves edits still waiting on a short delay (sliders), so a profile sees them.
         public void FlushAll()
         {
-            Lean.Flush(); Mtj.Flush(); Az.Flush(); Sm.Flush(); Mic.Flush(); Focus.Flush(); WinTabs.Flush();
+            Lean.Flush(); Mtj.Flush(); Az.Flush(); Sm.Flush(); Mic.Flush(); Focus.Flush(); Sound.Flush(); WinTabs.Flush();
         }
 
         public void Refresh()
@@ -5777,6 +6099,7 @@ namespace UnlockedToolkit
             Sm.RaiseAll();
             Mic.RaiseAll();
             Focus.RaiseAll();
+            Sound.StatusChanged();
             RaiseAll();
         }
     }
@@ -5866,6 +6189,17 @@ namespace UnlockedToolkit
                 delegate { return S.FgEnabled; },
                 delegate { return S.FgRunning ? "Guarding your typing" : "Starting\u2026"; },
                 shell.SetFocusGuard));
+            Tiles.Add(MakeTile("Sound Mixer", Glyphs.Sound, "ToolTeal",
+                delegate { return S.SmxInstalled; },
+                delegate { return S.SmxEnabled; },
+                delegate
+                {
+                    if (!S.SmxRunning) return "Starting\u2026";
+                    string o = Ini.Get(S.SmxStatus, "Output", "");
+                    if (o.Length == 0) return "On";
+                    return o + ", " + (Ini.Bool(S.SmxStatus, "Muted", false) ? "muted" : Ini.Get(S.SmxStatus, "Volume", "") + "%");
+                },
+                shell.SetSoundMixer));
             Tiles.Add(MakeTile("Window Tabs", Glyphs.Tabs, "ToolIndigo",
                 delegate { return S.WtInstalled; },
                 delegate { return S.WtEnabled; },
@@ -5999,7 +6333,7 @@ namespace UnlockedToolkit
         Window main, flyout;
         DispatcherTimer poll;
         string lastKey;
-        DateTime statusStamp, leanStamp, mtjStamp, azStamp, smStamp, micStamp, fgStamp, fgRecentStamp, wtStamp, wtGroupsStamp, wtStatusStamp, flyoutHidden;
+        DateTime statusStamp, leanStamp, mtjStamp, azStamp, smStamp, micStamp, fgStamp, fgRecentStamp, smxStamp, wtStamp, wtGroupsStamp, wtStatusStamp, flyoutHidden;
         readonly List<string> pausedWhat = new List<string>();
         SD.Icon currentIcon;
         bool lastTv;
@@ -6031,6 +6365,8 @@ namespace UnlockedToolkit
             vm.Focus.Load();
             fgStamp = Stamp(P.FgSettings);
             fgRecentStamp = Stamp(P.FgRecent);
+            vm.Sound.Load();
+            smxStamp = Stamp(P.SmxSettings);
             vm.WinTabs.Load();
             wtStamp = Stamp(P.WtSettings);
             wtGroupsStamp = Stamp(P.WtGroups);
@@ -6084,7 +6420,12 @@ namespace UnlockedToolkit
             poll.Tick += delegate { Refresh(); };
             poll.Start();
 
-            Listen(Program.ShowEventName, delegate { ShowSettings(null); });
+            Listen(Program.ShowEventName, delegate
+            {
+                string page = null;
+                try { if (File.Exists(Program.PageRequest)) { page = File.ReadAllText(Program.PageRequest).Trim(); File.Delete(Program.PageRequest); } } catch { }
+                ShowSettings(string.IsNullOrEmpty(page) ? null : page);
+            });
             Listen(Program.ExitEventName, Quit);
             Listen(Program.ProfileEventName, delegate
             {
@@ -6094,7 +6435,7 @@ namespace UnlockedToolkit
             });
             Updater.Start();
 
-            if (showSettings) ShowSettings(null);
+            if (showSettings) ShowSettings(Program.StartPage);
             if (Program.StartProfile != null) vm.Profiles.SwitchTo(Program.StartProfile);
         }
 
@@ -6135,6 +6476,7 @@ namespace UnlockedToolkit
             if (path == P.SmSettings) smStamp = Stamp(path);
             if (path == P.MicSettings) micStamp = Stamp(path);
             if (path == P.FgSettings) fgStamp = Stamp(path);
+            if (path == P.SmxSettings) smxStamp = Stamp(path);
             if (path == P.WtSettings) wtStamp = Stamp(path);
             if (path == P.WtGroups) wtGroupsStamp = Stamp(path);
         }
@@ -6190,6 +6532,10 @@ namespace UnlockedToolkit
             s.FgInstalled = Fg.Installed;
             s.FgRunning = s.FgInstalled && Procs.Running("FocusGuard");
             s.FgEnabled = Fg.Enabled;
+            s.SmxInstalled = Smx.Installed;
+            s.SmxRunning = s.SmxInstalled && Procs.Running("SoundMixer");
+            s.SmxEnabled = Smx.Enabled;
+            if (s.SmxRunning) s.SmxStatus = Ini.Read(P.SmxStatus);
             s.WtInstalled = Wt.Installed;
             s.WtRunning = s.WtInstalled && Procs.Running("WindowTabs");
             s.WtEnabled = Wt.Enabled;
@@ -6216,6 +6562,8 @@ namespace UnlockedToolkit
             if (fs != fgStamp) { fgStamp = fs; vm.Focus.Flush(); vm.Focus.Load(); fgRecentStamp = Stamp(P.FgRecent); }
             var fr = Stamp(P.FgRecent);
             if (fr != fgRecentStamp) { fgRecentStamp = fr; vm.Focus.LoadRecent(); }
+            var xs = Stamp(P.SmxSettings);
+            if (xs != smxStamp) { smxStamp = xs; vm.Sound.Flush(); vm.Sound.Load(); }
             var ws = Stamp(P.WtSettings);
             if (ws != wtStamp) { wtStamp = ws; vm.WinTabs.Flush(); vm.WinTabs.Load(); }
             var wg = Stamp(P.WtGroups);
@@ -6305,6 +6653,14 @@ namespace UnlockedToolkit
             Procs.Background(delegate { if (on) Fg.Start(); else Fg.Stop(); }, Refresh);
         }
 
+        public void SetSoundMixer(bool on)
+        {
+            if (Paused) Resume();
+            Startup.SetRun(Smx.RunName, on);
+            Log.Write("Sound Mixer turned " + (on ? "on" : "off"));
+            Procs.Background(delegate { if (on) Smx.Start(); else Smx.Stop(); }, Refresh);
+        }
+
         public void SetWindowTabs(bool on)
         {
             if (Paused) Resume();
@@ -6356,6 +6712,7 @@ namespace UnlockedToolkit
             if (s.AzRunning) pausedWhat.Add("az");
             if (s.MicRunning) pausedWhat.Add("mic");
             if (s.FgRunning) pausedWhat.Add("fg");
+            if (s.SmxRunning) pausedWhat.Add("smx");
             if (s.WtRunning) pausedWhat.Add("wt");
             Log.Write("paused everything until " + PausedUntil.ToString("HH:mm", CultureInfo.InvariantCulture));
             var what = new List<string>(pausedWhat);
@@ -6367,6 +6724,7 @@ namespace UnlockedToolkit
                 if (what.Contains("az")) Az.Stop();
                 if (what.Contains("mic")) Mic.Stop();
                 if (what.Contains("fg")) Fg.Stop();
+                if (what.Contains("smx")) Smx.Stop();
                 if (what.Contains("wt")) Wt.Stop();
             }, Refresh);
             lastKey = null;
@@ -6389,6 +6747,7 @@ namespace UnlockedToolkit
                 if (what.Contains("az")) Az.Start();
                 if (what.Contains("mic")) Mic.Start();
                 if (what.Contains("fg")) Fg.Start();
+                if (what.Contains("smx")) Smx.Start();
                 if (what.Contains("wt")) Wt.Start();
             }, Refresh);
             lastKey = null;
@@ -6399,7 +6758,7 @@ namespace UnlockedToolkit
         public void Quit()
         {
             Log.Write("quit");
-            try { vm.Lean.Flush(); vm.Mtj.Flush(); vm.Az.Flush(); vm.Sm.Flush(); vm.Mic.Flush(); vm.Focus.Flush(); vm.WinTabs.Flush(); } catch { }
+            try { vm.Lean.Flush(); vm.Mtj.Flush(); vm.Az.Flush(); vm.Sm.Flush(); vm.Mic.Flush(); vm.Focus.Flush(); vm.Sound.Flush(); vm.WinTabs.Flush(); } catch { }
             if (Paused) Resume(); // never leave tools stopped behind
             Leanback.ShowOwnIcon(true); // Leanback Mode shows its own icon again while the toolkit is closed
             if (tray != null) { tray.Visible = false; tray.Dispose(); }
@@ -6419,6 +6778,7 @@ namespace UnlockedToolkit
             {
                 Key k = e.Key == Key.System ? e.SystemKey : e.Key;
                 if (vm.Mic.OfferKey(k, Keyboard.Modifiers)) { e.Handled = true; return; }
+                if (vm.Sound.OfferKey(k, Keyboard.Modifiers)) { e.Handled = true; return; }
                 if (vm.Lean.OfferKey(k, Keyboard.Modifiers)) e.Handled = true;
             };
             w.Closing += delegate(object s, CancelEventArgs e)
@@ -6704,6 +7064,11 @@ namespace UnlockedToolkit
                 s.SmInstalled = s.SmEnabled = true;
                 s.MicInstalled = s.MicRunning = s.MicEnabled = s.MicMuted = true;
                 s.FgInstalled = s.FgRunning = s.FgEnabled = true;
+                s.SmxInstalled = s.SmxRunning = s.SmxEnabled = true;
+                s.SmxStatus = Ini.Pairs("Output", "Speakers", "Volume", "64", "Muted", "false", "PerAppOutput", "true", "Outputs", "3",
+                    "Output1", "{0.0.0.00000000}.{a1}|Speakers (Realtek(R) Audio)|Speakers|default",
+                    "Output2", "{0.0.0.00000000}.{b2}|Headphones (WH-1000XM5 Stereo)|Headphones",
+                    "Output3", "{0.0.0.00000000}.{c3}|LG TV SSCR2 (NVIDIA High Definition Audio)|Screen", "TakenHotkeys", "Ctrl+Alt+Insert");
                 s.WtInstalled = s.WtRunning = s.WtEnabled = true;
                 shell.RefreshScreens();
                 shell.Vm.Sm.Sample();
@@ -6719,7 +7084,7 @@ namespace UnlockedToolkit
                 report.AppendLine("controller layout " + (layoutPath != null && File.Exists(layoutPath) ? "loaded: " + shell.Vm.Lean.ActionLabel("A") + " on A" : "not given"));
 
                 var main = Detach(shell.BuildMain());
-                foreach (var page in new[] { "home", "lean", "mtj", "az", "sm", "mic", "focus", "tabs", "profiles", "look", "about" })
+                foreach (var page in new[] { "home", "lean", "mtj", "az", "sm", "mic", "focus", "sound", "tabs", "profiles", "look", "about" })
                 {
                     shell.Vm.Page = page;
                     Save(main, 1100, Path.Combine(outDir, "settings-" + page + ".png"), report);

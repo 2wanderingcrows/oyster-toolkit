@@ -34,7 +34,7 @@ or on the row of tabs, to add them.
 Switch tabs:
 - Click a tab.
 - Scroll the mouse wheel over the row of tabs.
-- Press Ctrl+Alt+PageDown for the next tab, Ctrl+Alt+PageUp for the one before.
+- Press Win+Alt+PageDown for the next tab, Win+Alt+PageUp for the one before.
 
 Rearrange: drag a tab left or right.
 

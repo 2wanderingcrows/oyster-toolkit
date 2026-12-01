@@ -50,8 +50,8 @@ try {
             'DragToGroup=true',
             'HoldShift=false',
             'DropDelayMs=350',
-            'NextTab=Ctrl+Alt+PageDown',
-            'PrevTab=Ctrl+Alt+PageUp',
+            'NextTab=Win+Alt+PageDown',
+            'PrevTab=Win+Alt+PageUp',
             'TopTabs=Hover',
             'Theme=Auto',
             'Accent=Auto',
@@ -91,7 +91,7 @@ try {
         Say ''
         Say 'Drag a window by its title bar onto the top of another window, wait a moment until it lights up,'
         Say 'and let go. They are now tabs. Pull a tab down off the row to take it out again.'
-        Say 'Ctrl+Alt+PageUp and Ctrl+Alt+PageDown switch tabs. Right-click a tab to save the group.'
+        Say 'Win+Alt+PageUp and Win+Alt+PageDown switch tabs. Right-click a tab to save the group.'
         Say ''
         Say "Log file (handy if something doesn't work): $log"
         Say 'To remove it, run Uninstall.cmd.'

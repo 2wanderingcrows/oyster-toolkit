@@ -2,7 +2,7 @@
 // ---------------------------------------------------------------------------
 // Drag one window onto the top of another and they become tabs, like tabs in a browser: one window
 // on screen, one button on the taskbar, a row of tabs floating just above it. Click a tab (or scroll
-// over the tabs, or press Ctrl+Alt+PageUp / PageDown) to switch. Drag a tab sideways to reorder it,
+// over the tabs, or press Win+Alt+PageUp / PageDown) to switch. Drag a tab sideways to reorder it,
 // or pull it down off the row to take that window back out.
 //
 // Groups can be named and saved. A saved group opens again in one go (starting any app that isn't
@@ -18,7 +18,7 @@
 //     DragToGroup=true        drop a window on another window's title bar to make tabs
 //     HoldShift=false         only group while Shift is held during the drop
 //     DropDelayMs=350         how long a window has to hover over a title bar before it can be dropped
-//     NextTab=Ctrl+Alt+PageDown   PrevTab=Ctrl+Alt+PageUp   shortcuts for the group in front
+//     NextTab=Win+Alt+PageDown   PrevTab=Win+Alt+PageUp   shortcuts for the group in front
 //     TopTabs=Hover|Always    for windows touching the top of the screen (maximized): tabs show
 //                             when you point at the top edge, or always, inside the title bar
 //     Theme=Auto|Light|Dark   Accent=Auto|#RRGGBB   MaxTabWidth=220
@@ -408,7 +408,7 @@ namespace WindowTabs
     {
         public bool DragToGroup = true, HoldShift = false;
         public int DropDelayMs = 350, MaxTabWidth = 220;
-        public string NextTab = "Ctrl+Alt+PageDown", PrevTab = "Ctrl+Alt+PageUp";
+        public string NextTab = "Win+Alt+PageDown", PrevTab = "Win+Alt+PageUp";
         public string Theme = "Auto", Accent = "Auto", TopTabs = "Hover";
         public HashSet<string> Exclude = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 

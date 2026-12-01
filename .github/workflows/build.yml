@@ -111,6 +111,19 @@ jobs:
           Get-Content (Join-Path $shots 'selftest.txt') -ErrorAction SilentlyContinue
           if ($p.ExitCode -ne 0) { Write-Host "::error::tray app self-test failed (exit $($p.ExitCode))"; exit 1 }
 
+      - name: Draw Sound Mixer with sample data and try the audio parts (fails on layout or binding errors)
+        shell: powershell
+        run: |
+          $exe = Join-Path $env:RUNNER_TEMP 'bin\SoundMixer.exe'
+          $shots = Join-Path $env:RUNNER_TEMP 'screenshots\soundmixer'
+          $p = Start-Process -FilePath $exe -ArgumentList '--selftest', "`"$shots`"" -Wait -PassThru
+          Get-Content (Join-Path $shots 'selftest.txt') -ErrorAction SilentlyContinue
+          # The pictures as text, so they can be read from the log too.
+          foreach ($f in 'mixer.png') {
+            $png = Join-Path $shots $f
+            if (Test-Path $png) { Write-Host "PNG-BEGIN $f"; [Convert]::ToBase64String([IO.File]::ReadAllBytes($png)) -split '(.{4000})' | Where-Object { $_ } | ForEach-Object { Write-Host "PNG: $_" }; Write-Host "PNG-END $f" }
+          }
+          if ($p.ExitCode -ne 0) { Write-Host "::error::Sound Mixer self-test failed (exit $($p.ExitCode))"; exit 1 }
       - name: Check Window Tabs groups, switches and restores real windows
         timeout-minutes: 5
         shell: powershell
