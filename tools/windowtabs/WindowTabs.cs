@@ -2651,6 +2651,11 @@ namespace WindowTabs
 
         public void Exit()
         {
+            // If anything below hangs (an app that doesn't answer while its window is shown again), don't linger:
+            // a copy that stays running after being told to stop would leave stale tabs on screen.
+            var watchdog = new Thread(delegate() { Thread.Sleep(5000); Program.Log("Stop took too long; leaving now."); Environment.Exit(0); });
+            watchdog.IsBackground = true;
+            watchdog.Start();
             Stop();
             try { File.Delete(StatusPath); } catch { }
             Program.Log("Stopped. Every tab is a window again.");
