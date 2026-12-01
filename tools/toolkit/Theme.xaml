@@ -133,10 +133,13 @@
               <Setter TargetName="Track" Property="Background" Value="{DynamicResource Accent}"/>
               <Setter TargetName="Track" Property="BorderBrush" Value="{DynamicResource Accent}"/>
               <Setter TargetName="Knob" Property="Fill" Value="{DynamicResource AccentInk}"/>
+              <!-- The knob sits on the right when on; the animations only slide it there, so a still picture is right too. -->
+              <Setter TargetName="Knob" Property="HorizontalAlignment" Value="Right"/>
+              <Setter TargetName="Knob" Property="Margin" Value="0,0,4,0"/>
               <Trigger.EnterActions>
                 <BeginStoryboard>
                   <Storyboard>
-                    <DoubleAnimation Storyboard.TargetName="Knob" Storyboard.TargetProperty="(UIElement.RenderTransform).(TranslateTransform.X)" To="19" Duration="0:0:0.16">
+                    <DoubleAnimation Storyboard.TargetName="Knob" Storyboard.TargetProperty="(UIElement.RenderTransform).(TranslateTransform.X)" From="-19" To="0" Duration="0:0:0.16">
                       <DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction>
                     </DoubleAnimation>
                   </Storyboard>
@@ -145,7 +148,7 @@
               <Trigger.ExitActions>
                 <BeginStoryboard>
                   <Storyboard>
-                    <DoubleAnimation Storyboard.TargetName="Knob" Storyboard.TargetProperty="(UIElement.RenderTransform).(TranslateTransform.X)" To="0" Duration="0:0:0.16">
+                    <DoubleAnimation Storyboard.TargetName="Knob" Storyboard.TargetProperty="(UIElement.RenderTransform).(TranslateTransform.X)" From="19" To="0" Duration="0:0:0.16">
                       <DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction>
                     </DoubleAnimation>
                   </Storyboard>
