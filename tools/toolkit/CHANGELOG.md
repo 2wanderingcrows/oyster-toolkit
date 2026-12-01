@@ -1,5 +1,8 @@
 # Toolkit tray app changelog
 
+## 1.24
+- New Turn off all tools button next to Pause everything, in the tray panel, the tray menu and the All tools banner. It stops every tool and keeps them off after a restart. Press it again (Turn everything back on) and exactly the tools that were on come back.
+
 ## 1.23
 - New Game Mode page: turn a mode on or off, pick Freeze, Calm or Close for each app, add recommended modes, link a game, save a mode to the desktop, and change the shortcut.
 - A Game Mode tile in the tray menu turns your shortcut's mode on and off, and right-click > Game Mode lists every mode.
