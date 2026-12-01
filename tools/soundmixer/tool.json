@@ -1,0 +1,10 @@
+{
+  "id": "soundmixer",
+  "name": "Sound Mixer",
+  "version": "1.0",
+  "summary": "A volume mixer in the tray: set each app's volume, send apps to different speakers or headphones, and switch outputs in a click.",
+  "install": "Install.ps1",
+  "uninstall": "Uninstall.ps1",
+  "detect": "%LOCALAPPDATA%\\SoundMixer\\SoundMixer.exe",
+  "admin": false
+}

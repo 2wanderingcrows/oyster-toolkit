@@ -1,0 +1,32 @@
+# Sound Mixer - uninstaller
+# Stops Sound Mixer, removes it from startup and deletes its folder (settings and remembered volumes included).
+# Apps you sent to another output stay there; set them back to Default in Sound Mixer first, or in
+# Settings > System > Sound > Volume mixer.
+
+$AppName = 'SoundMixer'
+$target  = Join-Path $env:LOCALAPPDATA $AppName
+$exe     = Join-Path $target "$AppName.exe"
+$runKey  = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+$parked  = Join-Path $env:LOCALAPPDATA 'WindowsUnlockedToolkit\turned-off\SoundMixer.run.txt'
+
+Write-Host ''
+Write-Host 'Sound Mixer - uninstall' -ForegroundColor Cyan
+Write-Host ''
+
+if (Test-Path -LiteralPath $exe) { Start-Process -FilePath $exe -ArgumentList '--exit' -WindowStyle Hidden -ErrorAction SilentlyContinue; Start-Sleep -Milliseconds 900 }
+Get-Process -Name $AppName -ErrorAction SilentlyContinue | Stop-Process -Force
+Remove-ItemProperty -Path $runKey -Name $AppName -ErrorAction SilentlyContinue
+Remove-Item -LiteralPath $parked -Force -ErrorAction SilentlyContinue
+Start-Sleep -Milliseconds 300
+
+if (Test-Path -LiteralPath $target) {
+    Remove-Item -LiteralPath $target -Recurse -Force -ErrorAction SilentlyContinue
+}
+
+if (Test-Path -LiteralPath $target) {
+    Write-Host "Mostly removed, but this folder couldn't be deleted: $target" -ForegroundColor Yellow
+    Write-Host 'You can delete it by hand.'
+}
+else {
+    Write-Host 'Removed.' -ForegroundColor Green
+}
