@@ -1,5 +1,8 @@
 # Window Tabs changelog
 
+## 1.1
+- The tab row now stays on top of its window while you drag or resize it, instead of slipping behind other windows.
+
 ## 1.0
 - First version (beta): drag a window onto the top of another to make browser-style tabs, with one taskbar button per group.
 - Switch by clicking, scrolling over the tabs, or Win+Alt+PageUp / PageDown. Drag tabs to reorder; pull one down to take it out.

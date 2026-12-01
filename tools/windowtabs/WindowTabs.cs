@@ -1295,14 +1295,15 @@ namespace WindowTabs
         readonly Dictionary<IntPtr, Group> byHwnd = new Dictionary<IntPtr, Group>();
         readonly Host host;
         readonly DropHint hint;
-        readonly System.Windows.Forms.Timer tick, dragTimer;
+        readonly System.Windows.Forms.Timer tick, dragTimer, followTimer;
         readonly N.WinEventProc evProc;
         readonly List<IntPtr> hooks = new List<IntPtr>();
         readonly List<MethodInvoker> later = new List<MethodInvoker>();
         DateTime settingsStamp = DateTime.MinValue, groupsStamp = DateTime.MinValue, lastFileCheck = DateTime.MinValue;
         bool stateDirty, statusDirty, frozen;
         DateTime dirtyAt;
-        IntPtr moving, candidate, detached;
+        DateTime followSince;
+        IntPtr moving, candidate, detached, movingGroup; // movingGroup: a tabbed window being dragged or resized
         DateTime candidateSince;
         Size movingSize;
         Point grab;
@@ -1330,6 +1331,9 @@ namespace WindowTabs
             dragTimer = new System.Windows.Forms.Timer();
             dragTimer.Interval = 30;
             dragTimer.Tick += delegate { Safe(DragTick); };
+            followTimer = new System.Windows.Forms.Timer();
+            followTimer.Interval = 15;
+            followTimer.Tick += delegate { Safe(FollowTick); };
             evProc = OnEvent;
         }
 
@@ -1354,6 +1358,7 @@ namespace WindowTabs
         {
             tick.Stop();
             dragTimer.Stop();
+            followTimer.Stop();
             foreach (var h in hooks) if (h != IntPtr.Zero) N.UnhookWinEvent(h);
             hooks.Clear();
             N.UnregisterHotKey(host.Handle, 1);
@@ -1812,17 +1817,17 @@ namespace WindowTabs
                 else if (!show && nearTopWindow == t.H) nearTopWindow = IntPtr.Zero;
             }
             g.Strip.Place(f, sc, work, inside, show, Look.Dark(S), Look.Accent(S, g.Color));
-            if (g.Strip.IsUp) PlaceZ(g.Strip, t.H);
+            if (g.Strip.IsUp) PlaceZ(g.Strip, t.H, t.H == movingGroup);
         }
 
         // Keeps the tabs just above their window in the stack of windows.
-        static void PlaceZ(Strip st, IntPtr active)
+        static void PlaceZ(Strip st, IntPtr active, bool dragging)
         {
             IntPtr prev = N.GetWindow(active, N.GW_HWNDPREV);
             if (prev == st.Handle) return;
             IntPtr after;
             if ((W.ExStyle(active) & N.WS_EX_TOPMOST) != 0) after = N.HWND_TOPMOST;
-            else if (N.GetForegroundWindow() == active || prev == IntPtr.Zero) after = N.HWND_TOP;
+            else if (dragging || N.GetForegroundWindow() == active || prev == IntPtr.Zero) after = N.HWND_TOP;
             else after = prev;
             N.SetWindowPos(st.Handle, after, 0, 0, 0, 0, N.SWP_NOMOVE | N.SWP_NOSIZE | N.SWP_NOACTIVATE | N.SWP_NOOWNERZORDER);
         }
@@ -1832,8 +1837,15 @@ namespace WindowTabs
         void OnMoveStart(IntPtr h)
         {
             if (Quiet) Program.Log("Move started: " + W.Title(h));
-            if (!S.DragToGroup || detached != IntPtr.Zero) return;
             var g = GroupOf(h);
+            if (g != null && g.Current != null && g.Current.H == h)
+            {
+                // Moving a whole group: keep the tab row glued to it, above it in the window stack, on every step.
+                movingGroup = h;
+                followSince = DateTime.UtcNow;
+                followTimer.Start();
+            }
+            if (!S.DragToGroup || detached != IntPtr.Zero) return;
             if (g != null && g.Tabs.Count > 1) return; // moving a whole group
             if (!W.Tabbable(h, true, S.Exclude)) return;
             moving = h;
@@ -1845,6 +1857,13 @@ namespace WindowTabs
         void OnMoveEnd(IntPtr h)
         {
             if (Quiet) Program.Log("Move ended: " + W.Title(h) + (h == moving ? ", candidate " + W.Title(candidate) + ", highlight " + hint.IsUp : " (not tracked)"));
+            if (h == movingGroup)
+            {
+                followTimer.Stop();
+                movingGroup = IntPtr.Zero;
+                var mg = GroupOf(h);
+                if (mg != null) UpdateStrip(mg);
+            }
             if (h != moving) return;
             dragTimer.Stop();
             bool drop = hint.IsUp && candidate != IntPtr.Zero && N.IsWindow(candidate);
@@ -1858,6 +1877,17 @@ namespace WindowTabs
             once.Interval = 60;
             once.Tick += delegate { once.Stop(); once.Dispose(); Safe(delegate { Join(h, target); }); };
             once.Start();
+        }
+
+        // While a tabbed window is being dragged, the move events arrive late; this keeps up with the window.
+        void FollowTick()
+        {
+            var g = movingGroup == IntPtr.Zero ? null : GroupOf(movingGroup);
+            if (g == null || !N.IsWindow(movingGroup) || (DateTime.UtcNow - followSince).TotalMinutes > 2)
+            {
+                followTimer.Stop(); movingGroup = IntPtr.Zero; return;
+            }
+            UpdateStrip(g);
         }
 
         void DragTick()

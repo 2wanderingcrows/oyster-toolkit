@@ -66,7 +66,7 @@ namespace UnlockedToolkit
 
     static class Program
     {
-        public const string Version = "1.18";
+        public const string Version = "1.19";
         public const string Site = "https://2wanderingcrows.github.io/windows-unlocked-toolkit/";
         public const string Repo = "https://github.com/2wanderingcrows/windows-unlocked-toolkit";
         public const string ShowEventName = "Local\\WindowsUnlockedToolkit_Show";
@@ -1359,6 +1359,7 @@ namespace UnlockedToolkit
         public static bool Dark;
         public static Color Accent = Color.FromRgb(0x3B, 0x6C, 0xF6);
         public static event Action Changed;
+        public static event Action Finished;   // an install or update just ended: re-read what's on the PC
 
         public static readonly string[][] Swatches =
         {
@@ -5710,6 +5711,7 @@ namespace UnlockedToolkit
                 InstallingId = "";
                 State = "idle";
                 Raise();
+                if (Finished != null) Finished();
                 Check(false); // see what's left
                 return;
             }
@@ -6483,6 +6485,7 @@ namespace UnlockedToolkit
             poll = new DispatcherTimer();
             poll.Interval = TimeSpan.FromMilliseconds(1000);
             poll.Tick += delegate { Refresh(); };
+            Updater.Finished += delegate { lastKey = null; Refresh(); };
             poll.Start();
 
             Listen(Program.ShowEventName, delegate
@@ -6608,33 +6611,38 @@ namespace UnlockedToolkit
             State = s;
 
             // Leanback Mode rewrites its settings file when it starts (or when you edit it by hand): reload.
-            var ls = Stamp(P.LeanSettings);
-            if (ls != leanStamp)
+            // A tool that was just installed has brand-new files; if reading one fails, the tiles must still update.
+            try
             {
-                leanStamp = ls;
-                vm.Lean.LoadSettings();
-                if (s.LeanRunning && Ini.Bool(Ini.Read(P.LeanSettings), "ShowTrayIcon", true)) Leanback.ShowOwnIcon(false);
+                var ls = Stamp(P.LeanSettings);
+                if (ls != leanStamp)
+                {
+                    leanStamp = ls;
+                    vm.Lean.LoadSettings();
+                    if (s.LeanRunning && Ini.Bool(Ini.Read(P.LeanSettings), "ShowTrayIcon", true)) Leanback.ShowOwnIcon(false);
+                }
+                var ms = Stamp(P.MtjSettings);
+                if (ms != mtjStamp) { mtjStamp = ms; vm.Mtj.Load(); }
+                var zs = Stamp(P.AzSettings);
+                if (zs != azStamp) { azStamp = zs; vm.Az.Flush(); vm.Az.Load(); }
+                var ss = Stamp(P.SmSettings);
+                if (ss != smStamp) { smStamp = ss; vm.Sm.Flush(); vm.Sm.Load(); }
+                var cs = Stamp(P.MicSettings);
+                if (cs != micStamp) { micStamp = cs; vm.Mic.Flush(); vm.Mic.Load(); }
+                var fs = Stamp(P.FgSettings);
+                if (fs != fgStamp) { fgStamp = fs; vm.Focus.Flush(); vm.Focus.Load(); fgRecentStamp = Stamp(P.FgRecent); }
+                var fr = Stamp(P.FgRecent);
+                if (fr != fgRecentStamp) { fgRecentStamp = fr; vm.Focus.LoadRecent(); }
+                var xs = Stamp(P.SmxSettings);
+                if (xs != smxStamp) { smxStamp = xs; vm.Sound.Flush(); vm.Sound.Load(); }
+                var ws = Stamp(P.WtSettings);
+                if (ws != wtStamp) { wtStamp = ws; vm.WinTabs.Flush(); vm.WinTabs.Load(); }
+                var wg = Stamp(P.WtGroups);
+                if (wg != wtGroupsStamp) { wtGroupsStamp = wg; vm.WinTabs.LoadGroups(); }
+                var wst = Stamp(P.WtStatus);
+                if (wst != wtStatusStamp) { wtStatusStamp = wst; vm.WinTabs.LoadStatus(); }
             }
-            var ms = Stamp(P.MtjSettings);
-            if (ms != mtjStamp) { mtjStamp = ms; vm.Mtj.Load(); }
-            var zs = Stamp(P.AzSettings);
-            if (zs != azStamp) { azStamp = zs; vm.Az.Flush(); vm.Az.Load(); }
-            var ss = Stamp(P.SmSettings);
-            if (ss != smStamp) { smStamp = ss; vm.Sm.Flush(); vm.Sm.Load(); }
-            var cs = Stamp(P.MicSettings);
-            if (cs != micStamp) { micStamp = cs; vm.Mic.Flush(); vm.Mic.Load(); }
-            var fs = Stamp(P.FgSettings);
-            if (fs != fgStamp) { fgStamp = fs; vm.Focus.Flush(); vm.Focus.Load(); fgRecentStamp = Stamp(P.FgRecent); }
-            var fr = Stamp(P.FgRecent);
-            if (fr != fgRecentStamp) { fgRecentStamp = fr; vm.Focus.LoadRecent(); }
-            var xs = Stamp(P.SmxSettings);
-            if (xs != smxStamp) { smxStamp = xs; vm.Sound.Flush(); vm.Sound.Load(); }
-            var ws = Stamp(P.WtSettings);
-            if (ws != wtStamp) { wtStamp = ws; vm.WinTabs.Flush(); vm.WinTabs.Load(); }
-            var wg = Stamp(P.WtGroups);
-            if (wg != wtGroupsStamp) { wtGroupsStamp = wg; vm.WinTabs.LoadGroups(); }
-            var wst = Stamp(P.WtStatus);
-            if (wst != wtStatusStamp) { wtStatusStamp = wst; vm.WinTabs.LoadStatus(); }
+            catch (Exception ex) { Log.Write("refresh: " + ex.Message); }
 
             if (Paused && DateTime.Now >= PausedUntil) Resume();
             vm.Profiles.Check();
