@@ -1486,6 +1486,7 @@ namespace WindowTabs
         bool stateDirty, statusDirty, frozen;
         DateTime dirtyAt;
         DateTime followSince;
+        Rectangle followFrame;
         IntPtr moving, candidate, detached, movingGroup; // movingGroup: a tabbed window being dragged or resized
         DateTime candidateSince;
         Size movingSize;
@@ -2003,11 +2004,24 @@ namespace WindowTabs
             if (g.Strip.IsUp) PlaceZ(g.Strip, t.H, t.H == movingGroup);
         }
 
+        // True when the tab row is somewhere above the window in the stack.
+        static bool IsAbove(IntPtr strip, IntPtr win)
+        {
+            IntPtr h = win;
+            for (int i = 0; i < 400; i++)
+            {
+                h = N.GetWindow(h, N.GW_HWNDPREV);
+                if (h == IntPtr.Zero) return false;
+                if (h == strip) return true;
+            }
+            return false;
+        }
+
         // Keeps the tabs just above their window in the stack of windows.
         static void PlaceZ(Strip st, IntPtr active, bool dragging)
         {
             IntPtr prev = N.GetWindow(active, N.GW_HWNDPREV);
-            if (prev == st.Handle) return;
+            if (prev == st.Handle || IsAbove(st.Handle, active)) return; // already in place: touching it would only cause flicker
             IntPtr after;
             if ((W.ExStyle(active) & N.WS_EX_TOPMOST) != 0) after = N.HWND_TOPMOST;
             else if (dragging || N.GetForegroundWindow() == active || prev == IntPtr.Zero) after = N.HWND_TOP;
@@ -2026,6 +2040,7 @@ namespace WindowTabs
                 // Moving a whole group: keep the tab row glued to it, above it in the window stack, on every step.
                 movingGroup = h;
                 followSince = DateTime.UtcNow;
+                followFrame = Rectangle.Empty;
                 followTimer.Start();
             }
             if (!S.DragToGroup || detached != IntPtr.Zero) return;
@@ -2070,6 +2085,10 @@ namespace WindowTabs
             {
                 followTimer.Stop(); movingGroup = IntPtr.Zero; return;
             }
+            // Only do anything when the window actually moved or the tab row lost its place; otherwise the screen stays untouched.
+            var f = W.Frame(movingGroup);
+            if (f == followFrame && g.Strip != null && g.Strip.IsUp && IsAbove(g.Strip.Handle, movingGroup)) return;
+            followFrame = f;
             UpdateStrip(g);
         }
 
