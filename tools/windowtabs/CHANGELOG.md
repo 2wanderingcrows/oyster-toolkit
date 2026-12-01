@@ -1,6 +1,7 @@
 # Window Tabs changelog
 
 ## 1.5
+- Fixed an error when the right-click menu closed while it was still fading.
 - Icons-only tabs: a new Tab style option in the toolkit makes each tab a small square with just the app's icon, like a pinned browser tab. Point at one to see its title. Works snapped or not.
 - The tab row now stays on top of its window when you click into it (it used to slip behind snapped and maximized windows).
 - Pick several tabs at once: Ctrl+click adds or removes a tab, Shift+click picks a range. Drag any picked tab off the row and they all come out together as a new group; drop them on another group to merge them in.

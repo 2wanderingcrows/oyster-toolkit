@@ -802,6 +802,7 @@ namespace WindowTabs
         public Strip Strip;
         public N.WINDOWPLACEMENT Place;
         public bool HavePlace;
+        public Rectangle SnapFrame; // where Windows snapped the group; other tabs shown there count as snapped too
         public Rectangle Spot; // the visible frame of the tab in front when it was last seen (not maximized); snapped sizes live here
         public DateTime RevealUntil;
         public Tab Current { get { return Active >= 0 && Active < Tabs.Count ? Tabs[Active] : null; } }
@@ -1770,6 +1771,7 @@ namespace WindowTabs
 
         static void Apply(System.Windows.Forms.Form f, Run r)
         {
+            if (f.IsDisposed || !f.IsHandleCreated) return;
             double e = Ease(r.Level);
             SetAlpha(f, (byte)System.Math.Round(255 * e));
             int dy = (int)System.Math.Round(r.Rise * (1 - e));
@@ -1783,6 +1785,7 @@ namespace WindowTabs
 
         static void SetAlpha(System.Windows.Forms.Form f, byte a)
         {
+            if (f.IsDisposed || !f.IsHandleCreated) return; // a menu can close itself while it fades
             int flags = LWA_ALPHA, key = 0;
             if (!f.TransparencyKey.IsEmpty) { flags |= LWA_COLORKEY; key = System.Drawing.ColorTranslator.ToWin32(f.TransparencyKey); }
             SetLayeredWindowAttributes(f.Handle, key, a, flags);
@@ -1798,6 +1801,7 @@ namespace WindowTabs
             bool shown = natural ? r.Dir > 0 : true;
             if (r.At != r.Home) SetWindowPos(f.Handle, System.IntPtr.Zero, r.Home.X, r.Home.Y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
             if (!shown && f.Visible) f.Hide(); // hidden first, so it can't flash back at full strength
+            if (f.IsDisposed || !f.IsHandleCreated) { if (!shown && r.Done != null) r.Done(); return; } // hiding closed it for good
             SetAlpha(f, 255);
             if (!r.WasLayered)
             {
@@ -2953,7 +2957,19 @@ namespace WindowTabs
             var mon = W.Monitor(t.H);
             Rectangle work = mon.rcWork.ToRect();
             bool zoomed = N.IsZoomed(t.H);
-            bool snapped = !zoomed && W.Arranged(t.H);
+            // Only the window Windows snapped is marked as snapped; the other tabs are shown in its exact spot,
+            // so they count as snapped for as long as the group stays there.
+            bool snapped = false;
+            if (!zoomed)
+            {
+                if (W.Arranged(t.H)) { snapped = true; g.SnapFrame = f; }
+                else if (!g.SnapFrame.IsEmpty)
+                {
+                    var sf = g.SnapFrame;
+                    if (Math.Abs(sf.Left - f.Left) <= 4 && Math.Abs(sf.Top - f.Top) <= 4 && Math.Abs(sf.Right - f.Right) <= 4 && Math.Abs(sf.Bottom - f.Bottom) <= 4) snapped = true;
+                    else if (t.H != movingGroup) g.SnapFrame = Rectangle.Empty;
+                }
+            }
             bool inside = !g.Strip.FitsAbove(f, sc, work) || snapped || S.Compact;
             // Hover bar: snapped windows and CompactTabs always; full-size windows unless TopTabs=Always.
             bool hoverBar = inside && (snapped || S.Compact || !string.Equals(S.TopTabs, "Always", StringComparison.OrdinalIgnoreCase));
@@ -4098,6 +4114,36 @@ namespace WindowTabs
                 Pump(800);
                 Check(m.HintsShown > hintsBefore, "dragging a window by its title bar over another lights it up");
                 Check(m.Groups.Count == 1 && m.Groups[0].Tabs.Count == 2, "letting go there makes them tabs");
+                // Drag the group over another window: its tabs must stay on top the whole way.
+                if (m.Groups.Count == 1 && m.Groups[0].Current != null)
+                {
+                    var pe = Process.Start(exe, "--testwindow \"WT Test Echo\" 520 120");
+                    IntPtr echo = WaitWindow("WT Test Echo");
+                    var mg = m.Groups[0];
+                    if (echo != IntPtr.Zero)
+                    {
+                        N.SetWindowPos(echo, N.HWND_TOP, 560, 100, 420, 320, N.SWP_NOACTIVATE);
+                        Pump(400);
+                        var gf = W.Frame(mg.Current.H);
+                        int bad = 0, seen = 0;
+                        Drag(new Point(gf.Left + 300, gf.Top + 14), new Point(gf.Left + 520, gf.Top + 40), 300, delegate
+                        {
+                            if (mg.Strip == null || mg.Current == null) return;
+                            seen++;
+                            if (!mg.Strip.IsUp || !N.IsWindowVisible(mg.Strip.Handle) || !IsAboveFor(mg.Strip.Handle, mg.Current.H) || !IsAboveFor(mg.Strip.Handle, echo)) bad++;
+                        });
+                        Pump(500);
+                        Program.Log("test: dragging the group over another window: " + bad + " of " + seen + " steps had the tabs hidden or behind");
+                        Check(seen > 0 && bad <= 2, "while a group is dragged over another window its tabs stay on top");
+                        Check(mg.Strip != null && mg.Strip.IsUp && IsAboveFor(mg.Strip.Handle, mg.Current.H) && IsAboveFor(mg.Strip.Handle, echo), "after the drag the tabs are still on top");
+                    }
+                    else Check(false, "a fifth test window opened");
+                    try { pe.Kill(); pe.WaitForExit(3000); } catch { }
+                    Pump(300);
+                    // put the group back where the next checks expect it
+                    if (mg.Current != null) N.SetWindowPos(mg.Current.H, IntPtr.Zero, fa.Left, fa.Top, fa.Width, fa.Height, N.SWP_NOZORDER | N.SWP_NOACTIVATE);
+                    Pump(300);
+                }
                 if (m.Groups.Count == 1 && m.Groups[0].Strip != null && m.Groups[0].Strip.IsUp)
                 {
                     var cap = m.Groups[0].Strip.Capsule;
@@ -4148,6 +4194,15 @@ namespace WindowTabs
                     m.Cycle(g, 1, true);
                     Pump(500);
                     Check(Near(W.Frame(g.Current.H), snappedFrame, 3) && VisibleCount(g) == 1, "switching tabs keeps the snapped size and spot");
+                    // Even with "tabs on full-size windows: Always", the tab now in the snapped spot keeps the bar.
+                    m.S.TopTabs = "Always";
+                    g.RevealUntil = DateTime.MinValue;
+                    MoveTo(new Point(5, Screen.PrimaryScreen.Bounds.Height - 5));
+                    m.Refresh(g);
+                    Pump(400);
+                    Check(g.Strip != null && g.Strip.IsUp && g.Strip.Collapsed && N.IsWindowVisible(g.Strip.Handle) && IsAboveFor(g.Strip.Handle, g.Current.H),
+                        "the bar stays on a snapped group after switching tabs, and is visible on top of it");
+                    m.S.TopTabs = "Hover";
                     // Click inside the snapped window, then on the desktop: the bar stays on the window's top edge.
                     var sf = W.Frame(g.Current.H);
                     MoveTo(new Point(sf.Left + sf.Width / 2, sf.Top + sf.Height / 2));
