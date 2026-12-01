@@ -31,12 +31,20 @@ After a moment the title bar lights up and says "Let go to add as a tab". Let
 go, and the two windows are now tabs. Drop more windows on the same title bar,
 or on the row of tabs, to add them.
 
+Changed your mind? Move the window off the title bar before letting go. The
+highlight disappears as soon as you leave, and nothing is grouped.
+While the highlight is showing, Window Tabs hides the Snap Layouts bar that
+Windows 11 drops from the top of the screen. Your Snap settings stay as they are.
+
+Merge two groups: drag a group by its window's title bar onto another window's
+title bar or row of tabs, and every tab joins that group.
+
 Switch tabs:
 - Click a tab.
 - Scroll the mouse wheel over the row of tabs.
 - Press Win+Alt+PageDown for the next tab, Win+Alt+PageUp for the one before.
 
-Rearrange: drag a tab left or right.
+Rearrange: drag a tab left or right. The other tabs slide out of the way.
 
 Take a window out: drag its tab down (or up) off the row, and it follows your
 pointer as its own window. Drop it on another window's title bar to move it to
