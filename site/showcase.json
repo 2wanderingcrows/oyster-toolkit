@@ -71,6 +71,24 @@
       "accent": "#7b4dff",
       "mockup": true
     },
+    "windowtabs": {
+      "tagline": "Any windows, together as tabs.",
+      "problem": "Chat, music and notes in three windows you keep hunting for. Drag them together and they become tabs, like in a browser.",
+      "bullets": [
+        "**Drag a window onto another's title bar** to make tabs",
+        "One window and one taskbar button per group",
+        "Switch with a click, the scroll wheel or Win+Alt+PageDown",
+        "Pull a tab off the row to take it back out",
+        "**Save a group** and reopen it in one go",
+        "Keep apps together: they join each other whenever they open",
+        "A color per group, light and dark tabs",
+        "Beta: built and tested on Windows, not yet with every app"
+      ],
+      "image": "assets/windowtabs.svg",
+      "alt": "A notes window with a row of three tabs floating above it, and one taskbar button for the group",
+      "mockup": true,
+      "accent": "#6366f1"
+    },
     "toolkit": {
       "tagline": "Every tool behind one tray icon.",
       "problem": "Every tool behind one tray icon, with quick switches and a settings page for each.",

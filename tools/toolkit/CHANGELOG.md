@@ -1,5 +1,9 @@
 # Toolkit tray app changelog
 
+## 1.17
+- A Window Tabs page (beta): turn tab grouping on, pick the shortcuts and tab style, and open or remove saved groups.
+- Window Tabs on All tools, in the tray menu and in profiles.
+
 ## 1.16
 - A Sound Mixer page: pin the speakers and headphones sound should follow, pick the shortcuts for the app in front, and choose how the mixer behaves.
 - Sound Mixer on All tools, in the tray menu (with where sound is playing) and in profiles.
