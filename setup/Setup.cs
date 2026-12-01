@@ -794,6 +794,7 @@ namespace UnlockedToolkitSetup
                 case "autozoom": return Gradient("#D98E04", "#B5452A");
                 case "startupminimizer": return Gradient("#16A37B", "#0B5F6E");
                 case "micmute": return Gradient("#FF5E7E", "#B5245A");
+                case "focusguard": return Gradient("#BC82F3", "#7B4DFF");
                 case "toolkit": return Gradient("#0E8FA3", "#16A37B");
             }
             return Gradient("#5B6472", "#2A2F3A");

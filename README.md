@@ -87,6 +87,20 @@ Every call app has its own mute button. Press one shortcut and your microphone i
 </details>
 
 <details>
+<summary><b>Focus Guard</b>: windows stop jumping in front while you type.</summary>
+
+You're halfway through a sentence and some app grabs the focus, and your words land in the wrong window. Focus Guard keeps you where you are.
+
+- Windows that open by themselves **wait behind yours** while you type
+- Their taskbar button flashes, so you can go there when ready
+- Clicks, Alt+Tab, Enter and shortcuts always go through
+- **Always allow** or **never in front**, per app
+- Never records what you type
+
+[More about Focus Guard](tools/focusguard)
+</details>
+
+<details>
 <summary><b>Tray app</b>: one tray icon with switches and settings for every tool.</summary>
 
 Every tool behind one tray icon, with quick switches and a settings page for each.

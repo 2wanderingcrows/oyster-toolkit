@@ -1,5 +1,9 @@
 # Toolkit tray app changelog
 
+## 1.12
+- New Focus Guard page: how long counts as typing, the flashing taskbar button, windows it held back recently, and apps that may always or never come to the front.
+- Focus Guard switch in the tray menu and on All tools, and profiles include whether it is on.
+
 ## 1.11
 - Profiles: save how your tools are set up (Desk, Couch, Work) and switch everything at once from the tray menu.
 - Each profile keeps which tools are on and their settings. Undo puts things back right after a switch.

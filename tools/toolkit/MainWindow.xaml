@@ -96,6 +96,12 @@
               <TextBlock Text="Mic Mute" Margin="12,0,0,0" VerticalAlignment="Center"/>
             </StackPanel>
           </RadioButton>
+          <RadioButton Style="{StaticResource Nav}" GroupName="Nav" IsChecked="{Binding IsFocus, Mode=TwoWay}" AutomationProperties.Name="Focus Guard">
+            <StackPanel Orientation="Horizontal">
+              <Path Width="18" Height="18" Stretch="Uniform" Data="M 12,2.5 L 19.5,5.5 V 11 C 19.5,15.6 16.4,19.3 12,21.5 C 7.6,19.3 4.5,15.6 4.5,11 V 5.5 Z M 8.8,11.6 L 11,13.8 L 15.4,9.4" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
+              <TextBlock Text="Focus Guard" Margin="12,0,0,0" VerticalAlignment="Center"/>
+            </StackPanel>
+          </RadioButton>
           <TextBlock Text="Toolkit" Style="{StaticResource Section}"/>
           <RadioButton Style="{StaticResource Nav}" GroupName="Nav" IsChecked="{Binding IsProfiles, Mode=TwoWay}" AutomationProperties.Name="Profiles">
             <StackPanel Orientation="Horizontal">
@@ -928,7 +934,151 @@
               </Border>
             </StackPanel>
           </Border>
-          <TextBlock Style="{StaticResource Hint}" TextWrapping="Wrap" Margin="4,14,0,0" Text="A profile covers which tools are on and the settings of Leanback Mode, Media Tab Jump, AutoZoom and Mic Mute. Controller buttons, Startup Minimizer and Appearance stay the same in every profile. Switching keeps your current setup for a moment, so Undo puts it back."/>
+          <TextBlock Style="{StaticResource Hint}" TextWrapping="Wrap" Margin="4,14,0,0" Text="A profile covers which tools are on and the settings of Leanback Mode, Media Tab Jump, AutoZoom, Mic Mute and Focus Guard. Controller buttons, Startup Minimizer and Appearance stay the same in every profile. Switching keeps your current setup for a moment, so Undo puts it back."/>
+        </StackPanel>
+        </Border>
+
+        <!-- Focus Guard -->
+        <Border Visibility="{Binding IsFocus, Converter={StaticResource Vis}}">
+        <StackPanel DataContext="{Binding Focus}">
+          <TextBlock Text="Focus Guard" Style="{StaticResource H1}"/>
+          <TextBlock Text="Windows that open by themselves while you type wait behind yours, instead of jumping in front and catching your keystrokes." Style="{StaticResource Lede}" Margin="0,6,0,20"/>
+          <TextBlock Text="{Binding Problem}" Style="{StaticResource Hint}" Foreground="#C2410C" Margin="0,0,0,14" Visibility="{Binding HasProblem, Converter={StaticResource Vis}}"/>
+          <Border CornerRadius="14" Margin="0,0,0,16" Padding="26,26,26,26" Background="{Binding HeroBrush}">
+            <DockPanel>
+              <Border Width="52" Height="52" CornerRadius="26" Background="#33FFFFFF" VerticalAlignment="Center">
+                <Path Width="24" Height="24" Stretch="Uniform" Data="M 12,2.5 L 19.5,5.5 V 11 C 19.5,15.6 16.4,19.3 12,21.5 C 7.6,19.3 4.5,15.6 4.5,11 V 5.5 Z M 8.8,11.6 L 11,13.8 L 15.4,9.4" Stroke="#FFFFFF" StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
+              </Border>
+              <StackPanel Margin="16,0,0,0" VerticalAlignment="Center">
+                <TextBlock Text="{Binding HeroTitle}" FontSize="19" FontWeight="SemiBold" Foreground="#FFFFFF"/>
+                <TextBlock Text="{Binding HeroSub}" FontSize="13" Foreground="#D9FFFFFF" TextWrapping="Wrap" Margin="0,3,0,0"/>
+              </StackPanel>
+            </DockPanel>
+          </Border>
+
+          <Border Style="{StaticResource Card}">
+            <StackPanel>
+              <Border Style="{StaticResource RowFirst}">
+                <DockPanel>
+                  <TextBlock DockPanel.Dock="Right" Text="{Binding TypingText}" Style="{StaticResource Value}"/>
+                  <Slider DockPanel.Dock="Right" Style="{StaticResource Range}" Minimum="1" Maximum="5" TickFrequency="0.5" IsSnapToTickEnabled="True" Value="{Binding TypingSeconds, Mode=TwoWay}" AutomationProperties.Name="Counts as typing"/>
+                  <StackPanel Margin="0,0,12,0"><TextBlock Text="Counts as typing" Style="{StaticResource CardTitle}"/><TextBlock Text="How long after your last keystroke Focus Guard keeps other windows back." Style="{StaticResource Hint}" TextWrapping="Wrap"/></StackPanel>
+                </DockPanel>
+              </Border>
+              <Border Style="{StaticResource Row}">
+                <DockPanel>
+                  <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" IsChecked="{Binding Flash, Mode=TwoWay}" AutomationProperties.Name="Flash the taskbar button"/>
+                  <StackPanel Margin="0,0,12,0"><TextBlock Text="Flash the taskbar button" Style="{StaticResource Label}"/><TextBlock Text="So you can see which app wanted you, and go to it when you're ready." Style="{StaticResource Hint}" TextWrapping="Wrap"/></StackPanel>
+                </DockPanel>
+              </Border>
+            </StackPanel>
+          </Border>
+
+          <Border Style="{StaticResource Card}">
+            <StackPanel>
+              <Border Style="{StaticResource RowFirst}">
+                <StackPanel>
+                  <TextBlock Text="Recently held back" Style="{StaticResource CardTitle}"/>
+                  <TextBlock Text="If one of these should come to the front whenever it likes, pick Always allow." Style="{StaticResource Hint}" TextWrapping="Wrap"/>
+                </StackPanel>
+              </Border>
+              <Border Style="{StaticResource Row}" Visibility="{Binding NoRecent, Converter={StaticResource Vis}}">
+                <TextBlock Text="Nothing yet. Windows Focus Guard holds back show up here." Style="{StaticResource Hint}" Margin="0"/>
+              </Border>
+              <ItemsControl ItemsSource="{Binding Recent}" Focusable="False">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate>
+                    <Border Style="{StaticResource Row}">
+                      <DockPanel>
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,0,0">
+                          <Button Style="{StaticResource Secondary}" Content="Always allow" Command="{Binding Allow}" AutomationProperties.Name="Always allow"/>
+                          <Button Style="{StaticResource Secondary}" Content="Never in front" Command="{Binding Never}" Margin="8,0,0,0" AutomationProperties.Name="Never in front"/>
+                        </StackPanel>
+                        <Border Width="36" Height="36" CornerRadius="10" Background="{Binding Tile}" VerticalAlignment="Center">
+                          <TextBlock Text="{Binding Mono}" Foreground="#FFFFFF" FontWeight="Bold" FontSize="14" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <StackPanel Margin="12,0,0,0" VerticalAlignment="Center">
+                          <TextBlock Text="{Binding Name}" Style="{StaticResource Label}" TextTrimming="CharacterEllipsis"/>
+                          <TextBlock Text="{Binding Meta}" Style="{StaticResource Hint}" Margin="0" TextTrimming="CharacterEllipsis"/>
+                        </StackPanel>
+                      </DockPanel>
+                    </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+          </Border>
+
+          <Border Style="{StaticResource Card}">
+            <StackPanel>
+              <Border Style="{StaticResource RowFirst}">
+                <DockPanel>
+                  <Button DockPanel.Dock="Right" Style="{StaticResource Primary}" Content="Add an app" Command="{Binding AddAllow}" VerticalAlignment="Center" AutomationProperties.Name="Add an app to always allow"/>
+                  <StackPanel Margin="0,0,16,0">
+                    <TextBlock Text="Always allow" Style="{StaticResource CardTitle}"/>
+                    <TextBlock Text="These apps may come to the front any time, even while you type. Handy for a password manager or a call app." Style="{StaticResource Hint}" TextWrapping="Wrap"/>
+                  </StackPanel>
+                </DockPanel>
+              </Border>
+              <Border Style="{StaticResource Row}" Visibility="{Binding NoAllowed, Converter={StaticResource Vis}}">
+                <TextBlock Text="None yet." Style="{StaticResource Hint}" Margin="0"/>
+              </Border>
+              <ItemsControl ItemsSource="{Binding Allowed}" Focusable="False">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate>
+                    <Border Style="{StaticResource Row}">
+                      <DockPanel>
+                        <Button DockPanel.Dock="Right" Style="{StaticResource Secondary}" Content="Remove" Command="{Binding Remove}" VerticalAlignment="Center" Margin="16,0,0,0" AutomationProperties.Name="Remove"/>
+                        <Border Width="36" Height="36" CornerRadius="10" Background="{Binding Tile}" VerticalAlignment="Center">
+                          <TextBlock Text="{Binding Mono}" Foreground="#FFFFFF" FontWeight="Bold" FontSize="14" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <StackPanel Margin="12,0,0,0" VerticalAlignment="Center">
+                          <TextBlock Text="{Binding Name}" Style="{StaticResource Label}" TextTrimming="CharacterEllipsis"/>
+                          <TextBlock Text="{Binding Meta}" Style="{StaticResource Hint}" Margin="0" TextTrimming="CharacterEllipsis"/>
+                        </StackPanel>
+                      </DockPanel>
+                    </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+          </Border>
+
+          <Border Style="{StaticResource Card}">
+            <StackPanel>
+              <Border Style="{StaticResource RowFirst}">
+                <DockPanel>
+                  <Button DockPanel.Dock="Right" Style="{StaticResource Primary}" Content="Add an app" Command="{Binding AddNever}" VerticalAlignment="Center" AutomationProperties.Name="Add an app to never in front"/>
+                  <StackPanel Margin="0,0,16,0">
+                    <TextBlock Text="Never in front" Style="{StaticResource CardTitle}"/>
+                    <TextBlock Text="These apps never come to the front by themselves, even when you aren't typing. Click their taskbar button to open them." Style="{StaticResource Hint}" TextWrapping="Wrap"/>
+                  </StackPanel>
+                </DockPanel>
+              </Border>
+              <Border Style="{StaticResource Row}" Visibility="{Binding NoNevers, Converter={StaticResource Vis}}">
+                <TextBlock Text="None yet." Style="{StaticResource Hint}" Margin="0"/>
+              </Border>
+              <ItemsControl ItemsSource="{Binding Nevers}" Focusable="False">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate>
+                    <Border Style="{StaticResource Row}">
+                      <DockPanel>
+                        <Button DockPanel.Dock="Right" Style="{StaticResource Secondary}" Content="Remove" Command="{Binding Remove}" VerticalAlignment="Center" Margin="16,0,0,0" AutomationProperties.Name="Remove"/>
+                        <Border Width="36" Height="36" CornerRadius="10" Background="{Binding Tile}" VerticalAlignment="Center">
+                          <TextBlock Text="{Binding Mono}" Foreground="#FFFFFF" FontWeight="Bold" FontSize="14" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <StackPanel Margin="12,0,0,0" VerticalAlignment="Center">
+                          <TextBlock Text="{Binding Name}" Style="{StaticResource Label}" TextTrimming="CharacterEllipsis"/>
+                          <TextBlock Text="{Binding Meta}" Style="{StaticResource Hint}" Margin="0" TextTrimming="CharacterEllipsis"/>
+                        </StackPanel>
+                      </DockPanel>
+                    </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+          </Border>
+          <TextBlock Style="{StaticResource Hint}" TextWrapping="Wrap" Margin="4,14,0,0" Text="Anything you do yourself always goes through: a click, Alt+Tab, the Windows key, Enter, or a shortcut. So do new windows from the app you're typing in. Focus Guard notes when you press a key, never which key."/>
         </StackPanel>
         </Border>
 
