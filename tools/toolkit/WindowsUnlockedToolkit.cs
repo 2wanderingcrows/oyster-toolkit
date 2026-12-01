@@ -4227,6 +4227,7 @@ namespace UnlockedToolkit
         // ---- switches
 
         public bool ShowTray { get { return Ini.Bool(cfg, "ShowTrayIcon", true); } set { Put("ShowTrayIcon", value ? "true" : "false"); } }
+        public bool ReplaceIcon { get { return Ini.Bool(cfg, "ReplaceWindowsIcon", false); } set { Put("ReplaceWindowsIcon", value ? "true" : "false"); } }
         public bool ShowMic { get { return Ini.Bool(cfg, "ShowMic", true); } set { Put("ShowMic", value ? "true" : "false"); } }
         public bool Remember { get { return Ini.Bool(cfg, "RememberVolumes", true); } set { Put("RememberVolumes", value ? "true" : "false"); } }
         public bool ScrollOnTray { get { return Ini.Bool(cfg, "ScrollOnTray", true); } set { Put("ScrollOnTray", value ? "true" : "false"); } }
@@ -4314,7 +4315,7 @@ namespace UnlockedToolkit
             new Part { Id = "autozoom", PathOf = delegate { return P.AzSettings; }, Keep = new string[0] },
             new Part { Id = "micmute", PathOf = delegate { return P.MicSettings; }, Keep = new string[0] },
             new Part { Id = "focusguard", PathOf = delegate { return P.FgSettings; }, Keep = new string[0] },
-            new Part { Id = "soundmixer", PathOf = delegate { return P.SmxSettings; }, Keep = new string[0] },
+            new Part { Id = "soundmixer", PathOf = delegate { return P.SmxSettings; }, Keep = new[] { "ReplaceWindowsIcon" } },
             new Part { Id = "windowtabs", PathOf = delegate { return P.WtSettings; }, Keep = new string[0] },
         };
 

@@ -16,6 +16,22 @@ Write-Host ''
 if (Test-Path -LiteralPath $exe) { Start-Process -FilePath $exe -ArgumentList '--exit' -WindowStyle Hidden -ErrorAction SilentlyContinue; Start-Sleep -Milliseconds 900 }
 Get-Process -Name $AppName -ErrorAction SilentlyContinue | Stop-Process -Force
 Remove-ItemProperty -Path $runKey -Name $AppName -ErrorAction SilentlyContinue
+
+# If Sound Mixer took the place of Windows' volume icon, give it back.
+$marker = Join-Path $target 'replaced-windows-icon.txt'
+if (Test-Path -LiteralPath $marker) {
+    $before = ''
+    try { $before = ([System.IO.File]::ReadAllText($marker)).Trim() } catch { }
+    $policy = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Policies\Explorer'
+    if ($before -match '^\d+$') { Set-ItemProperty -Path $policy -Name 'HideSCAVolume' -Value ([int]$before) -Type DWord }
+    else { Remove-ItemProperty -Path $policy -Name 'HideSCAVolume' -ErrorAction SilentlyContinue }
+    if ($before -ne '1') {
+        Write-Host 'Bringing back the Windows volume icon (the taskbar restarts for a moment)...'
+        Get-Process -Name explorer -ErrorAction SilentlyContinue | Stop-Process -Force
+        Start-Sleep -Seconds 2
+        if (-not (Get-Process -Name explorer -ErrorAction SilentlyContinue)) { Start-Process -FilePath (Join-Path $env:WINDIR 'explorer.exe') }
+    }
+}
 Remove-Item -LiteralPath $parked -Force -ErrorAction SilentlyContinue
 Start-Sleep -Milliseconds 300
 

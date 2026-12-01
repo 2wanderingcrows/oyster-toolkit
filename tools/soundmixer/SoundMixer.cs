@@ -14,6 +14,7 @@
 //
 // settings.ini next to this program (the toolkit tray app edits it; you can too; changes apply within a second):
 //   ShowTrayIcon=true             the speaker icon in the tray (turn off to use only shortcuts)
+//   ReplaceWindowsIcon=false      pin the speaker icon on the taskbar and hide Windows' own volume icon
 //   ShowMic=true                  the microphone row
 //   RememberVolumes=true          apps get back the volume they had last time
 //   ScrollOnTray=true             scroll on the tray icon to change the volume
@@ -223,7 +224,7 @@ namespace SoundMixer
 
     class Settings
     {
-        public bool ShowTray = true, ShowMic = true, Remember = true, ScrollOnTray = true, MiddleMutes = true, Osd = true;
+        public bool ShowTray = true, ReplaceWindows = false, ShowMic = true, Remember = true, ScrollOnTray = true, MiddleMutes = true, Osd = true;
         public int ScrollStep = 2, HotkeyStep = 5;
         public string AppUp = "Ctrl+Alt+PageUp", AppDown = "Ctrl+Alt+PageDown", AppMute = "Ctrl+Alt+End", NextOutput = "Ctrl+Alt+Insert", OpenMixer = "";
         public List<string> Preferred = new List<string>();
@@ -235,6 +236,7 @@ namespace SoundMixer
             var d = Ini.Read(PathOf);
             var s = new Settings();
             s.ShowTray = Ini.Bool(d, "ShowTrayIcon", true);
+            s.ReplaceWindows = Ini.Bool(d, "ReplaceWindowsIcon", false);
             s.ShowMic = Ini.Bool(d, "ShowMic", true);
             s.Remember = Ini.Bool(d, "RememberVolumes", true);
             s.ScrollOnTray = Ini.Bool(d, "ScrollOnTray", true);
@@ -889,6 +891,7 @@ namespace SoundMixer
             keys = new Hotkeys(this);
             keys.Register(cfg);
             tray.Visible = cfg.ShowTray;
+            SystemIcon.Apply(cfg.ShowTray && cfg.ReplaceWindows);
 
             slow.Interval = TimeSpan.FromMilliseconds(1000);
             slow.Tick += delegate { SlowTick(); };
@@ -896,7 +899,14 @@ namespace SoundMixer
             fast.Interval = TimeSpan.FromMilliseconds(33);
             fast.Tick += delegate { Meters(); };
 
-            Listen("Exit", Quit);
+            Listen("Exit", delegate
+            {
+                // Turned off in the toolkit: give Windows its volume icon back. Updates stop it the same way
+                // but start it again right after, so they leave the icon as it is.
+                if (File.Exists(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "WindowsUnlockedToolkit\\turned-off\\SoundMixer.run.txt")))
+                    SystemIcon.Apply(false);
+                Quit();
+            });
             Listen("Open", delegate { if (!panel.IsVisible) Show(); else panel.Activate(); });
             SystemEvents.UserPreferenceChanged += delegate { Look.FromToolkit(); tray.Redraw(); };
 
@@ -955,6 +965,7 @@ namespace SoundMixer
             cfg = Settings.Load();
             if (keys != null) keys.Register(cfg);
             if (tray != null) tray.Visible = cfg.ShowTray;
+            if (tray != null) SystemIcon.Apply(cfg.ShowTray && cfg.ReplaceWindows);
             foreach (var d in Vm.Devices) d.LoadPreferred(cfg.Preferred.Contains(d.Id));
             if (!force) Program.Log("Settings changed.");
         }
@@ -1509,7 +1520,7 @@ namespace SoundMixer
             menu.Items.Add("Sound settings", null, delegate { MixerVm.Open("ms-settings:sound", "mmsys.cpl"); });
             menu.Items.Add("Windows volume mixer", null, delegate { MixerVm.Open("ms-settings:apps-volume", "sndvol.exe"); });
             menu.Items.Add(new WF.ToolStripSeparator());
-            menu.Items.Add("Quit Sound Mixer", null, delegate { owner.Quit(); });
+            menu.Items.Add("Quit Sound Mixer", null, delegate { SystemIcon.Apply(false); owner.Quit(); });
             icon.ContextMenuStrip = menu;
             icon.MouseUp += delegate(object s, WF.MouseEventArgs e)
             {
@@ -1548,7 +1559,57 @@ namespace SoundMixer
             using (var bmp = Paint(size, vol, muted, darkTaskbar)) return SD.Icon.FromHandle(bmp.GetHicon());
         }
 
+        // The same speaker Windows draws next to the clock, from its icon font (Segoe Fluent Icons on
+        // Windows 11, Segoe MDL2 Assets on Windows 10): no waves at 0, then one, two or three, or a cross when muted.
+        static readonly string iconFont = FindIconFont();
+
+        static string FindIconFont()
+        {
+            foreach (var name in new[] { "Segoe Fluent Icons", "Segoe MDL2 Assets" })
+                try { using (var f = new SD.FontFamily(name)) if (f.Name == name) return name; } catch { }
+            return null;
+        }
+
         public static SD.Bitmap Paint(int size, float vol, bool muted, bool darkTaskbar)
+        {
+            if (iconFont != null)
+                try { return PaintGlyph(size, vol, muted, darkTaskbar); } catch { }
+            return PaintDrawn(size, vol, muted, darkTaskbar);
+        }
+
+        static SD.Bitmap PaintGlyph(int size, float vol, bool muted, bool darkTaskbar)
+        {
+            string glyph = muted ? "\uE74F" : vol <= 0.005f ? "\uE992" : vol < 0.34f ? "\uE993" : vol < 0.67f ? "\uE994" : "\uE995";
+            var bmp = new SD.Bitmap(size, size);
+            using (var g = SD.Graphics.FromImage(bmp))
+            using (var family = new SD.FontFamily(iconFont))
+            using (var path = new SD2.GraphicsPath())
+            using (var full = new SD2.GraphicsPath())
+            using (var ink = new SD.SolidBrush(darkTaskbar ? SD.Color.White : SD.Color.FromArgb(0x1B, 0x1B, 0x21)))
+            {
+                g.SmoothingMode = SD2.SmoothingMode.AntiAlias;
+                g.PixelOffsetMode = SD2.PixelOffsetMode.HighQuality;
+                g.Clear(SD.Color.Transparent);
+                var fmt = SD.StringFormat.GenericTypographic;
+                path.AddString(glyph, family, 0, 100f, SD.PointF.Empty, fmt);
+                // Place every glyph by the loudest one, so the speaker stays put as the waves come and go.
+                full.AddString("\uE995", family, 0, 100f, SD.PointF.Empty, fmt);
+                var b = full.GetBounds();
+                if (b.Width <= 0 || b.Height <= 0) throw new InvalidOperationException("empty glyph");
+                float scale = size * 0.94f / Math.Max(b.Width, b.Height);
+                using (var m = new SD2.Matrix())
+                {
+                    m.Translate(size / 2f, size / 2f);
+                    m.Scale(scale, scale);
+                    m.Translate(-(b.X + b.Width / 2f), -(b.Y + b.Height / 2f));
+                    path.Transform(m);
+                }
+                g.FillPath(ink, path);
+            }
+            return bmp;
+        }
+
+        static SD.Bitmap PaintDrawn(int size, float vol, bool muted, bool darkTaskbar)
         {
             var bmp = new SD.Bitmap(size, size);
             using (var g = SD.Graphics.FromImage(bmp))
@@ -1630,6 +1691,106 @@ namespace SoundMixer
         [DllImport("user32.dll")] static extern IntPtr CallNextHookEx(IntPtr hook, int code, IntPtr wParam, IntPtr lParam);
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern IntPtr GetModuleHandle(string name);
         [DllImport("user32.dll")] static extern bool DestroyIcon(IntPtr h);
+    }
+
+    // ======================================================================
+    // Windows' own volume icon: hidden while Sound Mixer's speaker takes its place
+    // ======================================================================
+
+    // Uses the setting Windows has for this ("Remove the volume control icon", HideSCAVolume), so on Windows 11
+    // only the speaker leaves the grouped wifi and sound button; the button and its quick settings stay.
+    // The taskbar reads it when it starts, so changing it restarts the taskbar for a moment.
+    // replaced-windows-icon.txt remembers that Sound Mixer hid it, and what the setting was before.
+    static class SystemIcon
+    {
+        const string PolicyKey = @"Software\Microsoft\Windows\CurrentVersion\Policies\Explorer";
+        const string Value = "HideSCAVolume";
+        static string Marker { get { return Path.Combine(Program.Dir, "replaced-windows-icon.txt"); } }
+
+        public static void Apply(bool replace)
+        {
+            try
+            {
+                bool done = File.Exists(Marker);
+                if (replace == done) return;
+                if (replace)
+                {
+                    object before = null;
+                    using (var k = Registry.CurrentUser.CreateSubKey(PolicyKey))
+                    {
+                        before = k.GetValue(Value);
+                        k.SetValue(Value, 1, RegistryValueKind.DWord);
+                    }
+                    File.WriteAllText(Marker, before == null ? "none" : Convert.ToString(before, CultureInfo.InvariantCulture));
+                    PinOwnIcon();
+                    Program.Log("Took the place of Windows' volume icon.");
+                    if (!IsOne(before)) RestartTaskbar();
+                }
+                else
+                {
+                    string before = "none";
+                    try { before = File.ReadAllText(Marker).Trim(); } catch { }
+                    using (var k = Registry.CurrentUser.CreateSubKey(PolicyKey))
+                    {
+                        int n;
+                        if (before != "none" && int.TryParse(before, NumberStyles.Integer, CultureInfo.InvariantCulture, out n)) k.SetValue(Value, n, RegistryValueKind.DWord);
+                        else k.DeleteValue(Value, false);
+                    }
+                    File.Delete(Marker);
+                    Program.Log("Gave Windows its volume icon back.");
+                    if (before != "1") RestartTaskbar();
+                }
+            }
+            catch (Exception ex) { Program.Log("Couldn't change Windows' volume icon: " + ex.Message); }
+        }
+
+        static bool IsOne(object v) { try { return v != null && Convert.ToInt32(v, CultureInfo.InvariantCulture) == 1; } catch { return false; } }
+
+        // Windows 11 keeps a "show on taskbar" choice for each tray icon; turn it on for ours so it sits in
+        // view next to the wifi and sound button instead of under the ^ arrow. (Windows 10 has no such
+        // setting that apps can change; there you drag the icon out once.)
+        static void PinOwnIcon()
+        {
+            try
+            {
+                // Windows may write the path with a known-folder id in place of the AppData folder, so match the end.
+                string tail = "\\" + Path.GetFileName(Program.Dir) + "\\" + Path.GetFileName(Assembly.GetExecutingAssembly().Location);
+                using (var root = Registry.CurrentUser.OpenSubKey(@"Control Panel\NotifyIconSettings", true))
+                {
+                    if (root == null) return;
+                    foreach (var name in root.GetSubKeyNames())
+                        using (var k = root.OpenSubKey(name, true))
+                        {
+                            var path = k == null ? null : k.GetValue("ExecutablePath") as string;
+                            if (path != null && path.EndsWith(tail, StringComparison.OrdinalIgnoreCase))
+                                k.SetValue("IsPromoted", 1, RegistryValueKind.DWord);
+                        }
+                }
+            }
+            catch (Exception ex) { Program.Log("Couldn't pin the tray icon: " + ex.Message); }
+        }
+
+        // Restarts the taskbar from a small hidden PowerShell, so it finishes even when Sound Mixer is
+        // closing. The tray icons of running apps come back by themselves.
+        static void RestartTaskbar()
+        {
+            try
+            {
+                string ps = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), @"WindowsPowerShell\v1.0\powershell.exe");
+                string explorer = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe");
+                string cmd = "Get-Process -Name explorer -ErrorAction SilentlyContinue | Where-Object { $_.SessionId -eq (Get-Process -Id $PID).SessionId } | Stop-Process -Force; " +
+                             "Start-Sleep -Seconds 2; if (-not (Get-Process -Name explorer -ErrorAction SilentlyContinue)) { Start-Process -FilePath '" + explorer + "' }";
+                var psi = new ProcessStartInfo(ps, "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -Command \"" + cmd + "\"");
+                psi.UseShellExecute = false;
+                psi.CreateNoWindow = true;
+                Process.Start(psi);
+                // Windows 11 makes the icon's taskbar entry again once the taskbar is back; pin it once more then.
+                var t = new Thread(delegate() { Thread.Sleep(6000); PinOwnIcon(); });
+                t.IsBackground = true;
+                t.Start();
+            }
+            catch (Exception ex) { Program.Log("Couldn't restart the taskbar: " + ex.Message); }
+        }
     }
 
     // ======================================================================

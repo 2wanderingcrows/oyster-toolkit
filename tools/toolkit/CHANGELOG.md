@@ -1,5 +1,8 @@
 # Toolkit tray app changelog
 
+## 1.19
+- Sound page: a new switch, "Use it as the Windows volume icon", puts Sound Mixer's speaker in place of the one Windows shows.
+
 ## 1.17
 - A Window Tabs page (beta): turn tab grouping on, pick the shortcuts and tab style, and open or remove saved groups.
 - Window Tabs on All tools, in the tray menu and in profiles.

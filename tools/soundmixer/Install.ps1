@@ -44,6 +44,7 @@ try {
             '# Sound Mixer settings. The toolkit tray app edits this file; you can too. Changes apply within a second.',
             '# Shortcuts use key names joined with + (Ctrl, Alt, Shift, Win, then a key such as PageUp, End, M, F9). Leave one empty to turn it off.',
             'ShowTrayIcon=true',
+            'ReplaceWindowsIcon=false',
             'ShowMic=true',
             'RememberVolumes=true',
             'ScrollOnTray=true',

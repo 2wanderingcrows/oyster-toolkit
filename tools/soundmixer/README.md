@@ -28,8 +28,15 @@ INSTALL
 It starts automatically each time you sign in.
 
 Windows may put new tray icons behind the ^ arrow. Drag the speaker icon from
-there onto the taskbar to keep it in view. You can then hide Windows' own
-volume icon if you like (Settings > Personalization > Taskbar).
+there onto the taskbar to keep it in view.
+
+To make Sound Mixer your volume icon, turn on "Use it as the Windows volume
+icon" in the toolkit tray app (Sound page). Its speaker gets pinned on the
+taskbar (Windows 11) and Windows' own speaker is hidden, so the speaker you
+click is Sound Mixer's. On Windows 11 wifi and battery keep their button, and
+it still opens Windows' quick settings. The taskbar restarts for a moment when
+you switch this, which also closes open File Explorer windows. Turning it off,
+turning Sound Mixer off or quitting it brings Windows' icon back.
 
 
 USE
@@ -68,6 +75,7 @@ Change all of this in the toolkit tray app (Sound page), or edit
 %LOCALAPPDATA%\SoundMixer\settings.ini yourself (changes apply within a second):
 
     ShowTrayIcon=true             the speaker icon in the tray
+    ReplaceWindowsIcon=false      use it in place of Windows' volume icon
     ShowMic=true                  the microphone row
     RememberVolumes=true          apps get back their volume from last time
     ScrollOnTray=true             scroll on the tray icon for volume
@@ -86,7 +94,8 @@ Change all of this in the toolkit tray app (Sound page), or edit
 REMOVE
 ------
 Double-click Uninstall.cmd. It stops Sound Mixer, removes it from startup and
-deletes its folder. Apps you sent to another output stay there: set them back
+deletes its folder. If it took the place of Windows' volume icon, that icon
+comes back. Apps you sent to another output stay there: set them back
 to Default first if you want, or later in Settings > System > Sound > Volume
 mixer. You can also turn it off for a while in the toolkit tray app.
 
@@ -107,6 +116,10 @@ WHAT IT DOES (AND DOESN'T DO)
 - It's built on your PC from SoundMixer.cs and Mixer.xaml (readable source
   code) using the C# compiler that already comes with Windows. No admin rights
   needed.
+- "Use it as the Windows volume icon" turns on the Windows setting "Remove
+  the volume control icon" for your account only (HideSCAVolume under
+  HKCU\Software\Microsoft\Windows\CurrentVersion\Policies\Explorer), and
+  puts back what was there when you turn it off.
 - It lives in %LOCALAPPDATA%\SoundMixer and keeps a small log there (log.txt).
 
 
@@ -122,5 +135,8 @@ IF IT DOESN'T WORK
   settings instead.
 - Scrolling on the tray icon does nothing: the icon may be behind the ^ arrow.
   Drag it onto the taskbar.
+- No volume icon at all: Sound Mixer may have been closed while it was
+  standing in for Windows' icon. Start it again, or turn off "Use it as the
+  Windows volume icon". Uninstalling it also brings Windows' icon back.
 - If the installer says it "didn't stay running", Smart App Control or
   antivirus may have blocked the newly built program.

@@ -1,5 +1,9 @@
 # Sound Mixer changelog
 
+## 1.1
+- Use it as the Windows volume icon: a new switch on the Sound page pins Sound Mixer's speaker on the taskbar and hides the one Windows shows. On Windows 11 wifi and battery keep their button. Turning it off, or turning Sound Mixer off, brings Windows' icon back.
+- The tray speaker now uses the same icon as Windows, with no, one, two or three waves for the volume and a cross when muted.
+
 ## 1.0
 - First version: a volume mixer in the tray. Set each app's volume, see what's playing, send an app to other speakers or headphones, and switch the output for everything in one click.
 - Shortcuts for the app in front: Ctrl+Alt+PageUp and PageDown change its volume, Ctrl+Alt+End mutes it. Ctrl+Alt+Insert switches to the next output.
