@@ -7549,7 +7549,7 @@ namespace OysterToolkit
         }
         public bool HasHeroProfile { get { return HeroProfile.Length > 0; } }
 
-        public string FooterText { get { return Shell.Paused ? "Paused until " + Shell.PausedUntil.ToString("t", CultureInfo.CurrentCulture) : "Free and open source"; } }
+        public string FooterText { get { return Shell.Paused ? "Paused until " + Shell.PausedUntil.ToString("t", CultureInfo.CurrentCulture) : ""; } }
 
         // Saves edits still waiting on a short delay (sliders), so a profile sees them.
         public void FlushAll()

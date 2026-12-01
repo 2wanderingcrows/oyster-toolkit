@@ -1,5 +1,8 @@
 # Sound Mixer changelog
 
+## 1.10
+- A small Ko-fi cup button next to the settings gear in the mixer. It turns pink when you hover it.
+
 ## 1.9
 - The tray icon is easier to see on a big screen: solid, thicker sliders and bigger two-tone knobs.
 

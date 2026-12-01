@@ -56,10 +56,17 @@
           <StackPanel Margin="11,0,0,0" VerticalAlignment="Center">
             <TextBlock Text="Oyster Toolkit" FontFamily="{StaticResource DisplayFont}" FontWeight="SemiBold" FontSize="15"/>
             <TextBlock Text="{Binding VersionText}" Style="{StaticResource Hint}" Margin="0"/>
+            <TextBlock Text="Always free and open source" Style="{StaticResource Hint}" FontSize="11" Margin="0,1,0,0"/>
           </StackPanel>
         </StackPanel>
         <Button DockPanel.Dock="Bottom" Style="{StaticResource KofiLink}" Command="{Binding OpenKofi}" HorizontalAlignment="Left" Margin="4,6,0,0"/>
-        <TextBlock DockPanel.Dock="Bottom" Text="{Binding FooterText}" Style="{StaticResource Hint}" Margin="12,8,0,0"/>
+        <TextBlock DockPanel.Dock="Bottom" Text="{Binding FooterText}" Margin="12,8,0,0">
+          <TextBlock.Style>
+            <Style TargetType="TextBlock" BasedOn="{StaticResource Hint}">
+              <Style.Triggers><Trigger Property="Text" Value=""><Setter Property="Visibility" Value="Collapsed"/></Trigger></Style.Triggers>
+            </Style>
+          </TextBlock.Style>
+        </TextBlock>
         <StackPanel>
           <TextBlock Text="Tools" Style="{StaticResource Section}"/>
           <RadioButton Style="{StaticResource Nav}" GroupName="Nav" IsChecked="{Binding IsHome, Mode=TwoWay}" AutomationProperties.Name="All tools">
