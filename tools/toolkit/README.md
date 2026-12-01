@@ -8,7 +8,8 @@ One icon in the system tray for the whole toolkit.
 - **Click the icon** for quick switches: Leanback mode or desktop mode, and
   on/off tiles for Leanback Mode, the controller mouse, Media Tab Jump, its
   hover glow, and AutoZoom, plus a Mic Mute tile that mutes and unmutes your
-  microphone. There's also **Pause everything for 1 hour**.
+  microphone. There's also **Pause everything for 1 hour**. Once you've saved
+  profiles, they're at the top: click one to switch to it.
 - **Open settings** for a page per tool:
   - **Leanback Mode:** when to use Leanback mode, which screen gets bigger (with
     more than one), how big everything gets, pointer size,
@@ -25,11 +26,32 @@ One icon in the system tray for the whole toolkit.
     later, or later and minimized; other apps to minimize; and how long "later" is.
   - **Mic Mute:** mute or unmute, the shortcut, press to mute or hold to talk, the on-screen pill,
     the click sound, the tray icon and starting muted.
+  - **Profiles:** save your current setup as a profile (Desk, Couch, Work or any name),
+    switch between them, save changes back into one, export and import them.
   - **Appearance:** light or dark, an accent colour (or your Windows accent), and the tray icon's style.
   - **Updates and about:** check for updates, **Update automatically** (on by default),
     start with Windows, the website, source code and logs.
 
 It shows settings for the tools you have installed; the others say "Not installed".
+
+## Profiles
+
+A profile remembers which tools are on and the settings of Leanback Mode, Media
+Tab Jump, AutoZoom and Mic Mute. Set things up the way you like them at your
+desk, save that as **Desk**; set them up for the couch, save **Couch**. Then
+switch from the tray menu (click the icon, or right-click > **Profile**).
+
+- Switching keeps your setup from just before, so **Undo** on the Profiles page
+  puts it back.
+- If you change a setting after switching, the profile shows **In use, changed**.
+  **Save current setup here** updates it.
+- Controller buttons, Startup Minimizer and Appearance are the same in every
+  profile.
+- Profiles are text files in `%LOCALAPPDATA%\WindowsUnlockedToolkit\profiles`.
+  **Export** saves a copy anywhere; **Import** adds one, for example from another PC.
+- To switch from a shortcut or a scheduled task, run
+  `WindowsUnlockedToolkit.exe --profile Couch` (it's in
+  `%LOCALAPPDATA%\WindowsUnlockedToolkit\App`).
 
 ## Install
 

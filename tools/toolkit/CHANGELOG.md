@@ -1,5 +1,10 @@
 # Toolkit tray app changelog
 
+## 1.11
+- Profiles: save how your tools are set up (Desk, Couch, Work) and switch everything at once from the tray menu.
+- Each profile keeps which tools are on and their settings. Undo puts things back right after a switch.
+- Export a profile to keep a backup or set up another PC; import it on the Profiles page.
+
 ## 1.10
 - Startup Minimizer page: web apps already set to open minimized (like Google Keep) now show as Minimized.
 - Mic Mute page: warns when another app already uses your shortcut.
