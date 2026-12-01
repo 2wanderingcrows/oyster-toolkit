@@ -4072,7 +4072,7 @@ namespace UnlockedToolkit
             AddKey("AppVolumeDown", "Quieter", "The app in front gets quieter.", "Ctrl+Alt+PageDown");
             AddKey("AppMute", "Mute the app in front", "Press again to unmute it.", "Ctrl+Alt+End");
             AddKey("NextOutput", "Next output", "Everything switches to the next speakers or headphones.", "Ctrl+Alt+Insert");
-            AddKey("OpenMixer", "Open the mixer", "The same as clicking the speaker icon in the tray.", "");
+            AddKey("OpenMixer", "Open the mixer", "The same as clicking the Sound Mixer icon in the tray.", "");
         }
 
         void AddKey(string key, string label, string hint, string def)
@@ -4264,8 +4264,8 @@ namespace UnlockedToolkit
             get
             {
                 if (!S.SmxRunning) return "Turn it on from All tools to get the mixer in the tray.";
-                if (Ini.Bool(S.SmxStatus, "Muted", false)) return "Muted. Click the speaker icon in the tray to set each app's volume.";
-                return "Volume " + Ini.Get(S.SmxStatus, "Volume", "0") + "%. Click the speaker icon in the tray to set each app's volume.";
+                if (Ini.Bool(S.SmxStatus, "Muted", false)) return "Muted. Click the Sound Mixer icon in the tray to set each app's volume.";
+                return "Volume " + Ini.Get(S.SmxStatus, "Volume", "0") + "%. Click the Sound Mixer icon in the tray to set each app's volume.";
             }
         }
         public bool PerApp { get { return !S.SmxRunning || Ini.Bool(S.SmxStatus, "PerAppOutput", true); } }

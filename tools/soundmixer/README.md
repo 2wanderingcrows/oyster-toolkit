@@ -5,7 +5,7 @@ SOUND MIXER
 > install it is the toolkit's setup app, which lets you pick this tool from a
 > list. The steps below are for installing it on its own from this folder.
 
-A volume mixer in the tray. Click the speaker icon to set the volume of each
+A volume mixer in the tray. Click its icon to set the volume of each
 app on its own, see which apps are playing, send an app to other speakers or
 headphones, and switch where all sound plays in one click.
 
@@ -27,13 +27,14 @@ INSTALL
 
 It starts automatically each time you sign in.
 
-Windows may put new tray icons behind the ^ arrow. Drag the speaker icon from
+Windows may put new tray icons behind the ^ arrow. Drag the Sound Mixer icon from
 there onto the taskbar to keep it in view.
 
-To make Sound Mixer your volume icon, turn on "Use it as the Windows volume
-icon" in the toolkit tray app (Sound page). Its speaker gets pinned on the
-taskbar (Windows 11) and Windows' own speaker is hidden, so the speaker you
-click is Sound Mixer's. On Windows 11 wifi and battery keep their button, and
+Its tray icon is three little mixer faders, so you can tell it apart from
+Windows' speaker. To make Sound Mixer your volume icon instead, turn on "Use
+it as the Windows volume icon" in the toolkit tray app (Sound page). Its icon
+turns into a speaker, gets pinned on the taskbar (Windows 11) and Windows' own
+speaker is hidden, so the speaker you click is Sound Mixer's. On Windows 11 wifi and battery keep their button, and
 it still opens Windows' quick settings. The taskbar restarts for a moment when
 you switch this, which also closes open File Explorer windows. Turning it off,
 turning Sound Mixer off or quitting it brings Windows' icon back.
@@ -41,7 +42,7 @@ turning Sound Mixer off or quitting it brings Windows' icon back.
 
 USE
 ---
-Click the speaker icon in the tray. At the top is where sound plays right now
+Click the Sound Mixer icon in the tray. At the top is where sound plays right now
 and its volume. Click the device name to see every output, and click one to
 switch everything to it.
 
@@ -74,7 +75,7 @@ you pinned wins.
 Change all of this in the toolkit tray app (Sound page), or edit
 %LOCALAPPDATA%\SoundMixer\settings.ini yourself (changes apply within a second):
 
-    ShowTrayIcon=true             the speaker icon in the tray
+    ShowTrayIcon=true             the icon in the tray
     ReplaceWindowsIcon=false      use it in place of Windows' volume icon
     ShowMic=true                  the microphone row
     RememberVolumes=true          apps get back their volume from last time

@@ -95,7 +95,7 @@ try {
     if ((Test-Path -LiteralPath $parked) -or (Get-Process -Name $AppName -ErrorAction SilentlyContinue)) {
         Say 'Done! Sound Mixer is running.' 'Green'
         Say ''
-        Say 'Click the speaker icon in the tray to set the volume of each app.'
+        Say 'Click the Sound Mixer icon (three little faders) in the tray to set the volume of each app.'
         Say 'Tip: Windows may hide new tray icons. Drag it from the ^ arrow onto the taskbar to keep it in view.'
         Say 'Ctrl+Alt+PageUp and PageDown change the volume of the app in front, Ctrl+Alt+End mutes it,'
         Say 'Ctrl+Alt+Insert switches to the next output.'

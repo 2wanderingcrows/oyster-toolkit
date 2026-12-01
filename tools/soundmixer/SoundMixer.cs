@@ -948,6 +948,7 @@ namespace SoundMixer
             keys = new Hotkeys(this);
             keys.Register(cfg);
             tray.Visible = cfg.ShowTray;
+            SystemIcon.Changed = delegate { if (tray != null) tray.Redraw(); };
             SystemIcon.Apply(cfg.ShowTray && cfg.ReplaceWindows);
 
             slow.Interval = TimeSpan.FromMilliseconds(1000);
@@ -1652,11 +1653,61 @@ namespace SoundMixer
             float v = owner.MasterVolume;
             bool m = owner.MasterMuted;
             var old = current;
-            current = Draw(WF.SystemInformation.SmallIconSize.Width, v, m, Look.TaskbarDark());
+            int px = WF.SystemInformation.SmallIconSize.Width;
+            current = SystemIcon.Active ? Draw(px, v, m, Look.TaskbarDark()) : DrawMixer(px, v, m, Look.TaskbarDark());
             icon.Icon = current;
             string tip = owner.MasterName + ": " + (m ? "muted" : Math.Round(v * 100) + "%");
             icon.Text = tip.Length > 63 ? tip.Substring(0, 63) : tip;
             if (old != null) { DestroyIcon(old.Handle); old.Dispose(); }
+        }
+
+        // Next to Windows' own speaker the icon is three mixer faders with teal knobs, so the two are easy
+        // to tell apart. Standing in for Windows' icon, it is the familiar speaker instead.
+        public static SD.Icon DrawMixer(int size, float vol, bool muted, bool darkTaskbar)
+        {
+            using (var bmp = PaintMixer(size, vol, muted, darkTaskbar)) return SD.Icon.FromHandle(bmp.GetHicon());
+        }
+
+        public static SD.Bitmap PaintMixer(int size, float vol, bool muted, bool darkTaskbar)
+        {
+            var bmp = new SD.Bitmap(size, size);
+            using (var g = SD.Graphics.FromImage(bmp))
+            {
+                g.SmoothingMode = SD2.SmoothingMode.AntiAlias;
+                g.PixelOffsetMode = SD2.PixelOffsetMode.HighQuality;
+                g.Clear(SD.Color.Transparent);
+                float s = size / 24f;
+                var ink = darkTaskbar ? SD.Color.White : SD.Color.FromArgb(0x1B, 0x1B, 0x21);
+                var teal = darkTaskbar ? SD.Color.FromArgb(0x2D, 0xD4, 0xBF) : SD.Color.FromArgb(0x0D, 0x94, 0x88);
+                var trackColor = SD.Color.FromArgb(muted ? 90 : 150, ink);
+                var knobColor = muted ? SD.Color.FromArgb(150, ink) : teal;
+                float top = 4f * s, bottom = 20f * s;
+                // The knobs follow the volume, staggered like a real mixer.
+                float[] offsets = { 0.18f, -0.12f, 0.06f };
+                float[] xs = { 5f * s, 12f * s, 19f * s };
+                using (var track = new SD.Pen(trackColor, 2f * s))
+                using (var knob = new SD.SolidBrush(knobColor))
+                using (var rim = new SD.Pen(darkTaskbar ? SD.Color.FromArgb(0x20, 0x20, 0x20) : SD.Color.White, 1.2f * s))
+                {
+                    track.StartCap = track.EndCap = SD2.LineCap.Round;
+                    for (int i = 0; i < 3; i++)
+                    {
+                        g.DrawLine(track, xs[i], top, xs[i], bottom);
+                        float level = muted ? 0 : Math.Max(0, Math.Min(1, vol + offsets[i] * (vol > 0.005f ? 1 : 0)));
+                        float y = bottom - level * (bottom - top);
+                        float r = 3.2f * s;
+                        g.FillEllipse(knob, xs[i] - r, y - r, r * 2, r * 2);
+                        g.DrawEllipse(rim, xs[i] - r, y - r, r * 2, r * 2);
+                    }
+                }
+                if (muted)
+                    using (var slash = new SD.Pen(ink, 2f * s))
+                    {
+                        slash.StartCap = slash.EndCap = SD2.LineCap.Round;
+                        g.DrawLine(slash, 3f * s, 3f * s, 21f * s, 21f * s);
+                    }
+            }
+            return bmp;
         }
 
         public static SD.Icon Draw(int size, float vol, bool muted, bool darkTaskbar)
@@ -1812,7 +1863,8 @@ namespace SoundMixer
         const string Value = "HideSCAVolume";
         static string Marker { get { return Path.Combine(Program.Dir, "replaced-windows-icon.txt"); } }
         public static string Problem = ""; // shown on the toolkit's Sound page
-
+        public static bool Active { get { try { return File.Exists(Marker); } catch { return false; } } }
+        public static Action Changed; // redraws the tray icon in its new style
 
         public static void Apply(bool replace)
         {
@@ -1821,6 +1873,16 @@ namespace SoundMixer
                 bool done = File.Exists(Marker);
                 if (!replace) Problem = "";
                 if (replace == done) return;
+                try { ApplyNow(replace); }
+                finally { if (Changed != null) Changed(); }
+            }
+            catch (Exception ex) { Program.Log("Couldn't change Windows' volume icon: " + ex.Message); }
+        }
+
+        static void ApplyNow(bool replace)
+        {
+            try
+            {
                 if (replace)
                 {
                     object before = null;
@@ -1856,8 +1918,8 @@ namespace SoundMixer
                 if (replace)
                 {
                     Problem = ex is UnauthorizedAccessException || ex is System.Security.SecurityException
-                        ? "Windows didn't let Sound Mixer hide its volume icon on this PC (a policy may be locking it). Your speaker is still pinned on the taskbar."
-                        : "Sound Mixer couldn't hide Windows' volume icon. Your speaker is still pinned on the taskbar.";
+                        ? "Windows didn't let Sound Mixer hide its volume icon on this PC (a policy may be locking it). Sound Mixer's icon is still pinned on the taskbar."
+                        : "Sound Mixer couldn't hide Windows' volume icon. Sound Mixer's icon is still pinned on the taskbar.";
                     PinOwnIcon();
                 }
             }
@@ -2205,6 +2267,9 @@ namespace SoundMixer
                     using (var bmp = Tray.Paint(64, v, false, true)) bmp.Save(Path.Combine(outDir, "tray-" + (int)(v * 100) + ".png"));
                 }
                 using (var bmp = Tray.Paint(64, 0.5f, true, false)) bmp.Save(Path.Combine(outDir, "tray-muted-light.png"));
+                foreach (var v in new[] { 0f, 0.5f, 1f })
+                    using (var bmp = Tray.PaintMixer(64, v, false, true)) bmp.Save(Path.Combine(outDir, "tray-mixer-" + (int)(v * 100) + ".png"));
+                using (var bmp = Tray.PaintMixer(64, 0.5f, true, false)) bmp.Save(Path.Combine(outDir, "tray-mixer-muted-light.png"));
 
                 uint mods, vk;
                 bool ok = Hotkeys.Parse("Ctrl+Alt+PageUp", out mods, out vk) && mods == 3 && vk == 0x21;
