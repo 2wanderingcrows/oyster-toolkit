@@ -61,6 +61,8 @@ namespace FocusGuard
         [DllImport("user32.dll")] public static extern bool PostThreadMessage(uint thread, uint msg, IntPtr wParam, IntPtr lParam);
         [DllImport("user32.dll")] public static extern void PostQuitMessage(int code);
         [DllImport("user32.dll")] public static extern IntPtr SetTimer(IntPtr hwnd, IntPtr id, uint ms, TimerProc proc);
+        [DllImport("user32.dll")] public static extern bool KillTimer(IntPtr hwnd, IntPtr id);
+        [DllImport("user32.dll")] public static extern IntPtr SetFocus(IntPtr hwnd);
         [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
         [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hwnd);
         [DllImport("user32.dll")] public static extern bool BringWindowToTop(IntPtr hwnd);
@@ -310,12 +312,41 @@ namespace FocusGuard
             bool ok;
             try { ok = BringBack(prev); }
             finally { busy--; }
-            if (!ok)
-            {
-                Program.Log("Couldn't put the focus back after " + proc + " took it.");
-                current = Native.GetForegroundWindow();
-                return;
-            }
+            if (ok) { Done(hwnd, prev, why, pid, proc, times.Count == 1); return; }
+
+            // Straight after a forced switch, Windows can still refuse. Try again a moment later.
+            retryIntruder = hwnd; retryTarget = prev; retryWhy = why; retryPid = pid; retryProc = proc;
+            retryFirst = times.Count == 1; retries = 0;
+            Native.SetTimer(IntPtr.Zero, IntPtr.Zero, 60, retryProc2);
+        }
+
+        static IntPtr retryIntruder, retryTarget;
+        static string retryWhy, retryProc;
+        static uint retryPid;
+        static bool retryFirst;
+        static int retries;
+        static readonly Native.TimerProc retryProc2 = Retry;
+
+        static void Retry(IntPtr hwnd, uint msg, IntPtr id, uint time)
+        {
+            Native.KillTimer(IntPtr.Zero, id);
+            if (retryIntruder == IntPtr.Zero) return;
+            IntPtr fg = Native.GetForegroundWindow();
+            if (fg == retryTarget) { Done(retryIntruder, retryTarget, retryWhy, retryPid, retryProc, retryFirst); retryIntruder = IntPtr.Zero; return; }
+            if (fg != retryIntruder) { current = fg; retryIntruder = IntPtr.Zero; return; } // you've moved on
+            bool ok;
+            busy++;
+            try { ok = BringBack(retryTarget); }
+            finally { busy--; }
+            if (ok) { Done(retryIntruder, retryTarget, retryWhy, retryPid, retryProc, retryFirst); retryIntruder = IntPtr.Zero; return; }
+            if (++retries < 4) { Native.SetTimer(IntPtr.Zero, IntPtr.Zero, (uint)(80 * retries), retryProc2); return; }
+            Program.Log("Couldn't put the focus back after " + retryProc + " took it.");
+            current = fg;
+            retryIntruder = IntPtr.Zero;
+        }
+
+        static void Done(IntPtr hwnd, IntPtr prev, string why, uint pid, string proc, bool first)
+        {
             current = prev;
             if (Cfg.Flash)
             {
@@ -325,7 +356,7 @@ namespace FocusGuard
                 fi.dwFlags = Native.FLASHW_TRAY | Native.FLASHW_TIMERNOFG;
                 Native.FlashWindowEx(ref fi);
             }
-            if (times.Count == 1) Program.Held(proc, AppName(pid, proc), why);
+            if (first) Program.Held(proc, AppName(pid, proc), why);
         }
 
         static bool BringBack(IntPtr target)
@@ -333,14 +364,21 @@ namespace FocusGuard
             IntPtr fg = Native.GetForegroundWindow();
             uint dummy;
             uint fgThread = fg == IntPtr.Zero ? 0 : Native.GetWindowThreadProcessId(fg, out dummy);
+            uint targetThread = Native.GetWindowThreadProcessId(target, out dummy);
             uint me = Native.GetCurrentThreadId();
-            bool attached = fgThread != 0 && fgThread != me && Native.AttachThreadInput(me, fgThread, true);
+            bool a1 = fgThread != 0 && fgThread != me && Native.AttachThreadInput(me, fgThread, true);
+            bool a2 = targetThread != 0 && targetThread != me && targetThread != fgThread && Native.AttachThreadInput(me, targetThread, true);
             try
             {
                 Native.BringWindowToTop(target);
                 Native.SetForegroundWindow(target);
+                Native.SetFocus(target);
             }
-            finally { if (attached) Native.AttachThreadInput(me, fgThread, false); }
+            finally
+            {
+                if (a2) Native.AttachThreadInput(me, targetThread, false);
+                if (a1) Native.AttachThreadInput(me, fgThread, false);
+            }
             if (Native.GetForegroundWindow() != target) Native.SwitchToThisWindow(target, true);
             return Native.GetForegroundWindow() == target;
         }
