@@ -1,11 +1,14 @@
 # Toolkit tray app changelog
 
-## 1.28
+## 1.29
 - Windows Unlocked Toolkit is now Oyster Toolkit: a new name, a new oyster-and-pearl icon, and a new website address.
 - Your settings, profiles and turned-off tools move to the new folder by themselves, and the old folder is removed afterwards.
 - The Start menu, Settings > Apps and startup entries use the new name. The old ones are removed.
 - The Lock tray icon style is now Oyster.
 - Updates keep working from the old website address until the new one is live.
+
+## 1.28
+- New Turn off all tools button next to Pause everything, in the tray panel, the tray menu and the All tools banner. It stops every tool and keeps them off after a restart. Press it again (Turn everything back on) and exactly the tools that were on come back.
 
 ## 1.27
 - A small dot now appears on the corner of the tray icon when something needs you: an update is waiting and automatic updates are off, an update didn't finish, or the toolkit was updated and the tray app needs a restart. It fades in and out, and stays sharp at any display scaling.
