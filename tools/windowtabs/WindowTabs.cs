@@ -1021,6 +1021,7 @@ namespace WindowTabs
             base.OnMouseDown(e);
             bool onClose;
             int i = Hit(e.Location, out onClose);
+            Program.Log("Tab row: " + e.Button + " pressed on tab " + i);
             if (e.Button == MouseButtons.Left && i >= 0) { press = i; pressAt = Cursor.Position; dragging = false; }
             else if (e.Button == MouseButtons.Middle && i >= 0) mgr.CloseTab(G, i);
             else if (e.Button == MouseButtons.Right) ShowMenu(i < 0 ? G.Active : i);
@@ -1310,7 +1311,7 @@ namespace WindowTabs
         readonly Dictionary<string, IntPtr> anchors = new Dictionary<string, IntPtr>(StringComparer.OrdinalIgnoreCase);
         bool hotkeysOk = true;
         IntPtr nearTopWindow; DateTime nearTopSince;
-        public bool HintUp { get { return hint.IsUp; } }
+        public int HintsShown; // for the self-test
         public bool Quiet; // self-test: no files outside its folder, no dialogs
 
         public Manager(string dir)
@@ -1875,6 +1876,7 @@ namespace WindowTabs
             if ((DateTime.UtcNow - candidateSince).TotalMilliseconds >= S.DropDelayMs)
             {
                 var g = GroupOf(target);
+                if (!hint.IsUp) HintsShown++;
                 hint.ShowAt(band, Look.Accent(S, g == null ? "" : g.Color), W.Scale(target));
             }
         }
@@ -1919,6 +1921,7 @@ namespace WindowTabs
         public void BeginDetach(Group g, IntPtr h, Point cursor)
         {
             if (!Groups.Contains(g) || g.IndexOf(h) < 0) return;
+            Program.Log("Pulled \"" + W.Title(h) + "\" out of its group.");
             var wp = g.Place;
             var cur = g.Current;
             if (cur != null && !cur.Hidden && N.IsWindow(cur.H)) wp = W.Placement(cur.H);
@@ -2455,6 +2458,9 @@ namespace WindowTabs
             N.mouse_event(0x4, 0, 0, 0, IntPtr.Zero); // left up
         }
 
+        [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(N.POINT p);
+        static IntPtr WindowAt(Point p) { var q = new N.POINT(); q.X = p.X; q.Y = p.Y; return WindowFromPoint(q); }
+
         static int VisibleCount(Group g)
         {
             int n = 0;
@@ -2623,15 +2629,16 @@ namespace WindowTabs
                 Pump(300);
                 var fb = W.Frame(live[1]);
                 fa = W.Frame(live[0]);
-                bool hintSeen = false;
-                Drag(new Point(fb.Left + 120, fb.Top + 14), new Point(fa.Left + 260, fa.Top + 14), 700, delegate { if (m.HintUp) hintSeen = true; });
+                int hintsBefore = m.HintsShown;
+                Drag(new Point(fb.Left + 120, fb.Top + 14), new Point(fa.Left + 260, fa.Top + 14), 700, null);
                 Pump(800);
-                Check(hintSeen, "dragging a window by its title bar over another lights it up");
+                Check(m.HintsShown > hintsBefore, "dragging a window by its title bar over another lights it up");
                 Check(m.Groups.Count == 1 && m.Groups[0].Tabs.Count == 2, "letting go there makes them tabs");
                 if (m.Groups.Count == 1 && m.Groups[0].Strip != null && m.Groups[0].Strip.IsUp)
                 {
                     var cap = m.Groups[0].Strip.Capsule;
                     var tabPoint = new Point(cap.Left + cap.Width / 4, cap.Top + cap.Height / 2);
+                    Program.Log("test: pulling the tab at " + tabPoint + ", row " + cap + ", window under it " + W.Title(N.GetAncestor(WindowAt(tabPoint), N.GA_ROOT)));
                     Drag(tabPoint, new Point(tabPoint.X + 80, tabPoint.Y + 260), 0, null);
                     Pump(600);
                     Check(m.Groups.Count == 0 && N.IsWindowVisible(live[0]) && N.IsWindowVisible(live[1]), "pulling a tab down off the row takes it out");
