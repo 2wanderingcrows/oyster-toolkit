@@ -116,6 +116,7 @@ Change all of this in the toolkit tray app (Sound page), or edit
     NextOutput=Ctrl+Alt+Insert
     OpenMixer=                    a shortcut that opens the mixer
     ShowOsd=true                  the small panel when a shortcut changes something
+    VolumeSound=true              Windows' volume sound after you change the main volume
     SliderColors=Accent           Accent, Ocean, Sunset, Aurora, Forest, Graphite or #RRGGBB
     SliderGlow=false              a soft glow around the filled part of each slider
     PreferredOutputs=             pinned outputs (the pin buttons fill this in)

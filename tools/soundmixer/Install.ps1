@@ -59,6 +59,7 @@ try {
             'NextOutput=Ctrl+Alt+Insert',
             'OpenMixer=',
             'ShowOsd=true',
+            'VolumeSound=true',
             'PreferredOutputs=',
             '# The microphone: one shortcut mutes every microphone in every app. MicMode: Toggle or HoldToTalk.',
             'MicHotkey=Ctrl+Alt+M',
