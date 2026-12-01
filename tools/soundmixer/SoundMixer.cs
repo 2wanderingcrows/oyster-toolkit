@@ -14,6 +14,7 @@
 //
 // settings.ini next to this program (the toolkit tray app edits it; you can too; changes apply within a second):
 //   ShowTrayIcon=true             the speaker icon in the tray (turn off to use only shortcuts)
+//   ReplaceWindowsIcon=false      pin the speaker icon on the taskbar and hide Windows' own volume icon
 //   ShowMic=true                  the microphone row
 //   RememberVolumes=true          apps get back the volume they had last time
 //   ScrollOnTray=true             scroll on the tray icon to change the volume
@@ -84,6 +85,7 @@ namespace SoundMixer
 
             if (first == "--exit") { Signal("Exit"); return 0; }
             if (first == "--selftest") return SelfTest.Run(args.Length > 1 ? args[1] : ".");
+            if (first == "--policy") return SystemIcon.Helper(args);
             if (first == "--set-output") return SetOutput(args.Length > 1 ? string.Join(" ", args, 1, args.Length - 1) : "");
 
             bool created;
@@ -223,7 +225,7 @@ namespace SoundMixer
 
     class Settings
     {
-        public bool ShowTray = true, ShowMic = true, Remember = true, ScrollOnTray = true, MiddleMutes = true, Osd = true;
+        public bool ShowTray = true, ReplaceWindows = false, ShowMic = true, Remember = true, ScrollOnTray = true, MiddleMutes = true, Osd = true;
         public int ScrollStep = 2, HotkeyStep = 5;
         public string AppUp = "Ctrl+Alt+PageUp", AppDown = "Ctrl+Alt+PageDown", AppMute = "Ctrl+Alt+End", NextOutput = "Ctrl+Alt+Insert", OpenMixer = "";
         public List<string> Preferred = new List<string>();
@@ -235,6 +237,7 @@ namespace SoundMixer
             var d = Ini.Read(PathOf);
             var s = new Settings();
             s.ShowTray = Ini.Bool(d, "ShowTrayIcon", true);
+            s.ReplaceWindows = Ini.Bool(d, "ReplaceWindowsIcon", false);
             s.ShowMic = Ini.Bool(d, "ShowMic", true);
             s.Remember = Ini.Bool(d, "RememberVolumes", true);
             s.ScrollOnTray = Ini.Bool(d, "ScrollOnTray", true);
@@ -848,6 +851,62 @@ namespace SoundMixer
     // The app: tray icon, mixer panel, shortcuts, memory, auto-switch
     // ======================================================================
 
+    // ======================================================================
+    // Reveal: lists in the mixer open and close with a short eased slide instead of popping in
+    // ======================================================================
+
+    public static class Reveal
+    {
+        public static readonly DependencyProperty OpenProperty = DependencyProperty.RegisterAttached(
+            "Open", typeof(bool), typeof(Reveal), new PropertyMetadata(false, Changed));
+        public static bool GetOpen(DependencyObject d) { return (bool)d.GetValue(OpenProperty); }
+        public static void SetOpen(DependencyObject d, bool v) { d.SetValue(OpenProperty, v); }
+
+        static void Changed(DependencyObject d, DependencyPropertyChangedEventArgs e)
+        {
+            var el = d as FrameworkElement;
+            if (el == null) return;
+            bool open = (bool)e.NewValue;
+            var win = Window.GetWindow(el);
+            el.BeginAnimation(FrameworkElement.MaxHeightProperty, null);
+            el.BeginAnimation(UIElement.OpacityProperty, null);
+            if (!Look.Motion || win == null || !win.IsVisible)
+            {
+                el.Opacity = 1;
+                el.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
+                return;
+            }
+            var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+            if (open)
+            {
+                el.Visibility = Visibility.Visible;
+                var parent = VisualTreeHelper.GetParent(el) as FrameworkElement;
+                double width = parent != null && parent.ActualWidth > 0 ? parent.ActualWidth : 360;
+                el.Measure(new Size(width, double.PositiveInfinity));
+                double h = Math.Max(1, el.DesiredSize.Height - el.Margin.Top - el.Margin.Bottom);
+                var grow = new DoubleAnimation(0, h, TimeSpan.FromMilliseconds(200)) { EasingFunction = ease };
+                grow.Completed += delegate { if (GetOpen(el)) el.BeginAnimation(FrameworkElement.MaxHeightProperty, null); };
+                el.BeginAnimation(FrameworkElement.MaxHeightProperty, grow);
+                el.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(180)) { EasingFunction = ease });
+            }
+            else
+            {
+                if (el.Visibility != Visibility.Visible) return;
+                var shrink = new DoubleAnimation(el.ActualHeight, 0, TimeSpan.FromMilliseconds(160)) { EasingFunction = ease };
+                shrink.Completed += delegate
+                {
+                    if (GetOpen(el)) return;
+                    el.Visibility = Visibility.Collapsed;
+                    el.BeginAnimation(FrameworkElement.MaxHeightProperty, null);
+                    el.BeginAnimation(UIElement.OpacityProperty, null);
+                    el.Opacity = 1;
+                };
+                el.BeginAnimation(FrameworkElement.MaxHeightProperty, shrink);
+                el.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(el.Opacity, 0, TimeSpan.FromMilliseconds(120)));
+            }
+        }
+    }
+
     class Mixer
     {
         public readonly MixerVm Vm = new MixerVm();
@@ -857,6 +916,7 @@ namespace SoundMixer
 
         Window panel;
         DateTime hiddenAt = DateTime.MinValue;
+        bool warming;
         readonly DispatcherTimer slow = new DispatcherTimer(), fast = new DispatcherTimer();
         int tickCount;
 
@@ -889,6 +949,9 @@ namespace SoundMixer
             keys = new Hotkeys(this);
             keys.Register(cfg);
             tray.Visible = cfg.ShowTray;
+            SystemIcon.Changed = delegate { if (tray != null) tray.Redraw(); };
+            SystemIcon.Apply(cfg.ShowTray && cfg.ReplaceWindows && SystemIcon.Supported);
+            if (cfg.ShowTray) SystemIcon.PinOnce();
 
             slow.Interval = TimeSpan.FromMilliseconds(1000);
             slow.Tick += delegate { SlowTick(); };
@@ -896,12 +959,37 @@ namespace SoundMixer
             fast.Interval = TimeSpan.FromMilliseconds(33);
             fast.Tick += delegate { Meters(); };
 
-            Listen("Exit", Quit);
-            Listen("Open", delegate { if (!panel.IsVisible) Show(); else panel.Activate(); });
+            Listen("Exit", delegate
+            {
+                // Turned off in the toolkit: give Windows its volume icon back. Updates stop it the same way
+                // but start it again right after, so they leave the icon as it is.
+                if (File.Exists(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "WindowsUnlockedToolkit\\turned-off\\SoundMixer.run.txt")))
+                    SystemIcon.Apply(false);
+                Quit();
+            });
+            Listen("Open", delegate { if (!panel.IsVisible || warming) Show(); else panel.Activate(); });
             SystemEvents.UserPreferenceChanged += delegate { Look.FromToolkit(); tray.Redraw(); };
 
             SlowTick();
             if (open) Show();
+            else WarmUp();
+        }
+
+        // Draws the panel once, out of sight, when Sound Mixer starts, so the first click opens it at once.
+        void WarmUp()
+        {
+            var h = new WindowInteropHelper(panel).EnsureHandle();
+            warming = true;
+            Cloak(h, true);
+            panel.ShowActivated = false;
+            panel.Opacity = 0;
+            panel.Show();
+            panel.Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle, new Action(delegate
+            {
+                panel.ShowActivated = true;
+                if (warming) panel.Hide();
+                warming = false;
+            }));
         }
 
         // For the self-test: sample data only, no Windows audio, no tray.
@@ -952,9 +1040,16 @@ namespace SoundMixer
             try { stamp = File.Exists(Settings.PathOf) ? File.GetLastWriteTimeUtc(Settings.PathOf) : DateTime.MinValue; } catch { return; }
             if (!force && stamp == cfgStamp) return;
             cfgStamp = stamp;
+            bool wanted = cfg.ShowTray && cfg.ReplaceWindows && SystemIcon.Supported;
             cfg = Settings.Load();
             if (keys != null) keys.Register(cfg);
             if (tray != null) tray.Visible = cfg.ShowTray;
+            if (tray != null)
+            {
+                bool want = cfg.ShowTray && cfg.ReplaceWindows && SystemIcon.Supported;
+                if (want != wanted) SystemIcon.Retry();
+                SystemIcon.Apply(want);
+            }
             foreach (var d in Vm.Devices) d.LoadPreferred(cfg.Preferred.Contains(d.Id));
             if (!force) Program.Log("Settings changed.");
         }
@@ -965,7 +1060,7 @@ namespace SoundMixer
 
         public void TogglePanel()
         {
-            if (panel.IsVisible) { Hide(); return; }
+            if (panel.IsVisible && !warming) { Hide(); return; }
             if ((DateTime.UtcNow - hiddenAt).TotalMilliseconds < 350) return; // the click that closed it
             Show();
         }
@@ -977,17 +1072,37 @@ namespace SoundMixer
             Vm.ShowDevices = false;
             foreach (var a in Vm.Apps) a.Expanded = false;
             var h = new WindowInteropHelper(panel).EnsureHandle();
-            panel.Opacity = 0;
+            warming = false;
+            panel.ShowActivated = true;
+            // Opened hidden from view (cloaked) so the last picture of the panel never flashes up: it is laid
+            // out, moved into place and drawn first, then uncloaked and faded in.
+            panel.BeginAnimation(UIElement.OpacityProperty, null);
+            panel.Opacity = Look.Motion ? 0 : 1;
+            Cloak(h, true);
             panel.Show();
+            panel.UpdateLayout();
+            Place();
             panel.UpdateLayout();
             Place();
             panel.Activate();
             SetForegroundWindow(h);
-            Animate();
+            panel.Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle, new Action(delegate
+            {
+                if (!panel.IsVisible) return;
+                Cloak(h, false);
+                Animate();
+            }));
             fast.Start();
         }
 
         [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
+        [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr h, int attr, ref int value, int size);
+
+        static void Cloak(IntPtr h, bool on)
+        {
+            int v = on ? 1 : 0;
+            try { DwmSetWindowAttribute(h, 13, ref v, 4); } catch { } // DWMWA_CLOAK
+        }
 
         void Animate()
         {
@@ -1003,6 +1118,7 @@ namespace SoundMixer
         {
             if (!panel.IsVisible) return;
             panel.BeginAnimation(UIElement.OpacityProperty, null);
+            panel.Opacity = 0;
             panel.Hide();
             hiddenAt = DateTime.UtcNow;
             fast.Stop();
@@ -1026,9 +1142,17 @@ namespace SoundMixer
             Point br = toDip.Transform(new Point(wa.Right, wa.Bottom));
             double maxList = Math.Max(160, (br.Y - tl.Y) - 340);
             if (Math.Abs(Vm.ListMax - maxList) > 1) Vm.ListMax = maxList;
-            double w = panel.ActualWidth, h = panel.ActualHeight;
+            // The window takes the whole height next to the taskbar and the card sits at its taskbar end, so
+            // opening a list grows the card inside it; the window itself never resizes or moves, which is
+            // what made the card flash. The clear part of the window lets clicks through.
+            double full = br.Y - tl.Y;
+            panel.SizeToContent = SizeToContent.Manual;
+            if (Math.Abs(panel.Height - full) > 0.5) panel.Height = full;
+            var card = panel.Content as FrameworkElement;
+            if (card != null) card.VerticalAlignment = taskbarEdge == "top" ? VerticalAlignment.Top : VerticalAlignment.Bottom;
+            double w = panel.ActualWidth;
             panel.Left = taskbarEdge == "left" ? tl.X : br.X - w;
-            panel.Top = taskbarEdge == "top" ? tl.Y : br.Y - h;
+            panel.Top = tl.Y;
         }
 
         public void CollapseOthers(AppVm keep)
@@ -1389,6 +1513,8 @@ namespace SoundMixer
             sb.AppendLine("Outputs=" + outputs.Count);
             for (int i = 0; i < outputs.Count; i++)
                 sb.AppendLine("Output" + (i + 1) + "=" + outputs[i].Id + "|" + outputs[i].Name.Replace("|", "/") + "|" + outputs[i].Kind + (outputs[i].IsDefault ? "|default" : ""));
+            sb.AppendLine("IconProblem=" + SystemIcon.Problem);
+            sb.AppendLine("CanReplaceIcon=" + (SystemIcon.Supported ? "true" : "false"));
             sb.AppendLine("TakenHotkeys=" + (keys == null ? "" : string.Join(",", keys.Taken.ToArray())));
             string text = sb.ToString();
             if (text == lastStatus) return;
@@ -1509,7 +1635,7 @@ namespace SoundMixer
             menu.Items.Add("Sound settings", null, delegate { MixerVm.Open("ms-settings:sound", "mmsys.cpl"); });
             menu.Items.Add("Windows volume mixer", null, delegate { MixerVm.Open("ms-settings:apps-volume", "sndvol.exe"); });
             menu.Items.Add(new WF.ToolStripSeparator());
-            menu.Items.Add("Quit Sound Mixer", null, delegate { owner.Quit(); });
+            menu.Items.Add("Quit Sound Mixer", null, delegate { SystemIcon.Apply(false); owner.Quit(); });
             icon.ContextMenuStrip = menu;
             icon.MouseUp += delegate(object s, WF.MouseEventArgs e)
             {
@@ -1536,11 +1662,61 @@ namespace SoundMixer
             float v = owner.MasterVolume;
             bool m = owner.MasterMuted;
             var old = current;
-            current = Draw(WF.SystemInformation.SmallIconSize.Width, v, m, Look.TaskbarDark());
+            int px = WF.SystemInformation.SmallIconSize.Width;
+            current = SystemIcon.Active ? Draw(px, v, m, Look.TaskbarDark()) : DrawMixer(px, v, m, Look.TaskbarDark());
             icon.Icon = current;
             string tip = owner.MasterName + ": " + (m ? "muted" : Math.Round(v * 100) + "%");
             icon.Text = tip.Length > 63 ? tip.Substring(0, 63) : tip;
             if (old != null) { DestroyIcon(old.Handle); old.Dispose(); }
+        }
+
+        // Next to Windows' own speaker the icon is three mixer faders with teal knobs, so the two are easy
+        // to tell apart. Standing in for Windows' icon, it is the familiar speaker instead.
+        public static SD.Icon DrawMixer(int size, float vol, bool muted, bool darkTaskbar)
+        {
+            using (var bmp = PaintMixer(size, vol, muted, darkTaskbar)) return SD.Icon.FromHandle(bmp.GetHicon());
+        }
+
+        public static SD.Bitmap PaintMixer(int size, float vol, bool muted, bool darkTaskbar)
+        {
+            var bmp = new SD.Bitmap(size, size);
+            using (var g = SD.Graphics.FromImage(bmp))
+            {
+                g.SmoothingMode = SD2.SmoothingMode.AntiAlias;
+                g.PixelOffsetMode = SD2.PixelOffsetMode.HighQuality;
+                g.Clear(SD.Color.Transparent);
+                float s = size / 24f;
+                var ink = darkTaskbar ? SD.Color.White : SD.Color.FromArgb(0x1B, 0x1B, 0x21);
+                var teal = darkTaskbar ? SD.Color.FromArgb(0x2D, 0xD4, 0xBF) : SD.Color.FromArgb(0x0D, 0x94, 0x88);
+                var trackColor = SD.Color.FromArgb(muted ? 90 : 150, ink);
+                var knobColor = muted ? SD.Color.FromArgb(150, ink) : teal;
+                float top = 4f * s, bottom = 20f * s;
+                // The knobs follow the volume, staggered like a real mixer.
+                float[] offsets = { 0.18f, -0.12f, 0.06f };
+                float[] xs = { 5f * s, 12f * s, 19f * s };
+                using (var track = new SD.Pen(trackColor, 2f * s))
+                using (var knob = new SD.SolidBrush(knobColor))
+                using (var rim = new SD.Pen(darkTaskbar ? SD.Color.FromArgb(0x20, 0x20, 0x20) : SD.Color.White, 1.2f * s))
+                {
+                    track.StartCap = track.EndCap = SD2.LineCap.Round;
+                    for (int i = 0; i < 3; i++)
+                    {
+                        g.DrawLine(track, xs[i], top, xs[i], bottom);
+                        float level = muted ? 0 : Math.Max(0, Math.Min(1, vol + offsets[i] * (vol > 0.005f ? 1 : 0)));
+                        float y = bottom - level * (bottom - top);
+                        float r = 3.2f * s;
+                        g.FillEllipse(knob, xs[i] - r, y - r, r * 2, r * 2);
+                        g.DrawEllipse(rim, xs[i] - r, y - r, r * 2, r * 2);
+                    }
+                }
+                if (muted)
+                    using (var slash = new SD.Pen(ink, 2f * s))
+                    {
+                        slash.StartCap = slash.EndCap = SD2.LineCap.Round;
+                        g.DrawLine(slash, 3f * s, 3f * s, 21f * s, 21f * s);
+                    }
+            }
+            return bmp;
         }
 
         public static SD.Icon Draw(int size, float vol, bool muted, bool darkTaskbar)
@@ -1548,7 +1724,57 @@ namespace SoundMixer
             using (var bmp = Paint(size, vol, muted, darkTaskbar)) return SD.Icon.FromHandle(bmp.GetHicon());
         }
 
+        // The same speaker Windows draws next to the clock, from its icon font (Segoe Fluent Icons on
+        // Windows 11, Segoe MDL2 Assets on Windows 10): no waves at 0, then one, two or three, or a cross when muted.
+        static readonly string iconFont = FindIconFont();
+
+        static string FindIconFont()
+        {
+            foreach (var name in new[] { "Segoe Fluent Icons", "Segoe MDL2 Assets" })
+                try { using (var f = new SD.FontFamily(name)) if (f.Name == name) return name; } catch { }
+            return null;
+        }
+
         public static SD.Bitmap Paint(int size, float vol, bool muted, bool darkTaskbar)
+        {
+            if (iconFont != null)
+                try { return PaintGlyph(size, vol, muted, darkTaskbar); } catch { }
+            return PaintDrawn(size, vol, muted, darkTaskbar);
+        }
+
+        static SD.Bitmap PaintGlyph(int size, float vol, bool muted, bool darkTaskbar)
+        {
+            string glyph = muted ? "\uE74F" : vol <= 0.005f ? "\uE992" : vol < 0.34f ? "\uE993" : vol < 0.67f ? "\uE994" : "\uE995";
+            var bmp = new SD.Bitmap(size, size);
+            using (var g = SD.Graphics.FromImage(bmp))
+            using (var family = new SD.FontFamily(iconFont))
+            using (var path = new SD2.GraphicsPath())
+            using (var full = new SD2.GraphicsPath())
+            using (var ink = new SD.SolidBrush(darkTaskbar ? SD.Color.White : SD.Color.FromArgb(0x1B, 0x1B, 0x21)))
+            {
+                g.SmoothingMode = SD2.SmoothingMode.AntiAlias;
+                g.PixelOffsetMode = SD2.PixelOffsetMode.HighQuality;
+                g.Clear(SD.Color.Transparent);
+                var fmt = SD.StringFormat.GenericTypographic;
+                path.AddString(glyph, family, 0, 100f, SD.PointF.Empty, fmt);
+                // Place every glyph by the loudest one, so the speaker stays put as the waves come and go.
+                full.AddString("\uE995", family, 0, 100f, SD.PointF.Empty, fmt);
+                var b = full.GetBounds();
+                if (b.Width <= 0 || b.Height <= 0) throw new InvalidOperationException("empty glyph");
+                float scale = size * 0.94f / Math.Max(b.Width, b.Height);
+                using (var m = new SD2.Matrix())
+                {
+                    m.Translate(size / 2f, size / 2f);
+                    m.Scale(scale, scale);
+                    m.Translate(-(b.X + b.Width / 2f), -(b.Y + b.Height / 2f));
+                    path.Transform(m);
+                }
+                g.FillPath(ink, path);
+            }
+            return bmp;
+        }
+
+        static SD.Bitmap PaintDrawn(int size, float vol, bool muted, bool darkTaskbar)
         {
             var bmp = new SD.Bitmap(size, size);
             using (var g = SD.Graphics.FromImage(bmp))
@@ -1630,6 +1856,236 @@ namespace SoundMixer
         [DllImport("user32.dll")] static extern IntPtr CallNextHookEx(IntPtr hook, int code, IntPtr wParam, IntPtr lParam);
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern IntPtr GetModuleHandle(string name);
         [DllImport("user32.dll")] static extern bool DestroyIcon(IntPtr h);
+    }
+
+    // ======================================================================
+    // Windows' own volume icon: hidden while Sound Mixer's speaker takes its place
+    // ======================================================================
+
+    // Uses the setting Windows has for this ("Remove the volume control icon", HideSCAVolume), so on Windows 11
+    // only the speaker leaves the grouped wifi and sound button; the button and its quick settings stay.
+    // The taskbar reads it when it starts, so changing it restarts the taskbar for a moment.
+    // replaced-windows-icon.txt remembers that Sound Mixer hid it, and what the setting was before.
+    static class SystemIcon
+    {
+        const string PolicyKey = @"Software\Microsoft\Windows\CurrentVersion\Policies\Explorer";
+        const string Value = "HideSCAVolume";
+        static string Marker { get { return Path.Combine(Program.Dir, "replaced-windows-icon.txt"); } }
+        static string Declined { get { return Path.Combine(Program.Dir, "replace-icon-declined.txt"); } }
+        public static string Problem = ""; // shown on the toolkit's Sound page
+        public static bool Active { get { try { return File.Exists(Marker); } catch { return false; } } }
+        public static Action Changed; // redraws the tray icon in its new style
+
+        // Windows 11 draws the speaker inside its grouped wifi and sound button and ignores this setting
+        // (tried on 26H2), so there the switch isn't offered; Sound Mixer's own icon is pinned beside it.
+        public static readonly bool Supported = WindowsBuild() < 22000;
+
+        static int WindowsBuild()
+        {
+            int build = 0;
+            try
+            {
+                using (var k = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion"))
+                    if (k != null) int.TryParse(Convert.ToString(k.GetValue("CurrentBuildNumber"), CultureInfo.InvariantCulture), out build);
+            }
+            catch { }
+            return build;
+        }
+
+        // On Windows 11, new tray icons start under the ^ arrow. The first time Sound Mixer runs, show its
+        // icon on the taskbar next to the wifi and sound button. Only once, so moving it back sticks.
+        public static void PinOnce()
+        {
+            string done = Path.Combine(Program.Dir, "pinned-icon.txt");
+            if (File.Exists(done)) return;
+            var t = new Thread(delegate()
+            {
+                for (int i = 0; i < 6; i++)
+                {
+                    Thread.Sleep(3000); // Windows makes the icon's entry a moment after it first shows
+                    if (PinOwnIcon()) { try { File.WriteAllText(done, "1"); } catch { } return; }
+                }
+            });
+            t.IsBackground = true;
+            t.Start();
+        }
+
+        // The switch was changed: if Windows asked for permission before and you said no, ask again.
+        public static void Retry() { try { File.Delete(Declined); } catch { } }
+
+        public static void Apply(bool replace)
+        {
+            try
+            {
+                bool done = File.Exists(Marker);
+                if (!replace) Problem = "";
+                if (replace == done) return;
+                try { ApplyNow(replace); }
+                finally { if (Changed != null) Changed(); }
+            }
+            catch (Exception ex) { Program.Log("Couldn't change Windows' volume icon: " + ex.Message); }
+        }
+
+        static void ApplyNow(bool replace)
+        {
+            if (replace)
+            {
+                object before = ReadValue();
+                if (!IsOne(before))
+                {
+                    string err = Write("1");
+                    if (err != null) { Fail(err); return; }
+                }
+                File.WriteAllText(Marker, before == null ? "none" : Convert.ToString(before, CultureInfo.InvariantCulture));
+                Problem = "";
+                PinOwnIcon();
+                Program.Log("Took the place of Windows' volume icon.");
+                if (!IsOne(before)) RestartTaskbar();
+            }
+            else
+            {
+                string before = "none";
+                try { before = File.ReadAllText(Marker).Trim(); } catch { }
+                int n;
+                bool keep = before != "none" && int.TryParse(before, NumberStyles.Integer, CultureInfo.InvariantCulture, out n);
+                if (before != "1")
+                {
+                    string err = Write(keep ? before : "delete");
+                    if (err != null) { Program.Log("Couldn't give Windows its volume icon back: " + err); return; } // the marker stays, so it tries again later
+                }
+                File.Delete(Marker);
+                Program.Log("Gave Windows its volume icon back.");
+                if (before != "1") RestartTaskbar();
+            }
+        }
+
+        static void Fail(string err)
+        {
+            Program.Log("Couldn't hide Windows' volume icon: " + err);
+            Problem = err == "declined"
+                ? "Windows needs your OK to hide its volume icon. Turn this off and on again to be asked once more."
+                : "Sound Mixer couldn't hide Windows' volume icon. Its own icon is still pinned on the taskbar.";
+            PinOwnIcon();
+        }
+
+        static object ReadValue()
+        {
+            try { using (var k = Registry.CurrentUser.OpenSubKey(PolicyKey)) return k == null ? null : k.GetValue(Value); }
+            catch { return null; }
+        }
+
+        // Sets the value ("1", another number, or "delete"). Windows lets only administrators change this
+        // part of your settings, so when writing it directly is refused, Sound Mixer asks Windows for
+        // permission (the usual prompt) and a second copy of itself makes just this one change.
+        // Returns null when it worked, "declined" when you said no, or what went wrong.
+        static string Write(string what)
+        {
+            try { WriteDirect(Registry.CurrentUser, what); return null; }
+            catch (Exception ex) { if (!(ex is UnauthorizedAccessException || ex is System.Security.SecurityException)) return ex.Message; }
+            if (File.Exists(Declined)) return "declined";
+            try
+            {
+                string sid = System.Security.Principal.WindowsIdentity.GetCurrent().User.Value;
+                var psi = new ProcessStartInfo(Assembly.GetExecutingAssembly().Location, "--policy " + sid + " " + what);
+                psi.UseShellExecute = true;
+                psi.Verb = "runas";
+                psi.WindowStyle = ProcessWindowStyle.Hidden;
+                using (var p = Process.Start(psi))
+                {
+                    if (!p.WaitForExit(60000)) return "the permission step didn't finish";
+                    return p.ExitCode == 0 ? null : "the permission step failed (" + p.ExitCode + ")";
+                }
+            }
+            catch (System.ComponentModel.Win32Exception ex)
+            {
+                if (ex.NativeErrorCode == 1223) { try { File.WriteAllText(Declined, "1"); } catch { } return "declined"; }
+                return ex.Message;
+            }
+            catch (Exception ex) { return ex.Message; }
+        }
+
+        static void WriteDirect(RegistryKey hive, string what)
+        {
+            using (var k = hive.CreateSubKey(PolicyKey))
+            {
+                if (what == "delete") k.DeleteValue(Value, false);
+                else k.SetValue(Value, int.Parse(what, CultureInfo.InvariantCulture), RegistryValueKind.DWord);
+            }
+        }
+
+        // The elevated copy: --policy <your account's id> <value or delete>. Writes into your settings
+        // (not the administrator's, if another account approved the prompt) and quits.
+        public static int Helper(string[] args)
+        {
+            try
+            {
+                if (args.Length < 3) return 2;
+                string sid = args[1], what = args[2];
+                if (!System.Text.RegularExpressions.Regex.IsMatch(sid, @"^S-1-[0-9-]+$")) return 2;
+                int n;
+                if (what != "delete" && !int.TryParse(what, NumberStyles.Integer, CultureInfo.InvariantCulture, out n)) return 2;
+                using (var hive = Registry.Users.OpenSubKey(sid, true))
+                {
+                    if (hive == null) return 3;
+                    WriteDirect(hive, what);
+                }
+                return 0;
+            }
+            catch { return 1; }
+        }
+
+        static bool IsOne(object v) { try { return v != null && Convert.ToInt32(v, CultureInfo.InvariantCulture) == 1; } catch { return false; } }
+
+        // Windows 11 keeps a "show on taskbar" choice for each tray icon; turn it on for ours so it sits in
+        // view next to the wifi and sound button instead of under the ^ arrow. (Windows 10 has no such
+        // setting that apps can change; there you drag the icon out once.)
+        static bool PinOwnIcon()
+        {
+            bool found = false;
+            try
+            {
+                // Windows may write the path with a known-folder id in place of the AppData folder, so match the end.
+                string tail = "\\" + Path.GetFileName(Program.Dir) + "\\" + Path.GetFileName(Assembly.GetExecutingAssembly().Location);
+                using (var root = Registry.CurrentUser.OpenSubKey(@"Control Panel\NotifyIconSettings", true))
+                {
+                    if (root == null) return false;
+                    foreach (var name in root.GetSubKeyNames())
+                        using (var k = root.OpenSubKey(name, true))
+                        {
+                            var path = k == null ? null : k.GetValue("ExecutablePath") as string;
+                            if (path != null && path.EndsWith(tail, StringComparison.OrdinalIgnoreCase))
+                            {
+                                k.SetValue("IsPromoted", 1, RegistryValueKind.DWord);
+                                found = true;
+                            }
+                        }
+                }
+            }
+            catch (Exception ex) { Program.Log("Couldn't pin the tray icon: " + ex.Message); }
+            return found;
+        }
+
+        // Restarts the taskbar from a small hidden PowerShell, so it finishes even when Sound Mixer is
+        // closing. The tray icons of running apps come back by themselves.
+        static void RestartTaskbar()
+        {
+            try
+            {
+                string ps = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), @"WindowsPowerShell\v1.0\powershell.exe");
+                string explorer = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe");
+                string cmd = "Get-Process -Name explorer -ErrorAction SilentlyContinue | Where-Object { $_.SessionId -eq (Get-Process -Id $PID).SessionId } | Stop-Process -Force; " +
+                             "Start-Sleep -Seconds 2; if (-not (Get-Process -Name explorer -ErrorAction SilentlyContinue)) { Start-Process -FilePath '" + explorer + "' }";
+                var psi = new ProcessStartInfo(ps, "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -Command \"" + cmd + "\"");
+                psi.UseShellExecute = false;
+                psi.CreateNoWindow = true;
+                Process.Start(psi);
+                // Windows 11 makes the icon's taskbar entry again once the taskbar is back; pin it once more then.
+                var t = new Thread(delegate() { Thread.Sleep(6000); PinOwnIcon(); });
+                t.IsBackground = true;
+                t.Start();
+            }
+            catch (Exception ex) { Program.Log("Couldn't restart the taskbar: " + ex.Message); }
+        }
     }
 
     // ======================================================================
@@ -1925,6 +2381,9 @@ namespace SoundMixer
                     using (var bmp = Tray.Paint(64, v, false, true)) bmp.Save(Path.Combine(outDir, "tray-" + (int)(v * 100) + ".png"));
                 }
                 using (var bmp = Tray.Paint(64, 0.5f, true, false)) bmp.Save(Path.Combine(outDir, "tray-muted-light.png"));
+                foreach (var v in new[] { 0f, 0.5f, 1f })
+                    using (var bmp = Tray.PaintMixer(64, v, false, true)) bmp.Save(Path.Combine(outDir, "tray-mixer-" + (int)(v * 100) + ".png"));
+                using (var bmp = Tray.PaintMixer(64, 0.5f, true, false)) bmp.Save(Path.Combine(outDir, "tray-mixer-muted-light.png"));
 
                 uint mods, vk;
                 bool ok = Hotkeys.Parse("Ctrl+Alt+PageUp", out mods, out vk) && mods == 3 && vk == 0x21;

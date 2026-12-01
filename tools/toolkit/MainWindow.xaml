@@ -1208,7 +1208,13 @@
               <Border Style="{StaticResource Row}">
                 <DockPanel>
                   <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" IsChecked="{Binding ShowTray, Mode=TwoWay}" AutomationProperties.Name="Speaker icon in the tray"/>
-                  <StackPanel Margin="0,0,12,0"><TextBlock Text="Speaker icon in the tray" Style="{StaticResource Label}"/><TextBlock Text="Click it for the mixer. New icons start under the ^ arrow; drag it onto the taskbar to keep it in sight, then you can hide Windows' own volume icon." Style="{StaticResource Hint}" TextWrapping="Wrap"/></StackPanel>
+                  <StackPanel Margin="0,0,12,0"><TextBlock Text="Speaker icon in the tray" Style="{StaticResource Label}"/><TextBlock Text="Three little faders next to the clock. Click them for the mixer, scroll on them for volume." Style="{StaticResource Hint}" TextWrapping="Wrap"/></StackPanel>
+                </DockPanel>
+              </Border>
+              <Border Style="{StaticResource Row}" IsEnabled="{Binding ShowTray}" Visibility="{Binding CanReplaceIcon, Converter={StaticResource Vis}}">
+                <DockPanel>
+                  <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" IsChecked="{Binding ReplaceIcon, Mode=TwoWay}" AutomationProperties.Name="Use it as the Windows volume icon"/>
+                  <StackPanel Margin="0,0,12,0"><TextBlock Text="Use it as the Windows volume icon" Style="{StaticResource Label}"/><TextBlock Text="Sound Mixer's icon becomes a speaker, pinned on the taskbar, and the one Windows shows is hidden. Windows asks for your OK each time you switch this, then the taskbar restarts for a moment." Style="{StaticResource Hint}" TextWrapping="Wrap"/><TextBlock Text="{Binding IconProblem}" Style="{StaticResource Hint}" Foreground="#C2410C" TextWrapping="Wrap" Margin="0,4,0,0" Visibility="{Binding HasIconProblem, Converter={StaticResource Vis}}"/></StackPanel>
                 </DockPanel>
               </Border>
               <Border Style="{StaticResource Row}">

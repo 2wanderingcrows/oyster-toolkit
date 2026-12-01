@@ -4072,7 +4072,7 @@ namespace UnlockedToolkit
             AddKey("AppVolumeDown", "Quieter", "The app in front gets quieter.", "Ctrl+Alt+PageDown");
             AddKey("AppMute", "Mute the app in front", "Press again to unmute it.", "Ctrl+Alt+End");
             AddKey("NextOutput", "Next output", "Everything switches to the next speakers or headphones.", "Ctrl+Alt+Insert");
-            AddKey("OpenMixer", "Open the mixer", "The same as clicking the speaker icon in the tray.", "");
+            AddKey("OpenMixer", "Open the mixer", "The same as clicking the Sound Mixer icon in the tray.", "");
         }
 
         void AddKey(string key, string label, string hint, string def)
@@ -4234,6 +4234,7 @@ namespace UnlockedToolkit
         // ---- switches
 
         public bool ShowTray { get { return Ini.Bool(cfg, "ShowTrayIcon", true); } set { Put("ShowTrayIcon", value ? "true" : "false"); } }
+        public bool ReplaceIcon { get { return Ini.Bool(cfg, "ReplaceWindowsIcon", false); } set { Put("ReplaceWindowsIcon", value ? "true" : "false"); } }
         public bool ShowMic { get { return Ini.Bool(cfg, "ShowMic", true); } set { Put("ShowMic", value ? "true" : "false"); } }
         public bool Remember { get { return Ini.Bool(cfg, "RememberVolumes", true); } set { Put("RememberVolumes", value ? "true" : "false"); } }
         public bool ScrollOnTray { get { return Ini.Bool(cfg, "ScrollOnTray", true); } set { Put("ScrollOnTray", value ? "true" : "false"); } }
@@ -4263,12 +4264,17 @@ namespace UnlockedToolkit
             get
             {
                 if (!S.SmxRunning) return "Turn it on from All tools to get the mixer in the tray.";
-                if (Ini.Bool(S.SmxStatus, "Muted", false)) return "Muted. Click the speaker icon in the tray to set each app's volume.";
-                return "Volume " + Ini.Get(S.SmxStatus, "Volume", "0") + "%. Click the speaker icon in the tray to set each app's volume.";
+                if (Ini.Bool(S.SmxStatus, "Muted", false)) return "Muted. Click the Sound Mixer icon in the tray to set each app's volume.";
+                return "Volume " + Ini.Get(S.SmxStatus, "Volume", "0") + "%. Click the Sound Mixer icon in the tray to set each app's volume.";
             }
         }
         public bool PerApp { get { return !S.SmxRunning || Ini.Bool(S.SmxStatus, "PerAppOutput", true); } }
         public bool NoPerApp { get { return !PerApp; } }
+        public string IconProblem { get { return S.SmxRunning && ReplaceIcon ? Ini.Get(S.SmxStatus, "IconProblem", "") : ""; } }
+        public bool HasIconProblem { get { return IconProblem.Length > 0; } }
+        // Windows 11 keeps its speaker inside the wifi and sound button whatever the setting says, so the
+        // switch only shows on Windows 10 (Sound Mixer reports which).
+        public bool CanReplaceIcon { get { return S.SmxRunning && Ini.Bool(S.SmxStatus, "CanReplaceIcon", false); } }
         public bool HasOutputs { get { return Outputs.Count > 0; } }
         public bool NoOutputs { get { return Outputs.Count == 0; } }
 
@@ -4321,7 +4327,7 @@ namespace UnlockedToolkit
             new Part { Id = "autozoom", PathOf = delegate { return P.AzSettings; }, Keep = new string[0] },
             new Part { Id = "micmute", PathOf = delegate { return P.MicSettings; }, Keep = new string[0] },
             new Part { Id = "focusguard", PathOf = delegate { return P.FgSettings; }, Keep = new string[0] },
-            new Part { Id = "soundmixer", PathOf = delegate { return P.SmxSettings; }, Keep = new string[0] },
+            new Part { Id = "soundmixer", PathOf = delegate { return P.SmxSettings; }, Keep = new[] { "ReplaceWindowsIcon" } },
             new Part { Id = "windowtabs", PathOf = delegate { return P.WtSettings; }, Keep = new string[0] },
         };
 

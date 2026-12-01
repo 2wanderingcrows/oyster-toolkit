@@ -16,6 +16,28 @@ Write-Host ''
 if (Test-Path -LiteralPath $exe) { Start-Process -FilePath $exe -ArgumentList '--exit' -WindowStyle Hidden -ErrorAction SilentlyContinue; Start-Sleep -Milliseconds 900 }
 Get-Process -Name $AppName -ErrorAction SilentlyContinue | Stop-Process -Force
 Remove-ItemProperty -Path $runKey -Name $AppName -ErrorAction SilentlyContinue
+
+# If Sound Mixer took the place of Windows' volume icon, give it back.
+$marker = Join-Path $target 'replaced-windows-icon.txt'
+if (Test-Path -LiteralPath $marker) {
+    $before = ''
+    try { $before = ([System.IO.File]::ReadAllText($marker)).Trim() } catch { }
+    $policy = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Policies\Explorer'
+    $what = 'delete'
+    if ($before -match '^\d+$') { $what = $before }
+    if ($before -ne '1') {
+        # Windows lets only administrators change this setting, so Sound Mixer's own helper does it after the usual prompt.
+        $sid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+        try { Start-Process -FilePath $exe -ArgumentList '--policy', $sid, $what -Verb RunAs -WindowStyle Hidden -Wait -ErrorAction Stop }
+        catch { Write-Host "Windows' volume icon couldn't be brought back automatically. Remove HideSCAVolume from $policy as an administrator." -ForegroundColor Yellow }
+    }
+    if ($before -ne '1') {
+        Write-Host 'Bringing back the Windows volume icon (the taskbar restarts for a moment)...'
+        Get-Process -Name explorer -ErrorAction SilentlyContinue | Stop-Process -Force
+        Start-Sleep -Seconds 2
+        if (-not (Get-Process -Name explorer -ErrorAction SilentlyContinue)) { Start-Process -FilePath (Join-Path $env:WINDIR 'explorer.exe') }
+    }
+}
 Remove-Item -LiteralPath $parked -Force -ErrorAction SilentlyContinue
 Start-Sleep -Milliseconds 300
 
