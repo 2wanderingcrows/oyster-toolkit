@@ -9,9 +9,11 @@ on:
 permissions:
   contents: read
 
+# A new push to a pull request stops that pull request's older run. On main, a run is never stopped halfway
+# (it could be in the middle of publishing the website); the next one waits for it to finish instead.
 concurrency:
   group: build-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build:
@@ -213,6 +215,11 @@ jobs:
     if: github.event_name != 'pull_request'
     needs: [build, compile, setup]
     runs-on: ubuntu-latest
+    # One website upload at a time, from any branch or manual run: a second upload waits for the first
+    # instead of failing because another deployment is still in progress.
+    concurrency:
+      group: pages
+      cancel-in-progress: false
     permissions:
       pages: write
       id-token: write
