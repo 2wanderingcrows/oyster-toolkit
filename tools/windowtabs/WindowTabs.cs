@@ -981,19 +981,33 @@ namespace WindowTabs
             IntPtr icon = IntPtr.Zero;
             try
             {
-                using (var bmp = new Bitmap(32, 32, PixelFormat.Format32bppArgb))
+                // Drawn at the exact size Windows shows badges (a small icon at the taskbar's scaling), so it stays sharp,
+                // and filling all of it: a bold white number on a strong color, with a white ring and a soft dark edge
+                // so it reads on light and dark taskbars alike.
+                double sc = 1;
+                try { IntPtr tray = N.FindWindow("Shell_TrayWnd", null); uint d = tray == IntPtr.Zero ? 0 : N.GetDpiForWindow(tray); if (d > 0) sc = d / 96.0; } catch { }
+                int px = Math.Max(16, (int)Math.Round(16 * sc));
+                float u = px / 16f;
+                Color fillC = Strong(accent);
+                using (var bmp = new Bitmap(px, px, PixelFormat.Format32bppArgb))
                 {
                     using (var g = Graphics.FromImage(bmp))
                     {
                         g.SmoothingMode = SmoothingMode.AntiAlias;
-                        g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+                        g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                        g.TextRenderingHint = TextRenderingHint.AntiAlias;
                         g.Clear(Color.Transparent);
-                        using (var ring = new SolidBrush(Color.White)) g.FillEllipse(ring, 1, 1, 30, 30);
-                        using (var fill = new SolidBrush(accent)) g.FillEllipse(fill, 3, 3, 26, 26);
+                        using (var edge = new SolidBrush(Color.FromArgb(110, 0, 0, 0))) g.FillEllipse(edge, 0, 0, px, px);
+                        using (var ring = new SolidBrush(Color.White)) g.FillEllipse(ring, 0.6f * u, 0.6f * u, px - 1.2f * u, px - 1.2f * u);
+                        using (var fill = new SolidBrush(fillC)) g.FillEllipse(fill, 1.9f * u, 1.9f * u, px - 3.8f * u, px - 3.8f * u);
                         string s = count > 9 ? "9+" : count.ToString(CultureInfo.InvariantCulture);
-                        using (var f = new Font("Segoe UI", count > 9 ? 11f : 15f, FontStyle.Bold, GraphicsUnit.Pixel))
-                        using (var sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
-                            g.DrawString(s, f, Brushes.White, new RectangleF(0, 0, 32, 32.5f), sf);
+                        using (var path = new GraphicsPath())
+                        using (var sf = new StringFormat(StringFormat.GenericTypographic) { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
+                        {
+                            float em = (count > 9 ? 8.4f : 11.5f) * u;
+                            path.AddString(s, new FontFamily("Segoe UI"), (int)FontStyle.Bold, em, new RectangleF(0, 0.35f * u, px, px), sf);
+                            g.FillPath(Brushes.White, path);
+                        }
                     }
                     icon = bmp.GetHicon();
                 }
@@ -1001,6 +1015,15 @@ namespace WindowTabs
             }
             catch { }
             finally { if (icon != IntPtr.Zero) DestroyIcon(icon); }
+        }
+
+        // A deep, saturated version of the group's color, so a white number on it is easy to read.
+        static Color Strong(Color c)
+        {
+            if (c.IsEmpty) c = Color.FromArgb(0, 103, 192);
+            double lum = (0.2126 * c.R + 0.7152 * c.G + 0.0722 * c.B) / 255.0;
+            double k = lum > 0.45 ? 0.45 / lum : 1.0;
+            return Color.FromArgb(255, (int)(c.R * k), (int)(c.G * k), (int)(c.B * k));
         }
 
         public struct Item { public string Title, Args, Icon; public int IconIndex; public bool Separator; }
