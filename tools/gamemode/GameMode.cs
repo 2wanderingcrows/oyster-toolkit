@@ -1588,13 +1588,15 @@ namespace GameMode
 
                 // Calm
                 app.Method = "Calm";
+                dummy.Refresh();
+                var original = dummy.PriorityClass; // what it started with (CI runners start apps below normal)
                 engine = new Engine(held);
                 engine.Apply(mode, 0);
                 dummy.Refresh();
                 Check(engine.Results[0].Result == "calmed" && dummy.PriorityClass == ProcessPriorityClass.Idle, "calm lowers priority");
                 engine.Restore();
                 dummy.Refresh();
-                Check(dummy.PriorityClass == ProcessPriorityClass.Normal, "turning off restores priority (" + dummy.PriorityClass + ")");
+                Check(dummy.PriorityClass == original, "turning off restores priority (" + original + " -> " + dummy.PriorityClass + ")");
 
                 // Close and reopen
                 app.Method = "Close";
