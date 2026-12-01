@@ -6121,7 +6121,6 @@ namespace UnlockedToolkit
         // Renders at twice the size; height may be infinite (then the content's own height).
         static BitmapSource Snapshot(FrameworkElement root, double width, double height)
         {
-            Ui.Pump(300);
             for (int i = 0; i < 3; i++)
             {
                 Ui.Settle();
@@ -6129,6 +6128,8 @@ namespace UnlockedToolkit
                 root.Arrange(new Rect(0, 0, width, double.IsInfinity(height) ? root.DesiredSize.Height : height));
                 root.UpdateLayout();
             }
+            Ui.Pump(300);
+            root.UpdateLayout();
             double h = double.IsInfinity(height) ? root.DesiredSize.Height : height; // includes the margin (the tray menu's shadow)
             var rtb = new RenderTargetBitmap((int)Math.Ceiling(width * 2), (int)Math.Ceiling(h * 2), 192, 192, PixelFormats.Pbgra32);
             rtb.Render(root);
@@ -6173,7 +6174,6 @@ namespace UnlockedToolkit
 
         static void Save(FrameworkElement root, double width0, string file, StringBuilder report)
         {
-            Ui.Pump(300);
             for (int i = 0; i < 3; i++)
             {
                 Ui.Settle();
@@ -6181,6 +6181,8 @@ namespace UnlockedToolkit
                 root.Arrange(new Rect(new Point(0, 0), root.DesiredSize));
                 root.UpdateLayout();
             }
+            Ui.Pump(300);
+            root.UpdateLayout();
             int width = (int)Math.Ceiling(root.ActualWidth), height = (int)Math.Ceiling(root.ActualHeight);
             // Twice the pixels, so the pictures stay sharp on the website.
             var rtb = new RenderTargetBitmap(Math.Max(1, width * 2), Math.Max(1, height * 2), 192, 192, PixelFormats.Pbgra32);
