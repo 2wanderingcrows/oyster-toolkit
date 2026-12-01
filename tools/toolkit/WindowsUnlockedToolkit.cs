@@ -4263,6 +4263,8 @@ namespace UnlockedToolkit
         }
         public bool PerApp { get { return !S.SmxRunning || Ini.Bool(S.SmxStatus, "PerAppOutput", true); } }
         public bool NoPerApp { get { return !PerApp; } }
+        public string IconProblem { get { return S.SmxRunning && ReplaceIcon ? Ini.Get(S.SmxStatus, "IconProblem", "") : ""; } }
+        public bool HasIconProblem { get { return IconProblem.Length > 0; } }
         public bool HasOutputs { get { return Outputs.Count > 0; } }
         public bool NoOutputs { get { return Outputs.Count == 0; } }
 

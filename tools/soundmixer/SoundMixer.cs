@@ -1440,6 +1440,7 @@ namespace SoundMixer
             sb.AppendLine("Outputs=" + outputs.Count);
             for (int i = 0; i < outputs.Count; i++)
                 sb.AppendLine("Output" + (i + 1) + "=" + outputs[i].Id + "|" + outputs[i].Name.Replace("|", "/") + "|" + outputs[i].Kind + (outputs[i].IsDefault ? "|default" : ""));
+            sb.AppendLine("IconProblem=" + SystemIcon.Problem);
             sb.AppendLine("TakenHotkeys=" + (keys == null ? "" : string.Join(",", keys.Taken.ToArray())));
             string text = sb.ToString();
             if (text == lastStatus) return;
@@ -1746,12 +1747,15 @@ namespace SoundMixer
         const string PolicyKey = @"Software\Microsoft\Windows\CurrentVersion\Policies\Explorer";
         const string Value = "HideSCAVolume";
         static string Marker { get { return Path.Combine(Program.Dir, "replaced-windows-icon.txt"); } }
+        public static string Problem = ""; // shown on the toolkit's Sound page
+
 
         public static void Apply(bool replace)
         {
             try
             {
                 bool done = File.Exists(Marker);
+                if (!replace) Problem = "";
                 if (replace == done) return;
                 if (replace)
                 {
@@ -1762,6 +1766,7 @@ namespace SoundMixer
                         k.SetValue(Value, 1, RegistryValueKind.DWord);
                     }
                     File.WriteAllText(Marker, before == null ? "none" : Convert.ToString(before, CultureInfo.InvariantCulture));
+                    Problem = "";
                     PinOwnIcon();
                     Program.Log("Took the place of Windows' volume icon.");
                     if (!IsOne(before)) RestartTaskbar();
@@ -1781,7 +1786,17 @@ namespace SoundMixer
                     if (before != "1") RestartTaskbar();
                 }
             }
-            catch (Exception ex) { Program.Log("Couldn't change Windows' volume icon: " + ex.Message); }
+            catch (Exception ex)
+            {
+                Program.Log("Couldn't change Windows' volume icon: " + ex.Message);
+                if (replace)
+                {
+                    Problem = ex is UnauthorizedAccessException || ex is System.Security.SecurityException
+                        ? "Windows didn't let Sound Mixer hide its volume icon on this PC (a policy may be locking it). Your speaker is still pinned on the taskbar."
+                        : "Sound Mixer couldn't hide Windows' volume icon. Your speaker is still pinned on the taskbar.";
+                    PinOwnIcon();
+                }
+            }
         }
 
         static bool IsOne(object v) { try { return v != null && Convert.ToInt32(v, CultureInfo.InvariantCulture) == 1; } catch { return false; } }
