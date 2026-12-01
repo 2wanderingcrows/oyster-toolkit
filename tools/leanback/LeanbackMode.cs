@@ -850,20 +850,74 @@ namespace LeanbackMode
             return TargetRel(g, percent) != g.curRel;
         }
 
-        public static string Set(int percent) { return Set(percent, TargetDevice()); }
+        public static string Set(int percent) { return Set(percent, TargetDevice(), true); }
+        public static string Set(int percent, string device) { return Set(percent, device, true); }
 
         // device = \\.\DISPLAYn of the screen to change.
-        public static string Set(int percent, string device)
+        // save = false (Leanback scaling): change the screen now, but leave the scaling Windows has saved for it as it
+        // was. Windows uses that saved value at the next sign-in and the sign-in screen, long before Leanback Mode starts,
+        // so a crash, power cut or reset in Leanback mode would otherwise come back zoomed in.
+        public static string Set(int percent, string device, bool save)
         {
             LUID a; uint id; DPI_GET g;
             if (device == null) return "the Leanback screen (" + ScreenName + ") isn't connected, so scaling was left alone";
             if (!Query(device, out a, out id, out g)) return "could not read display scaling";
             int rel = TargetRel(g, percent);
             if (rel == g.curRel) return null; // already there
+            var before = save ? null : Saved();
             var s = new DPI_SET();
             s.h.type = SET_DPI; s.h.size = Marshal.SizeOf(typeof(DPI_SET)); s.h.adapterId = a; s.h.id = id; s.scaleRel = rel;
             int err = DisplayConfigSetDeviceInfo(ref s);
-            return err == 0 ? null : "setting display scaling failed (error " + err + ")";
+            if (err != 0) return "setting display scaling failed (error " + err + ")";
+            if (!save && PutBack(before) == 0) { Thread.Sleep(300); PutBack(before); }
+            Flush(); // on disk now, not whenever Windows gets to it (a crash could otherwise lose a switch back)
+            return null;
+        }
+
+        const string SavedKey = @"Control Panel\Desktop\PerMonitorSettings";
+
+        // Windows' saved scaling for each screen setup it has seen (a screen can have several, e.g. one per refresh rate).
+        static Dictionary<string, object> Saved()
+        {
+            var d = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
+            try
+            {
+                using (var k = Registry.CurrentUser.OpenSubKey(SavedKey))
+                    if (k != null)
+                        foreach (var n in k.GetSubKeyNames())
+                            using (var sub = k.OpenSubKey(n)) d[n] = sub == null ? null : sub.GetValue("DpiValue");
+            }
+            catch { }
+            return d;
+        }
+
+        // Puts back every saved value that changed since 'before'. Returns how many it put back.
+        static int PutBack(Dictionary<string, object> before)
+        {
+            int n = 0;
+            foreach (var kv in Saved())
+            {
+                object old;
+                before.TryGetValue(kv.Key, out old);
+                if (object.Equals(old, kv.Value)) continue;
+                try
+                {
+                    using (var sub = Registry.CurrentUser.OpenSubKey(SavedKey + "\\" + kv.Key, true))
+                    {
+                        if (sub == null) continue;
+                        if (old == null) sub.DeleteValue("DpiValue", false);
+                        else sub.SetValue("DpiValue", old, RegistryValueKind.DWord);
+                        n++;
+                    }
+                }
+                catch { }
+            }
+            return n;
+        }
+
+        static void Flush()
+        {
+            try { using (var k = Registry.CurrentUser.OpenSubKey(SavedKey)) if (k != null) k.Flush(); } catch { }
         }
     }
 
@@ -2061,7 +2115,7 @@ namespace LeanbackMode
             // Start from the real current state, so sign-in applies the right mode right away.
             lastFound = Controller.Find();
             rawConnected = stableConnected = lastFound != null;
-            Log.Write("started; controller " + (rawConnected ? "on: " + lastFound : "off") + ", mode " + settings.Mode);
+            Log.Write("started; controller " + (rawConnected ? "on: " + lastFound : "off") + ", mode " + settings.Mode + ", screen scaling " + DisplayScale.GetCurrent() + "%");
             LogScreens();
             LoadOverride();
             tray.Icon = iconNormal;
@@ -2097,6 +2151,9 @@ namespace LeanbackMode
                 try { DisplayScale.Set(settings.NormalScale); PointerSize.Set(settings.NormalPointerSize); appliedTv = false; Log.Write("signing out / shutting down: restored desktop scaling"); }
                 catch (Exception ex) { Log.Write("restoring desktop scaling at shutdown failed: " + ex.Message); }
             };
+
+            // Locking in Leanback mode shows the lock screen at desktop size; unlocking goes back to Leanback mode.
+            Microsoft.Win32.SystemEvents.SessionSwitch += OnSessionSwitch;
 
             reloadDebounce.Interval = 400;
             reloadDebounce.Tick += delegate { reloadDebounce.Stop(); ReloadSettings(); };
@@ -2298,6 +2355,7 @@ namespace LeanbackMode
         {
             GameTick();
             if ((DateTime.Now - layerChecked).TotalSeconds >= 1.5) UpdateLayer();
+            if ((DateTime.Now - scaleChecked).TotalSeconds >= 3) CheckScale();
             string found = Controller.Find();
             bool now = found != null;
             if (now) lastFound = found;
@@ -2375,6 +2433,47 @@ namespace LeanbackMode
             if (!(appliedTv.HasValue && appliedTv.Value)) return false;
             if ((rawSince - Controller.LastGuide).TotalSeconds < 20) return false; // Home button held to switch it off
             return idleWhenLost.TotalMinutes >= settings.AsleepAfterIdleMinutes;
+        }
+
+        bool lockedOut;                       // locked, and Leanback scaling was taken off for the lock screen
+        DateTime scaleChecked = DateTime.MinValue;
+
+        void OnSessionSwitch(object sender, SessionSwitchEventArgs e)
+        {
+            var r = e.Reason;
+            try { invoker.BeginInvoke((MethodInvoker)delegate { SessionSwitched(r); }); } catch { }
+        }
+
+        void SessionSwitched(SessionSwitchReason r)
+        {
+            if (r == SessionSwitchReason.SessionLock || r == SessionSwitchReason.ConsoleDisconnect || r == SessionSwitchReason.RemoteDisconnect)
+            {
+                if (lockedOut || busy || !(appliedTv.HasValue && appliedTv.Value)) return;
+                lockedOut = true;
+                string err = DisplayScale.Set(settings.NormalScale);
+                Log.Write("locked: desktop scaling for the lock screen" + (err != null ? "; " + err : ""));
+            }
+            else if (r == SessionSwitchReason.SessionUnlock || r == SessionSwitchReason.ConsoleConnect || r == SessionSwitchReason.RemoteConnect)
+            {
+                if (!lockedOut) return;
+                lockedOut = false;
+                Log.Write("unlocked");
+                pendingReason = "Unlocked";
+                Apply(true);
+            }
+        }
+
+        // Leanback scaling isn't saved in Windows (see DisplayScale.Set), so when the screen comes back (it woke up or
+        // changed resolution), Windows may put desktop scaling back. Put Leanback scaling back on, except under a game.
+        void CheckScale()
+        {
+            scaleChecked = DateTime.Now;
+            if (busy || lockedOut || !(appliedTv.HasValue && appliedTv.Value) || gameRaw || mousePausedByUs) return;
+            string dev = DisplayScale.TargetDevice();
+            if (dev == null || settings.TvScale == settings.NormalScale) return;
+            if (DisplayScale.GetCurrent(dev) != settings.NormalScale) return; // only undo Windows going back to desktop size
+            string err = DisplayScale.Set(settings.TvScale, dev, false);
+            Log.Write("Windows put desktop scaling back (screen reconnected); Leanback scaling back on" + (err != null ? "; " + err : ""));
         }
 
         void OnDisplayChanged(object sender, EventArgs e)
@@ -2470,6 +2569,7 @@ namespace LeanbackMode
         void Apply(bool force)
         {
             if (busy) return; // re-checked when the current transition finishes
+            if (lockedOut) { UpdateUi(); return; } // re-checked on unlock
             bool tv = WantTv;
             activeDevice = DisplayScale.TargetDevice();
             if (!force && appliedTv.HasValue && appliedTv.Value == tv) { UpdateUi(); return; }
@@ -2482,7 +2582,7 @@ namespace LeanbackMode
 
             if (!needed) { bool entering = tv && !(appliedTv.HasValue && appliedTv.Value); appliedTv = tv; if (entering) BringPointer(); UpdateUi(); return; }
 
-            Transition.Work work = MakeWork(scale, pointer);
+            Transition.Work work = MakeWork(scale, pointer, !tv);
 
             if (!settings.SmoothTransition)
             {
@@ -2507,7 +2607,7 @@ namespace LeanbackMode
         }
 
         // Scaling and pointer size change at the same time; the slow part is Windows rescaling every app.
-        static Transition.Work MakeWork(int scale, int pointer)
+        static Transition.Work MakeWork(int scale, int pointer, bool save)
         {
             return delegate
             {
@@ -2516,7 +2616,7 @@ namespace LeanbackMode
                 pt.IsBackground = true;
                 pt.Start();
                 var sw = Stopwatch.StartNew();
-                string scaleErr = DisplayScale.Set(scale);
+                string scaleErr = DisplayScale.Set(scale, DisplayScale.TargetDevice(), save);
                 long scaleMs = sw.ElapsedMilliseconds;
                 pt.Join(5000);
                 Log.Write("switch: scaling took " + scaleMs + " ms, scaling + pointer " + sw.ElapsedMilliseconds + " ms");
@@ -2622,7 +2722,7 @@ namespace LeanbackMode
             {
                 exitRequested = true;
                 busy = true; // block other switches while we restore
-                var t = new Transition(false, "manual", MakeWork(settings.NormalScale, settings.NormalPointerSize), settings);
+                var t = new Transition(false, "manual", MakeWork(settings.NormalScale, settings.NormalPointerSize, true), settings);
                 t.Finished += delegate { Log.Write("exit: restored normal mode"); Quit(); };
                 try { t.Start(); }
                 catch { DisplayScale.Set(settings.NormalScale); PointerSize.Set(settings.NormalPointerSize); Quit(); }
@@ -2639,6 +2739,7 @@ namespace LeanbackMode
             try { File.Delete(Path.Combine(Settings.Dir, "status.ini")); } catch { }
             if (hotkey != null) hotkey.Dispose();
             try { Microsoft.Win32.SystemEvents.DisplaySettingsChanged -= OnDisplayChanged; } catch { }
+            try { Microsoft.Win32.SystemEvents.SessionSwitch -= OnSessionSwitch; } catch { }
             tray.Visible = false;
             tray.Dispose();
             ExitThread();
