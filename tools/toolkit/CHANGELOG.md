@@ -1,5 +1,8 @@
 # Toolkit tray app changelog
 
+## 1.30
+- New Sliders section on the Sound page: choose Sound Mixer slider colours (gradients or one colour) and a glow, with a live preview.
+
 ## 1.29
 - Windows Unlocked Toolkit is now Oyster Toolkit: a new name, a new oyster-and-pearl icon, and a new website address.
 - Your settings, profiles and turned-off tools move to the new folder by themselves, and the old folder is removed afterwards.
