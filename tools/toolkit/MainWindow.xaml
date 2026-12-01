@@ -1214,6 +1214,12 @@
               </Border>
               <Border Style="{StaticResource Row}">
                 <DockPanel>
+                  <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" IsChecked="{Binding VolumeSound, Mode=TwoWay}" AutomationProperties.Name="Play a sound when the volume changes"/>
+                  <StackPanel Margin="0,0,12,0"><TextBlock Text="Play a sound when the volume changes" Style="{StaticResource Label}"/><TextBlock Text="The same sound Windows plays, once you let go of the main slider or stop scrolling on the icon." Style="{StaticResource Hint}" TextWrapping="Wrap"/></StackPanel>
+                </DockPanel>
+              </Border>
+              <Border Style="{StaticResource Row}">
+                <DockPanel>
                   <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" IsChecked="{Binding ShowTray, Mode=TwoWay}" AutomationProperties.Name="Speaker icon in the tray"/>
                   <StackPanel Margin="0,0,12,0"><TextBlock Text="Speaker icon in the tray" Style="{StaticResource Label}"/><TextBlock Text="Three little faders next to the clock. Click them for the mixer, scroll on them for volume." Style="{StaticResource Hint}" TextWrapping="Wrap"/></StackPanel>
                 </DockPanel>

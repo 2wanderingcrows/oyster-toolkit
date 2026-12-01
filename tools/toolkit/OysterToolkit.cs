@@ -66,7 +66,7 @@ namespace OysterToolkit
 
     static class Program
     {
-        public const string Version = "1.31";
+        public const string Version = "1.32";
         public const string Site = "https://2wanderingcrows.github.io/oyster-toolkit/";
         public const string Repo = "https://github.com/2wanderingcrows/oyster-toolkit";
         public const string Kofi = "https://ko-fi.com/wanderingcrow";
@@ -4583,6 +4583,7 @@ namespace OysterToolkit
         public bool ScrollOnTray { get { return Ini.Bool(cfg, "ScrollOnTray", true); } set { Put("ScrollOnTray", value ? "true" : "false"); } }
         public bool MiddleMutes { get { return Ini.Bool(cfg, "MiddleClickMutes", true); } set { Put("MiddleClickMutes", value ? "true" : "false"); } }
         public bool Osd { get { return Ini.Bool(cfg, "ShowOsd", true); } set { Put("ShowOsd", value ? "true" : "false"); } }
+        public bool VolumeSound { get { return Ini.Bool(cfg, "VolumeSound", true); } set { Put("VolumeSound", value ? "true" : "false"); } }
         public double Step
         {
             get { return Math.Max(1, Math.Min(20, Ini.Num(cfg, "HotkeyStep", 5))); }
