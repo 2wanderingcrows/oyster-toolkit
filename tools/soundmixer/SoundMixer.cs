@@ -414,53 +414,49 @@ namespace SoundMixer
         {
             sliderStyle = style ?? "Accent";
             sliderGlow = glowOn;
-            var r = Application.Current.Resources;
-            if (fillBrush == null)
-            {
-                fillBrush = new LinearGradientBrush(Colors.Gray, Colors.Gray, new Point(0, 0.5), new Point(1, 0.5));
-                levelBrush = new LinearGradientBrush(Colors.Gray, Colors.Gray, new Point(0, 0.5), new Point(1, 0.5));
-                dotBrush = new SolidColorBrush(Colors.Gray);
-                glow = new System.Windows.Media.Effects.DropShadowEffect { BlurRadius = 9, ShadowDepth = 0, Opacity = 0 };
-                animate = false;
-            }
-            r["SliderFill"] = fillBrush; r["SliderLevel"] = levelBrush; r["SliderDot"] = dotBrush; r["SliderGlow"] = glow;
             Color a, b;
             SliderPair(sliderStyle, out a, out b);
             if (Dark && Luma(a) < 0.18) a = Mix(a, Colors.White, 0.3);
             if (Dark && Luma(b) < 0.18) b = Mix(b, Colors.White, 0.3);
             // The filled part: a little deeper than before, so it reads clearly against the rail.
             double soft = Dark ? 0.38 : 0.42;
-            bool motion = animate && Motion;
-            To(fillBrush.GradientStops[0], Mix(a, Bg, soft), motion);
-            To(fillBrush.GradientStops[1], Mix(b, Bg, soft), motion);
-            To(levelBrush.GradientStops[0], a, motion);
-            To(levelBrush.GradientStops[1], b, motion);
-            To(dotBrush, a, motion);
-            glow.BeginAnimation(System.Windows.Media.Effects.DropShadowEffect.ColorProperty, null);
-            glow.BeginAnimation(System.Windows.Media.Effects.DropShadowEffect.OpacityProperty, null);
+            bool motion = animate && Motion && fillBrush != null;
+            // WPF freezes brushes once they are in use, so each change builds fresh ones and fades them
+            // from the old colours (a brush that is still animating can't be frozen).
+            fillBrush = Pair(fillBrush, Mix(a, Bg, soft), Mix(b, Bg, soft), motion);
+            levelBrush = Pair(levelBrush, a, b, motion);
+            var dot = new SolidColorBrush(a);
+            if (motion && dotBrush.Color != a) dot.BeginAnimation(SolidColorBrush.ColorProperty, Fade(dotBrush.Color, a));
+            dotBrush = dot;
+            var g = new System.Windows.Media.Effects.DropShadowEffect { BlurRadius = 9, ShadowDepth = 0, Color = a, Opacity = glowOn ? 0.8 : 0 };
             if (motion)
             {
-                glow.BeginAnimation(System.Windows.Media.Effects.DropShadowEffect.ColorProperty, new ColorAnimation(glow.Color, a, TimeSpan.FromMilliseconds(300)));
-                glow.BeginAnimation(System.Windows.Media.Effects.DropShadowEffect.OpacityProperty, new DoubleAnimation(glow.Opacity, glowOn ? 0.8 : 0, TimeSpan.FromMilliseconds(300)));
+                g.BeginAnimation(System.Windows.Media.Effects.DropShadowEffect.ColorProperty, Fade(glow.Color, a));
+                g.BeginAnimation(System.Windows.Media.Effects.DropShadowEffect.OpacityProperty,
+                    new DoubleAnimation(glow.Opacity, g.Opacity, TimeSpan.FromMilliseconds(300)) { EasingFunction = new CubicEase() });
             }
-            glow.Color = a;
-            glow.Opacity = glowOn ? 0.8 : 0;
+            glow = g;
+            var r = Application.Current.Resources;
+            r["SliderFill"] = fillBrush; r["SliderLevel"] = levelBrush; r["SliderDot"] = dotBrush; r["SliderGlow"] = glow;
         }
 
-        static void To(GradientStop s, Color c, bool motion)
+        static ColorAnimation Fade(Color from, Color to)
         {
-            Color from = s.Color;
-            s.BeginAnimation(GradientStop.ColorProperty, null);
-            s.Color = c;
-            if (motion && from != c) s.BeginAnimation(GradientStop.ColorProperty, new ColorAnimation(from, c, TimeSpan.FromMilliseconds(300)) { EasingFunction = new CubicEase() });
+            return new ColorAnimation(from, to, TimeSpan.FromMilliseconds(300)) { EasingFunction = new CubicEase() };
         }
 
-        static void To(SolidColorBrush s, Color c, bool motion)
+        static LinearGradientBrush Pair(LinearGradientBrush old, Color a, Color b, bool motion)
         {
-            Color from = s.Color;
-            s.BeginAnimation(SolidColorBrush.ColorProperty, null);
-            s.Color = c;
-            if (motion && from != c) s.BeginAnimation(SolidColorBrush.ColorProperty, new ColorAnimation(from, c, TimeSpan.FromMilliseconds(300)) { EasingFunction = new CubicEase() });
+            var n = new LinearGradientBrush(a, b, new Point(0, 0.5), new Point(1, 0.5));
+            if (motion)
+            {
+                for (int i = 0; i < 2; i++)
+                {
+                    Color from = old.GradientStops[i].Color, to = n.GradientStops[i].Color;
+                    if (from != to) n.GradientStops[i].BeginAnimation(GradientStop.ColorProperty, Fade(from, to));
+                }
+            }
+            return n;
         }
 
         public static bool SlidersDiffer(string style, bool glowOn) { return style != sliderStyle || glowOn != sliderGlow; }
