@@ -676,8 +676,7 @@ namespace SoundMixer
 
     class RouteVm
     {
-        string name = "";
-        public string Name { get { return name; } set { if (name == value) return; name = value ?? ""; Raise("Name"); Raise("MuteTip"); Raise("VolumeTip"); } }
+        public string Name { get; set; }
         public string Id { get; set; }
         public bool Selected { get; set; }
         public Geometry Glyph { get; set; }
@@ -1532,7 +1531,7 @@ namespace SoundMixer
             float v = owner.MasterVolume;
             bool m = owner.MasterMuted;
             var old = current;
-            current = Draw(SD.SystemInformation.SmallIconSize.Width, v, m, Look.TaskbarDark());
+            current = Draw(WF.SystemInformation.SmallIconSize.Width, v, m, Look.TaskbarDark());
             icon.Icon = current;
             string tip = owner.MasterName + ": " + (m ? "muted" : Math.Round(v * 100) + "%");
             icon.Text = tip.Length > 63 ? tip.Substring(0, 63) : tip;
