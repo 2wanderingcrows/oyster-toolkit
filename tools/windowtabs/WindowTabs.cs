@@ -3824,6 +3824,16 @@ namespace WindowTabs
         }
 
         [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(N.POINT p);
+        [DllImport("user32.dll")] static extern void keybd_event(byte vk, byte scan, int flags, IntPtr extra);
+
+        // Presses Win+<key> (Win+Left snaps the window in front to the left half).
+        static void WinKey(byte vk)
+        {
+            keybd_event(0x5B, 0, 0, IntPtr.Zero);
+            keybd_event(vk, 0, 0, IntPtr.Zero);
+            keybd_event(vk, 0, 2, IntPtr.Zero);
+            keybd_event(0x5B, 0, 2, IntPtr.Zero);
+        }
         static IntPtr WindowAt(Point p) { var q = new N.POINT(); q.X = p.X; q.Y = p.Y; return WindowFromPoint(q); }
 
         static int VisibleCount(Group g)
@@ -3933,6 +3943,28 @@ namespace WindowTabs
                 m.Refresh(g);
                 Pump(300);
                 Check(g.Strip != null && g.Strip.IsUp && !g.Strip.Collapsed, "with compact off, the row shows above the window again");
+
+                // Windows' Snap: snap the group to the left half. Where this desktop snaps (not every CI machine does),
+                // the tabs turn into the hover bar and switching keeps the snapped spot.
+                W.Focus(g.Current.H);
+                Pump(300);
+                WinKey(0x25); // Left
+                Pump(900);
+                if (W.Arranged(g.Current.H))
+                {
+                    var snappedFrame = W.Frame(g.Current.H);
+                    g.RevealUntil = DateTime.MinValue;
+                    MoveTo(new Point(5, Screen.PrimaryScreen.Bounds.Height - 5));
+                    m.Refresh(g);
+                    Pump(400);
+                    Check(g.Strip != null && g.Strip.IsUp && g.Strip.Collapsed, "a snapped group shows the hover bar on its top edge");
+                    m.Cycle(g, 1, true);
+                    Pump(500);
+                    Check(Near(W.Frame(g.Current.H), snappedFrame, 3) && VisibleCount(g) == 1, "switching tabs keeps the snapped size and spot");
+                    N.ShowWindow(g.Current.H, N.SW_RESTORE);
+                    Pump(400);
+                }
+                else Program.Log("test: this desktop didn't snap, snap checks skipped");
 
                 // Maximized groups stay maximized.
                 N.ShowWindow(g.Current.H, N.SW_SHOWMAXIMIZED);
