@@ -5437,7 +5437,7 @@ namespace UnlockedToolkit
                 root.Arrange(new Rect(0, 0, width, double.IsInfinity(height) ? root.DesiredSize.Height : height));
                 root.UpdateLayout();
             }
-            double h = double.IsInfinity(height) ? root.ActualHeight : height;
+            double h = double.IsInfinity(height) ? root.DesiredSize.Height : height; // includes the margin (the tray menu's shadow)
             var rtb = new RenderTargetBitmap((int)Math.Ceiling(width * 2), (int)Math.Ceiling(h * 2), 192, 192, PixelFormats.Pbgra32);
             rtb.Render(root);
             rtb.Freeze();
