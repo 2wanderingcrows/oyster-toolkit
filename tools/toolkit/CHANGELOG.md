@@ -1,6 +1,6 @@
 # Toolkit tray app changelog
 
-## 1.34
+## 1.35
 - The settings sidebar now says "Always free and open source" right under the version number, in slightly smaller text.
 
 ## 1.33
