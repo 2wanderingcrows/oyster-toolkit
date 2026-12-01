@@ -1,7 +1,7 @@
 // Oyster Toolkit  (tray app)
 // ---------------------------------------------------------------------------
 // One icon in the system tray for every tool in the toolkit:
-//   - left-click: a small menu with quick switches (Leanback mode, controller mouse, Media Tab Jump, glow, AutoZoom, microphone, Focus Guard, Sound Mixer)
+//   - left-click: a small menu with quick switches (Leanback mode, controller mouse, Media Tab Jump, glow, AutoZoom, microphone, Focus Guard, Sound Mixer, Window Tabs, Game Mode)
 //   - "Open settings": a window with a page per tool, plus appearance and updates
 //
 // The tools keep running as their own small background apps, so a problem in one can't take down the
@@ -12,6 +12,7 @@
 //   AutoZoom         %LOCALAPPDATA%\AutoZoom\settings.ini (it reloads on save)
 //   Startup Minimizer %LOCALAPPDATA%\StartupMinimizer\settings.ini (read at sign-in; "--apply" updates Windows' startup list)
 //   Focus Guard      %LOCALAPPDATA%\FocusGuard\settings.ini (it reloads on save), recent.txt (it writes)
+//   Game Mode        %LOCALAPPDATA%\GameMode\settings.ini and modes.ini (it reloads on save), status.ini (it writes)
 //   Sound Mixer      %LOCALAPPDATA%\SoundMixer\settings.ini (it reloads on save), status.ini (it writes); also the microphone switch (it was Mic Mute)
 //   Window Tabs      %LOCALAPPDATA%\WindowTabs\settings.ini (it reloads on save), groups.ini (saved groups, both edit), status.ini (it writes)
 // Its own settings and log are in %LOCALAPPDATA%\OysterToolkit.
@@ -65,7 +66,7 @@ namespace OysterToolkit
 
     static class Program
     {
-        public const string Version = "1.22";
+        public const string Version = "1.23";
         public const string Site = "https://2wanderingcrows.github.io/oyster-toolkit/";
         public const string Repo = "https://github.com/2wanderingcrows/oyster-toolkit";
         public const string ShowEventName = "Local\\OysterToolkit_Show";
@@ -199,6 +200,13 @@ namespace OysterToolkit
         public static string WtSettings { get { return Path.Combine(WtDir, "settings.ini"); } }
         public static string WtGroups { get { return Path.Combine(WtDir, "groups.ini"); } }
         public static string WtStatus { get { return Path.Combine(WtDir, "status.ini"); } }
+
+        public static string GmDir { get { return Path.Combine(Local, "GameMode"); } }
+        public static string GmExe { get { return Path.Combine(GmDir, "GameMode.exe"); } }
+        public static string GmSettings { get { return Path.Combine(GmDir, "settings.ini"); } }
+        public static string GmModes { get { return Path.Combine(GmDir, "modes.ini"); } }
+        public static string GmPresets { get { return Path.Combine(GmDir, "presets.ini"); } }
+        public static string GmStatus { get { return Path.Combine(GmDir, "status.ini"); } }
     }
 
     static class Log
@@ -782,6 +790,16 @@ namespace OysterToolkit
         public static void Send(string args) { if (Procs.Running("WindowTabs")) Procs.RunAndWait(P.WtExe, args, 20000); }
     }
 
+    static class Gm
+    {
+        public const string RunName = "GameMode";
+        public static bool Installed { get { return File.Exists(P.GmExe); } }
+        public static bool Enabled { get { return !Startup.RunParked(RunName); } }
+        public static void Start() { Procs.Start(P.GmExe, ""); }
+        // --exit turns any mode off first, so everything it paused wakes up.
+        public static void Stop() { Procs.RunAndWait(P.GmExe, "--exit", 5000); Thread.Sleep(2500); Procs.Kill("GameMode"); }
+    }
+
     // What the tools are doing right now. Built by Shell.Refresh about once a second.
     class Snap
     {
@@ -795,6 +813,8 @@ namespace OysterToolkit
         public bool SmxInstalled, SmxRunning, SmxEnabled;
         public Dictionary<string, string> SmxStatus = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         public bool WtInstalled, WtRunning, WtEnabled;
+        public bool GmInstalled, GmRunning, GmEnabled;
+        public Dictionary<string, string> GmStatus = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         public Dictionary<string, string> Status = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
         public bool Tv { get { return LeanRunning && Ini.Get(Status, "Mode", "") == "TV"; } }
@@ -808,7 +828,8 @@ namespace OysterToolkit
               .Append(AzInstalled).Append(AzRunning).Append(AzEnabled)
               .Append(SmInstalled).Append(SmEnabled).Append(MicMuted)
               .Append(FgInstalled).Append(FgRunning).Append(FgEnabled).Append(SmxInstalled).Append(SmxRunning).Append(SmxEnabled)
-              .Append(WtInstalled).Append(WtRunning).Append(WtEnabled);
+              .Append(WtInstalled).Append(WtRunning).Append(WtEnabled).Append(GmInstalled).Append(GmRunning).Append(GmEnabled);
+            foreach (var kv in GmStatus) sb.Append("|gm.").Append(kv.Key).Append('=').Append(kv.Value);
             foreach (var kv in SmxStatus) sb.Append('|').Append(kv.Key).Append('=').Append(kv.Value);
             foreach (var kv in Status) sb.Append('|').Append(kv.Key).Append('=').Append(kv.Value);
             return sb.ToString();
@@ -2066,6 +2087,7 @@ namespace OysterToolkit
         public const string Focus = "M 12,2.5 L 19.5,5.5 V 11 C 19.5,15.6 16.4,19.3 12,21.5 C 7.6,19.3 4.5,15.6 4.5,11 V 5.5 Z M 8.8,11.6 L 11,13.8 L 15.4,9.4";
         public const string Sound = "M 3.5,9 H 7.5 L 12.5,4.5 V 19.5 L 7.5,15 H 3.5 Z M 15.5,9.5 A 3.5,3.5 0 0 1 15.5,14.5 M 18,6.5 A 7.5,7.5 0 0 1 18,17.5";
         public const string Tabs = "M 3,9 V 6.5 A 1.5,1.5 0 0 1 4.5,5 H 9.5 A 1.5,1.5 0 0 1 11,6.5 V 9 M 11,9 V 6.5 A 1.5,1.5 0 0 1 12.5,5 H 17.5 A 1.5,1.5 0 0 1 19,6.5 V 9 M 3,9 H 21 V 18.5 A 1.5,1.5 0 0 1 19.5,20 H 4.5 A 1.5,1.5 0 0 1 3,18.5 Z";
+        public const string Game = "M 13.5,2.5 L 5,13.5 H 11.5 L 10.5,21.5 L 19,10.5 H 12.5 Z";
         public const string Profiles = "M 12,3 L 21,7.5 L 12,12 L 3,7.5 Z M 3,12 L 12,16.5 L 21,12 M 3,16.5 L 12,21 L 21,16.5";
 
         static readonly Dictionary<string, Geometry> cache = new Dictionary<string, Geometry>();
@@ -3311,7 +3333,7 @@ namespace OysterToolkit
         public static readonly HashSet<string> NotApps = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
             "OysterToolkit", "ApplicationFrameHost", "TextInputHost", "ShellExperienceHost", "StartMenuExperienceHost",
-            "SearchHost", "LockApp", "SystemSettings", "explorer", "AutoZoom", "LeanbackMode", "MediaTabJump", "MicMute", "StartupMinimizer", "FocusGuard", "SoundMixer", "WindowTabs"
+            "SearchHost", "LockApp", "SystemSettings", "explorer", "AutoZoom", "LeanbackMode", "MediaTabJump", "MicMute", "StartupMinimizer", "FocusGuard", "SoundMixer", "WindowTabs", "GameMode"
         };
 
         readonly Shell shell;
@@ -3711,7 +3733,7 @@ namespace OysterToolkit
         // The toolkit's own startup entries aren't listed: they're managed on their own pages.
         static readonly HashSet<string> Ours = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
-            "OysterToolkit", "MediaTabJump", "AutoZoom", "StartupMinimizer", "MicMute", "FocusGuard", "SoundMixer", "WindowTabs", "Leanback Mode.lnk", "AntiMicroX (controller mouse).lnk", "desktop.ini"
+            "OysterToolkit", "MediaTabJump", "AutoZoom", "StartupMinimizer", "MicMute", "FocusGuard", "SoundMixer", "WindowTabs", "GameMode", "Leanback Mode.lnk", "AntiMicroX (controller mouse).lnk", "desktop.ini"
         };
         static readonly string[][] Tiles =
         {
@@ -4484,6 +4506,7 @@ namespace OysterToolkit
             new Part { Id = "focusguard", PathOf = delegate { return P.FgSettings; }, Keep = new string[0] },
             new Part { Id = "soundmixer", PathOf = delegate { return P.SmxSettings; }, Keep = new[] { "ReplaceWindowsIcon" } },
             new Part { Id = "windowtabs", PathOf = delegate { return P.WtSettings; }, Keep = new string[0] },
+            new Part { Id = "gamemode", PathOf = delegate { return P.GmSettings; }, Keep = new string[0] },
         };
 
         // What's on. Label is used in a profile's summary (null: not listed there).
@@ -4498,6 +4521,7 @@ namespace OysterToolkit
             new Switch { Id = "focusguard", Label = "Focus Guard", Installed = s => s.FgInstalled, Get = s => s.FgEnabled, Set = (sh, on) => sh.SetFocusGuard(on) },
             new Switch { Id = "soundmixer", Label = "Sound Mixer", Installed = s => s.SmxInstalled, Get = s => s.SmxEnabled, Set = (sh, on) => sh.SetSoundMixer(on) },
             new Switch { Id = "windowtabs", Label = "Window Tabs", Installed = s => s.WtInstalled, Get = s => s.WtEnabled, Set = (sh, on) => sh.SetWindowTabs(on) },
+            new Switch { Id = "gamemode", Label = "Game Mode", Installed = s => s.GmInstalled, Get = s => s.GmEnabled, Set = (sh, on) => sh.SetGameMode(on) },
         };
 
         static string KeyOf(string raw)
@@ -5694,6 +5718,857 @@ namespace OysterToolkit
         public bool HasProblem { get { return Problem.Length > 0; } }
     }
 
+    // ------------------------------------------------------------------ Game Mode page
+    // Game Mode's modes are in %LOCALAPPDATA%\GameMode\modes.ini ([Mode] sections: Color=, Blurb=, Game=, App=<process>|Freeze|Calm|Close).
+    // presets.ini holds the recommended ones (Game Mode rewrites it each start). status.ini says what's on now.
+
+    static class GmRules
+    {
+        // A copy of Game Mode's own lists (Rules in GameMode.cs); keep them in step.
+        public static readonly HashSet<string> Protected = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "Idle", "System", "Registry", "Memory Compression", "smss", "csrss", "wininit", "winlogon", "services", "lsass", "LsaIso",
+            "svchost", "dwm", "explorer", "fontdrvhost", "sihost", "ctfmon", "taskhostw", "RuntimeBroker", "ShellExperienceHost",
+            "StartMenuExperienceHost", "SearchHost", "SearchApp", "SearchIndexer", "TextInputHost", "ApplicationFrameHost", "LockApp",
+            "LogonUI", "userinit", "consent", "conhost", "dllhost", "spoolsv", "WmiPrvSE", "Taskmgr", "audiodg", "WUDFHost",
+            "MsMpEng", "NisSrv", "MpDefenderCoreService", "SecurityHealthService", "SecurityHealthSystray", "smartscreen",
+            "msedgewebview2", "WidgetService", "CrossDeviceService",
+            "EasyAntiCheat", "EasyAntiCheat_EOS", "EasyAntiCheat_EOS_Setup", "BEService", "BEService_x64", "vgc", "vgtray", "vgk",
+            "FACEIT", "FACEITService", "faceitclient", "EAAntiCheat.GameService", "EAAntiCheat.GameServiceLauncher", "PnkBstrA", "PnkBstrB",
+            "GameMode", "OysterToolkit", "LeanbackMode", "MediaTabJump", "AutoZoom", "MicMute", "FocusGuard", "SoundMixer",
+            "WindowTabs", "StartupMinimizer", "antimicrox"
+        };
+        static readonly string[] Calls = { "Discord", "Zoom", "Teams", "ms-teams", "Slack", "Skype", "3CXSoftphone", "3CXDesktopApp", "WhatsApp", "Signal", "Webex", "CiscoCollabHost" };
+        static readonly string[] Launchers = { "steam", "steamwebhelper", "EpicGamesLauncher", "EADesktop", "Battle.net", "upc", "UbisoftConnect", "GalaxyClient", "RiotClientServices", "RiotClientUx", "XboxPcApp", "Overwolf" };
+        static readonly string[] Recorders = { "obs64", "obs32", "Streamlabs OBS", "XSplit.Core" };
+
+        static bool In(string[] list, string name)
+        {
+            foreach (var s in list) if (s.Equals(name, StringComparison.OrdinalIgnoreCase)) return true;
+            return false;
+        }
+
+        public static string Caution(string name)
+        {
+            if (In(Calls, name)) return "Calls and voice chat drop while it's frozen. Calm keeps them going.";
+            if (In(Launchers, name)) return "Games from this launcher can stop responding while it's frozen. Calm is safer.";
+            if (In(Recorders, name)) return "Recording and streaming stop while it's frozen.";
+            return "";
+        }
+        public static string DefaultMethod(string name) { return Caution(name).Length > 0 ? "Calm" : "Freeze"; }
+
+        static readonly Dictionary<string, string> names = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            { "msedge", "Microsoft Edge" }, { "chrome", "Google Chrome" }, { "firefox", "Firefox" }, { "brave", "Brave" }, { "opera", "Opera" },
+            { "Discord", "Discord" }, { "ms-teams", "Microsoft Teams" }, { "Teams", "Microsoft Teams (classic)" }, { "Slack", "Slack" }, { "Zoom", "Zoom" },
+            { "3CXSoftphone", "3CX" }, { "OneDrive", "OneDrive" }, { "Dropbox", "Dropbox" }, { "GoogleDriveFS", "Google Drive" },
+            { "Creative Cloud", "Adobe Creative Cloud" }, { "PhoneExperienceHost", "Phone Link" }, { "EpicGamesLauncher", "Epic Games Launcher" },
+            { "EADesktop", "EA app" }, { "Battle.net", "Battle.net" }, { "upc", "Ubisoft Connect" }, { "GalaxyClient", "GOG Galaxy" },
+            { "WhatsApp", "WhatsApp" }, { "Telegram", "Telegram" }, { "Messenger", "Messenger" }, { "steam", "Steam" }, { "steamwebhelper", "Steam (web helper)" },
+            { "Spotify", "Spotify" }, { "obs64", "OBS Studio" }
+        };
+
+        public static string Friendly(string proc)
+        {
+            string n;
+            if (names.TryGetValue(proc, out n)) return n;
+            return proc.Length > 0 ? char.ToUpperInvariant(proc[0]) + proc.Substring(1) : proc;
+        }
+        public static bool KnownName(string proc) { return names.ContainsKey(proc); }
+
+        // Short names for summaries: "Edge, Chrome and 3 more"
+        public static string Short(string proc)
+        {
+            string f = Friendly(proc);
+            return f.StartsWith("Microsoft ") ? f.Substring(10) : f.StartsWith("Google ") && f != "Google Drive" ? f.Substring(7) : f;
+        }
+    }
+
+    class GmApp : Obs
+    {
+        public string Proc, Name, Group;
+        public bool Open;
+        string method = "Freeze";
+        public Action Changed;
+        public Action<GmApp> RemoveMe;
+        public string Result = ""; // from status.ini while the mode is on
+
+        public string NameText { get { return Name; } }
+        public string Mono { get { return Name.Length > 0 ? Name.Substring(0, 1).ToUpperInvariant() : "?"; } }
+        public Brush Tile { get { return SmVm.TileFor(Proc); } }
+        public string GroupName { get { return Group; } }
+        public string Method
+        {
+            get { return method; }
+            set { if (method == value) return; method = value; RaiseAll(); if (Changed != null) Changed(); }
+        }
+        public bool IsFreeze { get { return method == "Freeze"; } set { if (value) Method = "Freeze"; } }
+        public bool IsCalm { get { return method == "Calm"; } set { if (value) Method = "Calm"; } }
+        public bool IsClose { get { return method == "Close"; } set { if (value) Method = "Close"; } }
+        public string Caution { get { return method == "Freeze" ? GmRules.Caution(Proc) : method == "Close" ? "Anything unsaved in it could be lost." : ""; } }
+        public bool HasCaution { get { return Caution.Length > 0; } }
+        public string Meta
+        {
+            get
+            {
+                switch (Result)
+                {
+                    case "frozen": return "Paused now";
+                    case "calmed": return "Calmed now";
+                    case "closed": return "Closed for now, opens again when you turn the mode off";
+                    case "woken": return "Woken because you switched to it";
+                    case "using": return "Left alone: you were using it";
+                    case "admin": return "Skipped: it runs as administrator";
+                    case "protected": return "Never touched: part of Windows or anti-cheat";
+                    case "notrunning": return "Wasn't open";
+                    case "failed": return "Couldn't be changed";
+                }
+                return Open ? "Open now" : "Not open right now";
+            }
+        }
+        public double RowOpacity { get { return Open || Result.Length > 0 ? 1.0 : 0.6; } }
+        public ICommand Remove { get { return new Cmd(delegate { if (RemoveMe != null) RemoveMe(this); }); } }
+    }
+
+    class GmMode
+    {
+        public string Name = "", Color = "#22C55E", Blurb = "";
+        public List<string> Games = new List<string>();
+        public List<KeyValuePair<string, string>> Apps = new List<KeyValuePair<string, string>>();
+
+        public static List<GmMode> Read(string path)
+        {
+            var list = new List<GmMode>();
+            string[] lines;
+            try { lines = File.Exists(path) ? File.ReadAllLines(path) : new string[0]; } catch { return list; }
+            GmMode cur = null;
+            foreach (var raw in lines)
+            {
+                string line = raw.Trim();
+                if (line.Length == 0 || line[0] == '#' || line[0] == ';') continue;
+                if (line[0] == '[' && line.EndsWith("]")) { cur = new GmMode(); cur.Name = line.Substring(1, line.Length - 2).Trim(); list.Add(cur); continue; }
+                int eq = line.IndexOf('=');
+                if (cur == null || eq <= 0) continue;
+                string k = line.Substring(0, eq).Trim(), v = line.Substring(eq + 1).Trim();
+                if (k.Equals("Color", StringComparison.OrdinalIgnoreCase)) cur.Color = v;
+                else if (k.Equals("Blurb", StringComparison.OrdinalIgnoreCase)) cur.Blurb = v;
+                else if (k.Equals("Game", StringComparison.OrdinalIgnoreCase)) { foreach (var g in v.Split(',')) if (g.Trim().Length > 0) cur.Games.Add(Clean(g)); }
+                else if (k.Equals("App", StringComparison.OrdinalIgnoreCase))
+                {
+                    var f = v.Split('|');
+                    string name = Clean(f[0]);
+                    if (name.Length == 0) continue;
+                    string m = f.Length > 1 ? f[1].Trim() : GmRules.DefaultMethod(name);
+                    m = m.Equals("Calm", StringComparison.OrdinalIgnoreCase) ? "Calm" : m.Equals("Close", StringComparison.OrdinalIgnoreCase) ? "Close" : "Freeze";
+                    cur.Apps.Add(new KeyValuePair<string, string>(name, m));
+                }
+            }
+            return list;
+        }
+
+        public static string Clean(string n)
+        {
+            n = n.Trim();
+            return n.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? n.Substring(0, n.Length - 4) : n;
+        }
+
+        public static string Text(IEnumerable<GmMode> modes)
+        {
+            var sb = new StringBuilder();
+            sb.AppendLine("# Game Mode's modes. The toolkit tray app edits this file; you can too.");
+            sb.AppendLine("# App=<process name>|Freeze, Calm or Close.  Game=<process names> turn the mode on while one of them runs.");
+            foreach (var m in modes)
+            {
+                sb.AppendLine();
+                sb.AppendLine("[" + m.Name + "]");
+                sb.AppendLine("Color=" + m.Color);
+                if (m.Blurb.Length > 0) sb.AppendLine("Blurb=" + m.Blurb);
+                if (m.Games.Count > 0) sb.AppendLine("Game=" + string.Join(",", m.Games.ToArray()));
+                foreach (var a in m.Apps) sb.AppendLine("App=" + a.Key + "|" + a.Value);
+            }
+            return sb.ToString();
+        }
+
+        public GmMode Copy()
+        {
+            var c = new GmMode();
+            c.Name = Name; c.Color = Color; c.Blurb = Blurb;
+            c.Games.AddRange(Games);
+            c.Apps.AddRange(Apps);
+            return c;
+        }
+
+        // "Freezes Edge, Chrome and 3 more. Calms Discord and Teams."
+        public string Summary()
+        {
+            var f = new List<string>(); var c = new List<string>(); var x = new List<string>();
+            var seen = new HashSet<string>();
+            foreach (var a in Apps)
+            {
+                string s = GmRules.Short(a.Key);
+                if (!seen.Add(s + a.Value)) continue;
+                (a.Value == "Calm" ? c : a.Value == "Close" ? x : f).Add(s);
+            }
+            var parts = new List<string>();
+            if (f.Count > 0) parts.Add("Freezes " + List(f));
+            if (c.Count > 0) parts.Add("Calms " + List(c));
+            if (x.Count > 0) parts.Add("Closes " + List(x));
+            return parts.Count == 0 ? "No apps yet." : string.Join(". ", parts.ToArray()) + ".";
+        }
+
+        static string List(List<string> items)
+        {
+            if (items.Count <= 4) return items.Count == 1 ? items[0] : string.Join(", ", items.GetRange(0, items.Count - 1).ToArray()) + " and " + items[items.Count - 1];
+            return string.Join(", ", items.GetRange(0, 3).ToArray()) + " and " + (items.Count - 3) + " more";
+        }
+    }
+
+    class GmModeRow : Obs
+    {
+        public GmMode Mode;
+        public GameVm Vm;
+        public string Name { get { return Mode.Name; } }
+        public Brush Swatch { get { return Theme.Gradient(Theme.Parse(Mode.Color, Colors.Green), Theme.Parse(GameVm.Darker(Mode.Color), Colors.Black)); } }
+        public string Mono { get { return Mode.Name.Length > 0 ? Mode.Name.Substring(0, 1).ToUpperInvariant() : "?"; } }
+        public bool IsSelected { get { return Vm.Selected == this; } }
+        public bool IsActive { get { return Vm.ActiveName.Equals(Mode.Name, StringComparison.OrdinalIgnoreCase); } }
+        public bool IsHotkey { get { return Vm.HotkeyMode.Equals(Mode.Name, StringComparison.OrdinalIgnoreCase); } }
+        public string Meta
+        {
+            get
+            {
+                if (IsActive) return "On now";
+                int n = Mode.Apps.Count;
+                string s = n == 0 ? "No apps" : n == 1 ? "1 app" : n + " apps";
+                if (IsHotkey) s += " · " + Vm.Hotkey.Replace("+", " + ");
+                return s;
+            }
+        }
+        public ICommand Select { get { return new Cmd(delegate { Vm.SelectMode(this); }); } }
+    }
+
+    class GmPreset : Obs
+    {
+        public GmMode Mode;
+        public GameVm Vm;
+        public string Name { get { return Mode.Name; } }
+        public string Blurb { get { return Mode.Blurb; } }
+        public string Summary { get { return Mode.Summary(); } }
+        public Brush Swatch { get { return Theme.Gradient(Theme.Parse(Mode.Color, Colors.Green), Theme.Parse(GameVm.Darker(Mode.Color), Colors.Black)); } }
+        public bool Have { get { return Vm.Has(Mode.Name); } }
+        public string ActionText { get { return Have ? "Reset" : "Add"; } }
+        public string ActionName { get { return (Have ? "Reset " : "Add ") + Mode.Name; } }
+        public ICommand Use { get { return new Cmd(delegate { Vm.UsePreset(Mode); }); } }
+    }
+
+    class GmColor : Obs
+    {
+        public string Hex;
+        public GameVm Vm;
+        public Brush Swatch { get { return new SolidColorBrush(Theme.Parse(Hex, Colors.Green)); } }
+        public bool IsSelected
+        {
+            get { return Vm.Selected != null && Vm.Selected.Mode.Color.Equals(Hex, StringComparison.OrdinalIgnoreCase); }
+            set { if (value) Vm.SetColor(Hex); }
+        }
+    }
+
+    class GameVm : Obs
+    {
+        readonly Shell shell;
+        readonly Debounce save;
+        Dictionary<string, string> cfg = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        List<GmMode> modes = new List<GmMode>();
+        bool recording, showAll;
+        string recordNote = "", note = "";
+        int groupSeq;
+        DateTime lastOpenCheck;
+        HashSet<string> openNow = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        static readonly string[] Palette = { "#22C55E", "#3B82F6", "#A855F7", "#F59E0B", "#EF4444", "#14B8A6", "#EC4899", "#64748B" };
+
+        public ObservableCollection<GmModeRow> Rows { get; private set; }
+        public ObservableCollection<GmApp> OpenApps { get; private set; }
+        public ObservableCollection<GmApp> OtherApps { get; private set; }
+        public ObservableCollection<GmPreset> Presets { get; private set; }
+        public ObservableCollection<GmColor> ColorChoices { get; private set; }
+        public ObservableCollection<string> GameList { get; private set; }
+        public GmModeRow Selected { get; private set; }
+
+        public ICommand Toggle { get; private set; }
+        public ICommand ToggleSelected { get; private set; }
+        public ICommand AddApp { get; private set; }
+        public ICommand AddGame { get; private set; }
+        public ICommand ClearGames { get; private set; }
+        public ICommand NewMode { get; private set; }
+        public ICommand DeleteMode { get; private set; }
+        public ICommand UseForHotkey { get; private set; }
+        public ICommand SaveShortcut { get; private set; }
+        public ICommand Record { get; private set; }
+        public ICommand ShowAllCmd { get; private set; }
+
+        public GameVm(Shell shell)
+        {
+            this.shell = shell;
+            save = new Debounce(300, Save);
+            Rows = new ObservableCollection<GmModeRow>();
+            OpenApps = new ObservableCollection<GmApp>();
+            OtherApps = new ObservableCollection<GmApp>();
+            Presets = new ObservableCollection<GmPreset>();
+            ColorChoices = new ObservableCollection<GmColor>();
+            GameList = new ObservableCollection<string>();
+            foreach (var hex in Palette) { var c = new GmColor(); c.Hex = hex; c.Vm = this; ColorChoices.Add(c); }
+            Toggle = new Cmd(delegate { if (On) shell.GameModeOff(); else shell.GameModeOn(HotkeyMode); });
+            ToggleSelected = new Cmd(delegate
+            {
+                if (Selected == null) return;
+                if (Selected.IsActive) shell.GameModeOff(); else shell.GameModeOn(Selected.Name);
+            });
+            AddApp = new Cmd(delegate { PickApp(false); });
+            AddGame = new Cmd(delegate { PickApp(true); });
+            ClearGames = new Cmd(delegate { if (Selected == null) return; Selected.Mode.Games.Clear(); Changed(); });
+            NewMode = new Cmd(MakeMode);
+            DeleteMode = new Cmd(RemoveMode);
+            UseForHotkey = new Cmd(delegate { if (Selected != null) Put("HotkeyMode", Selected.Name); });
+            SaveShortcut = new Cmd(MakeShortcut);
+            Record = new Cmd(delegate { Recording = !Recording; });
+            ShowAllCmd = new Cmd(delegate { showAll = !showAll; RaiseAll(); });
+        }
+
+        Snap S { get { return shell.State; } }
+
+        public static string Darker(string hex)
+        {
+            var c = Theme.Parse(hex, Colors.Green);
+            return string.Format(CultureInfo.InvariantCulture, "#{0:X2}{1:X2}{2:X2}", (int)(c.R * 0.62), (int)(c.G * 0.62), (int)(c.B * 0.62));
+        }
+
+        // ---- loading and saving
+
+        public void Load()
+        {
+            cfg = Ini.Read(P.GmSettings);
+            modes = GmMode.Read(P.GmModes);
+            string keep = Selected != null ? Selected.Name : null;
+            Rows.Clear();
+            foreach (var m in modes) { var r = new GmModeRow(); r.Mode = m; r.Vm = this; Rows.Add(r); }
+            LoadPresets();
+            GmModeRow pick = null;
+            foreach (var r in Rows) if (keep != null && r.Name.Equals(keep, StringComparison.OrdinalIgnoreCase)) pick = r;
+            if (pick == null) foreach (var r in Rows) if (r.IsActive) pick = r;
+            if (pick == null && Rows.Count > 0) pick = Rows[0];
+            SelectMode(pick);
+        }
+
+        void LoadPresets()
+        {
+            Presets.Clear();
+            foreach (var m in GmMode.Read(P.GmPresets)) { var p = new GmPreset(); p.Mode = m; p.Vm = this; Presets.Add(p); }
+        }
+
+        public void Flush() { save.Flush(); }
+
+        void Changed()
+        {
+            if (Selected != null) FillApps();
+            save.Kick();
+            foreach (var r in Rows) r.RaiseAll();
+            foreach (var p in Presets) p.RaiseAll();
+            RaiseAll();
+        }
+
+        void Save()
+        {
+            if (Shell.Demo || !Gm.Installed) return;
+            for (int attempt = 0; attempt < 6; attempt++)
+            {
+                try
+                {
+                    Directory.CreateDirectory(P.GmDir);
+                    File.WriteAllText(P.GmModes, GmMode.Text(modes));
+                    shell.NoteOwnWrite(P.GmModes);
+                    return;
+                }
+                catch (IOException) { Thread.Sleep(80); }
+                catch (UnauthorizedAccessException) { Thread.Sleep(80); }
+            }
+            Log.Write("couldn't save " + P.GmModes);
+        }
+
+        void Put(string key, string value)
+        {
+            if (Ini.Get(cfg, key, null) == value) return;
+            cfg[key] = value;
+            if (!Shell.Demo && Gm.Installed) { Ini.Update(P.GmSettings, Ini.Pairs(key, value)); shell.NoteOwnWrite(P.GmSettings); }
+            foreach (var r in Rows) r.RaiseAll();
+            RaiseAll();
+        }
+
+        public bool Has(string name)
+        {
+            foreach (var m in modes) if (m.Name.Equals(name, StringComparison.OrdinalIgnoreCase)) return true;
+            return false;
+        }
+
+        // ---- the mode being edited
+
+        public void SelectMode(GmModeRow row)
+        {
+            Selected = row;
+            showAll = false;
+            GameList.Clear();
+            if (row != null) foreach (var g in row.Mode.Games) GameList.Add(g);
+            CheckOpen(true);
+            FillApps();
+            foreach (var r in Rows) r.RaiseAll();
+            foreach (var c in ColorChoices) c.RaiseAll();
+            RaiseAll();
+        }
+
+        // Which apps are open right now (checked at most every few seconds).
+        void CheckOpen(bool force)
+        {
+            if (!force && (DateTime.Now - lastOpenCheck).TotalSeconds < 4) return;
+            lastOpenCheck = DateTime.Now;
+            var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            if (Shell.Demo) { foreach (var n in new[] { "msedge", "Discord", "OneDrive", "3CXSoftphone", "steam", "steamwebhelper", "PhoneExperienceHost" }) set.Add(n); }
+            else foreach (var p in Process.GetProcesses()) { try { set.Add(p.ProcessName); } catch { } p.Dispose(); }
+            openNow = set;
+        }
+
+        void FillApps()
+        {
+            OpenApps.Clear();
+            OtherApps.Clear();
+            GameList.Clear();
+            if (Selected == null) return;
+            foreach (var g in Selected.Mode.Games) GameList.Add(g);
+            var results = Results();
+            bool active = Selected.IsActive;
+            foreach (var kv in Selected.Mode.Apps)
+            {
+                var a = new GmApp();
+                a.Proc = kv.Key;
+                a.Name = GmRules.Friendly(kv.Key);
+                a.Group = "gm" + (groupSeq++);
+                a.Open = openNow.Contains(kv.Key);
+                string res;
+                if (active && results.TryGetValue(kv.Key, out res)) a.Result = res == "notrunning" ? "" : res;
+                a.Method = kv.Value;
+                string proc = kv.Key;
+                a.Changed = delegate { SetMethod(proc, a.Method); };
+                a.RemoveMe = delegate(GmApp x) { RemoveApp(x.Proc); };
+                (a.Open || a.Result.Length > 0 ? OpenApps : OtherApps).Add(a);
+            }
+        }
+
+        Dictionary<string, string> Results()
+        {
+            var d = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var item in Ini.Get(S.GmStatus, "Apps", "").Split(';'))
+            {
+                var f = item.Split(':');
+                if (f.Length >= 3) d[f[0]] = f[2];
+            }
+            return d;
+        }
+
+        void SetMethod(string proc, string method)
+        {
+            if (Selected == null) return;
+            var apps = Selected.Mode.Apps;
+            for (int i = 0; i < apps.Count; i++) if (apps[i].Key.Equals(proc, StringComparison.OrdinalIgnoreCase)) apps[i] = new KeyValuePair<string, string>(apps[i].Key, method);
+            Log.Write("Game Mode: " + proc + " set to " + method + " in " + Selected.Name);
+            save.Kick();
+            foreach (var r in Rows) r.RaiseAll();
+            RaiseAll();
+        }
+
+        void RemoveApp(string proc)
+        {
+            if (Selected == null) return;
+            Selected.Mode.Apps.RemoveAll(kv => kv.Key.Equals(proc, StringComparison.OrdinalIgnoreCase));
+            Changed();
+        }
+
+        public void SetColor(string hex)
+        {
+            if (Selected == null || Selected.Mode.Color.Equals(hex, StringComparison.OrdinalIgnoreCase)) return;
+            Selected.Mode.Color = hex;
+            foreach (var c in ColorChoices) c.RaiseAll();
+            Changed();
+        }
+
+        public string ModeName
+        {
+            get { return Selected != null ? Selected.Name : ""; }
+            set
+            {
+                if (Selected == null) return;
+                string v = (value ?? "").Trim().Replace("[", "").Replace("]", "").Replace("|", "");
+                foreach (char c in Path.GetInvalidFileNameChars()) v = v.Replace(c.ToString(), "");
+                if (v.Length == 0 || v == Selected.Name) { RaiseAll(); return; }
+                if (Has(v)) { note = "There's already a mode called " + v + "."; RaiseAll(); return; }
+                bool hot = Selected.IsHotkey;
+                Selected.Mode.Name = v;
+                if (hot) Put("HotkeyMode", v);
+                note = "";
+                Changed();
+            }
+        }
+
+        void MakeMode()
+        {
+            string name = "My mode";
+            for (int i = 2; Has(name); i++) name = "My mode " + i;
+            var m = new GmMode();
+            m.Name = name;
+            m.Color = Palette[modes.Count % Palette.Length];
+            modes.Add(m);
+            var r = new GmModeRow(); r.Mode = m; r.Vm = this;
+            Rows.Add(r);
+            SelectMode(r);
+            Changed();
+        }
+
+        void RemoveMode()
+        {
+            if (Selected == null) return;
+            if (Selected.IsActive) shell.GameModeOff();
+            int i = Rows.IndexOf(Selected);
+            modes.Remove(Selected.Mode);
+            Rows.Remove(Selected);
+            SelectMode(Rows.Count == 0 ? null : Rows[Math.Max(0, Math.Min(i, Rows.Count - 1))]);
+            Changed();
+        }
+
+        // Adds a recommended mode, or puts one you have back to how it came.
+        public void UsePreset(GmMode preset)
+        {
+            var copy = preset.Copy();
+            int at = -1;
+            for (int i = 0; i < modes.Count; i++) if (modes[i].Name.Equals(copy.Name, StringComparison.OrdinalIgnoreCase)) at = i;
+            GmModeRow row;
+            if (at >= 0)
+            {
+                copy.Games.AddRange(modes[at].Games); // keep the games you linked
+                modes[at] = copy;
+                row = Rows[at];
+                row.Mode = copy;
+                note = copy.Name + " is back to the recommended apps.";
+            }
+            else
+            {
+                modes.Add(copy);
+                row = new GmModeRow(); row.Mode = copy; row.Vm = this;
+                Rows.Add(row);
+                note = "Added " + copy.Name + ".";
+            }
+            SelectMode(row);
+            Changed();
+        }
+
+        void MakeShortcut()
+        {
+            if (Selected == null) return;
+            string name = Selected.Name;
+            Flush();
+            if (Shell.Demo) { note = "Saved “" + name + " (Game Mode)” to your desktop."; RaiseAll(); return; }
+            note = "Saving…";
+            RaiseAll();
+            Procs.Background(delegate { Procs.RunAndWait(P.GmExe, "--shortcut \"" + name + "\"", 10000); }, delegate
+            {
+                string lnk = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), name + " (Game Mode).lnk");
+                note = File.Exists(lnk) ? "Saved “" + name + " (Game Mode)” to your desktop. Double-click it to turn " + name + " on or off."
+                                        : "Couldn't save the shortcut. Game Mode's log may say why.";
+                Log.Write("Game Mode shortcut for " + name + (File.Exists(lnk) ? " saved" : " failed"));
+                RaiseAll();
+            });
+        }
+
+        // A menu of the apps with a window open right now.
+        void PickApp(bool game)
+        {
+            if (Selected == null) return;
+            var found = new SortedDictionary<string, string>(StringComparer.CurrentCultureIgnoreCase); // name -> process
+            var have = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            if (game) foreach (var g in Selected.Mode.Games) have.Add(g);
+            else foreach (var a in Selected.Mode.Apps) have.Add(a.Key);
+            foreach (var p in Process.GetProcesses())
+            {
+                try
+                {
+                    if (p.MainWindowHandle == IntPtr.Zero || p.MainWindowTitle.Length == 0) continue;
+                    string proc = p.ProcessName;
+                    if (have.Contains(proc) || GmRules.Protected.Contains(proc) || AzVm.NotApps.Contains(proc)) continue;
+                    string name = GmRules.KnownName(proc) ? GmRules.Friendly(proc) : AzVm.Describe(p, proc);
+                    if (found.ContainsKey(name) && found[name] != proc) name = name + " (" + proc + ")";
+                    found[name] = proc;
+                    have.Add(proc);
+                }
+                catch { }
+                finally { p.Dispose(); }
+            }
+            var menu = new ContextMenu();
+            foreach (var kv in found)
+            {
+                var item = new MenuItem();
+                item.Header = kv.Key;
+                string proc = kv.Value;
+                item.Click += delegate
+                {
+                    if (Selected == null) return;
+                    if (game) Selected.Mode.Games.Add(proc);
+                    else Selected.Mode.Apps.Add(new KeyValuePair<string, string>(proc, GmRules.DefaultMethod(proc)));
+                    openNow.Add(proc);
+                    Log.Write("Game Mode: added " + proc + (game ? " as a game" : "") + " to " + Selected.Name);
+                    Changed();
+                };
+                menu.Items.Add(item);
+            }
+            if (found.Count == 0)
+            {
+                var none = new MenuItem();
+                none.Header = game ? "Start the game first, then add it here" : "Open the app first, then add it here";
+                none.IsEnabled = false;
+                menu.Items.Add(none);
+            }
+            menu.Placement = System.Windows.Controls.Primitives.PlacementMode.MousePoint;
+            menu.IsOpen = true;
+        }
+
+        // ---- status from Game Mode (about once a second)
+
+        string lastStatus = "";
+        public void StatusChanged()
+        {
+            CheckOpen(false);
+            string key = string.Join("|", new[] { Ini.Get(S.GmStatus, "On", ""), Ini.Get(S.GmStatus, "Mode", ""), Ini.Get(S.GmStatus, "Apps", ""), Ini.Get(S.GmStatus, "Busy", "") });
+            if (key != lastStatus) { lastStatus = key; FillApps(); }
+            foreach (var r in Rows) r.RaiseAll();
+            RaiseAll();
+        }
+
+        // ---- shortcut key
+
+        public string Hotkey { get { return Ini.Get(cfg, "Hotkey", "Ctrl+Alt+G"); } }
+        public string HotkeyMode
+        {
+            get
+            {
+                string m = Ini.Get(cfg, "HotkeyMode", "Gaming");
+                if (Has(m) || modes.Count == 0) return m;
+                return modes[0].Name;
+            }
+        }
+        public string HotkeyText { get { return recording ? "Press the new shortcut…" : Hotkey.Replace("+", " + "); } }
+        public string RecordText { get { return recording ? "Cancel" : "Change"; } }
+        public string HotkeyHint { get { return "Turns " + HotkeyMode + " on and off from any app. Use Ctrl or Alt with a key, or a function key."; } }
+        public bool Recording { get { return recording; } set { recording = value; recordNote = ""; RaiseAll(); } }
+        public string RecordNote { get { return recordNote; } }
+        public bool HasRecordNote { get { return recordNote.Length > 0; } }
+        public bool HotkeyTaken { get { return S.GmRunning && !Ini.Bool(S.GmStatus, "HotkeyOk", true); } }
+        public string TakenText { get { return Hotkey.Replace("+", " + ") + " is already used by another app, so it does nothing. Click Change and pick another shortcut."; } }
+
+        public bool OfferKey(Key key, ModifierKeys mods)
+        {
+            if (!recording) return false;
+            if (key == Key.Escape) { Recording = false; return true; }
+            if (key == Key.LeftCtrl || key == Key.RightCtrl || key == Key.LeftAlt || key == Key.RightAlt || key == Key.LeftShift || key == Key.RightShift || key == Key.LWin || key == Key.RWin) return true;
+            bool fkey = key >= Key.F1 && key <= Key.F24;
+            if ((mods & (ModifierKeys.Control | ModifierKeys.Alt)) == 0 && !fkey && key != Key.Pause && key != Key.Scroll) return true;
+            int vk = KeyInterop.VirtualKeyFromKey(key);
+            var wf = (WF.Keys)vk;
+            var parts = new List<string>();
+            if ((mods & ModifierKeys.Control) != 0) parts.Add("Ctrl");
+            if ((mods & ModifierKeys.Alt) != 0) parts.Add("Alt");
+            if ((mods & ModifierKeys.Shift) != 0) parts.Add("Shift");
+            string name = wf.ToString();
+            if (wf >= WF.Keys.D0 && wf <= WF.Keys.D9) name = name.Substring(1);
+            parts.Add(name);
+            string combo = string.Join("+", parts.ToArray());
+            if (!combo.Equals(Hotkey, StringComparison.OrdinalIgnoreCase) && !Free(mods, vk))
+            {
+                recordNote = combo.Replace("+", " + ") + " is already used by another app. Try another.";
+                RaiseAll();
+                return true;
+            }
+            recording = false;
+            recordNote = "";
+            Put("Hotkey", combo);
+            Log.Write("Game Mode shortcut set to " + combo);
+            return true;
+        }
+
+        [DllImport("user32.dll")] static extern bool RegisterHotKey(IntPtr hwnd, int id, uint mods, uint vk);
+        [DllImport("user32.dll")] static extern bool UnregisterHotKey(IntPtr hwnd, int id);
+
+        // True if no other app holds this shortcut (tries it for a moment, then lets it go).
+        static bool Free(ModifierKeys mods, int vk)
+        {
+            if (Shell.Demo) return true;
+            uint m = 0x4000;
+            if ((mods & ModifierKeys.Alt) != 0) m |= 1;
+            if ((mods & ModifierKeys.Control) != 0) m |= 2;
+            if ((mods & ModifierKeys.Shift) != 0) m |= 4;
+            if (!RegisterHotKey(IntPtr.Zero, 0x5A18, m, (uint)vk)) return false;
+            UnregisterHotKey(IntPtr.Zero, 0x5A18);
+            return true;
+        }
+
+        public bool WakeOnSwitch { get { return Ini.Bool(cfg, "WakeOnSwitch", true); } set { Put("WakeOnSwitch", value ? "true" : "false"); } }
+        public bool Indicator { get { return Ini.Bool(cfg, "Indicator", true); } set { Put("Indicator", value ? "true" : "false"); } }
+
+        // ---- what the page shows
+
+        public bool On { get { return S.GmRunning && Ini.Bool(S.GmStatus, "On", false) && !Shell.Paused; } }
+        public string ActiveName { get { return On ? Ini.Get(S.GmStatus, "Mode", "") : ""; } }
+        public bool Busy { get { return Ini.Bool(S.GmStatus, "Busy", false); } }
+        public bool CanToggle { get { return S.GmInstalled && S.GmEnabled && !Shell.Paused && Rows.Count > 0; } }
+
+        GmMode ModeNamed(string name)
+        {
+            foreach (var m in modes) if (m.Name.Equals(name, StringComparison.OrdinalIgnoreCase)) return m;
+            return null;
+        }
+
+        public string Counts
+        {
+            get
+            {
+                int frozen = 0, calmed = 0, closed = 0;
+                foreach (var r in Results().Values) { if (r == "frozen") frozen++; else if (r == "calmed") calmed++; else if (r == "closed") closed++; }
+                var parts = new List<string>();
+                if (frozen > 0) parts.Add(frozen + (frozen == 1 ? " app paused" : " apps paused"));
+                if (calmed > 0) parts.Add(calmed + " calmed");
+                if (closed > 0) parts.Add(closed + " closed");
+                double mb = Ini.Num(S.GmStatus, "FreedMB", 0);
+                if (mb >= 100) parts.Add((mb >= 1024 ? (mb / 1024).ToString("0.0", CultureInfo.CurrentCulture) + " GB" : mb.ToString("0", CultureInfo.CurrentCulture) + " MB") + " freed");
+                return parts.Count == 0 ? "None of its apps are open." : string.Join(" · ", parts.ToArray());
+            }
+        }
+
+        public string TileText { get { return On ? ActiveName + " on" : "Ready · " + HotkeyMode; } }
+
+        public string HeroTitle
+        {
+            get
+            {
+                if (!S.GmRunning) return "Game Mode isn't running";
+                if (Busy) return "Turning " + Ini.Get(S.GmStatus, "Mode", "") + " on…";
+                return On ? ActiveName + " is on" : "Everything is running normally";
+            }
+        }
+        public string HeroSub
+        {
+            get
+            {
+                if (!S.GmRunning) return Shell.Paused ? "The toolkit is paused." : "Turn it on from All tools.";
+                if (On)
+                {
+                    string auto = Ini.Get(S.GmStatus, "Auto", "");
+                    return Counts + (auto.Length > 0 ? ". Turns off when " + GmRules.Friendly(auto) + " closes." : ". Press " + Hotkey.Replace("+", " + ") + " to put everything back.");
+                }
+                return "Press " + Hotkey.Replace("+", " + ") + " anywhere to turn " + HotkeyMode + " on.";
+            }
+        }
+        public string HeroCta { get { return On ? "Turn off" : "Turn on " + HotkeyMode; } }
+        public Brush HeroBrush
+        {
+            get
+            {
+                if (!S.GmRunning || !On) return Theme.Gradient(Theme.Parse("#3A4256", Colors.Gray), Theme.Parse("#1F2430", Colors.Black));
+                var m = ModeNamed(ActiveName);
+                string c = m != null ? m.Color : "#22C55E";
+                return Theme.Gradient(Theme.Parse(c, Colors.Green), Theme.Parse(Darker(Darker(c)), Colors.Black));
+            }
+        }
+
+        public bool HasSelected { get { return Selected != null; } }
+        public bool NoModes { get { return Rows.Count == 0; } }
+        public string SelectedBlurb { get { return Selected == null ? "" : Selected.Mode.Blurb.Length > 0 ? Selected.Mode.Blurb : "Your own mode."; } }
+        public string SelectedCta { get { return Selected != null && Selected.IsActive ? "Turn off" : "Turn on"; } }
+        public bool SelectedIsHotkey { get { return Selected != null && Selected.IsHotkey; } }
+        public bool SelectedNotHotkey { get { return Selected != null && !Selected.IsHotkey; } }
+        public string HotkeyBadge { get { return "Turned on by " + Hotkey.Replace("+", " + "); } }
+        public bool HasOpenApps { get { return OpenApps.Count > 0; } }
+        public bool NoOpenApps { get { return Selected != null && OpenApps.Count == 0; } }
+        public string OpenHeader
+        {
+            get
+            {
+                if (Selected == null) return "";
+                if (Selected.IsActive) return "What it's doing now";
+                return OpenApps.Count == 0 ? "None of its apps are open right now" : "Open now";
+            }
+        }
+        public bool HasOtherApps { get { return OtherApps.Count > 0; } }
+        public bool ShowOthers { get { return showAll && OtherApps.Count > 0; } }
+        public string OthersText
+        {
+            get
+            {
+                int n = OtherApps.Count;
+                if (showAll) return "Hide the apps that aren't open";
+                var names = new List<string>();
+                foreach (var a in OtherApps) { string s = GmRules.Short(a.Proc); if (!names.Contains(s)) names.Add(s); }
+                string list = names.Count <= 3 ? string.Join(", ", names.ToArray()) : string.Join(", ", names.GetRange(0, 3).ToArray()) + " and " + (names.Count - 3) + " more";
+                return "Also in this mode when they're open: " + list;
+            }
+        }
+        public string OthersButton { get { return showAll ? "Hide" : "Show all"; } }
+        public bool HasGames { get { return GameList.Count > 0; } }
+        public string GamesText
+        {
+            get
+            {
+                if (Selected == null || Selected.Mode.Games.Count == 0) return "Not linked to a game. Start a game, then add it here.";
+                var names = new List<string>();
+                foreach (var g in Selected.Mode.Games) names.Add(GmRules.Friendly(g));
+                return "Turns on while " + string.Join(" or ", names.ToArray()) + " runs, and off when it closes.";
+            }
+        }
+        public string Note { get { return note; } }
+        public bool HasNote { get { return note.Length > 0; } }
+
+        public string Problem
+        {
+            get
+            {
+                if (!S.GmInstalled) return "";
+                if (Shell.Paused) return "The toolkit is paused. Game Mode comes back when you resume.";
+                if (!S.GmEnabled) return "Game Mode is turned off. Turn it on from All tools.";
+                return "";
+            }
+        }
+        public bool HasProblem { get { return Problem.Length > 0; } }
+
+        // Sample data for the self-test pictures.
+        public void Sample()
+        {
+            modes.Clear();
+            foreach (var m in GmMode.Read(P.GmPresets)) modes.Add(m);
+            if (modes.Count == 0)
+            {
+                var g = new GmMode(); g.Name = "Gaming"; g.Color = "#22C55E"; g.Blurb = "More memory and CPU for your game. Chat and calls stay connected.";
+                g.Apps.Add(new KeyValuePair<string, string>("msedge", "Freeze")); g.Apps.Add(new KeyValuePair<string, string>("chrome", "Freeze"));
+                g.Apps.Add(new KeyValuePair<string, string>("Discord", "Calm")); g.Apps.Add(new KeyValuePair<string, string>("3CXSoftphone", "Calm"));
+                g.Apps.Add(new KeyValuePair<string, string>("OneDrive", "Freeze")); g.Apps.Add(new KeyValuePair<string, string>("PhoneExperienceHost", "Freeze"));
+                g.Games.Add("eldenring");
+                modes.Add(g);
+                var f = new GmMode(); f.Name = "Focus"; f.Color = "#3B82F6"; f.Blurb = "Quiets chat and games while you work.";
+                f.Apps.Add(new KeyValuePair<string, string>("Discord", "Freeze")); f.Apps.Add(new KeyValuePair<string, string>("steam", "Freeze"));
+                modes.Add(f);
+                foreach (var m in modes) { var p = new GmPreset(); p.Mode = m.Copy(); p.Vm = this; Presets.Add(p); }
+            }
+            Rows.Clear();
+            foreach (var m in modes) { var r = new GmModeRow(); r.Mode = m; r.Vm = this; Rows.Add(r); }
+            cfg["Hotkey"] = "Ctrl+Alt+G";
+            cfg["HotkeyMode"] = "Gaming";
+            S.GmStatus = Ini.Pairs("On", "true", "Mode", "Gaming", "FreedMB", "2150", "Apps", "msedge:Freeze:frozen;chrome:Freeze:notrunning;Discord:Calm:calmed;3CXSoftphone:Calm:calmed;OneDrive:Freeze:frozen;PhoneExperienceHost:Freeze:frozen", "HotkeyOk", "true");
+            SelectMode(Rows[0]);
+        }
+    }
+
     // ------------------------------------------------------------------ Appearance page
 
     class LookVm : Obs
@@ -6128,6 +7003,7 @@ namespace OysterToolkit
         public FocusVm Focus { get; private set; }
         public SoundVm Sound { get; private set; }
         public TabsVm WinTabs { get; private set; }
+        public GameVm Game { get; private set; }
         public LookVm Look { get; private set; }
         public AboutVm About { get; private set; }
         public ProfilesVm Profiles { get; private set; }
@@ -6148,6 +7024,7 @@ namespace OysterToolkit
             Focus = new FocusVm(shell);
             Sound = new SoundVm(shell);
             WinTabs = new TabsVm(shell);
+            Game = new GameVm(shell);
             Look = new LookVm(shell);
             About = new AboutVm();
             Tools = new ObservableCollection<ToolCard>();
@@ -6227,6 +7104,17 @@ namespace OysterToolkit
             wt.SetOn = shell.SetWindowTabs;
             wt.Open = new Cmd(delegate { Page = "tabs"; });
             Tools.Add(wt);
+
+            var gm = new ToolCard();
+            gm.Id = "gamemode"; gm.NameText = "Game Mode"; gm.MonoText = "G";
+            gm.TileBrush = Theme.Tool("ToolLime"); gm.GlyphData = Glyphs.Game;
+            gm.BlurbText = "Pause or slow down the apps you pick with one press, then put them back exactly as they were.";
+            gm.GetInstalled = delegate { return shell.State.GmInstalled; };
+            gm.GetOn = delegate { return shell.State.GmEnabled; };
+            gm.GetRunning = delegate { return shell.State.GmRunning; };
+            gm.SetOn = shell.SetGameMode;
+            gm.Open = new Cmd(delegate { Page = "game"; });
+            Tools.Add(gm);
         }
 
         public string Page
@@ -6250,6 +7138,7 @@ namespace OysterToolkit
                     case "focus": id = "focusguard"; break;
                     case "sound": id = "soundmixer"; break;
                     case "tabs": id = "windowtabs"; break;
+                    case "game": id = "gamemode"; break;
                 }
                 if (id == null || Tools == null) return null;
                 foreach (var t in Tools) if (t.Id == id) return t;
@@ -6266,6 +7155,7 @@ namespace OysterToolkit
         public bool IsFocus { get { return page == "focus"; } set { if (value) Page = "focus"; } }
         public bool IsSound { get { return page == "sound"; } set { if (value) Page = "sound"; } }
         public bool IsWinTabs { get { return page == "tabs"; } set { if (value) Page = "tabs"; } }
+        public bool IsGame { get { return page == "game"; } set { if (value) Page = "game"; } }
         public bool IsProfiles { get { return page == "profiles"; } set { if (value) Page = "profiles"; } }
         public bool IsLook { get { return page == "look"; } set { if (value) Page = "look"; } }
         public bool IsAbout { get { return page == "about"; } set { if (value) Page = "about"; } }
@@ -6313,7 +7203,7 @@ namespace OysterToolkit
         // Saves edits still waiting on a short delay (sliders), so a profile sees them.
         public void FlushAll()
         {
-            Lean.Flush(); Mtj.Flush(); Az.Flush(); Sm.Flush(); Focus.Flush(); Sound.Flush(); WinTabs.Flush();
+            Lean.Flush(); Mtj.Flush(); Az.Flush(); Sm.Flush(); Focus.Flush(); Sound.Flush(); WinTabs.Flush(); Game.Flush();
         }
 
         public void Refresh()
@@ -6325,6 +7215,7 @@ namespace OysterToolkit
             Sm.RaiseAll();
             Focus.RaiseAll();
             Sound.StatusChanged();
+            Game.StatusChanged();
             RaiseAll();
         }
     }
@@ -6430,6 +7321,23 @@ namespace OysterToolkit
                 delegate { return S.WtEnabled; },
                 delegate { return S.WtRunning ? shell.Vm.WinTabs.TileText : "Starting\u2026"; },
                 shell.SetWindowTabs));
+
+            // Game Mode's tile turns the shortcut's mode on and off (turn the tool itself off in settings).
+            var game = new Tile();
+            game.Label = "Game Mode";
+            game.GlyphData = Glyphs.Game; game.ColorKey = "ToolLime";
+            game.GetEnabled = delegate { return S.GmInstalled && S.GmEnabled && !Shell.Paused; };
+            game.GetOn = delegate { return S.GmInstalled && S.GmRunning && shell.Vm.Game.On; };
+            game.GetSub = delegate
+            {
+                if (!S.GmInstalled) return "Not installed";
+                if (Shell.Paused) return "Paused";
+                if (!S.GmEnabled) return "Off";
+                if (!S.GmRunning) return "Starting\u2026";
+                return shell.Vm.Game.TileText;
+            };
+            game.SetOn = delegate(bool on) { if (on) shell.GameModeOn(shell.Vm.Game.HotkeyMode); else shell.GameModeOff(); };
+            Tiles.Add(game);
         }
 
         string AzSummary()
@@ -6558,7 +7466,7 @@ namespace OysterToolkit
         Window main, flyout;
         DispatcherTimer poll;
         string lastKey;
-        DateTime statusStamp, leanStamp, mtjStamp, azStamp, smStamp, fgStamp, fgRecentStamp, smxStamp, wtStamp, wtGroupsStamp, wtStatusStamp, flyoutHidden;
+        DateTime statusStamp, leanStamp, mtjStamp, azStamp, smStamp, fgStamp, fgRecentStamp, smxStamp, wtStamp, wtGroupsStamp, wtStatusStamp, gmStamp, gmModesStamp, flyoutHidden;
         readonly List<string> pausedWhat = new List<string>();
         SD.Icon currentIcon;
         bool lastTv;
@@ -6594,6 +7502,9 @@ namespace OysterToolkit
             wtStamp = Stamp(P.WtSettings);
             wtGroupsStamp = Stamp(P.WtGroups);
             wtStatusStamp = Stamp(P.WtStatus);
+            vm.Game.Load();
+            gmStamp = Stamp(P.GmSettings);
+            gmModesStamp = Stamp(P.GmModes);
             vm.Profiles.Load();
             Leanback.ShowOwnIcon(false); // one tray icon for everything
 
@@ -6602,6 +7513,8 @@ namespace OysterToolkit
             trayMenu.Items.Add("Switch Leanback / desktop mode", null, delegate { ToggleTv(); });
             var profileItem = new WF.ToolStripMenuItem("Profile");
             trayMenu.Items.Add(profileItem);
+            var gameItem = new WF.ToolStripMenuItem("Game Mode");
+            trayMenu.Items.Add(gameItem);
             var pauseItem = new WF.ToolStripMenuItem("Pause everything for 1 hour", null, delegate { if (Paused) Resume(); else PauseAll(); });
             trayMenu.Items.Add(pauseItem);
             trayMenu.Items.Add(new WF.ToolStripSeparator());
@@ -6620,6 +7533,19 @@ namespace OysterToolkit
                 }
                 if (vm.Profiles.Rows.Count > 0) profileItem.DropDownItems.Add(new WF.ToolStripSeparator());
                 profileItem.DropDownItems.Add("Manage profiles\u2026", null, delegate { ShowSettings("profiles"); });
+                gameItem.Visible = State.GmInstalled;
+                gameItem.DropDownItems.Clear();
+                bool gmOk = State.GmEnabled && !Paused;
+                foreach (var row in vm.Game.Rows)
+                {
+                    var r = row;
+                    var item = new WF.ToolStripMenuItem(r.Name, null, delegate { if (r.IsActive) GameModeOff(); else GameModeOn(r.Name); });
+                    item.Checked = r.IsActive;
+                    item.Enabled = gmOk;
+                    gameItem.DropDownItems.Add(item);
+                }
+                if (vm.Game.Rows.Count > 0) gameItem.DropDownItems.Add(new WF.ToolStripSeparator());
+                gameItem.DropDownItems.Add("Edit modes\u2026", null, delegate { ShowSettings("game"); });
             };
 
             Fx.Menu(trayMenu);
@@ -6706,6 +7632,8 @@ namespace OysterToolkit
             if (path == P.SmxSettings) smxStamp = Stamp(path);
             if (path == P.WtSettings) wtStamp = Stamp(path);
             if (path == P.WtGroups) wtGroupsStamp = Stamp(path);
+            if (path == P.GmSettings) gmStamp = Stamp(path);
+            if (path == P.GmModes) gmModesStamp = Stamp(path);
         }
 
         // The connected screens. Checked every second (cheap), so plugging in a screen or switching a TV on shows up.
@@ -6761,6 +7689,10 @@ namespace OysterToolkit
             s.WtInstalled = Wt.Installed;
             s.WtRunning = s.WtInstalled && Procs.Running("WindowTabs");
             s.WtEnabled = Wt.Enabled;
+            s.GmInstalled = Gm.Installed;
+            s.GmRunning = s.GmInstalled && Procs.Running("GameMode");
+            s.GmEnabled = Gm.Enabled;
+            if (s.GmRunning) s.GmStatus = Ini.Read(P.GmStatus);
             s.Status = s.LeanRunning ? Ini.Read(P.LeanStatus) : new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             State = s;
 
@@ -6793,6 +7725,9 @@ namespace OysterToolkit
                 if (wg != wtGroupsStamp) { wtGroupsStamp = wg; vm.WinTabs.LoadGroups(); }
                 var wst = Stamp(P.WtStatus);
                 if (wst != wtStatusStamp) { wtStatusStamp = wst; vm.WinTabs.LoadStatus(); }
+                var gs = Stamp(P.GmSettings);
+                var gms = Stamp(P.GmModes);
+                if (gs != gmStamp || gms != gmModesStamp) { gmStamp = gs; gmModesStamp = gms; vm.Game.Flush(); vm.Game.Load(); }
             }
             catch (Exception ex) { Log.Write("refresh: " + ex.Message); }
 
@@ -6878,6 +7813,31 @@ namespace OysterToolkit
             Procs.Background(delegate { if (on) Smx.Start(); else Smx.Stop(); }, Refresh);
         }
 
+        public void SetGameMode(bool on)
+        {
+            if (Paused) Resume();
+            Startup.SetRun(Gm.RunName, on);
+            Log.Write("Game Mode turned " + (on ? "on" : "off"));
+            Procs.Background(delegate { if (on) Gm.Start(); else Gm.Stop(); }, Refresh);
+        }
+
+        // Turns one of Game Mode's modes on (starting Game Mode if it isn't running), or turns it off.
+        public void GameModeOn(string mode)
+        {
+            if (!State.GmInstalled) return;
+            if (Paused) Resume();
+            vm.Game.Flush();
+            Log.Write("Game Mode: " + mode + " on");
+            Procs.Start(P.GmExe, "--on \"" + mode + "\"");
+        }
+
+        public void GameModeOff()
+        {
+            if (!State.GmRunning) return;
+            Log.Write("Game Mode: off");
+            Procs.Start(P.GmExe, "--off");
+        }
+
         public void SetWindowTabs(bool on)
         {
             if (Paused) Resume();
@@ -6930,6 +7890,7 @@ namespace OysterToolkit
             if (s.FgRunning) pausedWhat.Add("fg");
             if (s.SmxRunning) pausedWhat.Add("smx");
             if (s.WtRunning) pausedWhat.Add("wt");
+            if (s.GmRunning) pausedWhat.Add("gm");
             Log.Write("paused everything until " + PausedUntil.ToString("HH:mm", CultureInfo.InvariantCulture));
             var what = new List<string>(pausedWhat);
             Procs.Background(delegate
@@ -6941,6 +7902,7 @@ namespace OysterToolkit
                 if (what.Contains("fg")) Fg.Stop();
                 if (what.Contains("smx")) Smx.Stop();
                 if (what.Contains("wt")) Wt.Stop();
+                if (what.Contains("gm")) Gm.Stop();
             }, Refresh);
             lastKey = null;
             UpdateIcon();
@@ -6963,6 +7925,7 @@ namespace OysterToolkit
                 if (what.Contains("fg")) Fg.Start();
                 if (what.Contains("smx")) Smx.Start();
                 if (what.Contains("wt")) Wt.Start();
+                if (what.Contains("gm")) Gm.Start();
             }, Refresh);
             lastKey = null;
             UpdateIcon();
@@ -6972,7 +7935,7 @@ namespace OysterToolkit
         public void Quit()
         {
             Log.Write("quit");
-            try { vm.Lean.Flush(); vm.Mtj.Flush(); vm.Az.Flush(); vm.Sm.Flush(); vm.Focus.Flush(); vm.Sound.Flush(); vm.WinTabs.Flush(); } catch { }
+            try { vm.Lean.Flush(); vm.Mtj.Flush(); vm.Az.Flush(); vm.Sm.Flush(); vm.Focus.Flush(); vm.Sound.Flush(); vm.WinTabs.Flush(); vm.Game.Flush(); } catch { }
             if (Paused) Resume(); // never leave tools stopped behind
             Leanback.ShowOwnIcon(true); // Leanback Mode shows its own icon again while the toolkit is closed
             if (tray != null) { tray.Visible = false; tray.Dispose(); }
@@ -7003,6 +7966,7 @@ namespace OysterToolkit
             {
                 Key k = e.Key == Key.System ? e.SystemKey : e.Key;
                 if (vm.Sound.OfferKey(k, Keyboard.Modifiers)) { e.Handled = true; return; }
+                if (vm.Game.OfferKey(k, Keyboard.Modifiers)) { e.Handled = true; return; }
                 if (vm.Lean.OfferKey(k, Keyboard.Modifiers)) e.Handled = true;
             };
             w.Closing += delegate(object s, CancelEventArgs e)
@@ -7325,11 +8289,13 @@ namespace OysterToolkit
                     "Output3", "{0.0.0.00000000}.{c3}|LG TV SSCR2 (NVIDIA High Definition Audio)|Screen", "TakenHotkeys", "Ctrl+Alt+Insert",
                     "MicMuted", "true", "MicCount", "1", "MicHotkey", "Ctrl+Alt+M", "MicMode", "Toggle", "MicHotkeyOk", "true");
                 s.WtInstalled = s.WtRunning = s.WtEnabled = true;
+                s.GmInstalled = s.GmRunning = s.GmEnabled = true;
                 shell.RefreshScreens();
                 shell.Vm.Sm.Sample();
                 shell.Vm.Az.Sample();
                 shell.Vm.Focus.Sample();
                 shell.Vm.WinTabs.Sample();
+                shell.Vm.Game.Sample();
                 shell.Vm.Profiles.Sample();
                 s.Status = Ini.Pairs("Mode", "TV", "Why", "controller on", "Controller", "8BitDo (2DC8:301A)", "LastController", "8BitDo (2DC8:301A)", "Mouse", "on", "Hotkey", "Ctrl+Alt+T");
                 shell.Vm.Lean.LoadSettings();
@@ -7339,7 +8305,7 @@ namespace OysterToolkit
                 report.AppendLine("controller layout " + (layoutPath != null && File.Exists(layoutPath) ? "loaded: " + shell.Vm.Lean.ActionLabel("A") + " on A" : "not given"));
 
                 var main = Detach(shell.BuildMain());
-                foreach (var page in new[] { "home", "lean", "mtj", "az", "sm", "focus", "sound", "tabs", "profiles", "look", "about" })
+                foreach (var page in new[] { "home", "lean", "mtj", "az", "sm", "focus", "sound", "tabs", "game", "profiles", "look", "about" })
                 {
                     shell.Vm.Page = page;
                     Save(main, 1100, Path.Combine(outDir, "settings-" + page + ".png"), report);

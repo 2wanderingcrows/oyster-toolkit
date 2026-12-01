@@ -120,6 +120,21 @@ Chat, music and notes in three windows you keep hunting for. Drag them together 
 </details>
 
 <details>
+<summary><b>Game Mode</b>: free up your PC for a game or a stream in one press.</summary>
+
+Browsers, chat and sync apps sit on memory and CPU while you play. Press one shortcut and they pause or slow down; press it again and they're back exactly as they were.
+
+- **Freeze, Calm or Close**, picked per app, with the safe choice to start
+- Ready-made modes: **Gaming, Streaming, Focus, Battery saver**, or your own
+- Ctrl+Alt+G, the tray menu, or a **desktop shortcut** for any mode
+- Turns on by itself when a game starts, if you link one
+- Windows, sound, anti-cheat and the app you're using are never touched
+- Switch to a paused app and it wakes up; if anything goes wrong, everything wakes
+
+[More about Game Mode](tools/gamemode)
+</details>
+
+<details>
 <summary><b>Tray app</b>: one tray icon with switches and settings for every tool.</summary>
 
 Every tool behind one tray icon, with quick switches and a settings page for each.
