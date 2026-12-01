@@ -1651,6 +1651,22 @@ namespace UnlockedToolkit
         }
     }
 
+    // An item you can put in Leanback Mode's quick menu.
+    class MenuChip : Obs
+    {
+        readonly Action<MenuChip, bool> toggled;
+        bool on;
+        public string Id { get; private set; }
+        public string Label { get; private set; }
+        public MenuChip(string id, string label, bool on, Action<MenuChip, bool> toggled) { Id = id; Label = label; this.on = on; this.toggled = toggled; }
+        public bool IsOn
+        {
+            get { return on; }
+            set { if (value == on) return; toggled(this, value); }
+        }
+        public void Mark(bool value) { on = value; Raise("IsOn"); } // always, so a refused click springs back
+    }
+
     class Device : Obs
     {
         public string Name { get; set; }
@@ -1688,6 +1704,7 @@ namespace UnlockedToolkit
             Devices = new ObservableCollection<Device>();
             ScreenChips = new ObservableCollection<ScreenChip>();
             SoundChips = new ObservableCollection<ScreenChip>();
+            MenuChips = new ObservableCollection<MenuChip>();
             ToggleTv = new Cmd(shell.ToggleTv);
             ChangeHotkey = new Cmd(delegate { Capturing = !Capturing; });
             PickOpenApp = new Cmd(ShowOpenAppMenu);
@@ -1714,6 +1731,7 @@ namespace UnlockedToolkit
             foreach (var kv in pending) cfg[kv.Key] = kv.Value; // keep edits that haven't been written yet
             RebuildScreens();
             RebuildSound();
+            RebuildMenuChips();
             RaiseAll();
         }
 
@@ -2283,6 +2301,52 @@ namespace UnlockedToolkit
                 if (!XInputPad) hint += " Needs an Xbox-style controller (most pads have an X-input mode).";
                 return hint;
             }
+        }
+
+        static readonly string[][] MenuItemNames =
+        {
+            new[] { "Mode", "Leanback / desktop" }, new[] { "Sound", "Sound output" }, new[] { "Keyboard", "Keyboard" },
+            new[] { "Windows", "Task view" }, new[] { "Sleep", "Sleep" }, new[] { "Close", "Close app" },
+            new[] { "Desktop", "Show desktop" }, new[] { "Mute", "Mute" }, new[] { "Screenshot", "Screenshot" }, new[] { "Lock", "Lock" }
+        };
+
+        public ObservableCollection<MenuChip> MenuChips { get; private set; }
+
+        List<string> MenuItems()
+        {
+            var list = new List<string>();
+            foreach (var raw in C("QuickMenuItems", "Mode;Sound;Keyboard;Windows;Sleep;Close;Desktop;Mute").Split(';'))
+                if (raw.Trim().Length > 0) list.Add(raw.Trim());
+            return list;
+        }
+
+        static bool Has(List<string> items, string id)
+        {
+            foreach (var x in items) if (x.Equals(id, StringComparison.OrdinalIgnoreCase)) return true;
+            return false;
+        }
+
+        void RebuildMenuChips()
+        {
+            var items = MenuItems();
+            if (MenuChips.Count == 0)
+                foreach (var n in MenuItemNames)
+                    MenuChips.Add(new MenuChip(n[0], n[1], false, ToggleMenuItem));
+            foreach (var c in MenuChips) c.Mark(Has(items, c.Id));
+        }
+
+        // Turning one on adds it where it sits in the list above (apps you added by hand stay at the end); 8 at most.
+        void ToggleMenuItem(MenuChip chip, bool on)
+        {
+            var items = MenuItems();
+            if ((on && items.Count >= 8) || (!on && items.Count <= 1)) { RebuildMenuChips(); return; }
+            var next = new List<string>();
+            foreach (var n in MenuItemNames)
+                if (n[0] == chip.Id ? on : Has(items, n[0])) next.Add(n[0]);
+            foreach (var x in items) if (x.StartsWith("Run:", StringComparison.OrdinalIgnoreCase)) next.Add(x);
+            Put("QuickMenuItems", string.Join(";", next), "MenuChips");
+            RebuildMenuChips();
+            RaiseAll();
         }
 
         // ---- open an app when Leanback mode starts

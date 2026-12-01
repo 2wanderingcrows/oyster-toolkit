@@ -435,6 +435,36 @@
                   <StackPanel Margin="0,0,12,0"><TextBlock Text="Quick menu" Style="{StaticResource CardTitle}"/><TextBlock Text="{Binding QuickMenuHint}" Style="{StaticResource Hint}" TextWrapping="Wrap"/></StackPanel>
                 </DockPanel>
               </Border>
+              <Border Style="{StaticResource Row}" Visibility="{Binding QuickMenuOn, Converter={StaticResource Vis}}">
+                <StackPanel>
+                  <TextBlock Text="In the menu" Style="{StaticResource Label}"/>
+                  <TextBlock Text="Up to 8, placed clockwise from the top." Style="{StaticResource Hint}" Margin="0,2,0,10"/>
+                  <ItemsControl ItemsSource="{Binding MenuChips}" Focusable="False">
+                    <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate>
+                        <CheckBox IsChecked="{Binding IsOn, Mode=TwoWay}" Cursor="Hand" Margin="0,0,8,8" FocusVisualStyle="{x:Null}" AutomationProperties.Name="{Binding Label}">
+                          <CheckBox.Template>
+                            <ControlTemplate TargetType="CheckBox">
+                              <Border x:Name="Bg" CornerRadius="16" Padding="14,6" BorderThickness="1" BorderBrush="{DynamicResource Line}" Background="Transparent">
+                                <TextBlock Text="{Binding Label}" FontSize="13" Foreground="{DynamicResource Ink}"/>
+                              </Border>
+                              <ControlTemplate.Triggers>
+                                <Trigger Property="IsChecked" Value="True">
+                                  <Setter TargetName="Bg" Property="BorderBrush" Value="{DynamicResource Accent}"/>
+                                  <Setter TargetName="Bg" Property="Background" Value="{DynamicResource Soft}"/>
+                                </Trigger>
+                                <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Bg" Property="BorderBrush" Value="{DynamicResource Mut}"/></Trigger>
+                                <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Bg" Property="BorderBrush" Value="{DynamicResource Ink}"/></Trigger>
+                              </ControlTemplate.Triggers>
+                            </ControlTemplate>
+                          </CheckBox.Template>
+                        </CheckBox>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </StackPanel>
+              </Border>
               <Border Style="{StaticResource Row}">
                 <DockPanel>
                   <Button DockPanel.Dock="Right" Style="{StaticResource Secondary}" Content="{Binding OpenAppText}" Command="{Binding PickOpenApp}" VerticalAlignment="Center" AutomationProperties.Name="App to open when Leanback mode starts"/>
