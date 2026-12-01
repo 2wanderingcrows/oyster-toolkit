@@ -46,6 +46,10 @@ Switch tabs:
 
 Rearrange: drag a tab left or right. The other tabs slide out of the way.
 
+Pick several tabs: Ctrl+click tabs to pick them (Shift+click picks a range).
+Drag one of them off the row and they all come out together as their own group.
+Drop them on another window's title bar or row of tabs to add them there.
+
 Take a window out: drag its tab down (or up) off the row, and it follows your
 pointer as its own window. Drop it on another window's title bar to move it to
 that group instead. Or right-click the tab and choose Take out of the group.

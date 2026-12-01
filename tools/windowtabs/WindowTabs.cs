@@ -842,6 +842,22 @@ namespace WindowTabs
         bool hoverMode; double open = 1; int openTarget = 1; int winTop; DateTime openAt; double openFrom;
         System.Windows.Forms.Timer opener;
         public bool Collapsed { get { return hoverMode && openTarget == 0; } }
+        // Tabs picked with Ctrl+click or Shift+click (the tab in front counts as picked too, once any are).
+        readonly HashSet<IntPtr> picked = new HashSet<IntPtr>();
+        bool keepPickOnUp;
+
+        public List<IntPtr> Picked()
+        {
+            var list = new List<IntPtr>();
+            if (picked.Count == 0) return list;
+            for (int i = 0; i < G.Tabs.Count; i++) if (picked.Contains(G.Tabs[i].H) || i == G.Active) list.Add(G.Tabs[i].H);
+            return list;
+        }
+
+        bool IsPicked(int i) { return picked.Count > 0 && i >= 0 && i < G.Tabs.Count && (picked.Contains(G.Tabs[i].H) || i == G.Active); }
+
+        public void ClearPicked() { if (picked.Count > 0) { picked.Clear(); mgr.Refresh(G); } }
+
         // Full title on hover, for tabs too narrow to show it.
         TabTip tip; System.Windows.Forms.Timer tipTimer; int tipFor = -1;
 
@@ -952,6 +968,7 @@ namespace WindowTabs
             foreach (var t in G.Tabs) key.Append('|').Append(t.Title).Append(t.Icon != null);
             if (dragTab != null || slideX.Count > 0) key.Append("|anim").Append(dragX).Append(slideX.Count).Append(DateTime.UtcNow.Ticks);
             key.Append('|').Append(hoverMode).Append(open).Append(winTop - y);
+            foreach (var ph in picked) key.Append("|p").Append(ph.ToInt64());
             var at = new Point(x - margin, y - margin);
             string k = key.ToString();
             bool appearing = !IsUp;
@@ -1324,12 +1341,21 @@ namespace WindowTabs
                         }
                         fg = Look.Light(accent) ? Color.FromArgb(235, 20, 20, 24) : Color.White;
                     }
+                    else if (IsPicked(i))
+                    {
+                        // picked: a soft wash of the group's colour with a thin outline
+                        using (var p = Look.Round(r, R(8)))
+                        {
+                            using (var b = new SolidBrush(Color.FromArgb(hov ? 58 : 42, accent))) g.FillPath(b, p);
+                            using (var pen = new Pen(Color.FromArgb(150, accent), (float)Math.Max(1, s))) g.DrawPath(pen, p);
+                        }
+                    }
                     else if (hov)
                     {
                         using (var p = Look.Round(r, R(8)))
                         using (var b = new SolidBrush(hoverBg)) g.FillPath(b, p);
                     }
-                    else if (!animating && i > 0 && i - 1 != G.Active && i - 1 != hover)
+                    else if (!animating && i > 0 && i - 1 != G.Active && i - 1 != hover && !IsPicked(i - 1))
                     {
                         using (var pen = new Pen(Color.FromArgb(dark ? 30 : 24, fg.R, fg.G, fg.B), 1f))
                             g.DrawLine(pen, r.X - gap / 2f, r.Y + R(8), r.X - gap / 2f, r.Bottom - R(8));
@@ -1447,10 +1473,13 @@ namespace WindowTabs
                 if (outside && G.Tabs.Count > 1 && press < G.Tabs.Count)
                 {
                     var t = G.Tabs[press];
+                    var many = IsPicked(press) ? Picked() : new List<IntPtr>();
                     press = -1; dragging = false;
                     dragTab = null; slideX.Clear();
+                    picked.Clear();
                     Capture = false;
-                    mgr.BeginDetach(G, t.H, p);
+                    if (many.Count > 1 && many.Count < G.Tabs.Count) mgr.BeginDetachMany(G, many, t.H, p);
+                    else mgr.BeginDetach(G, t.H, p);
                     return;
                 }
                 if (press >= G.Tabs.Count) return;
@@ -1494,7 +1523,33 @@ namespace WindowTabs
             bool onClose;
             int i = Hit(e.Location, out onClose);
             Program.Log("Tab row: " + e.Button + " pressed on tab " + i);
-            if (e.Button == MouseButtons.Left && i >= 0) { press = i; pressAt = Cursor.Position; dragging = false; }
+            bool ctrl = (Control.ModifierKeys & Keys.Control) != 0, shift = (Control.ModifierKeys & Keys.Shift) != 0;
+            if (e.Button == MouseButtons.Left && i >= 0 && !onClose && (ctrl || shift))
+            {
+                if (shift)
+                {
+                    // a range, from the tab in front to this one
+                    if (!ctrl) picked.Clear();
+                    int a = Math.Min(G.Active, i), z = Math.Max(G.Active, i);
+                    for (int k = a; k <= z; k++) picked.Add(G.Tabs[k].H);
+                }
+                else if (i != G.Active)
+                {
+                    var h = G.Tabs[i].H;
+                    if (!picked.Remove(h)) picked.Add(h);
+                }
+                drawn = "";
+                mgr.Refresh(G);
+                // pressing a picked tab can still drag them all out
+                if (IsPicked(i)) { press = i; pressAt = Cursor.Position; dragging = false; keepPickOnUp = true; }
+                return;
+            }
+            if (e.Button == MouseButtons.Left && i >= 0)
+            {
+                keepPickOnUp = false;
+                if (!IsPicked(i)) ClearPicked();
+                press = i; pressAt = Cursor.Position; dragging = false;
+            }
             else if (e.Button == MouseButtons.Middle && i >= 0) mgr.CloseTab(G, i);
             else if (e.Button == MouseButtons.Right) ShowMenu(i < 0 ? G.Active : i);
         }
@@ -1514,7 +1569,9 @@ namespace WindowTabs
             }
             bool onClose;
             int at = Hit(e.Location, out onClose);
+            if (keepPickOnUp) { keepPickOnUp = false; return; }
             if (at != i || i >= G.Tabs.Count) return;
+            if (picked.Count > 0) { picked.Clear(); drawn = ""; }
             if (onClose) mgr.CloseTab(G, i); else mgr.Activate(G, i, true);
         }
 
@@ -3186,6 +3243,49 @@ namespace WindowTabs
             dragTimer.Start();
         }
 
+        // Pulls several selected tabs out together: they become a new group that follows the pointer,
+        // with the tab you grabbed in front. Drop it on another group to merge, or anywhere to leave it there.
+        public void BeginDetachMany(Group g, List<IntPtr> picked, IntPtr grabbed, Point cursor)
+        {
+            if (!Groups.Contains(g) || picked.Count < 2 || picked.Count >= g.Tabs.Count || !picked.Contains(grabbed)) { BeginDetach(g, grabbed, cursor); return; }
+            Program.Log("Pulled " + picked.Count + " tabs out of their group.");
+            var wp = g.Place;
+            var cur = g.Current;
+            if (cur != null && !cur.Hidden && N.IsWindow(cur.H)) wp = W.Placement(cur.H);
+            var order = new List<IntPtr>();
+            foreach (var t in g.Tabs) if (picked.Contains(t.H)) order.Add(t.H); // keep their order
+            foreach (var h in order) Remove(g, h, true, false);
+            foreach (var h in order) if (h != grabbed && N.IsWindow(h) && N.IsWindowVisible(h)) W.Hide(h);
+            wp.showCmd = N.SW_SHOWNORMAL;
+            wp.flags = 0;
+            W.ShowPlaced(grabbed, wp, true);
+            var b = W.Bounds(grabbed);
+            double sc = W.Scale(grabbed);
+            grab = new Point(Math.Min(b.Width / 2, (int)(160 * sc)), (int)(20 * sc));
+            N.SetWindowPos(grabbed, N.HWND_TOP, cursor.X - grab.X, cursor.Y - grab.Y, 0, 0, N.SWP_NOSIZE | N.SWP_SHOWWINDOW);
+            var ng = new Group();
+            foreach (var h in order)
+            {
+                if (!N.IsWindow(h)) continue;
+                var t = MakeTab(h);
+                t.Hidden = h != grabbed;
+                t.Grace = DateTime.UtcNow.AddMilliseconds(700);
+                ng.Tabs.Add(t);
+                byHwnd[h] = ng;
+            }
+            ng.Active = ng.IndexOf(grabbed);
+            ng.Place = W.Placement(grabbed);
+            ng.HavePlace = true;
+            ng.Color = g.Color;
+            ng.Strip = new Strip(this, ng);
+            Groups.Add(ng);
+            Dirty();
+            UpdateStrip(ng);
+            detached = grabbed;
+            candidate = IntPtr.Zero;
+            dragTimer.Start();
+        }
+
         void DetachTick()
         {
             int button = N.GetSystemMetrics(N.SM_SWAPBUTTON) != 0 ? N.VK_RBUTTON : N.VK_LBUTTON;
@@ -3201,7 +3301,7 @@ namespace WindowTabs
                 IntPtr target = candidate;
                 if (drop) hint.HideNow(); else hint.HideHint();
                 candidate = IntPtr.Zero;
-                if (drop) Join(h, target); else W.Focus(h);
+                if (drop) Drop(h, target); else W.Focus(h);
                 return;
             }
             N.SetWindowPos(detached, IntPtr.Zero, p.X - grab.X, p.Y - grab.Y, 0, 0, N.SWP_NOSIZE | N.SWP_NOZORDER | N.SWP_NOACTIVATE);
@@ -3783,10 +3883,17 @@ namespace WindowTabs
                     Check(merged == g && m.Groups.Count == 1 && g.Tabs.Count == 4 && VisibleCount(g) == 1 && g.Current != null && g.Current.H == d,
                         "dropping a group on another merges all four tabs, with the dragged one in front");
                     Check(Near(W.Frame(d), frameA, 4) && g.Strip != null && g.Strip.IsUp, "the dragged tab takes the group's place, under one tab row");
-                    m.TakeOut(g, d);
-                    m.TakeOut(g, c);
+                    // Two picked tabs pulled out together become their own group.
+                    var fr = W.Frame(d);
+                    m.BeginDetachMany(g, new List<IntPtr> { c, d }, d, new Point(fr.Left + 200, fr.Top + 200));
+                    Pump(500);
+                    var ng = m.GroupOf(d);
+                    Check(g.Tabs.Count == 2 && m.Groups.Count == 2 && ng != null && ng != g && ng.Tabs.Count == 2 && m.GroupOf(c) == ng,
+                        "two picked tabs pulled out together make a new group of two");
+                    Check(ng != null && N.IsWindowVisible(d) && !N.IsWindowVisible(c) && VisibleCount(g) == 1, "the grabbed tab shows, the other waits behind it");
+                    if (ng != null) m.Ungroup(ng);
                     Pump(300);
-                    Check(g.Tabs.Count == 2 && m.Groups.Count == 1, "tabs can be taken back out of a merged group");
+                    Check(g.Tabs.Count == 2 && m.Groups.Count == 1, "the group they came from keeps the rest");
                 }
                 else Check(false, "a fourth test window opened");
                 try { pd.Kill(); pd.WaitForExit(3000); } catch { }

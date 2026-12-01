@@ -1,6 +1,7 @@
 # Window Tabs changelog
 
 ## 1.5
+- Pick several tabs at once: Ctrl+click adds or removes a tab, Shift+click picks a range. Drag any picked tab off the row and they all come out together as a new group; drop them on another group to merge them in.
 - Snapped windows keep their tabs. Halves, thirds, quarters and maximized windows have no room above them, so the tabs tuck into a small bar on the window's top edge. Point at it and they slide down; move away and they tuck back up.
 - Switching tabs in a snapped group keeps the snapped size and spot.
 - New "Compact tabs" switch in the toolkit uses that small bar on every window, snapped or not.
