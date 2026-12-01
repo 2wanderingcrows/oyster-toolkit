@@ -982,33 +982,18 @@ namespace WindowTabs
             IntPtr icon = IntPtr.Zero;
             try
             {
-                // Drawn at the exact size Windows shows badges (a small icon at the taskbar's scaling), so it stays sharp,
-                // and filling all of it: a bold white number on a strong color, with a white ring and a soft dark edge
-                // so it reads on light and dark taskbars alike.
+                // Drawn at the exact size Windows shows badges (a small icon at the taskbar's scaling), so it stays sharp.
                 double sc = 1;
                 try { IntPtr tray = N.FindWindow("Shell_TrayWnd", null); uint d = tray == IntPtr.Zero ? 0 : N.GetDpiForWindow(tray); if (d > 0) sc = d / 96.0; } catch { }
                 int px = Math.Max(16, (int)Math.Round(16 * sc));
-                float u = px / 16f;
-                Color fillC = Strong(accent);
                 using (var bmp = new Bitmap(px, px, PixelFormat.Format32bppArgb))
                 {
                     using (var g = Graphics.FromImage(bmp))
                     {
                         g.SmoothingMode = SmoothingMode.AntiAlias;
                         g.PixelOffsetMode = PixelOffsetMode.HighQuality;
-                        g.TextRenderingHint = TextRenderingHint.AntiAlias;
                         g.Clear(Color.Transparent);
-                        using (var edge = new SolidBrush(Color.FromArgb(110, 0, 0, 0))) g.FillEllipse(edge, 0, 0, px, px);
-                        using (var ring = new SolidBrush(Color.White)) g.FillEllipse(ring, 0.6f * u, 0.6f * u, px - 1.2f * u, px - 1.2f * u);
-                        using (var fill = new SolidBrush(fillC)) g.FillEllipse(fill, 1.9f * u, 1.9f * u, px - 3.8f * u, px - 3.8f * u);
-                        string s = count > 9 ? "9+" : count.ToString(CultureInfo.InvariantCulture);
-                        using (var path = new GraphicsPath())
-                        using (var sf = new StringFormat(StringFormat.GenericTypographic) { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
-                        {
-                            float em = (count > 9 ? 8.4f : 11.5f) * u;
-                            path.AddString(s, new FontFamily("Segoe UI"), (int)FontStyle.Bold, em, new RectangleF(0, 0.35f * u, px, px), sf);
-                            g.FillPath(Brushes.White, path);
-                        }
+                        DrawBadge(g, px, count, accent);
                     }
                     icon = bmp.GetHicon();
                 }
@@ -1018,13 +1003,61 @@ namespace WindowTabs
             finally { if (icon != IntPtr.Zero) DestroyIcon(icon); }
         }
 
-        // A deep, saturated version of the group's color, so a white number on it is easy to read.
-        static Color Strong(Color c)
+        // Graphite: a soft dark grey disc with a white number and a faint light rim, sitting in the badge's corner.
+        public static string BadgeStyle = "Graphite";
+
+        static void DrawBadge(Graphics g, int px, int count, Color accent)
         {
-            if (c.IsEmpty) c = Color.FromArgb(0, 103, 192);
-            double lum = (0.2126 * c.R + 0.7152 * c.G + 0.0722 * c.B) / 255.0;
-            double k = lum > 0.45 ? 0.45 / lum : 1.0;
-            return Color.FromArgb(255, (int)(c.R * k), (int)(c.G * k), (int)(c.B * k));
+            float u = px / 16f;
+            if (BadgeStyle == "Dot")
+            {
+                float dd = 7f * u, od = px - dd - 1f * u;
+                using (var b = new SolidBrush(Color.FromArgb(60, 0, 0, 0))) g.FillEllipse(b, od - 0.5f * u, od, dd + u, dd + u);
+                g.FillEllipse(Brushes.White, od - 0.3f * u, od - 0.3f * u, dd + 0.6f * u, dd + 0.6f * u);
+                using (var b = new SolidBrush(accent.IsEmpty ? Color.FromArgb(0, 120, 212) : accent)) g.FillEllipse(b, od + 0.9f * u, od + 0.9f * u, dd - 1.8f * u, dd - 1.8f * u);
+                return;
+            }
+            if (BadgeStyle == "Stacked")
+            {
+                int n = Math.Min(3, Math.Max(2, count));
+                float w = 9f * u, hh = 7f * u, step = 2f * u;
+                for (int i = n - 1; i >= 0; i--)
+                {
+                    float x = px - w - 0.5f * u - (n - 1 - i) * step, y = px - hh - 0.5f * u - (n - 1 - i) * step;
+                    using (var p = RoundRect(new RectangleF(x, y, w, hh), 1.8f * u))
+                    {
+                        var st = g.Save(); g.TranslateTransform(0, 0.5f * u);
+                        using (var sh = new SolidBrush(Color.FromArgb(50, 0, 0, 0))) g.FillPath(sh, p);
+                        g.Restore(st);
+                        using (var b = new SolidBrush(i == 0 ? Color.FromArgb(250, 252, 252, 253) : Color.FromArgb(235, 225, 225, 230))) g.FillPath(b, p);
+                        using (var pen = new Pen(Color.FromArgb(70, 0, 0, 0), 0.6f * u)) g.DrawPath(pen, p);
+                        if (i == 0) using (var b = new SolidBrush(accent.IsEmpty ? Color.FromArgb(0, 120, 212) : accent)) g.FillRectangle(b, x + 1.6f * u, y + 1.4f * u, w - 3.2f * u, 1.2f * u);
+                    }
+                }
+                return;
+            }
+            bool frosted = BadgeStyle == "Frosted";
+            float d = 12.5f * u, o = px - d - 0.5f * u;
+            using (var b = new SolidBrush(Color.FromArgb(frosted ? 55 : 70, 0, 0, 0))) g.FillEllipse(b, o - 0.5f * u, o + (frosted ? 0.3f * u : 0), d + u, d + u);
+            using (var b = new SolidBrush(frosted ? Color.FromArgb(245, 250, 250, 252) : Color.FromArgb(235, 58, 58, 62))) g.FillEllipse(b, o, o, d, d);
+            using (var pen = new Pen(frosted ? Color.FromArgb(40, 0, 0, 0) : Color.FromArgb(60, 255, 255, 255), (frosted ? 0.6f : 0.8f) * u))
+                g.DrawEllipse(pen, o + (frosted ? 0 : 0.4f * u), o + (frosted ? 0 : 0.4f * u), d - (frosted ? 0 : 0.8f * u), d - (frosted ? 0 : 0.8f * u));
+            string s = count > 9 ? "9+" : count.ToString(CultureInfo.InvariantCulture);
+            using (var path = new GraphicsPath())
+            using (var sf = new StringFormat(StringFormat.GenericTypographic) { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
+            {
+                float em = (count > 9 ? 6.9f : 8.6f) * u;
+                path.AddString(s, new FontFamily("Segoe UI"), (int)FontStyle.Bold, em, new RectangleF(o, o + 0.4f * u, d, d), sf);
+                using (var b = new SolidBrush(frosted ? Color.FromArgb(44, 44, 48) : Color.White)) g.FillPath(b, path);
+            }
+        }
+
+        static GraphicsPath RoundRect(RectangleF r, float rad)
+        {
+            var p = new GraphicsPath(); float dd = rad * 2;
+            p.AddArc(r.X, r.Y, dd, dd, 180, 90); p.AddArc(r.Right - dd, r.Y, dd, dd, 270, 90);
+            p.AddArc(r.Right - dd, r.Bottom - dd, dd, dd, 0, 90); p.AddArc(r.X, r.Bottom - dd, dd, dd, 90, 90);
+            p.CloseFigure(); return p;
         }
 
         public struct Item { public string Title, Args, Icon; public int IconIndex; public bool Separator; }
