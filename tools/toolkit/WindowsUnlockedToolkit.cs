@@ -165,6 +165,7 @@ namespace UnlockedToolkit
         public static string LeanExe { get { return Path.Combine(LeanDir, "LeanbackMode.exe"); } }
         public static string LeanSettings { get { return Path.Combine(LeanDir, "settings.ini"); } }
         public static string LeanStatus { get { return Path.Combine(LeanDir, "status.ini"); } }
+        public static string LeanAudio { get { return Path.Combine(LeanDir, "audio.ini"); } } // sound outputs, written by Leanback Mode
 
         public static string MtjDir { get { return Path.Combine(Local, "MediaTabJump"); } }
         public static string MtjExe { get { return Path.Combine(MtjDir, "MediaTabJump.exe"); } }
@@ -1650,6 +1651,22 @@ namespace UnlockedToolkit
         }
     }
 
+    // An item you can put in Leanback Mode's quick menu.
+    class MenuChip : Obs
+    {
+        readonly Action<MenuChip, bool> toggled;
+        bool on;
+        public string Id { get; private set; }
+        public string Label { get; private set; }
+        public MenuChip(string id, string label, bool on, Action<MenuChip, bool> toggled) { Id = id; Label = label; this.on = on; this.toggled = toggled; }
+        public bool IsOn
+        {
+            get { return on; }
+            set { if (value == on) return; toggled(this, value); }
+        }
+        public void Mark(bool value) { on = value; Raise("IsOn"); } // always, so a refused click springs back
+    }
+
     class Device : Obs
     {
         public string Name { get; set; }
@@ -1686,8 +1703,11 @@ namespace UnlockedToolkit
             PadButtons.Detect(delegate { Application.Current.Dispatcher.BeginInvoke(new Action(delegate { ShowButtons(PadButtons.Extras); })); });
             Devices = new ObservableCollection<Device>();
             ScreenChips = new ObservableCollection<ScreenChip>();
+            SoundChips = new ObservableCollection<ScreenChip>();
+            MenuChips = new ObservableCollection<MenuChip>();
             ToggleTv = new Cmd(shell.ToggleTv);
             ChangeHotkey = new Cmd(delegate { Capturing = !Capturing; });
+            PickOpenApp = new Cmd(ShowOpenAppMenu);
         }
 
         // Rows for every button the controller has: the standard ones plus any extras it reports (paddles, misc, touchpad).
@@ -1710,6 +1730,8 @@ namespace UnlockedToolkit
                              : Ini.Read(P.LeanSettings);
             foreach (var kv in pending) cfg[kv.Key] = kv.Value; // keep edits that haven't been written yet
             RebuildScreens();
+            RebuildSound();
+            RebuildMenuChips();
             RaiseAll();
         }
 
@@ -1723,6 +1745,7 @@ namespace UnlockedToolkit
         public void StatusChanged()
         {
             RebuildDevices();
+            RebuildSound();
             RaiseAll();
         }
 
@@ -2018,6 +2041,7 @@ namespace UnlockedToolkit
         public string ActionId(string button, int set)
         {
             if (button == layout.LayerButton) return set == 1 ? TapId : "layer";
+            if (set == 1 && button == "Home" && HomeViaLeanback && C("HomeTap", "").Trim().Length > 0) return TapToId(C("HomeTap", ""));
             string id;
             return (set == 1 ? layout.Map : layout.Map2).TryGetValue(button, out id) ? id : "none";
         }
@@ -2028,12 +2052,20 @@ namespace UnlockedToolkit
             string id = ActionId(button, set);
             if (id == "layer") return "Holds this layer";
             string label = MouseLayout.Label(id);
+            if (set == 1 && button == "Home" && HomeViaLeanback) return id == "none" ? "Hold: quick menu" : "Tap: " + label + " \u00B7 hold: menu";
             return button == layout.LayerButton ? "Tap: " + label : label;
         }
 
         public void SetAction(string button, int set, string id)
         {
             if (set == 1 && button == layout.LayerButton) Put("LayerTap", TapText(id));
+            else if (set == 1 && button == "Home" && HomeViaLeanback)
+            {
+                // Leanback Mode does Home's tap itself, so holding Home can open the quick menu without also doing this.
+                Put("HomeTap", id == "none" ? "" : TapText(id));
+                layout.Map["Home"] = "none";
+                saveLayout.Kick();
+            }
             else
             {
                 (set == 1 ? layout.Map : layout.Map2)[button] = id;
@@ -2232,6 +2264,206 @@ namespace UnlockedToolkit
                                  : "Click an action to change it, or record your own key combo.";
             }
         }
+
+        // ---- quick menu (hold Home)
+
+        public bool QuickMenuOn { get { return Ini.Bool(cfg, "QuickMenu", true); } set { Put("QuickMenu", value ? "true" : "false"); RefreshMappings(); } }
+
+        // Leanback Mode reads Home only from Xbox-style controllers; with others the layout keeps doing Home's job.
+        bool XInputPad
+        {
+            get
+            {
+                string c = Ini.Get(S.Status, "Controller", "");
+                if (c.Length == 0) c = Ini.Get(S.Status, "LastController", "");
+                return Shell.Demo || c.IndexOf("XInput", StringComparison.OrdinalIgnoreCase) >= 0;
+            }
+        }
+
+        bool HomeViaLeanback { get { return QuickMenuOn && XInputPad; } }
+
+        public string QuickMenuHint
+        {
+            get
+            {
+                string items = C("QuickMenuItems", "Mode;Sound;Keyboard;Windows;Sleep;Close;Desktop;Mute");
+                var names = new List<string>();
+                foreach (var raw in items.Split(';'))
+                {
+                    string t = raw.Trim(), l = t.ToLowerInvariant();
+                    if (t.Length == 0) continue;
+                    names.Add(l == "mode" ? "Leanback / desktop mode" : l == "sound" ? "sound output" : l == "keyboard" ? "touch keyboard" :
+                              l == "windows" ? "window switcher" : l == "sleep" ? "sleep" : l == "close" ? "close app" : l == "desktop" ? "show desktop" :
+                              l == "mute" ? "mute" : l == "screenshot" ? "screenshot" : l == "lock" ? "lock" :
+                              t.StartsWith("Run:", StringComparison.OrdinalIgnoreCase) ? MouseLayout.AppName(t.Substring(4).Trim()) : t);
+                }
+                string hint = "Hold the Home button for a round menu: " + string.Join(", ", names) + ". Point the left stick and press A. The right stick changes the volume.";
+                if (!XInputPad) hint += " Needs an Xbox-style controller (most pads have an X-input mode).";
+                return hint;
+            }
+        }
+
+        static readonly string[][] MenuItemNames =
+        {
+            new[] { "Mode", "Leanback / desktop" }, new[] { "Sound", "Sound output" }, new[] { "Keyboard", "Keyboard" },
+            new[] { "Windows", "Task view" }, new[] { "Sleep", "Sleep" }, new[] { "Close", "Close app" },
+            new[] { "Desktop", "Show desktop" }, new[] { "Mute", "Mute" }, new[] { "Screenshot", "Screenshot" }, new[] { "Lock", "Lock" }
+        };
+
+        public ObservableCollection<MenuChip> MenuChips { get; private set; }
+
+        List<string> MenuItems()
+        {
+            var list = new List<string>();
+            foreach (var raw in C("QuickMenuItems", "Mode;Sound;Keyboard;Windows;Sleep;Close;Desktop;Mute").Split(';'))
+                if (raw.Trim().Length > 0) list.Add(raw.Trim());
+            return list;
+        }
+
+        static bool Has(List<string> items, string id)
+        {
+            foreach (var x in items) if (x.Equals(id, StringComparison.OrdinalIgnoreCase)) return true;
+            return false;
+        }
+
+        void RebuildMenuChips()
+        {
+            var items = MenuItems();
+            if (MenuChips.Count == 0)
+                foreach (var n in MenuItemNames)
+                    MenuChips.Add(new MenuChip(n[0], n[1], false, ToggleMenuItem));
+            foreach (var c in MenuChips) c.Mark(Has(items, c.Id));
+        }
+
+        // Turning one on adds it where it sits in the list above (apps you added by hand stay at the end); 8 at most.
+        void ToggleMenuItem(MenuChip chip, bool on)
+        {
+            var items = MenuItems();
+            if ((on && items.Count >= 8) || (!on && items.Count <= 1)) { RebuildMenuChips(); return; }
+            var next = new List<string>();
+            foreach (var n in MenuItemNames)
+                if (n[0] == chip.Id ? on : Has(items, n[0])) next.Add(n[0]);
+            foreach (var x in items) if (x.StartsWith("Run:", StringComparison.OrdinalIgnoreCase)) next.Add(x);
+            Put("QuickMenuItems", string.Join(";", next), "MenuChips");
+            RebuildMenuChips();
+            RaiseAll();
+        }
+
+        // ---- open an app when Leanback mode starts
+
+        public ICommand PickOpenApp { get; private set; }
+        const string BigPicture = "steam://open/bigpicture";
+
+        public string OpenAppText
+        {
+            get
+            {
+                string v = C("OpenOnLeanback", "").Trim();
+                if (v.Length == 0) return "Nothing";
+                if (v.Equals(BigPicture, StringComparison.OrdinalIgnoreCase)) return "Steam Big Picture";
+                return MouseLayout.AppName(v);
+            }
+        }
+
+        void ShowOpenAppMenu()
+        {
+            string cur = C("OpenOnLeanback", "").Trim();
+            var menu = new ContextMenu();
+            Action<string, string> add = delegate(string label, string value)
+            {
+                var item = new MenuItem();
+                item.Header = label;
+                item.IsCheckable = true;
+                item.IsChecked = cur.Equals(value, StringComparison.OrdinalIgnoreCase);
+                item.Click += delegate { Put("OpenOnLeanback", value, "OpenAppText"); RaiseAll(); };
+                menu.Items.Add(item);
+            };
+            add("Nothing", "");
+            add("Steam Big Picture", BigPicture);
+            foreach (var app in SuggestedApps()) if (!app.EndsWith("steam.exe", StringComparison.OrdinalIgnoreCase)) add(MouseLayout.AppName(app), app);
+            if (cur.Length > 0 && !cur.Equals(BigPicture, StringComparison.OrdinalIgnoreCase) && !SuggestedApps().Contains(cur)) add(MouseLayout.AppName(cur), cur);
+            menu.Items.Add(new Separator());
+            var other = new MenuItem();
+            other.Header = "Choose an app\u2026";
+            other.Click += delegate
+            {
+                var dlg = new Microsoft.Win32.OpenFileDialog();
+                dlg.Title = "Choose an app to open when Leanback mode starts";
+                dlg.Filter = "Apps (*.exe)|*.exe";
+                dlg.DereferenceLinks = true;
+                if (dlg.ShowDialog() == true) { Put("OpenOnLeanback", dlg.FileName, "OpenAppText"); RaiseAll(); }
+            };
+            menu.Items.Add(other);
+            menu.Placement = System.Windows.Controls.Primitives.PlacementMode.MousePoint;
+            menu.IsOpen = true;
+        }
+
+        // ---- sound and HDR in Leanback mode
+
+        public ObservableCollection<ScreenChip> SoundChips { get; private set; }
+
+        void RebuildSound()
+        {
+            var outputs = new List<string[]>(); // name, "default" or ""
+            if (Shell.Demo)
+            {
+                outputs.Add(new[] { "Speakers (Realtek(R) Audio)", "default" });
+                outputs.Add(new[] { "LG TV SSCR2 (NVIDIA High Definition Audio)", "" });
+                outputs.Add(new[] { "Headphones (WH-1000XM5)", "" });
+            }
+            else
+            {
+                try
+                {
+                    if (File.Exists(P.LeanAudio))
+                        foreach (var line in File.ReadAllLines(P.LeanAudio))
+                        {
+                            if (!line.StartsWith("Output=", StringComparison.Ordinal)) continue;
+                            string v = line.Substring(7);
+                            bool def = v.EndsWith("|default", StringComparison.Ordinal);
+                            if (def) v = v.Substring(0, v.Length - 8);
+                            if (v.Trim().Length > 0) outputs.Add(new[] { v.Trim(), def ? "default" : "" });
+                        }
+                }
+                catch { }
+            }
+            string cur = C("TvAudio", "Auto");
+            Action<ScreenChip> pick = delegate(ScreenChip c) { Put("TvAudio", c.Key); };
+            var want = new List<ScreenChip>();
+            want.Add(new ScreenChip("LbSound", "Off", "Leave sound alone", "Same output as on the desk", false, pick));
+            want.Add(new ScreenChip("LbSound", "Auto", "The TV's speakers", Screens.IsMain(ScreenName) ? "Pick a separate Leanback screen first" : "Whatever " + ScreenName + " plays through", Screens.IsMain(ScreenName), pick));
+            bool found = cur.Equals("Off", StringComparison.OrdinalIgnoreCase) || cur.Equals("Auto", StringComparison.OrdinalIgnoreCase);
+            foreach (var o in outputs)
+            {
+                string name = o[0], label = name, sub = o[1] == "default" ? "Playing now" : "";
+                int paren = name.IndexOf(" (", StringComparison.Ordinal);
+                if (paren > 0 && name.EndsWith(")"))
+                {
+                    label = name.Substring(0, paren);
+                    string kind = name.Substring(paren + 2, name.Length - paren - 3);
+                    sub = sub.Length > 0 ? sub + " \u00B7 " + kind : kind;
+                }
+                if (name.Equals(cur, StringComparison.OrdinalIgnoreCase)) found = true;
+                want.Add(new ScreenChip("LbSound", name, label, sub, false, pick));
+            }
+            if (!found) want.Add(new ScreenChip("LbSound", cur, cur, "Not connected right now", true, pick));
+            bool same = want.Count == SoundChips.Count;
+            for (int i = 0; same && i < want.Count; i++) same = want[i].Key == SoundChips[i].Key && want[i].Sub == SoundChips[i].Sub;
+            if (!same) { SoundChips.Clear(); foreach (var c in want) SoundChips.Add(c); }
+            foreach (var c in SoundChips) c.Mark(c.Key.Equals(cur, StringComparison.OrdinalIgnoreCase));
+        }
+
+        public string SoundHint
+        {
+            get
+            {
+                string cur = C("TvAudio", "Auto");
+                if (cur.Equals("Off", StringComparison.OrdinalIgnoreCase)) return "Sound plays wherever it was. The quick menu can still switch it.";
+                return "Where sound plays in Leanback mode. Going back to desktop mode puts your usual output back. If the TV is still off, sound follows as soon as it turns on.";
+            }
+        }
+
+        public bool TvHdr { get { return Ini.Bool(cfg, "TvHdr", false); } set { Put("TvHdr", value ? "true" : "false"); } }
 
         // ---- controllers
 
@@ -2707,17 +2939,18 @@ namespace UnlockedToolkit
             }
 
             var menu = new ContextMenu();
+            var pickWin = new MenuItem();
+            pickWin.Header = "Click a window to add it\u2026";
+            pickWin.Click += delegate { PickWindow(); };
+            menu.Items.Add(pickWin);
+            menu.Items.Add(new Separator());
             foreach (var kv in found)
             {
                 var item = new MenuItem();
                 item.Header = kv.Key;
                 string proc = kv.Value, name = kv.Key;
-                item.Click += delegate
-                {
-                    Apps.Add(new AzApp(this, proc, name, 2, 0));
-                    Log.Write("AutoZoom: added " + proc);
-                    Changed();
-                };
+                int[] lv = PresetLevels(proc);
+                item.Click += delegate { Add(proc, name, lv[0], lv[1]); };
                 menu.Items.Add(item);
             }
             if (found.Count == 0)
@@ -2727,8 +2960,97 @@ namespace UnlockedToolkit
                 none.IsEnabled = false;
                 menu.Items.Add(none);
             }
+            // Ready-made levels for popular apps, so they can be added before they're open.
+            var ready = new MenuItem();
+            ready.Header = "Popular apps";
+            foreach (var pr in Presets)
+            {
+                if (have.Contains(pr[0])) continue;
+                var item = new MenuItem();
+                string proc = pr[0], name = pr[1];
+                int m = int.Parse(pr[2], CultureInfo.InvariantCulture), n = int.Parse(pr[3], CultureInfo.InvariantCulture);
+                item.Header = name;
+                item.InputGestureText = (m > 0 ? "+" : "") + m + " / " + (n > 0 ? "+" : "") + n;
+                item.Click += delegate { Add(proc, name, m, n); };
+                ready.Items.Add(item);
+            }
+            if (ready.Items.Count > 0) { menu.Items.Add(new Separator()); menu.Items.Add(ready); }
             menu.Placement = System.Windows.Controls.Primitives.PlacementMode.MousePoint;
             menu.IsOpen = true;
+        }
+
+        // Process name, display name, steps when maximized, steps when not. Picked for a 1080p to 1440p screen at 100%.
+        public static readonly string[][] Presets =
+        {
+            new[] { "claude", "Claude", "4", "1" },
+            new[] { "ms-teams", "Microsoft Teams", "2", "0" },
+            new[] { "Discord", "Discord", "2", "0" },
+            new[] { "slack", "Slack", "2", "0" },
+            new[] { "Code", "Visual Studio Code", "2", "0" },
+            new[] { "Cursor", "Cursor", "2", "0" },
+            new[] { "Spotify", "Spotify", "2", "0" },
+            new[] { "Obsidian", "Obsidian", "2", "0" },
+            new[] { "Notion", "Notion", "2", "0" },
+            new[] { "Signal", "Signal", "2", "0" },
+            new[] { "notepad", "Notepad", "1", "0" }
+        };
+
+        static int[] PresetLevels(string proc)
+        {
+            foreach (var pr in Presets)
+                if (pr[0].Equals(proc, StringComparison.OrdinalIgnoreCase))
+                    return new[] { int.Parse(pr[2], CultureInfo.InvariantCulture), int.Parse(pr[3], CultureInfo.InvariantCulture) };
+            return new[] { 2, 0 };
+        }
+
+        void Add(string proc, string name, int max, int normal)
+        {
+            foreach (var a in Apps) if (a.ProcName.Equals(proc, StringComparison.OrdinalIgnoreCase)) return;
+            Apps.Add(new AzApp(this, proc, name, max, normal));
+            Log.Write("AutoZoom: added " + proc);
+            Changed();
+        }
+
+        [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+        [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
+
+        public bool Picking { get; private set; }
+
+        // Steps aside and adds the next window you click on (any app, even one with no window title).
+        void PickWindow()
+        {
+            Window settings = null;
+            foreach (Window w in Application.Current.Windows) if (w.IsActive) settings = w;
+            if (settings == null) return;
+            Picking = true;
+            RaiseAll();
+            uint me = (uint)Process.GetCurrentProcess().Id;
+            var until = DateTime.Now.AddSeconds(20);
+            settings.WindowState = WindowState.Minimized;
+            var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(150) };
+            timer.Tick += delegate
+            {
+                string proc = null;
+                uint pid;
+                IntPtr fg = GetForegroundWindow();
+                if (fg != IntPtr.Zero && GetWindowThreadProcessId(fg, out pid) != 0 && pid != me)
+                {
+                    try { using (var p = Process.GetProcessById((int)pid)) proc = p.ProcessName; } catch { }
+                    if (proc != null && NotApps.Contains(proc)) proc = null; // taskbar, desktop, Start
+                }
+                if (proc == null && DateTime.Now < until) return;
+                timer.Stop();
+                Picking = false;
+                if (proc != null)
+                {
+                    int[] lv = PresetLevels(proc);
+                    Add(proc, FriendlyName(proc), lv[0], lv[1]);
+                }
+                settings.WindowState = WindowState.Normal;
+                settings.Activate();
+                RaiseAll();
+            };
+            timer.Start();
         }
 
         public static string FriendlyName(string proc)

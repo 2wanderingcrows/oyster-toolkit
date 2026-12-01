@@ -1,5 +1,12 @@
 # Leanback Mode changelog
 
+## 1.9
+- Hold the Home button for a quick menu: switch modes, change the sound output, open the touch keyboard, task view, sleep, close the app in front, show the desktop, mute. The right stick changes the volume while it's open, and it shows the time and the controller's battery.
+- With a separate Leanback screen, sound moves to the TV's speakers in Leanback mode and back to your usual output on the desk. Pick another output or leave sound alone in the toolkit app.
+- Optional: HDR switches on for the Leanback screen in Leanback mode, and off again afterwards.
+- New setting: open an app when Leanback mode starts, such as Steam Big Picture, Playnite or Kodi (not if it's already open).
+- A quick tap of Home still does its job. An app the controller layout opened on Home now opens on a quick tap, so holding Home for the menu doesn't open it too.
+
 ## 1.8
 - Leanback scaling is no longer saved in Windows, so after a crash, power cut or reset the sign-in screen comes up at normal size instead of zoomed in. Before, it could stay zoomed in until Leanback Mode started a few minutes after sign-in, which looked like Leanback mode turning on by itself and then switching off.
 - Switching back to desktop size is written to disk right away, so a crash soon after can't undo it.
