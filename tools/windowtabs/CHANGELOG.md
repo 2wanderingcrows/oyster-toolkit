@@ -1,5 +1,11 @@
 # Window Tabs changelog
 
+## 1.3
+- Windows' Snap Layouts bar no longer drops down from the top of the screen while you're about to drop a window into a group. It comes back if you move off the title bar, and your Snap settings aren't touched.
+- The "Let go to add as a tab" highlight now fades away the moment the window leaves the title bar, so you can change your mind. Letting go anywhere else doesn't group anything.
+- Merge groups: drag a group by its window's title bar onto another group (or any window) and all its tabs join it.
+- Reordering tabs works like a browser: the tab follows your pointer, the others slide smoothly out of the way, and it eases into place when you let go.
+
 ## 1.2
 - The tab row's bottom corners are now rounded like the window's, instead of sharp.
 
