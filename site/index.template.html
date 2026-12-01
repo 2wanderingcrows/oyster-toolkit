@@ -7,11 +7,11 @@
 <meta name="description" content="Free, open-source tools that fix the small annoyances in Windows. Couch mode for your controller, one-click jump to the tab that's playing, and more. Install them all from one file.">
 <meta property="og:title" content="Oyster Toolkit">
 <meta property="og:description" content="Free, open-source tools that fix the small annoyances in Windows. Install them all from one file.">
-<meta name="theme-color" content="#3b6cf6">
+<meta name="theme-color" content="#2459e0">
 <link rel="icon" href="assets/logo.svg" type="image/svg+xml">
 <style>
   :root {
-    --accent:#3b6cf6; --accent2:#7a5cff;
+    --accent:#2459e0; --accent2:#13a3b4;
     --bg:#fbfbfd; --bg2:#f2f3f7; --card:#ffffff; --text:#1d1d1f; --muted:#6e6e73; --border:#e3e4e8; --code:#f0f1f5;
     --radius:22px; --shadow:0 1px 2px rgba(16,24,40,.04), 0 12px 32px -12px rgba(16,24,40,.14);
   }
@@ -186,7 +186,7 @@
 
 <nav>
   <div class="wrap">
-    <a class="brand" href="#top"><img src="assets/logo.svg" alt="">Oyster</a>
+    <a class="brand" href="#top"><img src="assets/logo.svg" alt="">Oyster Toolkit</a>
     <div class="links">
       <a class="hide-sm" href="#tools">Tools</a>
       <a class="hide-sm" href="#install">Install</a>
@@ -194,6 +194,7 @@
       <a href="{{REPO_URL}}">GitHub</a>
     </div>
     <div class="picker" role="group" aria-label="Pick a color for this page" title="Make it yours: pick a color">
+      <button type="button" data-a="#2459e0" data-b="#13a3b4" style="background:#2459e0" aria-label="Ocean"></button>
       <button type="button" data-a="#3b6cf6" data-b="#7a5cff" style="background:#3b6cf6" aria-label="Blue"></button>
       <button type="button" data-a="#f2552c" data-b="#ff2d87" style="background:#f2552c" aria-label="Sunset"></button>
       <button type="button" data-a="#12a66a" data-b="#14b8c4" style="background:#12a66a" aria-label="Mint"></button>
@@ -206,7 +207,7 @@
   <div class="wrap">
     <div class="kicker"><b>Free</b> · Open source · Made for Windows</div>
     <h1>The little Windows fixes<br><span class="grad">you've been missing.</span></h1>
-    <p class="lede">Small, free tools that fix everyday annoyances in Windows. Install the ones you want, skip the rest.</p>
+    <p class="lede">Small, free tools that open up more of Windows and give you back a little time every day. Install the ones you want, skip the rest.</p>
     <div class="cta">
       <a class="btn" href="OysterToolkitSetup.exe" download>
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v12m0 0l-5-5m5 5l5-5M5 20h14"/></svg>
@@ -364,12 +365,12 @@ function copyCmd(btn) {
     buttons.forEach(function (b) { b.setAttribute('aria-pressed', b === btn ? 'true' : 'false'); });
   }
   var saved = null;
-  try { saved = localStorage.getItem('wut-accent'); } catch (e) {}
+  try { saved = localStorage.getItem('oyster-accent'); } catch (e) {}
   buttons.forEach(function (b) {
     if (b.dataset.a === saved) apply(b);
     b.addEventListener('click', function () {
       apply(b);
-      try { localStorage.setItem('wut-accent', b.dataset.a); } catch (e) {}
+      try { localStorage.setItem('oyster-accent', b.dataset.a); } catch (e) {}
     });
   });
   if (!saved) apply(buttons[0]);

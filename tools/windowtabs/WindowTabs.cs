@@ -192,7 +192,7 @@ namespace WindowTabs
         static readonly HashSet<string> BadProcs = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
             "ApplicationFrameHost", "TextInputHost", "ShellExperienceHost", "StartMenuExperienceHost", "SearchHost", "SearchApp",
-            "LockApp", "OysterToolkit", "LeanbackMode", "MediaTabJump", "AutoZoom", "MicMute", "StartupMinimizer",
+            "LockApp", "OysterToolkit", "WindowsUnlockedToolkit", "LeanbackMode", "MediaTabJump", "AutoZoom", "MicMute", "StartupMinimizer",
             "FocusGuard", "WindowTabs", "antimicrox", "Taskmgr", "ScreenClippingHost", "SnippingTool_Overlay"
         };
 

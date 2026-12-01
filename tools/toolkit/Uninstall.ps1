@@ -62,6 +62,8 @@ try {
 
     Write-Step 'Removing the app'
     Remove-ItemProperty -Path $runKey -Name 'OysterToolkit' -ErrorAction SilentlyContinue
+    Remove-ItemProperty -Path $runKey -Name 'WindowsUnlockedToolkit' -ErrorAction SilentlyContinue # the old name
+    Remove-Item -LiteralPath (Join-Path ([Environment]::GetFolderPath('Programs')) 'Windows Unlocked Toolkit.lnk') -Force -ErrorAction SilentlyContinue
     $menuLink = Join-Path ([Environment]::GetFolderPath('Programs')) 'Oyster Toolkit.lnk'
     if (Test-Path -LiteralPath $menuLink) { Remove-Item -LiteralPath $menuLink -Force }
     foreach ($p in $appDir, (Join-Path $dataDir 'settings.ini'), (Join-Path $dataDir 'log.txt'), (Join-Path $dataDir 'log.txt.old'),

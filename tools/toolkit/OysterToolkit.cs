@@ -66,7 +66,7 @@ namespace OysterToolkit
 
     static class Program
     {
-        public const string Version = "1.23";
+        public const string Version = "1.25";
         public const string Site = "https://2wanderingcrows.github.io/oyster-toolkit/";
         public const string Repo = "https://github.com/2wanderingcrows/oyster-toolkit";
         public const string ShowEventName = "Local\\OysterToolkit_Show";
@@ -105,6 +105,7 @@ namespace OysterToolkit
             }
             try
             {
+                Legacy.CopySettings(); // from Windows Unlocked Toolkit, the toolkit's old name
                 var app = new Application();
                 app.ShutdownMode = ShutdownMode.OnExplicitShutdown;
                 app.DispatcherUnhandledException += delegate(object s, DispatcherUnhandledExceptionEventArgs e)
@@ -115,6 +116,7 @@ namespace OysterToolkit
                 Ui.LoadTheme(app);
                 var shell = new Shell(false);
                 shell.Start(first == "--settings" || StartPage != null);
+                Legacy.Start();
                 app.Run();
             }
             catch (Exception ex)
@@ -158,6 +160,129 @@ namespace OysterToolkit
     }
 
     // ------------------------------------------------------------------ files, processes, startup
+
+    // The toolkit was called Windows Unlocked Toolkit until tray app 1.25. Its folder, website, startup
+    // entry and Settings > Apps entry had that name. The installer copies the old folder's settings over
+    // (and so does CopySettings, in case it didn't). Finish then points Settings > Apps at the new setup
+    // app and removes the old folder, once nothing from the old version is running.
+    static class Legacy
+    {
+        public const string Name = "WindowsUnlockedToolkit";
+        public const string Site = "https://2wanderingcrows.github.io/windows-unlocked-toolkit/";
+        const string UninstallRoot = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\";
+        public static string Data { get { return Path.Combine(P.Local, Name); } }
+        static DispatcherTimer timer;
+
+        // Settings, profiles, turned-off tools and the list of installed versions. Never overwrites.
+        public static void CopySettings()
+        {
+            try
+            {
+                if (!Directory.Exists(Data)) return;
+                Directory.CreateDirectory(P.Data);
+                foreach (var f in Directory.GetFiles(Data))
+                {
+                    string to = Path.Combine(P.Data, Path.GetFileName(f));
+                    if (!File.Exists(to)) try { File.Copy(f, to); } catch { }
+                }
+                foreach (var d in Directory.GetDirectories(Data))
+                {
+                    string n = Path.GetFileName(d);
+                    if (n.Equals("App", StringComparison.OrdinalIgnoreCase) || n.Equals("updates", StringComparison.OrdinalIgnoreCase) || n.Equals("Setup", StringComparison.OrdinalIgnoreCase)) continue;
+                    CopyTree(d, Path.Combine(P.Data, n));
+                }
+            }
+            catch (Exception ex) { Log.Write("copying settings from the old folder: " + ex.Message); }
+        }
+
+        static void CopyTree(string from, string to)
+        {
+            if (Directory.Exists(to)) return;
+            Directory.CreateDirectory(to);
+            foreach (var f in Directory.GetFiles(from)) try { File.Copy(f, Path.Combine(to, Path.GetFileName(f))); } catch { }
+            foreach (var d in Directory.GetDirectories(from)) CopyTree(d, Path.Combine(to, Path.GetFileName(d)));
+        }
+
+        static bool OldEntry()
+        {
+            using (var k = Registry.CurrentUser.OpenSubKey(UninstallRoot + Name)) return k != null;
+        }
+
+        public static void Start()
+        {
+            if (Shell.Demo || (!Directory.Exists(Data) && !OldEntry())) return;
+            timer = new DispatcherTimer();
+            timer.Interval = TimeSpan.FromMinutes(3);
+            timer.Tick += delegate
+            {
+                timer.Interval = TimeSpan.FromMinutes(30);
+                bool done = false;
+                Procs.Background(delegate { done = Finish(); }, delegate { if (done) timer.Stop(); });
+            };
+            timer.Start();
+        }
+
+        // True when nothing of the old name is left.
+        static bool Finish()
+        {
+            try
+            {
+                var old = Process.GetProcessesByName(Name);
+                foreach (var p in old) p.Dispose();
+                if (old.Length > 0) return false; // the old tray app is still running
+                Mutex m;
+                if (Mutex.TryOpenExisting("Local\\OysterToolkitInstaller", out m)) { m.Dispose(); return false; } // an install is running
+                CopySettings();
+                if (OldEntry() && !MoveAppsEntry()) return false; // keep the old setup app while Settings > Apps still points at it
+                if (Directory.Exists(Data)) Directory.Delete(Data, true);
+                Log.Write("finished moving from Windows Unlocked Toolkit: removed the old folder");
+                return true;
+            }
+            catch (Exception ex) { Log.Write("moving from the old name: " + ex.Message + " (tries again later)"); return false; }
+        }
+
+        // Settings > Apps: the entry opens the setup app, so fetch the renamed one from the website
+        // (unless the setup app already made its own entry), then take the old entry away.
+        static bool MoveAppsEntry()
+        {
+            string key = UninstallRoot + "OysterToolkit";
+            bool haveNew;
+            using (var k = Registry.CurrentUser.OpenSubKey(key)) haveNew = k != null;
+            if (!haveNew)
+            {
+                string dir = Path.Combine(P.Data, "Setup"), exe = Path.Combine(dir, "OysterToolkitSetup.exe");
+                if (!File.Exists(exe))
+                {
+                    Directory.CreateDirectory(dir);
+                    string tmp = exe + ".download";
+                    if (!Updater.DownloadFile("OysterToolkitSetup.exe", tmp)) return false;
+                    File.Move(tmp, exe);
+                }
+                string version = "", date = DateTime.Now.ToString("yyyyMMdd", CultureInfo.InvariantCulture);
+                using (var old = Registry.CurrentUser.OpenSubKey(UninstallRoot + Name))
+                    if (old != null) { version = (old.GetValue("DisplayVersion") ?? "").ToString(); date = (old.GetValue("InstallDate") ?? date).ToString(); }
+                using (var k = Registry.CurrentUser.CreateSubKey(key))
+                {
+                    string q = "\"" + exe + "\"";
+                    k.SetValue("DisplayName", "Oyster Toolkit");
+                    k.SetValue("DisplayVersion", version);
+                    k.SetValue("Publisher", "Oyster Toolkit (open source)");
+                    k.SetValue("DisplayIcon", exe + ",0");
+                    k.SetValue("InstallLocation", P.Data);
+                    k.SetValue("UninstallString", q + " --uninstall");
+                    k.SetValue("ModifyPath", q);
+                    k.SetValue("URLInfoAbout", Program.Site);
+                    k.SetValue("HelpLink", Program.Repo + "/issues");
+                    k.SetValue("NoRepair", 1, RegistryValueKind.DWord);
+                    k.SetValue("EstimatedSize", 2048, RegistryValueKind.DWord);
+                    k.SetValue("InstallDate", date);
+                }
+            }
+            Registry.CurrentUser.DeleteSubKeyTree(UninstallRoot + Name, false);
+            Log.Write("Settings > Apps now lists Oyster Toolkit");
+            return true;
+        }
+    }
 
     static class P
     {
@@ -1595,7 +1720,7 @@ namespace OysterToolkit
     {
         public static string Mode = "System";   // System | Light | Dark
         public static string AccentKey = "Windows"; // Windows | #RRGGBB
-        public static string Icon = "Lock";     // Lock | Dot | Mode
+        public static string Icon = "Oyster";   // Oyster | Dot | Mode
         public static string Tint = "Soft";     // Off | Soft | Rich: how much of the accent colours the window
         public static bool Mica = true;         // Windows 11 see-through window material
         public static bool Motion = true;
@@ -1635,7 +1760,8 @@ namespace OysterToolkit
             var d = Ini.Read(P.Settings);
             Mode = Ini.Get(d, "Theme", "System");
             AccentKey = Ini.Get(d, "Accent", "Windows");
-            Icon = Ini.Get(d, "TrayIcon", "Lock");
+            Icon = Ini.Get(d, "TrayIcon", "Oyster");
+            if (Icon == "Lock") Icon = "Oyster"; // the padlock from before the rename
             Tint = Ini.Get(d, "Tint", "Soft");
             Mica = Ini.Bool(d, "Mica", true);
             Motion = Ini.Bool(d, "Motion", true);
@@ -3332,7 +3458,7 @@ namespace OysterToolkit
     {
         public static readonly HashSet<string> NotApps = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
-            "OysterToolkit", "ApplicationFrameHost", "TextInputHost", "ShellExperienceHost", "StartMenuExperienceHost",
+            "OysterToolkit", "WindowsUnlockedToolkit", "ApplicationFrameHost", "TextInputHost", "ShellExperienceHost", "StartMenuExperienceHost",
             "SearchHost", "LockApp", "SystemSettings", "explorer", "AutoZoom", "LeanbackMode", "MediaTabJump", "MicMute", "StartupMinimizer", "FocusGuard", "SoundMixer", "WindowTabs", "GameMode"
         };
 
@@ -3733,7 +3859,7 @@ namespace OysterToolkit
         // The toolkit's own startup entries aren't listed: they're managed on their own pages.
         static readonly HashSet<string> Ours = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
-            "OysterToolkit", "MediaTabJump", "AutoZoom", "StartupMinimizer", "MicMute", "FocusGuard", "SoundMixer", "WindowTabs", "GameMode", "Leanback Mode.lnk", "AntiMicroX (controller mouse).lnk", "desktop.ini"
+            "OysterToolkit", "WindowsUnlockedToolkit", "MediaTabJump", "AutoZoom", "StartupMinimizer", "MicMute", "FocusGuard", "SoundMixer", "WindowTabs", "GameMode", "Leanback Mode.lnk", "AntiMicroX (controller mouse).lnk", "desktop.ini"
         };
         static readonly string[][] Tiles =
         {
@@ -5735,7 +5861,7 @@ namespace OysterToolkit
             "msedgewebview2", "WidgetService", "CrossDeviceService",
             "EasyAntiCheat", "EasyAntiCheat_EOS", "EasyAntiCheat_EOS_Setup", "BEService", "BEService_x64", "vgc", "vgtray", "vgk",
             "FACEIT", "FACEITService", "faceitclient", "EAAntiCheat.GameService", "EAAntiCheat.GameServiceLauncher", "PnkBstrA", "PnkBstrB",
-            "GameMode", "OysterToolkit", "LeanbackMode", "MediaTabJump", "AutoZoom", "MicMute", "FocusGuard", "SoundMixer",
+            "GameMode", "OysterToolkit", "WindowsUnlockedToolkit", "LeanbackMode", "MediaTabJump", "AutoZoom", "MicMute", "FocusGuard", "SoundMixer",
             "WindowTabs", "StartupMinimizer", "antimicrox"
         };
         static readonly string[] Calls = { "Discord", "Zoom", "Teams", "ms-teams", "Slack", "Skype", "3CXSoftphone", "3CXDesktopApp", "WhatsApp", "Signal", "Webex", "CiscoCollabHost" };
@@ -6637,7 +6763,7 @@ namespace OysterToolkit
         public bool TintOff { get { return Theme.Tint == "Off"; } set { if (value) { Theme.Tint = "Off"; Changed(); } } }
         public bool TintSoft { get { return Theme.Tint == "Soft"; } set { if (value) { Theme.Tint = "Soft"; Changed(); } } }
         public bool TintRich { get { return Theme.Tint == "Rich"; } set { if (value) { Theme.Tint = "Rich"; Changed(); } } }
-        public bool IconLock { get { return Theme.Icon == "Lock"; } set { if (value) { Theme.Icon = "Lock"; Changed(); } } }
+        public bool IconOyster { get { return Theme.Icon == "Oyster"; } set { if (value) { Theme.Icon = "Oyster"; Changed(); } } }
         public bool IconDot { get { return Theme.Icon == "Dot"; } set { if (value) { Theme.Icon = "Dot"; Changed(); } } }
         public bool IconMode { get { return Theme.Icon == "Mode"; } set { if (value) { Theme.Icon = "Mode"; Changed(); } } }
         public bool Motion { get { return Theme.Motion; } set { Theme.Motion = value; Changed(); } }
@@ -6662,7 +6788,9 @@ namespace OysterToolkit
     // Updating the tray app itself closes this copy; the installer starts the new one.
     static class Updater
     {
-        public static string ManifestUrl { get { return Program.Site + "manifest.ini"; } }
+        // The website moved with the rename. Until the new address is live, updates come from the old one.
+        static readonly string[] Sites = { Program.Site, Legacy.Site };
+        static string site = Program.Site; // where the last manifest.ini came from
         static readonly TimeSpan CheckEvery = TimeSpan.FromHours(3);
         static readonly TimeSpan IdleNeeded = TimeSpan.FromMinutes(10);
         static readonly TimeSpan RetryAfter = TimeSpan.FromHours(6);
@@ -6773,7 +6901,7 @@ namespace OysterToolkit
             {
                 try
                 {
-                    var m = ParseIni(Download(ManifestUrl + "?t=" + DateTime.UtcNow.Ticks));
+                    var m = ParseIni(DownloadFromSite("manifest.ini"));
                     build = Ini.Get(m, "build", "");
                     url = Ini.Get(m, "installer", "");
                     var have = Ini.Read(VersionFile);
@@ -6861,8 +6989,10 @@ namespace OysterToolkit
                 try
                 {
                     // Only ever run the installer from the toolkit's own website.
-                    if (string.IsNullOrEmpty(url) || !url.StartsWith(Program.Site, StringComparison.OrdinalIgnoreCase)) url = Program.Site + "install.ps1";
-                    string text = Download(url + "?t=" + DateTime.UtcNow.Ticks);
+                    string text = null;
+                    if (!string.IsNullOrEmpty(url) && Array.Exists(Sites, delegate(string w) { return url.StartsWith(w, StringComparison.OrdinalIgnoreCase); }))
+                        try { text = Download(url + "?t=" + DateTime.UtcNow.Ticks); } catch { }
+                    if (text == null) text = DownloadFromSite("install.ps1");
                     if (text.IndexOf("##WUT-POWERSHELL-BELOW##", StringComparison.Ordinal) < 0) throw new Exception("the download wasn't the toolkit installer");
                     Directory.CreateDirectory(WorkDir);
                     File.WriteAllText(script, text, Encoding.ASCII);
@@ -6893,6 +7023,47 @@ namespace OysterToolkit
                 }
                 Raise();
             });
+        }
+
+        // A file from the toolkit's website: the one the last check used first, then the others.
+        static string DownloadFromSite(string file)
+        {
+            Exception first = null;
+            var order = new List<string> { site };
+            foreach (var w in Sites) if (!order.Contains(w)) order.Add(w);
+            foreach (var w in order)
+            {
+                try
+                {
+                    string text = Download(w + file + "?t=" + DateTime.UtcNow.Ticks);
+                    site = w;
+                    return text;
+                }
+                catch (Exception ex) { if (first == null) first = ex; }
+            }
+            throw first;
+        }
+
+        // A program from the website (the setup app), saved to path. False if no site had it.
+        public static bool DownloadFile(string file, string path)
+        {
+            ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
+            foreach (var w in Sites)
+            {
+                try
+                {
+                    using (var wc = new WebClient())
+                    {
+                        wc.Headers[HttpRequestHeader.UserAgent] = "OysterToolkit/" + Program.Version;
+                        byte[] data = wc.DownloadData(w + file + "?t=" + DateTime.UtcNow.Ticks);
+                        if (data.Length < 4096 || data[0] != (byte)'M' || data[1] != (byte)'Z') continue; // not a Windows program
+                        File.WriteAllBytes(path, data);
+                        return true;
+                    }
+                }
+                catch { }
+            }
+            return false;
         }
 
         static string Download(string url)
@@ -8107,8 +8278,8 @@ namespace OysterToolkit
 
         [DllImport("user32.dll")] static extern bool DestroyIcon(IntPtr handle);
 
-        // The app's own icon (taskbar, title bar, Start menu): the toolkit's blue-violet tile with an open
-        // padlock, the same mark as the website and the setup app. The tray icon follows Appearance instead.
+        // The app's own icon (taskbar, title bar, Start menu): an open oyster with its pearl on the toolkit's
+        // deep-sea tile, the same mark as the website and the setup app. The tray icon follows Appearance instead.
         public static SD.Bitmap DrawAppIcon(int size)
         {
             var bmp = new SD.Bitmap(size, size, SD.Imaging.PixelFormat.Format32bppArgb);
@@ -8118,20 +8289,45 @@ namespace OysterToolkit
                 g.Clear(SD.Color.Transparent);
                 float s = size / 64f;
                 using (var path = Rounded(1 * s, 1 * s, 62 * s, 62 * s, 15 * s))
-                using (var fill = new SD.Drawing2D.LinearGradientBrush(new SD.PointF(0, 0), new SD.PointF(size, size), SD.Color.FromArgb(0x3B, 0x6C, 0xF6), SD.Color.FromArgb(0x7C, 0x5C, 0xFF)))
+                using (var fill = new SD.Drawing2D.LinearGradientBrush(new SD.PointF(0, 0), new SD.PointF(size, size), SD.Color.FromArgb(0x24, 0x59, 0xE0), SD.Color.FromArgb(0x13, 0xA3, 0xB4)))
                     g.FillPath(fill, path);
-                float stroke = Math.Max(1.5f, 4.2f * s);
-                using (var pen = new SD.Pen(SD.Color.White, stroke))
-                using (var body = Rounded(17 * s, 29 * s, 30 * s, 22 * s, 4 * s))
-                using (var white = new SD.SolidBrush(SD.Color.White))
-                {
-                    pen.StartCap = pen.EndCap = SD.Drawing2D.LineCap.Round;
-                    g.FillPath(white, body);
-                    g.DrawArc(pen, 22 * s, 12 * s, 18 * s, 20 * s, 180, 150); // open shackle
-                    g.DrawLine(pen, 22 * s, 22 * s, 22 * s, 29.5f * s);
-                }
+                DrawOyster(g, s, SD.Color.White, true);
             }
             return bmp;
+        }
+
+        // The oyster mark on a 64-unit grid scaled by s: the open top shell, the bottom shell, and the pearl
+        // between them. sheen gives the pearl a soft highlight (too small to see in the tray).
+        public static void DrawOyster(SD.Graphics g, float s, SD.Color ink, bool sheen)
+        {
+            using (var b = new SD.SolidBrush(ink))
+            using (var pen = new SD.Pen(ink, 2 * s))
+            using (var lid = new SD.Drawing2D.GraphicsPath())
+            using (var bowl = new SD.Drawing2D.GraphicsPath())
+            {
+                pen.LineJoin = SD.Drawing2D.LineJoin.Round;
+                lid.AddBezier(11 * s, 31 * s, 12 * s, 17 * s, 33 * s, 7 * s, 52 * s, 13 * s);
+                lid.AddLine(52 * s, 13 * s, 11 * s, 31 * s);
+                lid.CloseFigure();
+                bowl.AddLine(11 * s, 37 * s, 54 * s, 39 * s);
+                bowl.AddBezier(54 * s, 39 * s, 51 * s, 53 * s, 20 * s, 56 * s, 11 * s, 37 * s);
+                bowl.CloseFigure();
+                g.FillPath(b, lid); g.DrawPath(pen, lid);
+                g.FillPath(b, bowl); g.DrawPath(pen, bowl);
+                float r = 6.4f * s;
+                if (!sheen) { g.FillEllipse(b, 37 * s - r, 29.5f * s - r, 2 * r, 2 * r); return; }
+                using (var pearl = new SD.Drawing2D.GraphicsPath())
+                {
+                    pearl.AddEllipse(37 * s - r, 29.5f * s - r, 2 * r, 2 * r);
+                    using (var shine = new SD.Drawing2D.PathGradientBrush(pearl))
+                    {
+                        shine.CenterPoint = new SD.PointF(35 * s, 27.5f * s);
+                        shine.CenterColor = SD.Color.White;
+                        shine.SurroundColors = new[] { SD.Color.FromArgb(0xD3, 0xDE, 0xEE) };
+                        g.FillPath(shine, pearl);
+                    }
+                }
+            }
         }
 
         // A .ico with every size Windows asks for (PNG entries).
@@ -8196,7 +8392,7 @@ namespace OysterToolkit
             return p;
         }
 
-        // Lock: accent tile with an open padlock.  Dot: accent circle.
+        // Oyster: accent tile with the oyster mark.  Dot: accent circle.
         // Mode: a TV (filled, accent) in Leanback mode, a monitor outline in desktop mode.
         public static SD.Bitmap DrawIcon(int size, string style, Color accent, bool tv, bool darkTaskbar)
         {
@@ -8229,14 +8425,7 @@ namespace OysterToolkit
                 {
                     using (var path = Rounded(0.5f * s, 0.5f * s, 15 * s, 15 * s, 3.6f * s))
                     using (var b = new SD.SolidBrush(fill)) g.FillPath(b, path);
-                    using (var pen = new SD.Pen(ink, 1.5f * s))
-                    using (var body = Rounded(4.2f * s, 7.4f * s, 7.6f * s, 5.6f * s, 1.1f * s))
-                    {
-                        pen.StartCap = pen.EndCap = SD.Drawing2D.LineCap.Round;
-                        using (var b = new SD.SolidBrush(ink)) g.FillPath(b, body);
-                        g.DrawArc(pen, 5.6f * s, 2.8f * s, 4.8f * s, 5.4f * s, 180, 160); // open shackle
-                        g.DrawLine(pen, 5.6f * s, 5.5f * s, 5.6f * s, 7.6f * s);
-                    }
+                    DrawOyster(g, size / 64f, ink, false);
                 }
             }
             return bmp;
@@ -8348,7 +8537,7 @@ namespace OysterToolkit
                 shell.Vm.Page = "home";
                 SaveSite(Detach(shell.BuildMain()), Detach(shell.BuildFlyout()), Path.Combine(outDir, "site-toolkit.png"), report);
 
-                foreach (var style in new[] { "Lock", "Dot", "Mode" })
+                foreach (var style in new[] { "Oyster", "Dot", "Mode" })
                     using (var bmp = Shell.DrawIcon(64, style, Theme.Accent, true, true)) bmp.Save(Path.Combine(outDir, "icon-" + style.ToLowerInvariant() + ".png"));
             }
             catch (Exception ex)

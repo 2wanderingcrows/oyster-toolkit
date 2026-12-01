@@ -34,7 +34,10 @@ $csc     = Join-Path $fw 'csc.exe'
 $wpf     = Join-Path $fw 'WPF'
 $sources = 'OysterToolkit.cs', 'Theme.xaml', 'MainWindow.xaml', 'Flyout.xaml'
 $quiet   = $env:WUT_QUIET -eq '1'
-$hadApp  = Test-Path -LiteralPath $exe
+# Before the rename (tray app 1.25) the toolkit was Windows Unlocked Toolkit, in its own folder.
+$oldName = 'WindowsUnlockedToolkit'
+$oldExe  = Join-Path $env:LOCALAPPDATA "$oldName\App\$oldName.exe"
+$hadApp  = (Test-Path -LiteralPath $exe) -or (Test-Path -LiteralPath $oldExe)
 
 function Write-Step([string]$text) { Write-Host "==> $text" -ForegroundColor Cyan }
 function Write-Info([string]$text) { Write-Host "    $text" }
@@ -59,6 +62,12 @@ try {
     } else {
         Write-Info 'not running'
     }
+    if (Get-Process -Name $oldName -ErrorAction SilentlyContinue) {
+        if (Test-Path -LiteralPath $oldExe) { Start-Process -FilePath $oldExe -ArgumentList '--exit' -Wait -WindowStyle Hidden }
+        Get-Process -Name $oldName -ErrorAction SilentlyContinue | Stop-Process -Force
+        Start-Sleep -Milliseconds 500
+        Write-Info 'closed the Windows Unlocked Toolkit app (the old name)'
+    }
 
     Write-Step 'Building the tray app'
     New-Item -ItemType Directory -Force -Path $srcDir | Out-Null
@@ -68,7 +77,7 @@ try {
                  '/r:System.Xml.dll', '/r:System.Windows.Forms.dll', '/r:System.Drawing.dll')
     foreach ($x in 'Theme.xaml', 'MainWindow.xaml', 'Flyout.xaml') { $cscArgs += "/resource:$(Join-Path $srcDir $x),$x" }
     # Built twice: first to draw the app icon (--make-icon), then with that icon inside, so the
-    # taskbar, Start menu and Alt+Tab show the toolkit's padlock instead of a blank program icon.
+    # taskbar, Start menu and Alt+Tab show the toolkit's oyster instead of a blank program icon.
     $plain = Join-Path $srcDir 'OysterToolkit-noicon.exe'
     $ico = Join-Path $srcDir 'toolkit.ico'
     $buildOutput = & $csc @cscArgs "/out:$plain" (Join-Path $srcDir 'OysterToolkit.cs') 2>&1
@@ -90,13 +99,17 @@ try {
 
     Write-Step 'Start at sign-in'
     if (-not (Test-Path $runKey)) { New-Item -Path $runKey -Force | Out-Null }
-    $hadRun = $null -ne (Get-ItemProperty -Path $runKey -Name 'OysterToolkit' -ErrorAction SilentlyContinue)
+    $hadRun = ($null -ne (Get-ItemProperty -Path $runKey -Name 'OysterToolkit' -ErrorAction SilentlyContinue)) -or
+              ($null -ne (Get-ItemProperty -Path $runKey -Name $oldName -ErrorAction SilentlyContinue))
+    Remove-ItemProperty -Path $runKey -Name $oldName -ErrorAction SilentlyContinue
     if ($quiet -and $hadApp -and -not $hadRun) {
         Write-Info 'left off, as you set it in the app'
     } else {
         Set-ItemProperty -Path $runKey -Name 'OysterToolkit' -Value ('"' + $exe + '"')
         Write-Info 'added (turn it off any time in the app: Updates and about > Start with Windows)'
     }
+    Remove-Item -LiteralPath (Join-Path ([Environment]::GetFolderPath('Programs')) 'Windows Unlocked Toolkit.lnk') -Force -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath (Split-Path -Parent $oldExe) -Recurse -Force -ErrorAction SilentlyContinue
     $menuLink = Join-Path ([Environment]::GetFolderPath('Programs')) 'Oyster Toolkit.lnk'
     $lnk = (New-Object -ComObject WScript.Shell).CreateShortcut($menuLink)
     $lnk.TargetPath = $exe

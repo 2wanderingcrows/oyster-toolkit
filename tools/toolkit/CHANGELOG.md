@@ -1,5 +1,12 @@
 # Toolkit tray app changelog
 
+## 1.25
+- Windows Unlocked Toolkit is now Oyster Toolkit: a new name, a new oyster-and-pearl icon, and a new website address.
+- Your settings, profiles and turned-off tools move to the new folder by themselves, and the old folder is removed afterwards.
+- The Start menu, Settings > Apps and startup entries use the new name. The old ones are removed.
+- The Lock tray icon style is now Oyster.
+- Updates keep working from the old website address until the new one is live.
+
 ## 1.23
 - New Game Mode page: turn a mode on or off, pick Freeze, Calm or Close for each app, add recommended modes, link a game, save a mode to the desktop, and change the shortcut.
 - A Game Mode tile in the tray menu turns your shortcut's mode on and off, and right-click > Game Mode lists every mode.

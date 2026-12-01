@@ -296,7 +296,7 @@ namespace MediaTabJump
     public static class Program
     {
         private const string AppName = "MediaTabJump";
-        private const string Version = "7.5";
+        private const string Version = "7.6";
 
         // ---------------------------------------------------------------- Win32
 

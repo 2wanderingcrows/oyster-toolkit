@@ -1,7 +1,10 @@
 # Oyster Toolkit
 
-Small, free tools that fix everyday annoyances in Windows. Install the ones you
-want, skip the rest.
+Small, free tools that open up more of Windows and give you back a little time
+every day. Install the ones you want, skip the rest.
+
+Formerly Windows Unlocked Toolkit. Installed copies switch to the new name on
+their next update and keep your settings.
 
 **[Website](https://2wanderingcrows.github.io/oyster-toolkit/)** ·
 **[Download the setup](https://2wanderingcrows.github.io/oyster-toolkit/OysterToolkitSetup.exe)** ·

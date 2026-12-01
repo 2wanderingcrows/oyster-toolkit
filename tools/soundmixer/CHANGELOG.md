@@ -1,5 +1,8 @@
 # Sound Mixer changelog
 
+## 1.4
+- Part of Oyster Toolkit now, the new name for Windows Unlocked Toolkit. Your settings, and whether it's turned on or off, carry over.
+
 ## 1.3
 - Mic Mute is part of Sound Mixer now. Ctrl+Alt+M mutes every microphone in every app, with the small "Microphone off" pill on screen, hold to talk, the soft click and an optional microphone icon in the tray.
 - If you had Mic Mute, your shortcut and settings come along and the old tool is removed. Your microphone stays muted or on as it was.

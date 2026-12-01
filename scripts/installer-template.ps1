@@ -136,6 +136,18 @@ try { $haveLock = $lock.WaitOne([TimeSpan]::FromMinutes(10)) } catch [Threading.
 if (-not $haveLock) { Say 'Another toolkit install is still running. Try again in a few minutes.' 'Yellow'; Mark 'done fail'; return }
 
 try {
+# The toolkit was called Windows Unlocked Toolkit before. Bring that folder's settings, profiles,
+# turned-off tools and installed versions over (never overwriting). The tray app removes the old
+# folder once nothing from the old version is running.
+$LegacyRoot = Join-Path $env:LOCALAPPDATA 'WindowsUnlockedToolkit'
+if (Test-Path -LiteralPath $LegacyRoot) {
+    New-Item -ItemType Directory -Force -Path $Root | Out-Null
+    foreach ($item in Get-ChildItem -LiteralPath $LegacyRoot -Force) {
+        if (@('App', 'updates', 'Setup') -contains $item.Name) { continue }
+        $dest = Join-Path $Root $item.Name
+        if (-not (Test-Path -LiteralPath $dest)) { Copy-Item -LiteralPath $item.FullName -Destination $dest -Recurse -Force -ErrorAction SilentlyContinue }
+    }
+}
 $known = Get-InstalledVersions
 
 if ($mode -eq 'update') {
