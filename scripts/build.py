@@ -6,6 +6,7 @@ Usage:  python scripts/build.py
 Writes to dist/ (not committed; GitHub Actions publishes it to GitHub Pages):
   dist/install.ps1                 for:  irm <site>/install.ps1 | iex
   dist/OysterToolkit.cmd  the same installer as a double-clickable file
+  dist/install-<id>.cmd   one tool on its own, as a double-clickable file
   dist/index.html                  the website (from site/index.template.html,
                                    site/showcase.json and site/assets/)
   dist/manifest.ini                each tool's newest version; the tray app reads it
@@ -164,7 +165,8 @@ def tool_card(t, show, index):
         "      <div class=\"copy\">\n"
         f"        <p class=\"problem\">{rich(show.get('problem', t['summary']))}</p>\n"
         f"{checks}"
-        f"        <div class=\"meta\"><span class=\"pill\">{admin}</span><a class=\"more\" href=\"{src}\">Details and source &rarr;</a></div>\n"
+        f"        <div class=\"meta\"><a class=\"btn small\" href=\"install-{e(t['id'])}.cmd\" download>Install just this</a>"
+        f"<span class=\"pill\">{admin}</span><a class=\"more\" href=\"{src}\">Details and source &rarr;</a></div>\n"
         "      </div>\n"
         f"{figure}"
         "      </div>\n"
@@ -214,20 +216,28 @@ def build_manifest(tools, build):
     return "\r\n".join(lines) + "\r\n"
 
 
-def main():
-    tools = load_tools()
-    build = build_id()
-    template = (ROOT / "scripts" / "installer-template.ps1").read_text(encoding="utf-8")
+def make_script(template, tools, build):
     script = (template.replace("__TOOLS__", ",\n".join(tool_block(t) for t in tools))
                       .replace("__BUILD__", build)
                       .replace("__REPO_URL__", REPO_URL))
     if not script.isascii():
         fail("the installer must be plain ASCII")
-    script = script.replace("\r\n", "\n").replace("\n", "\r\n")
+    return script.replace("\r\n", "\n").replace("\n", "\r\n")
+
+
+def main():
+    tools = load_tools()
+    build = build_id()
+    template = (ROOT / "scripts" / "installer-template.ps1").read_text(encoding="utf-8")
+    script = make_script(template, tools, build)
 
     DIST.mkdir(exist_ok=True)
     (DIST / "install.ps1").write_bytes(script.encode("ascii"))
     (DIST / "OysterToolkit.cmd").write_bytes((CMD_HEADER + script).encode("ascii"))
+    # One tool on its own: the same installer holding just that tool (install-leanback.cmd).
+    for t in tools:
+        header = CMD_HEADER.replace("title Oyster Toolkit", f"title {t['name']} - Oyster Toolkit")
+        (DIST / f"install-{t['id']}.cmd").write_bytes((header + make_script(template, [t], build)).encode("ascii"))
     (DIST / "manifest.ini").write_bytes(build_manifest(tools, build).encode("ascii"))
     (DIST / "index.html").write_text(build_site(tools, build), encoding="utf-8")
     assets = ROOT / "site" / "assets"

@@ -116,6 +116,7 @@
   .meta { display:flex; gap:14px; align-items:center; flex-wrap:wrap; font-size:.9rem; }
   .pill { padding:4px 12px; border-radius:999px; background:var(--bg2); color:var(--muted); font-size:.82rem; }
   .more { font-weight:600; color:var(--tool); }
+  .btn.small { padding:7px 16px; font-size:.88rem; background:var(--tool); }
   .shot { margin:0; position:relative; border-radius:18px; overflow:hidden; box-shadow:0 20px 40px -24px rgba(20,20,60,.45); }
   .shot img { display:block; width:100%; height:auto; }
   .mock { position:absolute; top:10px; right:10px; padding:3px 10px; border-radius:999px; font-size:.7rem; font-weight:600;
@@ -215,7 +216,7 @@
       </a>
       <a class="btn ghost" href="#tools">See what's inside</a>
     </div>
-    <p class="fine">{{TOOL_COUNT}} tools · updates itself · no account, no ads, no tracking · <a href="#heads-up">Windows warning?</a></p>
+    <p class="fine">{{TOOL_COUNT}} tools · updates itself · no account, no ads, no tracking</p>
     <!-- A real render of the tray app, made by its self-test (tools/toolkit, SelfTest.SaveSite) with sample data. -->
     <div class="hero-shot"><img src="assets/toolkit.png" alt="The toolkit's settings window on All tools, with a greeting banner and a coloured card for each tool, next to its tray menu with profiles and a switch for each tool" width="1200" height="640"></div>
   </div>
@@ -277,13 +278,11 @@
     </div>
     <div class="steps">
       <div class="step"><h3>Download</h3><p>Get <a href="OysterToolkitSetup.exe" download>the setup app</a>.</p></div>
-      <div class="step"><h3>Open it</h3><p>If Windows says it "protected your PC", choose <b>More info</b>, then <b>Run anyway</b>.</p></div>
+      <div class="step"><h3>Open it</h3><p>No account, no admin rights.</p></div>
       <div class="step"><h3>Pick and install</h3><p>Switch on what you want and press <b>Install</b>.</p></div>
     </div>
     <div class="heads-up" id="heads-up">
-      <b class="lead">Windows may warn you about the setup app. That's a false alarm.</b>
-      The app isn't digitally signed yet, and Windows is wary of new programs that aren't. A signed version is on its way through <a href="https://signpath.org/">SignPath Foundation</a>, which signs open-source projects for free, and it'll arrive in an update.
-      Until then: on the blue "Windows protected your PC" box, choose <b>More info</b>, then <b>Run anyway</b>. If your browser blocks the download, open your downloads list and choose <b>Keep</b>. Every line of code is <a href="{{REPO_URL}}">on GitHub</a> if you'd like to check first.
+      Windows may ask before opening new apps that aren't signed yet. If it does, choose <b>More info</b>, then <b>Run anyway</b>. All of the code is <a href="{{REPO_URL}}">on GitHub</a>.
     </div>
     <p class="signing" id="code-signing">This project uses SignPath Foundation for code signing: free code signing provided by <a href="https://signpath.io/">SignPath.io</a>, certificate by <a href="https://signpath.org/">SignPath Foundation</a>. See the <a href="{{REPO_URL}}/blob/main/CODE_SIGNING_POLICY.md">code signing policy</a>.</p>
     <details class="more-ways"><summary>Other ways to install</summary>
@@ -295,8 +294,8 @@
       </div>
       <div>
         <h3>One tool only</h3>
-        <p>Every tool also installs on its own from its folder on GitHub.</p>
-        <a class="btn ghost" href="{{REPO_URL}}">Browse the code</a>
+        <p>Open a tool above and choose <b>Install just this</b>. It's a small file that installs only that tool.</p>
+        <a class="btn ghost" href="#tools">Pick a tool</a>
       </div>
     </div>
     </details>
@@ -308,7 +307,6 @@
     <div class="head"><h2>Questions</h2></div>
     <div class="faq">
       <details><summary>Is it safe?</summary><p>Everything is open source and built on your own PC, nothing is pre-compiled. The tools only use standard Windows features and don't go online. The tray app's update check downloads a version list from this website, and the installer when there's something new. Nothing about you is sent.</p></details>
-      <details><summary>Why does Windows warn me about the file?</summary><p>It warns about any app without a paid signing certificate. This is a free hobby project.</p></details>
       <details><summary>How do updates work?</summary><p>The tray app checks every few hours and installs new versions while you're away from your PC. Your settings, buttons and turned-off tools stay as they are. Switch it off under <b>Updates and about</b>. Every version is on the <a href="{{REPO_URL}}/releases">releases page</a>.</p></details>
       <details><summary>How do I remove a tool?</summary><p><b>Settings &gt; Apps &gt; Oyster Toolkit &gt; Uninstall</b>, then pick what goes. Settings a tool changed, like display scaling, go back to how they were.</p></details>
       <details><summary>Will it slow my PC down?</summary><p>No. They're small helpers that sleep until needed.</p></details>

@@ -37,13 +37,15 @@ jobs:
             if ($errors) { $bad++; $errors | ForEach-Object { Write-Host "::error file=$($f.FullName)::$($_.Message)" } }
             else { Write-Host "OK  $($f.FullName)" }
           }
-          # The .cmd runs the part of itself after the marker; check that part too.
-          $t = [IO.File]::ReadAllText("dist/OysterToolkit.cmd")
-          $ps = $t.Substring($t.IndexOf('##WUT-POWERSHELL-BELOW##'))
-          $errors = $null
-          [System.Management.Automation.Language.Parser]::ParseInput($ps, [ref]$null, [ref]$errors) | Out-Null
-          if ($errors) { $bad++; $errors | ForEach-Object { Write-Host "::error::cmd payload: $($_.Message)" } }
-          else { Write-Host "OK  dist/OysterToolkit.cmd (PowerShell part)" }
+          # Each .cmd runs the part of itself after the marker; check that part too.
+          foreach ($c in Get-ChildItem -Path dist -Filter *.cmd) {
+            $t = [IO.File]::ReadAllText($c.FullName)
+            $ps = $t.Substring($t.IndexOf('##WUT-POWERSHELL-BELOW##'))
+            $errors = $null
+            [System.Management.Automation.Language.Parser]::ParseInput($ps, [ref]$null, [ref]$errors) | Out-Null
+            if ($errors) { $bad++; $errors | ForEach-Object { Write-Host "::error::$($c.Name) payload: $($_.Message)" } }
+            else { Write-Host "OK  dist/$($c.Name) (PowerShell part)" }
+          }
           if ($bad) { exit 1 }
 
       - name: Keep the built files with this run (for testing a pull request)

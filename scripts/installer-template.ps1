@@ -179,6 +179,28 @@ elseif ($mode -ne '') {
     Mark 'done fail'
     return
 }
+elseif ($Tools.Count -eq 1) {
+    # install-<tool>.cmd from the website: just this tool.
+    $isUpdate = $false
+    $t = $Tools[0]
+    $have = Get-ToolVersion $t $known
+    Say
+    Say ("{0} (v{1})" -f $t.Name, $t.Version) 'Cyan'
+    Say $t.Summary
+    Say "Part of $ToolkitName. Source code: $RepoUrl"
+    Say
+    $mode = 'install'
+    if ($null -ne $have) {
+        $choice = (Read-Host 'It is already on this PC. Press Enter to reinstall it (your settings stay), U to uninstall, or Q to quit').Trim()
+        if ($choice -match '^[Qq]$') { Say 'Nothing changed.'; return }
+        if ($choice -match '^[Uu]$') { $mode = 'uninstall' }
+    }
+    else {
+        $choice = (Read-Host 'Press Enter to install it, or Q to quit').Trim()
+        if ($choice -match '^[Qq]$') { Say 'Nothing installed.'; return }
+    }
+    $picks = @(1)
+}
 else {
     $isUpdate = $false
     Say
@@ -272,7 +294,8 @@ else {
     Say 'All done!' 'Green'
     if ($mode -eq 'install' -and -not $quiet) {
         Say "Each tool's files (including its uninstaller) are in $Root"
-        Say 'Run this installer again and choose U to remove a tool.'
+        if ($Tools.Count -eq 1) { Say 'Run this file again and choose U to remove it.' }
+        else { Say 'Run this installer again and choose U to remove a tool.' }
     }
     Mark 'done ok'
 }
