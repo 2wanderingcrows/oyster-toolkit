@@ -7,7 +7,7 @@ One icon in the system tray for the whole toolkit.
 
 - **Click the icon** for quick switches: Leanback mode or desktop mode, and
   on/off tiles for Leanback Mode, the controller mouse, Media Tab Jump, its
-  hover glow, and AutoZoom, plus a Mic Mute tile that mutes and unmutes your
+  hover glow, AutoZoom and Focus Guard, plus a Mic Mute tile that mutes and unmutes your
   microphone. There's also **Pause everything for 1 hour**.
 - **Open settings** for a page per tool:
   - **Leanback Mode:** when to use Leanback mode, which screen gets bigger (with
@@ -25,6 +25,8 @@ One icon in the system tray for the whole toolkit.
     later, or later and minimized; other apps to minimize; and how long "later" is.
   - **Mic Mute:** mute or unmute, the shortcut, press to mute or hold to talk, the on-screen pill,
     the click sound, the tray icon and starting muted.
+  - **Focus Guard:** how long counts as typing, the flashing taskbar button, the windows it held
+    back recently, and apps that may always come to the front or never do.
   - **Appearance:** light or dark, an accent colour (or your Windows accent), and the tray icon's style.
   - **Updates and about:** check for updates, **Update automatically** (on by default),
     start with Windows, the website, source code and logs.

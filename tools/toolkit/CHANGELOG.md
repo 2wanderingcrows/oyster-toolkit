@@ -1,5 +1,9 @@
 # Toolkit tray app changelog
 
+## 1.12
+- New Focus Guard page: how long counts as typing, the flashing taskbar button, windows it held back recently, and apps that may always or never come to the front.
+- Focus Guard switch in the tray menu and on All tools.
+
 ## 1.10
 - Startup Minimizer page: web apps already set to open minimized (like Google Keep) now show as Minimized.
 - Mic Mute page: warns when another app already uses your shortcut.
