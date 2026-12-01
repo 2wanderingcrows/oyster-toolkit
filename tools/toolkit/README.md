@@ -7,7 +7,7 @@ One icon in the system tray for the whole toolkit.
 
 - **Click the icon** for quick switches: Leanback mode or desktop mode, and
   on/off tiles for Leanback Mode, the controller mouse, Media Tab Jump, its
-  hover glow, AutoZoom and Focus Guard, plus a Mic Mute tile that mutes and unmutes your
+  hover glow, AutoZoom, Focus Guard and Window Tabs, plus a Mic Mute tile that mutes and unmutes your
   microphone. There's also **Pause everything for 1 hour**. Once you've saved
   profiles, they're at the top: click one to switch to it.
 - **Open settings** for a page per tool:
@@ -28,6 +28,9 @@ One icon in the system tray for the whole toolkit.
     the click sound, the tray icon and starting muted.
   - **Focus Guard:** how long counts as typing, the flashing taskbar button, the windows it held
     back recently, and apps that may always come to the front or never do.
+  - **Window Tabs:** saved groups (open one, keep its apps together, delete it), dragging to
+    group (or only with Shift), how long before a window lights up, tabs on full-size windows,
+    light or dark tabs, the shortcuts, and Ungroup all.
   - **Profiles:** save your current setup as a profile (Desk, Couch, Work or any name),
     switch between them, save changes back into one, export and import them.
   - **Appearance:** light or dark, an accent colour (one of thirteen, your Windows accent, or any colour by its hex code), how much the accent tints the background, a see-through window on Windows 11, and the tray icon's style.

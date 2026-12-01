@@ -13,6 +13,7 @@
 //   Startup Minimizer %LOCALAPPDATA%\StartupMinimizer\settings.ini (read at sign-in; "--apply" updates Windows' startup list)
 //   Mic Mute         %LOCALAPPDATA%\MicMute\settings.ini (it reloads on save), status.ini (it writes)
 //   Focus Guard      %LOCALAPPDATA%\FocusGuard\settings.ini (it reloads on save), recent.txt (it writes)
+//   Window Tabs      %LOCALAPPDATA%\WindowTabs\settings.ini (it reloads on save), groups.ini (saved groups, both edit), status.ini (it writes)
 // Its own settings and log are in %LOCALAPPDATA%\WindowsUnlockedToolkit.
 // Automatic updates (on unless you turn them off): every few hours it downloads the small manifest.ini
 // from the toolkit's website to compare versions. When a tool you have is newer there, it downloads
@@ -189,6 +190,12 @@ namespace UnlockedToolkit
         public static string FgExe { get { return Path.Combine(FgDir, "FocusGuard.exe"); } }
         public static string FgSettings { get { return Path.Combine(FgDir, "settings.ini"); } }
         public static string FgRecent { get { return Path.Combine(FgDir, "recent.txt"); } }
+
+        public static string WtDir { get { return Path.Combine(Local, "WindowTabs"); } }
+        public static string WtExe { get { return Path.Combine(WtDir, "WindowTabs.exe"); } }
+        public static string WtSettings { get { return Path.Combine(WtDir, "settings.ini"); } }
+        public static string WtGroups { get { return Path.Combine(WtDir, "groups.ini"); } }
+        public static string WtStatus { get { return Path.Combine(WtDir, "status.ini"); } }
     }
 
     static class Log
@@ -753,6 +760,21 @@ namespace UnlockedToolkit
         public static void Stop() { Procs.RunAndWait(P.FgExe, "--exit", 3000); Thread.Sleep(1200); Procs.Kill("FocusGuard"); }
     }
 
+    static class Wt
+    {
+        public const string RunName = "WindowTabs";
+        public static bool Installed { get { return File.Exists(P.WtExe); } }
+        public static bool Enabled { get { return !Startup.RunParked(RunName); } }
+        public static void Start() { Procs.Start(P.WtExe, ""); }
+        // --exit shows every hidden tab before it closes; --rescue shows any that a forced stop left hidden.
+        public static void Stop()
+        {
+            Procs.RunAndWait(P.WtExe, "--exit", 8000);
+            if (Procs.Running("WindowTabs")) { Procs.Kill("WindowTabs"); Procs.RunAndWait(P.WtExe, "--rescue", 5000); }
+        }
+        public static void Send(string args) { if (Procs.Running("WindowTabs")) Procs.RunAndWait(P.WtExe, args, 20000); }
+    }
+
     // What the tools are doing right now. Built by Shell.Refresh about once a second.
     class Snap
     {
@@ -763,6 +785,7 @@ namespace UnlockedToolkit
         public bool SmInstalled, SmEnabled;
         public bool MicInstalled, MicRunning, MicEnabled, MicMuted, MicHotkeyOk = true;
         public bool FgInstalled, FgRunning, FgEnabled;
+        public bool WtInstalled, WtRunning, WtEnabled;
         public Dictionary<string, string> Status = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
         public bool Tv { get { return LeanRunning && Ini.Get(Status, "Mode", "") == "TV"; } }
@@ -775,7 +798,8 @@ namespace UnlockedToolkit
               .Append(MtjInstalled).Append(MtjRunning).Append(MtjEnabled).Append(GlowOn)
               .Append(AzInstalled).Append(AzRunning).Append(AzEnabled)
               .Append(SmInstalled).Append(SmEnabled).Append(MicInstalled).Append(MicRunning).Append(MicEnabled).Append(MicMuted).Append(MicHotkeyOk)
-              .Append(FgInstalled).Append(FgRunning).Append(FgEnabled);
+              .Append(FgInstalled).Append(FgRunning).Append(FgEnabled)
+              .Append(WtInstalled).Append(WtRunning).Append(WtEnabled);
             foreach (var kv in Status) sb.Append('|').Append(kv.Key).Append('=').Append(kv.Value);
             return sb.ToString();
         }
@@ -1743,6 +1767,7 @@ namespace UnlockedToolkit
         public const string Sm = "M 4,4 H 20 A 1.5,1.5 0 0 1 21.5,5.5 V 16 A 1.5,1.5 0 0 1 20,17.5 H 4 A 1.5,1.5 0 0 1 2.5,16 V 5.5 A 1.5,1.5 0 0 1 4,4 Z M 8,13.5 H 16 M 9,21 H 15";
         public const string Mic = "M 9,6 A 3,3 0 0 1 15,6 V 11 A 3,3 0 0 1 9,11 Z M 5.5,10.5 A 6.5,6.5 0 0 0 18.5,10.5 M 12,17 V 21";
         public const string Focus = "M 12,2.5 L 19.5,5.5 V 11 C 19.5,15.6 16.4,19.3 12,21.5 C 7.6,19.3 4.5,15.6 4.5,11 V 5.5 Z M 8.8,11.6 L 11,13.8 L 15.4,9.4";
+        public const string Tabs = "M 3,9 V 6.5 A 1.5,1.5 0 0 1 4.5,5 H 9.5 A 1.5,1.5 0 0 1 11,6.5 V 9 M 11,9 V 6.5 A 1.5,1.5 0 0 1 12.5,5 H 17.5 A 1.5,1.5 0 0 1 19,6.5 V 9 M 3,9 H 21 V 18.5 A 1.5,1.5 0 0 1 19.5,20 H 4.5 A 1.5,1.5 0 0 1 3,18.5 Z";
         public const string Profiles = "M 12,3 L 21,7.5 L 12,12 L 3,7.5 Z M 3,12 L 12,16.5 L 21,12 M 3,16.5 L 12,21 L 21,16.5";
 
         static readonly Dictionary<string, Geometry> cache = new Dictionary<string, Geometry>();
@@ -2981,7 +3006,7 @@ namespace UnlockedToolkit
         public static readonly HashSet<string> NotApps = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
             "WindowsUnlockedToolkit", "ApplicationFrameHost", "TextInputHost", "ShellExperienceHost", "StartMenuExperienceHost",
-            "SearchHost", "LockApp", "SystemSettings", "explorer", "AutoZoom", "LeanbackMode", "MediaTabJump", "MicMute", "StartupMinimizer", "FocusGuard"
+            "SearchHost", "LockApp", "SystemSettings", "explorer", "AutoZoom", "LeanbackMode", "MediaTabJump", "MicMute", "StartupMinimizer", "FocusGuard", "WindowTabs"
         };
 
         readonly Shell shell;
@@ -3381,7 +3406,7 @@ namespace UnlockedToolkit
         // The toolkit's own startup entries aren't listed: they're managed on their own pages.
         static readonly HashSet<string> Ours = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
-            "WindowsUnlockedToolkit", "MediaTabJump", "AutoZoom", "StartupMinimizer", "MicMute", "FocusGuard", "Leanback Mode.lnk", "AntiMicroX (controller mouse).lnk", "desktop.ini"
+            "WindowsUnlockedToolkit", "MediaTabJump", "AutoZoom", "StartupMinimizer", "MicMute", "FocusGuard", "WindowTabs", "Leanback Mode.lnk", "AntiMicroX (controller mouse).lnk", "desktop.ini"
         };
         static readonly string[][] Tiles =
         {
@@ -3980,6 +4005,7 @@ namespace UnlockedToolkit
             new Part { Id = "autozoom", PathOf = delegate { return P.AzSettings; }, Keep = new string[0] },
             new Part { Id = "micmute", PathOf = delegate { return P.MicSettings; }, Keep = new string[0] },
             new Part { Id = "focusguard", PathOf = delegate { return P.FgSettings; }, Keep = new string[0] },
+            new Part { Id = "windowtabs", PathOf = delegate { return P.WtSettings; }, Keep = new string[0] },
         };
 
         // What's on. Label is used in a profile's summary (null: not listed there).
@@ -3993,6 +4019,7 @@ namespace UnlockedToolkit
             new Switch { Id = "autozoom", Label = "AutoZoom", Installed = s => s.AzInstalled, Get = s => s.AzEnabled, Set = (sh, on) => sh.SetAz(on) },
             new Switch { Id = "micmute", Label = "Mic Mute", Installed = s => s.MicInstalled, Get = s => s.MicEnabled, Set = (sh, on) => sh.SetMic(on) },
             new Switch { Id = "focusguard", Label = "Focus Guard", Installed = s => s.FgInstalled, Get = s => s.FgEnabled, Set = (sh, on) => sh.SetFocusGuard(on) },
+            new Switch { Id = "windowtabs", Label = "Window Tabs", Installed = s => s.WtInstalled, Get = s => s.WtEnabled, Set = (sh, on) => sh.SetWindowTabs(on) },
         };
 
         static string KeyOf(string raw)
@@ -4865,6 +4892,330 @@ namespace UnlockedToolkit
         }
     }
 
+    // ------------------------------------------------------------------ Window Tabs page
+
+    // A saved group on the Window Tabs page.
+    class WtSaved : Obs
+    {
+        bool keep;
+        public string Name { get; set; }
+        public string Color { get; set; }
+        public List<string> TabLines { get; set; }
+        public string Meta { get; set; }
+        public Brush Tile { get; set; }
+        public string Mono { get { return Name.Length > 0 ? Name.Substring(0, 1).ToUpperInvariant() : "?"; } }
+        public ICommand Open { get; set; }
+        public ICommand Delete { get; set; }
+        public Action Changed;
+        public bool Keep
+        {
+            get { return keep; }
+            set { if (Set(ref keep, value) && Changed != null) Changed(); }
+        }
+        public void MarkKeep(bool on) { Set(ref keep, on, "Keep"); }
+    }
+
+    class TabsVm : Obs
+    {
+        static readonly string[] Known = { "DragToGroup", "HoldShift", "DropDelayMs", "NextTab", "PrevTab", "TopTabs", "Theme" };
+        readonly Shell shell;
+        readonly Debounce save;
+        readonly List<string> other = new List<string>(); // comments, Exclude= lines and other settings, kept as they are
+        Dictionary<string, string> values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        Dictionary<string, string> status = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        public ObservableCollection<WtSaved> Saved { get; private set; }
+        public ICommand UngroupAll { get; private set; }
+
+        public TabsVm(Shell shell)
+        {
+            this.shell = shell;
+            save = new Debounce(250, Save);
+            Saved = new ObservableCollection<WtSaved>();
+            UngroupAll = new Cmd(delegate
+            {
+                if (!S.WtRunning) return;
+                Log.Write("Window Tabs: ungroup all");
+                Procs.Background(delegate { Wt.Send("--ungroup-all"); }, null);
+            });
+        }
+
+        Snap S { get { return shell.State; } }
+
+        public void Load()
+        {
+            other.Clear();
+            values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            string[] lines = new string[0];
+            try { if (File.Exists(P.WtSettings)) lines = File.ReadAllLines(P.WtSettings); } catch { }
+            foreach (var raw in lines)
+            {
+                string line = raw.Trim();
+                int eq = line.IndexOf('=');
+                if (eq > 0 && !line.StartsWith("#") && !line.StartsWith(";"))
+                {
+                    string key = line.Substring(0, eq).Trim();
+                    if (Array.IndexOf(Known, key) >= 0) values[key] = line.Substring(eq + 1).Trim();
+                }
+                other.Add(raw);
+            }
+            LoadGroups();
+            LoadStatus();
+            RaiseAll();
+        }
+
+        public void LoadStatus()
+        {
+            status = S.WtRunning || Shell.Demo ? Ini.Read(P.WtStatus) : new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            RaiseAll();
+        }
+
+        // groups.ini: [Name] then Color=, Keep=, Tab=<program>|<title>. Window Tabs writes it; this page changes Keep or deletes.
+        public void LoadGroups()
+        {
+            Saved.Clear();
+            string[] lines = new string[0];
+            try { if (File.Exists(P.WtGroups)) lines = File.ReadAllLines(P.WtGroups); } catch { }
+            WtSaved cur = null;
+            foreach (var raw in lines)
+            {
+                string line = raw.Trim();
+                if (line.Length == 0 || line[0] == '#' || line[0] == ';') continue;
+                if (line.StartsWith("[") && line.EndsWith("]"))
+                {
+                    cur = Item(line.Substring(1, line.Length - 2).Trim(), "", false, new List<string>());
+                    if (cur.Name.Length > 0) Saved.Add(cur); else cur = null;
+                    continue;
+                }
+                if (cur == null) continue;
+                int eq = line.IndexOf('=');
+                if (eq <= 0) continue;
+                string k = line.Substring(0, eq).Trim(), v = line.Substring(eq + 1).Trim();
+                if (k.Equals("Color", StringComparison.OrdinalIgnoreCase)) cur.Color = v;
+                else if (k.Equals("Keep", StringComparison.OrdinalIgnoreCase)) cur.MarkKeep(v.Equals("true", StringComparison.OrdinalIgnoreCase));
+                else if (k.Equals("Tab", StringComparison.OrdinalIgnoreCase)) cur.TabLines.Add(v);
+            }
+            foreach (var g in Saved) Describe(g);
+            RaiseAll();
+        }
+
+        WtSaved Item(string name, string color, bool keep, List<string> tabs)
+        {
+            var g = new WtSaved();
+            g.Name = name;
+            g.Color = color;
+            g.TabLines = tabs;
+            g.MarkKeep(keep);
+            g.Changed = delegate { Log.Write("Window Tabs: " + g.Name + (g.Keep ? " kept together" : " no longer kept together")); WriteGroups(); };
+            g.Open = new Cmd(delegate
+            {
+                if (!S.WtRunning) return;
+                Log.Write("Window Tabs: open " + g.Name);
+                string arg = "--open \"" + g.Name.Replace("\"", "") + "\"";
+                Procs.Background(delegate { Wt.Send(arg); }, null);
+            });
+            g.Delete = new Cmd(delegate
+            {
+                Saved.Remove(g);
+                Log.Write("Window Tabs: deleted saved group " + g.Name);
+                WriteGroups();
+                RaiseAll();
+            });
+            return g;
+        }
+
+        static void Describe(WtSaved g)
+        {
+            var apps = new List<string>();
+            foreach (var t in g.TabLines)
+            {
+                int bar = t.IndexOf('|');
+                string exe = bar < 0 ? t : t.Substring(0, bar);
+                string name = "";
+                try { name = Path.GetFileNameWithoutExtension(exe); } catch { }
+                if (name.Length > 0 && !apps.Contains(name)) apps.Add(name);
+            }
+            int n = g.TabLines.Count;
+            g.Meta = (n == 1 ? "1 tab" : n + " tabs") + (apps.Count > 0 ? " \u00B7 " + string.Join(", ", apps.ToArray()) : "");
+            g.Tile = SmVm.TileFor(apps.Count > 0 ? apps[0] : g.Name);
+        }
+
+        void WriteGroups()
+        {
+            if (Shell.Demo || !Wt.Installed) return;
+            var sb = new StringBuilder();
+            sb.AppendLine("# Window Tabs saved groups. Right-click a tab and choose Save group to add one.");
+            sb.AppendLine("# Keep=true groups these apps by themselves whenever they open. Tab=<program>|<window title when saved>");
+            foreach (var g in Saved)
+            {
+                sb.AppendLine();
+                sb.AppendLine("[" + g.Name + "]");
+                if (!string.IsNullOrEmpty(g.Color)) sb.AppendLine("Color=" + g.Color);
+                sb.AppendLine("Keep=" + (g.Keep ? "true" : "false"));
+                foreach (var t in g.TabLines) sb.AppendLine("Tab=" + t);
+            }
+            try
+            {
+                File.WriteAllText(P.WtGroups, sb.ToString());
+                shell.NoteOwnWrite(P.WtGroups);
+            }
+            catch (Exception ex) { Log.Write("couldn't save " + P.WtGroups + ": " + ex.Message); }
+        }
+
+        public void Sample()
+        {
+            status = Ini.Pairs("Running", "true", "Groups", "2", "Tabs", "5", "HotkeysOk", "true");
+            Saved.Clear();
+            var a = Item("Morning", "#6366F1", true, new List<string> { @"C:\Apps\Outlook.exe|Inbox", @"C:\Apps\Teams.exe|Chat", @"C:\Apps\Notes.exe|Today" });
+            var b = Item("Music and chat", "", false, new List<string> { @"C:\Apps\Spotify.exe|Spotify", @"C:\Apps\Discord.exe|Discord" });
+            Describe(a); Describe(b);
+            Saved.Add(a); Saved.Add(b);
+            RaiseAll();
+        }
+
+        void Changed() { save.Kick(); RaiseAll(); }
+        public void Flush() { save.Flush(); }
+
+        void Save()
+        {
+            if (Shell.Demo || !Wt.Installed) return;
+            var lines = new List<string>(other);
+            var done = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            for (int i = 0; i < lines.Count; i++)
+            {
+                string t = lines[i].Trim();
+                if (t.StartsWith("#") || t.StartsWith(";")) continue;
+                int eq = t.IndexOf('=');
+                if (eq <= 0) continue;
+                string k = t.Substring(0, eq).Trim(), v;
+                if (values.TryGetValue(k, out v)) { lines[i] = k + "=" + v; done.Add(k); }
+            }
+            foreach (var kv in values) if (!done.Contains(kv.Key)) lines.Add(kv.Key + "=" + kv.Value);
+            for (int attempt = 0; attempt < 6; attempt++)
+            {
+                try
+                {
+                    Directory.CreateDirectory(P.WtDir);
+                    File.WriteAllText(P.WtSettings, string.Join(Environment.NewLine, lines) + Environment.NewLine);
+                    shell.NoteOwnWrite(P.WtSettings);
+                    return;
+                }
+                catch (IOException) { Thread.Sleep(80); }
+                catch (UnauthorizedAccessException) { Thread.Sleep(80); }
+            }
+            Log.Write("couldn't save " + P.WtSettings);
+        }
+
+        void Put(string key, string value)
+        {
+            if (Ini.Get(values, key, null) == value) return;
+            values[key] = value;
+            Changed();
+        }
+
+        public bool DragToGroup
+        {
+            get { return Ini.Bool(values, "DragToGroup", true); }
+            set { Put("DragToGroup", value ? "true" : "false"); }
+        }
+        public bool HoldShift
+        {
+            get { return Ini.Bool(values, "HoldShift", false); }
+            set { Put("HoldShift", value ? "true" : "false"); }
+        }
+        public double DropDelay
+        {
+            get { return Math.Max(0, Math.Min(1500, Ini.Num(values, "DropDelayMs", 350))); }
+            set { Put("DropDelayMs", ((int)(Math.Round(value / 50) * 50)).ToString(CultureInfo.InvariantCulture)); }
+        }
+        public string DropDelayText { get { return DropDelay < 1 ? "None" : (DropDelay / 1000).ToString("0.0#", CultureInfo.CurrentCulture) + " s"; } }
+
+        string Top { get { return Ini.Get(values, "TopTabs", "Hover"); } }
+        public bool TopHover
+        {
+            get { return !Top.Equals("Always", StringComparison.OrdinalIgnoreCase); }
+            set { if (value) Put("TopTabs", "Hover"); }
+        }
+        public bool TopAlways
+        {
+            get { return Top.Equals("Always", StringComparison.OrdinalIgnoreCase); }
+            set { if (value) Put("TopTabs", "Always"); }
+        }
+
+        string ThemeKey { get { return Ini.Get(values, "Theme", "Auto"); } }
+        public bool ThemeAuto
+        {
+            get { return !ThemeLight && !ThemeDark; }
+            set { if (value) Put("Theme", "Auto"); }
+        }
+        public bool ThemeLight
+        {
+            get { return ThemeKey.Equals("Light", StringComparison.OrdinalIgnoreCase); }
+            set { if (value) Put("Theme", "Light"); }
+        }
+        public bool ThemeDark
+        {
+            get { return ThemeKey.Equals("Dark", StringComparison.OrdinalIgnoreCase); }
+            set { if (value) Put("Theme", "Dark"); }
+        }
+
+        public string NextText { get { return Ini.Get(values, "NextTab", "Ctrl+Alt+PageDown"); } }
+        public string PrevText { get { return Ini.Get(values, "PrevTab", "Ctrl+Alt+PageUp"); } }
+        public bool HotkeysTaken { get { return On && !Ini.Bool(status, "HotkeysOk", true); } }
+
+        int GroupsOpen { get { return (int)Ini.Num(status, "Groups", 0); } }
+        int TabsOpen { get { return (int)Ini.Num(status, "Tabs", 0); } }
+        public bool NoSaved { get { return Saved.Count == 0; } }
+
+        public bool On { get { return S.WtRunning && !Shell.Paused; } }
+        public string TileText
+        {
+            get
+            {
+                int g = GroupsOpen;
+                return g == 0 ? "No groups open" : g == 1 ? "1 group open" : g + " groups open";
+            }
+        }
+        public string HeroTitle
+        {
+            get
+            {
+                if (!On) return "Window Tabs isn\u2019t running";
+                int g = GroupsOpen;
+                return g == 0 ? "Ready for tabs" : (g == 1 ? "1 group" : g + " groups") + " of tabs open";
+            }
+        }
+        public string HeroSub
+        {
+            get
+            {
+                if (!On) return Shell.Paused ? "The toolkit is paused. Your tabs are separate windows until it resumes." : "Turn it on from All tools.";
+                if (GroupsOpen == 0) return "Drag a window by its title bar onto the top of another window, wait for it to light up, and let go.";
+                return TabsOpen + " windows are tabs right now. Pull a tab down off its row to take it out.";
+            }
+        }
+        public Brush HeroBrush
+        {
+            get
+            {
+                if (!On) return Theme.Gradient(Theme.Parse("#5B6472", Colors.Gray), Theme.Parse("#2A2F3A", Colors.Black));
+                return Theme.Tool("ToolIndigo");
+            }
+        }
+        public bool CanUngroup { get { return On && GroupsOpen > 0; } }
+
+        public string Problem
+        {
+            get
+            {
+                if (!S.WtInstalled) return "Window Tabs isn't installed on this PC. Get it from the toolkit website (Updates and about).";
+                if (Shell.Paused) return "The toolkit is paused. Window Tabs comes back when you resume.";
+                if (!S.WtEnabled) return "Window Tabs is turned off. Turn it on from All tools.";
+                return "";
+            }
+        }
+        public bool HasProblem { get { return Problem.Length > 0; } }
+    }
+
     // ------------------------------------------------------------------ Appearance page
 
     class LookVm : Obs
@@ -5251,6 +5602,7 @@ namespace UnlockedToolkit
         public SmVm Sm { get; private set; }
         public MicVm Mic { get; private set; }
         public FocusVm Focus { get; private set; }
+        public TabsVm WinTabs { get; private set; }
         public LookVm Look { get; private set; }
         public AboutVm About { get; private set; }
         public ProfilesVm Profiles { get; private set; }
@@ -5269,6 +5621,7 @@ namespace UnlockedToolkit
             Sm = new SmVm(shell);
             Mic = new MicVm(shell);
             Focus = new FocusVm(shell);
+            WinTabs = new TabsVm(shell);
             Look = new LookVm(shell);
             About = new AboutVm();
             Tools = new ObservableCollection<ToolCard>();
@@ -5338,6 +5691,17 @@ namespace UnlockedToolkit
             fg.SetOn = shell.SetFocusGuard;
             fg.Open = new Cmd(delegate { Page = "focus"; });
             Tools.Add(fg);
+
+            var wt = new ToolCard();
+            wt.Id = "windowtabs"; wt.NameText = "Window Tabs"; wt.MonoText = "T";
+            wt.TileBrush = Theme.Tool("ToolIndigo"); wt.GlyphData = Glyphs.Tabs;
+            wt.BlurbText = "Drag one window onto another to make browser-style tabs. Beta.";
+            wt.GetInstalled = delegate { return shell.State.WtInstalled; };
+            wt.GetOn = delegate { return shell.State.WtEnabled; };
+            wt.GetRunning = delegate { return shell.State.WtRunning; };
+            wt.SetOn = shell.SetWindowTabs;
+            wt.Open = new Cmd(delegate { Page = "tabs"; });
+            Tools.Add(wt);
         }
 
         public string Page
@@ -5353,6 +5717,7 @@ namespace UnlockedToolkit
         public bool IsSm { get { return page == "sm"; } set { if (value) Page = "sm"; } }
         public bool IsMic { get { return page == "mic"; } set { if (value) Page = "mic"; } }
         public bool IsFocus { get { return page == "focus"; } set { if (value) Page = "focus"; } }
+        public bool IsWinTabs { get { return page == "tabs"; } set { if (value) Page = "tabs"; } }
         public bool IsProfiles { get { return page == "profiles"; } set { if (value) Page = "profiles"; } }
         public bool IsLook { get { return page == "look"; } set { if (value) Page = "look"; } }
         public bool IsAbout { get { return page == "about"; } set { if (value) Page = "about"; } }
@@ -5400,7 +5765,7 @@ namespace UnlockedToolkit
         // Saves edits still waiting on a short delay (sliders), so a profile sees them.
         public void FlushAll()
         {
-            Lean.Flush(); Mtj.Flush(); Az.Flush(); Sm.Flush(); Mic.Flush(); Focus.Flush();
+            Lean.Flush(); Mtj.Flush(); Az.Flush(); Sm.Flush(); Mic.Flush(); Focus.Flush(); WinTabs.Flush();
         }
 
         public void Refresh()
@@ -5501,6 +5866,11 @@ namespace UnlockedToolkit
                 delegate { return S.FgEnabled; },
                 delegate { return S.FgRunning ? "Guarding your typing" : "Starting\u2026"; },
                 shell.SetFocusGuard));
+            Tiles.Add(MakeTile("Window Tabs", Glyphs.Tabs, "ToolIndigo",
+                delegate { return S.WtInstalled; },
+                delegate { return S.WtEnabled; },
+                delegate { return S.WtRunning ? shell.Vm.WinTabs.TileText : "Starting\u2026"; },
+                shell.SetWindowTabs));
         }
 
         string AzSummary()
@@ -5629,7 +5999,7 @@ namespace UnlockedToolkit
         Window main, flyout;
         DispatcherTimer poll;
         string lastKey;
-        DateTime statusStamp, leanStamp, mtjStamp, azStamp, smStamp, micStamp, fgStamp, fgRecentStamp, flyoutHidden;
+        DateTime statusStamp, leanStamp, mtjStamp, azStamp, smStamp, micStamp, fgStamp, fgRecentStamp, wtStamp, wtGroupsStamp, wtStatusStamp, flyoutHidden;
         readonly List<string> pausedWhat = new List<string>();
         SD.Icon currentIcon;
         bool lastTv;
@@ -5661,6 +6031,10 @@ namespace UnlockedToolkit
             vm.Focus.Load();
             fgStamp = Stamp(P.FgSettings);
             fgRecentStamp = Stamp(P.FgRecent);
+            vm.WinTabs.Load();
+            wtStamp = Stamp(P.WtSettings);
+            wtGroupsStamp = Stamp(P.WtGroups);
+            wtStatusStamp = Stamp(P.WtStatus);
             vm.Profiles.Load();
             Leanback.ShowOwnIcon(false); // one tray icon for everything
 
@@ -5761,6 +6135,8 @@ namespace UnlockedToolkit
             if (path == P.SmSettings) smStamp = Stamp(path);
             if (path == P.MicSettings) micStamp = Stamp(path);
             if (path == P.FgSettings) fgStamp = Stamp(path);
+            if (path == P.WtSettings) wtStamp = Stamp(path);
+            if (path == P.WtGroups) wtGroupsStamp = Stamp(path);
         }
 
         // The connected screens. Checked every second (cheap), so plugging in a screen or switching a TV on shows up.
@@ -5814,6 +6190,9 @@ namespace UnlockedToolkit
             s.FgInstalled = Fg.Installed;
             s.FgRunning = s.FgInstalled && Procs.Running("FocusGuard");
             s.FgEnabled = Fg.Enabled;
+            s.WtInstalled = Wt.Installed;
+            s.WtRunning = s.WtInstalled && Procs.Running("WindowTabs");
+            s.WtEnabled = Wt.Enabled;
             s.Status = s.LeanRunning ? Ini.Read(P.LeanStatus) : new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             State = s;
 
@@ -5837,6 +6216,12 @@ namespace UnlockedToolkit
             if (fs != fgStamp) { fgStamp = fs; vm.Focus.Flush(); vm.Focus.Load(); fgRecentStamp = Stamp(P.FgRecent); }
             var fr = Stamp(P.FgRecent);
             if (fr != fgRecentStamp) { fgRecentStamp = fr; vm.Focus.LoadRecent(); }
+            var ws = Stamp(P.WtSettings);
+            if (ws != wtStamp) { wtStamp = ws; vm.WinTabs.Flush(); vm.WinTabs.Load(); }
+            var wg = Stamp(P.WtGroups);
+            if (wg != wtGroupsStamp) { wtGroupsStamp = wg; vm.WinTabs.LoadGroups(); }
+            var wst = Stamp(P.WtStatus);
+            if (wst != wtStatusStamp) { wtStatusStamp = wst; vm.WinTabs.LoadStatus(); }
 
             if (Paused && DateTime.Now >= PausedUntil) Resume();
             vm.Profiles.Check();
@@ -5920,6 +6305,14 @@ namespace UnlockedToolkit
             Procs.Background(delegate { if (on) Fg.Start(); else Fg.Stop(); }, Refresh);
         }
 
+        public void SetWindowTabs(bool on)
+        {
+            if (Paused) Resume();
+            Startup.SetRun(Wt.RunName, on);
+            Log.Write("Window Tabs turned " + (on ? "on" : "off"));
+            Procs.Background(delegate { if (on) Wt.Start(); else Wt.Stop(); }, Refresh);
+        }
+
         public void SetMicMuted(bool muted)
         {
             if (!State.MicRunning) { if (State.MicInstalled && !State.MicEnabled) SetMic(true); return; }
@@ -5963,6 +6356,7 @@ namespace UnlockedToolkit
             if (s.AzRunning) pausedWhat.Add("az");
             if (s.MicRunning) pausedWhat.Add("mic");
             if (s.FgRunning) pausedWhat.Add("fg");
+            if (s.WtRunning) pausedWhat.Add("wt");
             Log.Write("paused everything until " + PausedUntil.ToString("HH:mm", CultureInfo.InvariantCulture));
             var what = new List<string>(pausedWhat);
             Procs.Background(delegate
@@ -5973,6 +6367,7 @@ namespace UnlockedToolkit
                 if (what.Contains("az")) Az.Stop();
                 if (what.Contains("mic")) Mic.Stop();
                 if (what.Contains("fg")) Fg.Stop();
+                if (what.Contains("wt")) Wt.Stop();
             }, Refresh);
             lastKey = null;
             UpdateIcon();
@@ -5994,6 +6389,7 @@ namespace UnlockedToolkit
                 if (what.Contains("az")) Az.Start();
                 if (what.Contains("mic")) Mic.Start();
                 if (what.Contains("fg")) Fg.Start();
+                if (what.Contains("wt")) Wt.Start();
             }, Refresh);
             lastKey = null;
             UpdateIcon();
@@ -6003,7 +6399,7 @@ namespace UnlockedToolkit
         public void Quit()
         {
             Log.Write("quit");
-            try { vm.Lean.Flush(); vm.Mtj.Flush(); vm.Az.Flush(); vm.Sm.Flush(); vm.Mic.Flush(); vm.Focus.Flush(); } catch { }
+            try { vm.Lean.Flush(); vm.Mtj.Flush(); vm.Az.Flush(); vm.Sm.Flush(); vm.Mic.Flush(); vm.Focus.Flush(); vm.WinTabs.Flush(); } catch { }
             if (Paused) Resume(); // never leave tools stopped behind
             Leanback.ShowOwnIcon(true); // Leanback Mode shows its own icon again while the toolkit is closed
             if (tray != null) { tray.Visible = false; tray.Dispose(); }
@@ -6308,10 +6704,12 @@ namespace UnlockedToolkit
                 s.SmInstalled = s.SmEnabled = true;
                 s.MicInstalled = s.MicRunning = s.MicEnabled = s.MicMuted = true;
                 s.FgInstalled = s.FgRunning = s.FgEnabled = true;
+                s.WtInstalled = s.WtRunning = s.WtEnabled = true;
                 shell.RefreshScreens();
                 shell.Vm.Sm.Sample();
                 shell.Vm.Az.Sample();
                 shell.Vm.Focus.Sample();
+                shell.Vm.WinTabs.Sample();
                 shell.Vm.Profiles.Sample();
                 s.Status = Ini.Pairs("Mode", "TV", "Why", "controller on", "Controller", "8BitDo (2DC8:301A)", "LastController", "8BitDo (2DC8:301A)", "Mouse", "on", "Hotkey", "Ctrl+Alt+T");
                 shell.Vm.Lean.LoadSettings();
@@ -6321,7 +6719,7 @@ namespace UnlockedToolkit
                 report.AppendLine("controller layout " + (layoutPath != null && File.Exists(layoutPath) ? "loaded: " + shell.Vm.Lean.ActionLabel("A") + " on A" : "not given"));
 
                 var main = Detach(shell.BuildMain());
-                foreach (var page in new[] { "home", "lean", "mtj", "az", "sm", "mic", "focus", "profiles", "look", "about" })
+                foreach (var page in new[] { "home", "lean", "mtj", "az", "sm", "mic", "focus", "tabs", "profiles", "look", "about" })
                 {
                     shell.Vm.Page = page;
                     Save(main, 1100, Path.Combine(outDir, "settings-" + page + ".png"), report);

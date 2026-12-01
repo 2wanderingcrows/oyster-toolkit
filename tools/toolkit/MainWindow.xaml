@@ -103,6 +103,12 @@
               <TextBlock Text="Focus Guard" Margin="12,0,0,0" VerticalAlignment="Center"/>
             </StackPanel>
           </RadioButton>
+          <RadioButton Style="{StaticResource Nav}" GroupName="Nav" IsChecked="{Binding IsWinTabs, Mode=TwoWay}" AutomationProperties.Name="Window Tabs">
+            <StackPanel Orientation="Horizontal">
+              <Border Style="{StaticResource NavBadge}" Background="{DynamicResource ToolIndigo}"><Path Style="{StaticResource NavGlyph}" Data="M 3,9 V 6.5 A 1.5,1.5 0 0 1 4.5,5 H 9.5 A 1.5,1.5 0 0 1 11,6.5 V 9 M 11,9 V 6.5 A 1.5,1.5 0 0 1 12.5,5 H 17.5 A 1.5,1.5 0 0 1 19,6.5 V 9 M 3,9 H 21 V 18.5 A 1.5,1.5 0 0 1 19.5,20 H 4.5 A 1.5,1.5 0 0 1 3,18.5 Z"/></Border>
+              <TextBlock Text="Window Tabs" Margin="12,0,0,0" VerticalAlignment="Center"/>
+            </StackPanel>
+          </RadioButton>
           <TextBlock Text="Toolkit" Style="{StaticResource Section}"/>
           <RadioButton Style="{StaticResource Nav}" GroupName="Nav" IsChecked="{Binding IsProfiles, Mode=TwoWay}" AutomationProperties.Name="Profiles">
             <StackPanel Orientation="Horizontal">
@@ -1220,6 +1226,139 @@
             </StackPanel>
           </Border>
           <TextBlock Style="{StaticResource Hint}" TextWrapping="Wrap" Margin="4,14,0,0" Text="Anything you do yourself always goes through: a click, Alt+Tab, the Windows key, Enter, or a shortcut. So do new windows from the app you're typing in. Focus Guard notes when you press a key, never which key."/>
+        </StackPanel>
+        </Border>
+
+        <!-- Window Tabs -->
+        <Border Visibility="{Binding IsWinTabs, Converter={StaticResource Vis}}">
+        <StackPanel DataContext="{Binding WinTabs}">
+          <DockPanel>
+            <Border DockPanel.Dock="Left" Style="{StaticResource BigBadge}" Background="{DynamicResource ToolIndigo}" Margin="0,0,14,0"><Path Style="{StaticResource BigGlyph}" Data="M 3,9 V 6.5 A 1.5,1.5 0 0 1 4.5,5 H 9.5 A 1.5,1.5 0 0 1 11,6.5 V 9 M 11,9 V 6.5 A 1.5,1.5 0 0 1 12.5,5 H 17.5 A 1.5,1.5 0 0 1 19,6.5 V 9 M 3,9 H 21 V 18.5 A 1.5,1.5 0 0 1 19.5,20 H 4.5 A 1.5,1.5 0 0 1 3,18.5 Z"/></Border>
+            <Border DockPanel.Dock="Right" CornerRadius="11" Background="{DynamicResource Soft}" Padding="10,3" VerticalAlignment="Center">
+              <TextBlock Text="Beta" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Ink2}"/>
+            </Border>
+            <TextBlock Text="Window Tabs" Style="{StaticResource H1}" VerticalAlignment="Center"/>
+          </DockPanel>
+          <TextBlock Text="Put any windows together as tabs, like tabs in a browser: one window, one taskbar button, and a small row of tabs just above it." Style="{StaticResource Lede}" Margin="0,6,0,20"/>
+          <TextBlock Text="{Binding Problem}" Style="{StaticResource Hint}" Foreground="#C2410C" Margin="0,0,0,14" Visibility="{Binding HasProblem, Converter={StaticResource Vis}}"/>
+          <Border CornerRadius="14" Margin="0,0,0,16" Padding="26,26,26,26" Background="{Binding HeroBrush}">
+            <DockPanel>
+              <Button DockPanel.Dock="Right" Style="{StaticResource Secondary}" Content="Ungroup all" Command="{Binding UngroupAll}" IsEnabled="{Binding CanUngroup}" VerticalAlignment="Center" MinWidth="110" Margin="16,0,0,0" AutomationProperties.Name="Ungroup all"/>
+              <Border Width="52" Height="52" CornerRadius="26" Background="#33FFFFFF" VerticalAlignment="Center">
+                <Path Width="24" Height="24" Stretch="Uniform" Data="M 3,9 V 6.5 A 1.5,1.5 0 0 1 4.5,5 H 9.5 A 1.5,1.5 0 0 1 11,6.5 V 9 M 11,9 V 6.5 A 1.5,1.5 0 0 1 12.5,5 H 17.5 A 1.5,1.5 0 0 1 19,6.5 V 9 M 3,9 H 21 V 18.5 A 1.5,1.5 0 0 1 19.5,20 H 4.5 A 1.5,1.5 0 0 1 3,18.5 Z" Stroke="#FFFFFF" StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
+              </Border>
+              <StackPanel Margin="16,0,0,0" VerticalAlignment="Center">
+                <TextBlock Text="{Binding HeroTitle}" FontSize="19" FontWeight="SemiBold" Foreground="#FFFFFF"/>
+                <TextBlock Text="{Binding HeroSub}" FontSize="13" Foreground="#D9FFFFFF" TextWrapping="Wrap" Margin="0,3,0,0"/>
+              </StackPanel>
+            </DockPanel>
+          </Border>
+
+          <Border Style="{StaticResource Card}">
+            <StackPanel>
+              <Border Style="{StaticResource RowFirst}">
+                <StackPanel>
+                  <TextBlock Text="Saved groups" Style="{StaticResource CardTitle}"/>
+                  <TextBlock Text="Right-click a tab and choose Save group. Open a saved group to bring its apps back as tabs, starting any that aren't running." Style="{StaticResource Hint}" TextWrapping="Wrap"/>
+                </StackPanel>
+              </Border>
+              <Border Style="{StaticResource Row}" Visibility="{Binding NoSaved, Converter={StaticResource Vis}}">
+                <TextBlock Text="None yet." Style="{StaticResource Hint}" Margin="0"/>
+              </Border>
+              <ItemsControl ItemsSource="{Binding Saved}" Focusable="False">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate>
+                    <Border Style="{StaticResource Row}">
+                      <DockPanel>
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,0,0">
+                          <TextBlock Text="Keep together" Style="{StaticResource Hint}" Margin="0,0,8,0" VerticalAlignment="Center"/>
+                          <CheckBox Style="{StaticResource Switch}" IsChecked="{Binding Keep, Mode=TwoWay}" VerticalAlignment="Center" AutomationProperties.Name="Keep these apps together"/>
+                          <Button Style="{StaticResource Primary}" Content="Open" Command="{Binding Open}" Margin="16,0,0,0" AutomationProperties.Name="Open this group"/>
+                          <Button Style="{StaticResource Secondary}" Content="Delete" Command="{Binding Delete}" Margin="8,0,0,0" AutomationProperties.Name="Delete this saved group"/>
+                        </StackPanel>
+                        <Border Width="36" Height="36" CornerRadius="10" Background="{Binding Tile}" VerticalAlignment="Center">
+                          <TextBlock Text="{Binding Mono}" Foreground="#FFFFFF" FontWeight="Bold" FontSize="14" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <StackPanel Margin="12,0,0,0" VerticalAlignment="Center">
+                          <TextBlock Text="{Binding Name}" Style="{StaticResource Label}" TextTrimming="CharacterEllipsis"/>
+                          <TextBlock Text="{Binding Meta}" Style="{StaticResource Hint}" Margin="0" TextTrimming="CharacterEllipsis"/>
+                        </StackPanel>
+                      </DockPanel>
+                    </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+              <Border Style="{StaticResource Row}">
+                <TextBlock Text="Keep together: when one of the group's apps opens, it joins the others as a tab by itself, for example right after you sign in." Style="{StaticResource Hint}" TextWrapping="Wrap" Margin="0"/>
+              </Border>
+            </StackPanel>
+          </Border>
+
+          <Border Style="{StaticResource Card}">
+            <StackPanel>
+              <Border Style="{StaticResource RowFirst}">
+                <DockPanel>
+                  <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" IsChecked="{Binding DragToGroup, Mode=TwoWay}" AutomationProperties.Name="Drag to group"/>
+                  <StackPanel Margin="0,0,12,0"><TextBlock Text="Drag to group" Style="{StaticResource CardTitle}"/><TextBlock Text="Drop a window on the top of another window, or on its row of tabs, to add it as a tab." Style="{StaticResource Hint}" TextWrapping="Wrap"/></StackPanel>
+                </DockPanel>
+              </Border>
+              <Border Style="{StaticResource Row}" Visibility="{Binding DragToGroup, Converter={StaticResource Vis}}">
+                <DockPanel>
+                  <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" IsChecked="{Binding HoldShift, Mode=TwoWay}" AutomationProperties.Name="Only while holding Shift"/>
+                  <StackPanel Margin="0,0,12,0"><TextBlock Text="Only while holding Shift" Style="{StaticResource Label}"/><TextBlock Text="For when you move windows around a lot and don't want tabs by accident." Style="{StaticResource Hint}" TextWrapping="Wrap"/></StackPanel>
+                </DockPanel>
+              </Border>
+              <Border Style="{StaticResource Row}" Visibility="{Binding DragToGroup, Converter={StaticResource Vis}}">
+                <DockPanel>
+                  <TextBlock DockPanel.Dock="Right" Text="{Binding DropDelayText}" Style="{StaticResource Value}"/>
+                  <Slider DockPanel.Dock="Right" Style="{StaticResource Range}" Minimum="0" Maximum="1500" TickFrequency="50" IsSnapToTickEnabled="True" Value="{Binding DropDelay, Mode=TwoWay}" AutomationProperties.Name="Wait before it lights up"/>
+                  <StackPanel Margin="0,0,12,0"><TextBlock Text="Wait before it lights up" Style="{StaticResource Label}"/><TextBlock Text="How long a window has to hover over a title bar before letting go makes a tab." Style="{StaticResource Hint}" TextWrapping="Wrap"/></StackPanel>
+                </DockPanel>
+              </Border>
+            </StackPanel>
+          </Border>
+
+          <Border Style="{StaticResource Card}">
+            <StackPanel>
+              <Border Style="{StaticResource RowFirst}">
+                <DockPanel>
+                  <Border DockPanel.Dock="Right" Style="{StaticResource SegmentBox}">
+                    <StackPanel Orientation="Horizontal">
+                      <RadioButton Style="{StaticResource Seg}" GroupName="WtTop" Content="Point at the top" IsChecked="{Binding TopHover, Mode=TwoWay}"/>
+                      <RadioButton Style="{StaticResource Seg}" GroupName="WtTop" Content="Always" IsChecked="{Binding TopAlways, Mode=TwoWay}"/>
+                    </StackPanel>
+                  </Border>
+                  <StackPanel Margin="0,0,16,0"><TextBlock Text="Tabs on full-size windows" Style="{StaticResource CardTitle}"/><TextBlock Text="A maximized window has no room above it, so its tabs sit inside the title bar. Show them when you point at the top edge, or all the time." Style="{StaticResource Hint}" TextWrapping="Wrap"/></StackPanel>
+                </DockPanel>
+              </Border>
+              <Border Style="{StaticResource Row}">
+                <DockPanel>
+                  <Border DockPanel.Dock="Right" Style="{StaticResource SegmentBox}">
+                    <StackPanel Orientation="Horizontal">
+                      <RadioButton Style="{StaticResource Seg}" GroupName="WtTheme" Content="Auto" IsChecked="{Binding ThemeAuto, Mode=TwoWay}"/>
+                      <RadioButton Style="{StaticResource Seg}" GroupName="WtTheme" Content="Light" IsChecked="{Binding ThemeLight, Mode=TwoWay}"/>
+                      <RadioButton Style="{StaticResource Seg}" GroupName="WtTheme" Content="Dark" IsChecked="{Binding ThemeDark, Mode=TwoWay}"/>
+                    </StackPanel>
+                  </Border>
+                  <StackPanel Margin="0,0,16,0"><TextBlock Text="Tab colours" Style="{StaticResource Label}"/><TextBlock Text="Auto follows Windows. Right-click a tab to give its group a colour." Style="{StaticResource Hint}" TextWrapping="Wrap"/></StackPanel>
+                </DockPanel>
+              </Border>
+              <Border Style="{StaticResource Row}">
+                <DockPanel>
+                  <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Border CornerRadius="8" Background="{DynamicResource Soft}" Padding="10,5"><TextBlock Text="{Binding PrevText}" FontWeight="SemiBold" FontSize="12.5"/></Border>
+                    <Border CornerRadius="8" Background="{DynamicResource Soft}" Padding="10,5" Margin="8,0,0,0"><TextBlock Text="{Binding NextText}" FontWeight="SemiBold" FontSize="12.5"/></Border>
+                  </StackPanel>
+                  <StackPanel Margin="0,0,16,0">
+                    <TextBlock Text="Shortcuts" Style="{StaticResource Label}"/>
+                    <TextBlock Text="The tab before and the next tab, in the group in front. Scrolling over the tabs works too." Style="{StaticResource Hint}" TextWrapping="Wrap"/>
+                    <TextBlock Text="Another app already uses one of these shortcuts. Pick others in settings.ini (NextTab= and PrevTab=)." Style="{StaticResource Hint}" Foreground="#C2410C" TextWrapping="Wrap" Margin="0,6,0,0" Visibility="{Binding HotkeysTaken, Converter={StaticResource Vis}}"/>
+                  </StackPanel>
+                </DockPanel>
+              </Border>
+            </StackPanel>
+          </Border>
+          <TextBlock Style="{StaticResource Hint}" TextWrapping="Wrap" Margin="4,14,0,0" Text="Tabs you aren't looking at are hidden windows in the same place and size. If Window Tabs stops or updates, every one of them is shown again first. To take a window out, drag its tab down off the row. Window Tabs reads window titles and icons to draw the tabs and never goes online."/>
         </StackPanel>
         </Border>
 

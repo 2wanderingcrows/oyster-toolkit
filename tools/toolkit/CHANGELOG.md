@@ -1,5 +1,9 @@
 # Toolkit tray app changelog
 
+## 1.16
+- New Window Tabs page: saved groups (open, keep together, delete), drag to group, hold Shift, how long before a window lights up, tabs on full-size windows, light or dark tabs, and the shortcuts.
+- Window Tabs is on All tools, in the tray menu and in profiles.
+
 ## 1.15
 - A fresh look. Every tool has its own colour and icon, in the sidebar, on All tools, at the top of its page and in the tray menu.
 - All tools opens with a greeting, how many tools are on, your profile, and a button to pause everything for an hour.
