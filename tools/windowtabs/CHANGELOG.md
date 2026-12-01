@@ -3,6 +3,7 @@
 ## 1.1
 - The tab row now stays on top of its window while you drag or resize it, instead of slipping behind other windows, and only touches the screen when something actually changed (no flicker).
 - The blue "let go to add as a tab" highlight now appears the instant you reach a title bar (the wait is 0 by default; the slider in the toolkit still lets you add one).
+- Tabs above a window are now attached to it: no gap, the left edges line up, and the bottom edge is square so the row reads as part of the window.
 - A new, cleaner right-click menu: rounded, with icons and a row of color dots. It closes when you click elsewhere, switch apps, or press Esc.
 
 ## 1.0

@@ -737,7 +737,7 @@ namespace WindowTabs
         readonly Manager mgr;
         public readonly Group G;
         public Rectangle Capsule;   // the visible pill, in screen pixels
-        public bool IsUp, Inside;
+        public bool IsUp, Inside;   // Inside: the row sits in the window's title bar; otherwise it is attached above the window
         double s = 1;
         int tabW, tabH, pad, gap, margin;
         int hover = -1; bool hoverClose;
@@ -787,7 +787,7 @@ namespace WindowTabs
         {
             s = scale;
             int capH = R(30) + 2 * R(3);
-            return frame.Top - R(5) - capH >= work.Top;
+            return frame.Top - capH >= work.Top;
         }
 
         // Lays out the tabs for this window and shows, moves or hides the row.
@@ -800,13 +800,14 @@ namespace WindowTabs
             int avail = Math.Max(R(220), frame.Width - R(36)) - 2 * pad;
             tabW = Math.Max(R(92), Math.Min(R(mgr.S.MaxTabWidth), (avail - gap * (n - 1)) / n));
             int capW = 2 * pad + n * tabW + (n - 1) * gap, capH = tabH + 2 * pad;
-            int x = inside ? frame.Left + (frame.Width - capW) / 2 : frame.Left + R(10);
-            int y = inside ? frame.Top + R(5) : frame.Top - R(5) - capH;
+            // Above the window the row is attached: its left edge lines up with the window's visible edge and its bottom touches the top.
+            int x = inside ? frame.Left + (frame.Width - capW) / 2 : frame.Left;
+            int y = inside ? frame.Top + R(5) : frame.Top - capH;
             x = Math.Max(work.Left + R(2), Math.Min(work.Right - capW - R(2), x));
             Capsule = new Rectangle(x, y, capW, capH);
 
             var key = new StringBuilder();
-            key.Append(capW).Append('x').Append(capH).Append('|').Append(G.Active).Append('|').Append(hover).Append(hoverClose)
+            key.Append(inside).Append(capW).Append('x').Append(capH).Append('|').Append(G.Active).Append('|').Append(hover).Append(hoverClose)
                .Append('|').Append(dark).Append(accent.ToArgb()).Append('|').Append(s);
             foreach (var t in G.Tabs) key.Append('|').Append(t.Title).Append(t.Icon != null);
             var at = new Point(x - margin, y - margin);
@@ -870,6 +871,15 @@ namespace WindowTabs
                 float radius = R(10);
 
                 // soft shadow
+                if (!Inside)
+                    for (int i = 1; i <= 3; i++)
+                    {
+                        float grow = margin * i / 7f;
+                        var r = new RectangleF(cap.X - grow * 0.4f, cap.Y - grow * 0.6f, cap.Width + grow * 0.8f, cap.Height);
+                        using (var p = Look.Round(r, radius + grow * 0.4f))
+                        using (var b = new SolidBrush(Color.FromArgb(dark ? 9 : 6, 0, 0, 0))) g.FillPath(b, p);
+                    }
+                else
                 for (int i = 1; i <= 6; i++)
                 {
                     float grow = margin * i / 7f;
@@ -882,7 +892,7 @@ namespace WindowTabs
                 Color border = dark ? Color.FromArgb(46, 255, 255, 255) : Color.FromArgb(28, 0, 0, 0);
                 Color text = dark ? Color.FromArgb(225, 236, 237, 242) : Color.FromArgb(225, 24, 26, 32);
                 Color hoverBg = dark ? Color.FromArgb(26, 255, 255, 255) : Color.FromArgb(16, 0, 0, 0);
-                using (var p = Look.Round(cap, radius))
+                using (var p = Inside ? Look.Round(cap, radius) : TopRound(cap, radius))
                 {
                     using (var b = new SolidBrush(bg)) g.FillPath(b, p);
                     using (var pen = new Pen(border, 1f)) g.DrawPath(pen, p);
@@ -948,6 +958,18 @@ namespace WindowTabs
                 }
             }
             return bmp;
+        }
+
+        // Rounded on top, square at the bottom, with no line along the bottom: the row looks like part of the window.
+        static GraphicsPath TopRound(RectangleF r, float rad)
+        {
+            var p = new GraphicsPath();
+            float d = rad * 2;
+            p.AddLine(r.Left, r.Bottom, r.Left, r.Top + rad);
+            p.AddArc(r.Left, r.Top, d, d, 180, 90);
+            p.AddArc(r.Right - d, r.Top, d, d, 270, 90);
+            p.AddLine(r.Right, r.Top + rad, r.Right, r.Bottom);
+            return p;
         }
 
         static Color Lighter(Color c, double by)
