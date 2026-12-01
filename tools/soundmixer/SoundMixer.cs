@@ -859,6 +859,7 @@ namespace SoundMixer
 
         Window panel;
         DateTime hiddenAt = DateTime.MinValue;
+        bool warming;
         readonly DispatcherTimer slow = new DispatcherTimer(), fast = new DispatcherTimer();
         int tickCount;
 
@@ -907,11 +908,29 @@ namespace SoundMixer
                     SystemIcon.Apply(false);
                 Quit();
             });
-            Listen("Open", delegate { if (!panel.IsVisible) Show(); else panel.Activate(); });
+            Listen("Open", delegate { if (!panel.IsVisible || warming) Show(); else panel.Activate(); });
             SystemEvents.UserPreferenceChanged += delegate { Look.FromToolkit(); tray.Redraw(); };
 
             SlowTick();
             if (open) Show();
+            else WarmUp();
+        }
+
+        // Draws the panel once, out of sight, when Sound Mixer starts, so the first click opens it at once.
+        void WarmUp()
+        {
+            var h = new WindowInteropHelper(panel).EnsureHandle();
+            warming = true;
+            Cloak(h, true);
+            panel.ShowActivated = false;
+            panel.Opacity = 0;
+            panel.Show();
+            panel.Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle, new Action(delegate
+            {
+                panel.ShowActivated = true;
+                if (warming) panel.Hide();
+                warming = false;
+            }));
         }
 
         // For the self-test: sample data only, no Windows audio, no tray.
@@ -976,7 +995,7 @@ namespace SoundMixer
 
         public void TogglePanel()
         {
-            if (panel.IsVisible) { Hide(); return; }
+            if (panel.IsVisible && !warming) { Hide(); return; }
             if ((DateTime.UtcNow - hiddenAt).TotalMilliseconds < 350) return; // the click that closed it
             Show();
         }
@@ -988,17 +1007,37 @@ namespace SoundMixer
             Vm.ShowDevices = false;
             foreach (var a in Vm.Apps) a.Expanded = false;
             var h = new WindowInteropHelper(panel).EnsureHandle();
-            panel.Opacity = 0;
+            warming = false;
+            panel.ShowActivated = true;
+            // Opened hidden from view (cloaked) so the last picture of the panel never flashes up: it is laid
+            // out, moved into place and drawn first, then uncloaked and faded in.
+            panel.BeginAnimation(UIElement.OpacityProperty, null);
+            panel.Opacity = Look.Motion ? 0 : 1;
+            Cloak(h, true);
             panel.Show();
+            panel.UpdateLayout();
+            Place();
             panel.UpdateLayout();
             Place();
             panel.Activate();
             SetForegroundWindow(h);
-            Animate();
+            panel.Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle, new Action(delegate
+            {
+                if (!panel.IsVisible) return;
+                Cloak(h, false);
+                Animate();
+            }));
             fast.Start();
         }
 
         [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
+        [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr h, int attr, ref int value, int size);
+
+        static void Cloak(IntPtr h, bool on)
+        {
+            int v = on ? 1 : 0;
+            try { DwmSetWindowAttribute(h, 13, ref v, 4); } catch { } // DWMWA_CLOAK
+        }
 
         void Animate()
         {
@@ -1014,6 +1053,7 @@ namespace SoundMixer
         {
             if (!panel.IsVisible) return;
             panel.BeginAnimation(UIElement.OpacityProperty, null);
+            panel.Opacity = 0;
             panel.Hide();
             hiddenAt = DateTime.UtcNow;
             fast.Stop();

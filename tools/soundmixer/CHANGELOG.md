@@ -2,6 +2,7 @@
 
 ## 1.1
 - Use it as the Windows volume icon: a new switch on the Sound page pins Sound Mixer's speaker on the taskbar and hides the one Windows shows. On Windows 11 wifi and battery keep their button. Turning it off, or turning Sound Mixer off, brings Windows' icon back.
+- The mixer opens cleanly when you click the speaker, with no flicker, and is ready the moment Sound Mixer starts.
 - The tray speaker now uses the same icon as Windows, with no, one, two or three waves for the volume and a cross when muted.
 
 ## 1.0
