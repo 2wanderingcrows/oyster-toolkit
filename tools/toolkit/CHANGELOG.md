@@ -1,7 +1,11 @@
 # Toolkit tray app changelog
 
-## 1.33
+## 1.34
 - Right-click the tray icon for Update now (shown when an update is waiting) or Check for updates. It does the same as the button on the Updates and about page.
+
+## 1.33
+- New icon: an open oyster with a pearl, in the tray, on the taskbar and in the Start menu. It replaces the coloured tile, and turns grey while the toolkit is paused.
+- All the tools now share one icon style: flat shapes in a few shades of each tool's colour.
 
 ## 1.32
 - A small Support on Ko-fi link in the tray panel, the settings sidebar and the Updates and about page. Hover it for a note. It is only a link; nothing changes if you ignore it.

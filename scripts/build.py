@@ -143,8 +143,14 @@ def tool_card(t, show, index):
     accent = e(show.get("accent", ""))
     style = f" style=\"--tool:{accent}\"" if accent else ""
     image = show.get("image")
-    thumb = (f"<img src=\"{e(image)}\" alt=\"\" loading=\"lazy\">" if image
-             else f"<span>{e(t['name'][:1])}</span>")
+    # The tool's icon from the toolkit's icon set (scripts/icons.py); the tray app's is the oyster.
+    glyph = "oyster" if t["id"] == "toolkit" else t["id"]
+    if (ROOT / "site" / "assets" / "icons" / f"{glyph}.svg").exists():
+        thumb = f"<img class=\"glyph\" src=\"assets/icons/{e(glyph)}.svg\" alt=\"\">"
+    elif image:
+        thumb = f"<img src=\"{e(image)}\" alt=\"\" loading=\"lazy\">"
+    else:
+        thumb = f"<span>{e(t['name'][:1])}</span>"
     bullets = "\n".join(f"          <li>{rich(b)}</li>" for b in show.get("bullets", []))
     checks = f"        <ul class=\"checks\">\n{bullets}\n        </ul>\n" if bullets else ""
     admin = "Needs admin" if t.get("admin") else "No admin needed"
@@ -226,6 +232,11 @@ def make_script(template, tools, build):
 
 
 def main():
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import icons
+    stale = icons.check()
+    if stale:
+        sys.exit("The icon set is out of date in: " + ", ".join(stale) + ". Run python scripts/icons.py")
     tools = load_tools()
     build = build_id()
     template = (ROOT / "scripts" / "installer-template.ps1").read_text(encoding="utf-8")

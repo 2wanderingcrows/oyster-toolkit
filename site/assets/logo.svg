@@ -1,10 +1,1 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
-  <defs>
-    <linearGradient id="t" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2459e0"/><stop offset="1" stop-color="#13a3b4"/></linearGradient>
-    <radialGradient id="p" cx=".36" cy=".32" r=".75"><stop offset="0" stop-color="#ffffff"/><stop offset=".7" stop-color="#eef3fa"/><stop offset="1" stop-color="#d3deee"/></radialGradient>
-  </defs>
-  <rect width="64" height="64" rx="16" fill="url(#t)"/>
-  <path d="M11 31C12 17 33 7 52 13L11 31Z" fill="#fff" stroke="#fff" stroke-width="2" stroke-linejoin="round"/>
-  <path d="M11 37L54 39C51 53 20 56 11 37Z" fill="#fff" stroke="#fff" stroke-width="2" stroke-linejoin="round"/>
-  <circle cx="37" cy="29.5" r="6.4" fill="url(#p)"/>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><title>Oyster Toolkit</title><path d="M2 13.2C2 12.7 2.4 12.4 2.9 12.4H21.1C21.6 12.4 22 12.7 22 13.2C21.4 18 17.2 21 12 21C6.8 21 2.6 18 2 13.2Z" fill="#2459E0"/><path d="M2.4 10.8C2.2 6.4 6 2.6 11.2 2.1C15 1.7 18.4 2.8 19.6 4.4C19.9 4.9 19.7 5.5 19.1 5.7L3.6 11.6C3 11.8 2.4 11.4 2.4 10.8Z" fill="#1FA2C4"/><circle cx="14.2" cy="9.6" r="3.3" fill="#FFE2BD"/><circle cx="13.2" cy="8.6" r="1" fill="#FFFFFF"/></svg>

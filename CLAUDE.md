@@ -72,6 +72,15 @@ This repo is public. Don't commit personal paths, usernames, logs, account
 names, or settings that only make sense on Max's PC. Use `%LOCALAPPDATA%`,
 `$env:USERPROFILE`, and similar instead of `C:\Users\<name>`.
 
+## Icons
+
+All icons come from one set ("Tonal": flat glyphs on a 24-unit grid, each tool in three
+shades of its own colour, no tile). Shapes and colours live in `scripts/icons.py`, which
+writes `site/assets/icons/*.svg`, `site/assets/logo.svg` and the `OysterGlyphs` C# class
+into each source that draws icons. Edit the script, run `python scripts/icons.py`, and
+never hand-edit the generated block; `build.py` fails if they're out of date. A new tool
+gets a glyph there too.
+
 ## Setup app and automatic updates
 
 - `setup/` holds the setup app (`OysterToolkitSetup.exe`, WPF, C# 5).

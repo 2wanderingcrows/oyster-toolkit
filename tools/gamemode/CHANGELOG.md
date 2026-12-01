@@ -1,5 +1,8 @@
 # Game Mode changelog
 
+## 1.2
+- Desktop shortcuts you make for a mode now show a lightning bolt in the mode's colour.
+
 ## 1.1
 - Part of Oyster Toolkit now, the new name for Windows Unlocked Toolkit. Your settings, and whether it's turned on or off, carry over.
 
