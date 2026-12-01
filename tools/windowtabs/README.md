@@ -28,16 +28,17 @@ USE
 ---
 Make tabs: drag a window by its title bar onto the title bar of another window.
 After a moment the title bar lights up and says "Let go to add as a tab". Let
-go, and the two windows are now tabs. Drop more windows on the same title bar,
-or on the row of tabs, to add them.
+go, and the two windows are now tabs. To add more windows to a group, drop them
+on its row of tabs. (A group's own title bar doesn't take drops, so you can drag
+windows across it freely.)
 
 Changed your mind? Move the window off the title bar before letting go. The
 highlight disappears as soon as you leave, and nothing is grouped.
 While the highlight is showing, Window Tabs hides the Snap Layouts bar that
 Windows 11 drops from the top of the screen. Your Snap settings stay as they are.
 
-Merge two groups: drag a group by its window's title bar onto another window's
-title bar or row of tabs, and every tab joins that group.
+Merge two groups: drag a group by its window's title bar onto another group's
+row of tabs (or onto a single window's title bar), and every tab joins it.
 
 Switch tabs:
 - Click a tab.
@@ -48,10 +49,11 @@ Rearrange: drag a tab left or right. The other tabs slide out of the way.
 
 Pick several tabs: Ctrl+click tabs to pick them (Shift+click picks a range).
 Drag one of them off the row and they all come out together as their own group.
-Drop them on another window's title bar or row of tabs to add them there.
+Drop them on another group's row of tabs, or a single window's title bar, to add
+them there.
 
 Take a window out: drag its tab down (or up) off the row, and it follows your
-pointer as its own window. Drop it on another window's title bar to move it to
+pointer as its own window. Drop it on another group's row of tabs to move it to
 that group instead. Or right-click the tab and choose Take out of the group.
 
 Close a tab: click the x on the tab, or middle-click the tab. This closes that
@@ -59,7 +61,9 @@ app's window, the same as its own close button.
 
 Snapped windows: a window snapped to a half, third or quarter of the screen has
 no room above it, so its tabs tuck into a small bar on its top edge. Point at the
-bar and the tabs slide down; move away and they tuck back up. Turn on Compact
+bar and the tabs slide down; move away and they tuck back up. To add a window,
+drag it over the bar: the tabs open and light up, and letting go adds it in the
+snapped spot. Turn on Compact
 tabs in the toolkit to use that bar on every window.
 
 Full titles: point at a tab whose title is cut off and the full title appears

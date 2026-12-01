@@ -1,6 +1,9 @@
 # Window Tabs changelog
 
 ## 1.5
+- Add a window to a snapped group by dragging it over the group's bar and letting go. The bar opens and lights up as the window comes near, and the new tab takes the snapped spot.
+- A group now takes new windows only on its row of tabs, not its title bar, so dragging a window across a group no longer groups it by accident. Single windows still group by their title bar.
+- While you drag a window onto a group, its tabs come in front of the window you're dragging so you can see where you're dropping.
 - Fixed an error when the right-click menu closed while it was still fading.
 - Icons-only tabs: a new Tab style option in the toolkit makes each tab a small square with just the app's icon, like a pinned browser tab. Point at one to see its title. Works snapped or not.
 - The tab row now stays on top of its window when you click into it (it used to slip behind snapped and maximized windows).

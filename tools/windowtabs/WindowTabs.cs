@@ -805,6 +805,7 @@ namespace WindowTabs
         public Rectangle SnapFrame; // where Windows snapped the group; other tabs shown there count as snapped too
         public Rectangle Spot; // the visible frame of the tab in front when it was last seen (not maximized); snapped sizes live here
         public DateTime RevealUntil;
+        public bool DragNear;      // a drag is near the top of this group's window (its hover bar is open for a drop)
         public Tab Current { get { return Active >= 0 && Active < Tabs.Count ? Tabs[Active] : null; } }
         public int IndexOf(IntPtr h) { for (int i = 0; i < Tabs.Count; i++) if (Tabs[i].H == h) return i; return -1; }
         public string Apps()
@@ -2979,10 +2980,12 @@ namespace WindowTabs
             // Hover bar: snapped windows and CompactTabs always; full-size windows unless TopTabs=Always.
             bool hoverBar = inside && (snapped || S.Compact || !string.Equals(S.TopTabs, "Always", StringComparison.OrdinalIgnoreCase));
             bool show = true;
+            g.DragNear = DragNear(g, f, sc);
             if (hoverBar)
             {
                 var now = DateTime.UtcNow;
-                show = now < g.RevealUntil || g.Strip.Pointed || moving != IntPtr.Zero || detached != IntPtr.Zero;
+                // During a drag only the bar the pointer is near opens, so a window can be dropped on it.
+                show = now < g.RevealUntil || g.Strip.Pointed || g.DragNear;
                 N.POINT p;
                 if (!show && N.GetCursorPos(out p) && p.X >= f.Left && p.X < f.Right && p.Y >= f.Top - 2 && p.Y <= f.Top + (int)(6 * sc))
                 {
@@ -2992,7 +2995,30 @@ namespace WindowTabs
                 else if (!show && nearTopWindow == t.H) nearTopWindow = IntPtr.Zero;
             }
             g.Strip.Place(f, sc, work, inside, show, hoverBar, Look.Dark(S), Look.Accent(S, g.Color));
-            if (g.Strip.IsUp) PlaceZ(g.Strip, t.H, t.H == movingGroup);
+            if (g.Strip.IsUp) PlaceZ(g.Strip, t.H, t.H == movingGroup, g.DragNear && t.H != moving);
+        }
+
+        // True while another window or tab is being dragged and the pointer is near the top of group g's window (frame f).
+        bool DragNear(Group g, Rectangle f, double sc)
+        {
+            if (moving == IntPtr.Zero && detached == IntPtr.Zero) return false;
+            if (g.Current != null && (g.Current.H == moving || g.Current.H == detached)) return false;
+            N.POINT p;
+            if (!N.GetCursorPos(out p)) return false;
+            int top = f.Top - (int)(16 * sc);
+            if (g.Strip != null && g.Strip.IsUp && !g.Strip.Inside) top = Math.Min(top, g.Strip.Capsule.Top - (int)(16 * sc));
+            return p.X >= f.Left && p.X < f.Right && p.Y >= top && p.Y <= f.Top + (int)(64 * sc);
+        }
+
+        // Opens or closes hover bars as a drag comes near them or leaves.
+        void DragHover()
+        {
+            foreach (var g in Groups.ToArray())
+            {
+                if (g.Strip == null || g.Current == null) continue;
+                var f = W.Frame(g.Current.H);
+                if (DragNear(g, f, W.Scale(g.Current.H)) != g.DragNear) UpdateStrip(g);
+            }
         }
 
         // True when the tab row is somewhere above the window in the stack.
@@ -3009,12 +3035,15 @@ namespace WindowTabs
         }
 
         // Keeps the tabs just above their window in the stack of windows.
-        static void PlaceZ(Strip st, IntPtr active, bool dragging)
+        static void PlaceZ(Strip st, IntPtr active, bool dragging) { PlaceZ(st, active, dragging, false); }
+
+        // lift: a window is being dragged onto this row, so it goes over the dragged window to be seen.
+        static void PlaceZ(Strip st, IntPtr active, bool dragging, bool lift)
         {
             // While its window is the one in front, the row is kept "always on top": Windows won't let a background app
             // lift its own window over the app you just clicked, and inside the title bar (snapped, maximized) it would
             // end up hidden behind it. As soon as another window comes to the front it goes back to normal.
-            bool front = N.GetForegroundWindow() == active;
+            bool front = lift || N.GetForegroundWindow() == active;
             bool isTop = (W.ExStyle(st.Handle) & N.WS_EX_TOPMOST) != 0;
             if (front)
             {
@@ -3081,6 +3110,7 @@ namespace WindowTabs
             if (drop) hint.HideNow(); else hint.HideHint();
             moving = IntPtr.Zero;
             candidate = IntPtr.Zero;
+            DragHover();
             if (!drop) return;
             // Let Windows finish the move (and any snap) first.
             var once = new System.Windows.Forms.Timer();
@@ -3106,9 +3136,10 @@ namespace WindowTabs
 
         void DragTick()
         {
-            if (detached != IntPtr.Zero) { DetachTick(); return; }
-            if (moving == IntPtr.Zero || !N.IsWindow(moving)) { dragTimer.Stop(); hint.HideHint(); moving = IntPtr.Zero; return; }
-            if (W.Bounds(moving).Size != movingSize) { dragTimer.Stop(); hint.HideHint(); moving = IntPtr.Zero; return; } // resizing
+            if (detached != IntPtr.Zero) { DragHover(); DetachTick(); return; }
+            if (moving == IntPtr.Zero || !N.IsWindow(moving)) { dragTimer.Stop(); hint.HideHint(); moving = IntPtr.Zero; DragHover(); return; }
+            if (W.Bounds(moving).Size != movingSize) { dragTimer.Stop(); hint.HideHint(); moving = IntPtr.Zero; DragHover(); return; } // resizing
+            DragHover();
             Track(moving);
         }
 
@@ -3261,8 +3292,8 @@ namespace WindowTabs
                 if (!f.Contains(p)) continue;
                 // the top window under the pointer
                 if (!W.Tabbable(h, true, S.Exclude)) return IntPtr.Zero;
-                var g = GroupOf(h);
-                if (g != null && g == dg) return IntPtr.Zero;
+                // A group only takes windows on its tab row (checked above); its title bar is just a title bar.
+                if (GroupOf(h) != null) return IntPtr.Zero;
                 double s = W.Scale(h);
                 int title = (int)(38 * s);
                 var mon = W.Monitor(h).rcMonitor.ToRect();
@@ -3354,6 +3385,7 @@ namespace WindowTabs
                 IntPtr target = candidate;
                 if (drop) hint.HideNow(); else hint.HideHint();
                 candidate = IntPtr.Zero;
+                DragHover();
                 if (drop) Drop(h, target); else W.Focus(h);
                 return;
             }
@@ -4141,10 +4173,36 @@ namespace WindowTabs
                         Program.Log("test: dragging the group over another window: " + bad + " of " + seen + " steps had the tabs hidden or behind");
                         Check(seen > 0 && bad <= 2, "while a group is dragged over another window its tabs stay on top");
                         Check(mg.Strip != null && mg.Strip.IsUp && IsAboveFor(mg.Strip.Handle, mg.Current.H) && IsAboveFor(mg.Strip.Handle, echo), "after the drag the tabs are still on top");
+                        // A group takes new windows on its tab row only, not on its title bar.
+                        N.SetWindowPos(mg.Current.H, IntPtr.Zero, fa.Left, fa.Top, fa.Width, fa.Height, N.SWP_NOZORDER | N.SWP_NOACTIVATE);
+                        N.SetWindowPos(echo, N.HWND_TOP, 540, 380, 440, 320, N.SWP_NOACTIVATE);
+                        Pump(400);
+                        gf = W.Frame(mg.Current.H);
+                        var ef = W.Frame(echo);
+                        Rectangle eband;
+                        Check(m.FindTarget(new Point(gf.Left + 200, gf.Top + 12), echo, out eband) == IntPtr.Zero, "a group's title bar is not a drop target");
+                        if (mg.Strip != null && mg.Strip.IsUp)
+                        {
+                            var rc = mg.Strip.Capsule;
+                            Check(m.FindTarget(new Point(rc.Left + rc.Width / 2, rc.Top + rc.Height / 2), echo, out eband) == mg.Current.H, "a group's tab row is");
+                        }
+                        int hb = m.HintsShown;
+                        Drag(new Point(ef.Left + 120, ef.Top + 14), new Point(gf.Left + 220, gf.Top + 14), 700, null);
+                        Pump(600);
+                        Check(m.HintsShown == hb && m.GroupOf(echo) == null && mg.Tabs.Count == 2, "dropping a window on a group's title bar doesn't add it");
+                        ef = W.Frame(echo);
+                        if (mg.Strip != null && mg.Strip.IsUp)
+                        {
+                            var rc = mg.Strip.Capsule;
+                            Drag(new Point(ef.Left + 120, ef.Top + 14), new Point(rc.Left + rc.Width / 2, rc.Top + rc.Height / 2), 700, null);
+                            Pump(800);
+                            Check(m.GroupOf(echo) == mg && mg.Tabs.Count == 3 && mg.Current != null && mg.Current.H == echo, "dropping it on the tab row adds it");
+                        }
+                        else Check(false, "the tab row shows before dropping on it");
                     }
                     else Check(false, "a fifth test window opened");
                     try { pe.Kill(); pe.WaitForExit(3000); } catch { }
-                    Pump(300);
+                    Pump(800);
                     // put the group back where the next checks expect it
                     if (mg.Current != null) N.SetWindowPos(mg.Current.H, IntPtr.Zero, fa.Left, fa.Top, fa.Width, fa.Height, N.SWP_NOZORDER | N.SWP_NOACTIVATE);
                     Pump(300);
@@ -4220,6 +4278,33 @@ namespace WindowTabs
                         + ", row " + (g.Strip != null ? g.Strip.Capsule.ToString() : "-") + ", foreground " + W.Title(N.GetForegroundWindow()) + ", current " + W.Title(g.Current.H));
                     Check(g.Strip != null && g.Strip.IsUp && g.Strip.Collapsed && N.IsWindowVisible(g.Strip.Handle) && IsAboveFor(g.Strip.Handle, g.Current.H),
                         "after clicking in a snapped window its bar is still showing on top of it");
+                    // Dragging another window over the bar opens it, and letting go there adds the window in the snapped spot.
+                    var pf = Process.Start(exe, "--testwindow \"WT Test Foxtrot\" 600 300");
+                    procs.Add(pf);
+                    IntPtr fox = WaitWindow("WT Test Foxtrot");
+                    if (fox != IntPtr.Zero)
+                    {
+                        var wa = Screen.PrimaryScreen.WorkingArea;
+                        N.SetWindowPos(fox, N.HWND_TOP, Math.Max(sf.Right + 20, wa.Right - 400), wa.Bottom - 340, 360, 300, N.SWP_NOACTIVATE);
+                        Pump(400);
+                        var xf = W.Frame(fox);
+                        int sizeBefore = g.Tabs.Count;
+                        bool opened = false;
+                        var pill = new Point(sf.Left + sf.Width / 2, sf.Top + (int)(14 * W.Scale(g.Current.H)));
+                        Drag(new Point(xf.Left + 120, xf.Top + 14), pill, 700, delegate
+                        {
+                            N.POINT q; N.GetCursorPos(out q);
+                            if (Math.Abs(q.X - pill.X) <= 2 && Math.Abs(q.Y - pill.Y) <= 2 && g.Strip != null && g.Strip.IsUp && !g.Strip.Collapsed && m.HintUp) opened = true;
+                        });
+                        Pump(900);
+                        Program.Log("test: snapped drop: group " + (m.GroupOf(fox) == g) + ", tabs " + g.Tabs.Count + ", frame " + W.Frame(fox) + ", snapped spot " + snappedFrame);
+                        Check(opened, "dragging a window over a snapped group's bar opens it and lights it up");
+                        Check(m.GroupOf(fox) == g && g.Tabs.Count == sizeBefore + 1 && g.Current != null && g.Current.H == fox, "letting go on the bar adds the window to the snapped group");
+                        Check(Near(W.Frame(fox), snappedFrame, 3), "the new tab takes the snapped spot");
+                        try { pf.Kill(); pf.WaitForExit(3000); } catch { }
+                        Pump(800);
+                    }
+                    else Check(false, "a sixth test window opened");
                 }
                 else Program.Log("test: this desktop didn't snap, snap checks skipped");
 
