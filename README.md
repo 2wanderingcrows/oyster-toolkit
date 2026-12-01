@@ -92,6 +92,7 @@ Every call app has its own mute button. Press one shortcut and your microphone i
 Every tool behind one tray icon, with quick switches and a settings page for each.
 
 - One click between Leanback and desktop mode
+- **Profiles**: switch your Desk, Couch or Work setup in one click
 - Controller speed, buttons and key combos without config files
 - Glow colours and AutoZoom levels with live preview
 - Light or dark, nine accent colours, three icon styles
