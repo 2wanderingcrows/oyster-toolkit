@@ -51,15 +51,6 @@
               <Ellipse x:Name="Dot" Width="10" Height="10" Fill="{DynamicResource Accent}" RenderTransformOrigin="0.5,0.5">
                 <Ellipse.RenderTransform><ScaleTransform x:Name="DotScale" ScaleX="1" ScaleY="1"/></Ellipse.RenderTransform>
               </Ellipse>
-              <!-- The value above the knob while you drag. -->
-              <Popup x:Name="Tip" PlacementTarget="{Binding ElementName=KnobRoot}" Placement="Top" VerticalOffset="-6" AllowsTransparency="True"
-                     IsOpen="{Binding IsDragging, RelativeSource={RelativeSource TemplatedParent}, Mode=OneWay}" IsHitTestVisible="False" Focusable="False">
-                <Border Background="{DynamicResource Card}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="6" Padding="9,3" Margin="6">
-                  <Border.Effect><DropShadowEffect BlurRadius="8" ShadowDepth="1" Opacity="0.22"/></Border.Effect>
-                  <TextBlock FontSize="12" Foreground="{DynamicResource Ink}" Typography.NumeralAlignment="Tabular" MinWidth="18" TextAlignment="Center"
-                             Text="{Binding Value, RelativeSource={RelativeSource AncestorType=Slider}, StringFormat={}{0:0}}"/>
-                </Border>
-              </Popup>
             </Grid>
             <ControlTemplate.Triggers>
               <Trigger Property="IsMouseOver" Value="True">
@@ -276,8 +267,9 @@
     </Style>
 
     <Style x:Key="Pct" TargetType="TextBlock">
-      <Setter Property="FontSize" Value="13"/>
-      <Setter Property="Foreground" Value="{DynamicResource Ink2}"/>
+      <Setter Property="FontSize" Value="13.5"/>
+      <Setter Property="FontWeight" Value="SemiBold"/>
+      <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
       <Setter Property="TextAlignment" Value="Right"/>
       <Setter Property="VerticalAlignment" Value="Center"/>
       <Setter Property="Typography.NumeralAlignment" Value="Tabular"/>
