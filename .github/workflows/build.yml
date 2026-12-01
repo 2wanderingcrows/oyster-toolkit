@@ -111,6 +111,17 @@ jobs:
           Get-Content (Join-Path $shots 'selftest.txt') -ErrorAction SilentlyContinue
           if ($p.ExitCode -ne 0) { Write-Host "::error::tray app self-test failed (exit $($p.ExitCode))"; exit 1 }
 
+      - name: TEMP print pictures for review
+        shell: powershell
+        run: |
+          $shots = Join-Path $env:RUNNER_TEMP 'screenshots'
+          foreach ($n in 'site-toolkit.png', 'settings-profiles.png', 'tray-menu.png') {
+            $b = [Convert]::ToBase64String([IO.File]::ReadAllBytes((Join-Path $shots $n)))
+            Write-Host "BEGIN-PNG $n"
+            for ($i = 0; $i -lt $b.Length; $i += 4000) { Write-Host ("B64 " + $b.Substring($i, [Math]::Min(4000, $b.Length - $i))) }
+            Write-Host "END-PNG $n"
+          }
+
       - name: Check Leanback Mode finds the controller layer in the layouts
         shell: powershell
         run: |

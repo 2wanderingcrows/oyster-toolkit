@@ -5343,6 +5343,10 @@ namespace UnlockedToolkit
                 shell.Fvm.Refresh();
                 Save(fly, 360, Path.Combine(outDir, "tray-menu.png"), report);
 
+                // The picture on the website: the Profiles page with the tray menu beside it.
+                shell.Vm.Page = "profiles";
+                SaveSite(main, fly, Path.Combine(outDir, "site-toolkit.png"), report);
+
                 foreach (var style in new[] { "Lock", "Dot", "Mode" })
                     using (var bmp = Shell.DrawIcon(64, style, Theme.Accent, true, true)) bmp.Save(Path.Combine(outDir, "icon-" + style.ToLowerInvariant() + ".png"));
             }
@@ -5421,6 +5425,58 @@ namespace UnlockedToolkit
             root.SetResourceReference(TextElement.ForegroundProperty, "Ink");
             TextElement.SetFontSize(root, 14);
             return root;
+        }
+
+        // Renders at twice the size; height may be infinite (then the content's own height).
+        static BitmapSource Snapshot(FrameworkElement root, double width, double height)
+        {
+            for (int i = 0; i < 3; i++)
+            {
+                Ui.Settle();
+                root.Measure(new Size(width, height));
+                root.Arrange(new Rect(0, 0, width, double.IsInfinity(height) ? root.DesiredSize.Height : height));
+                root.UpdateLayout();
+            }
+            double h = double.IsInfinity(height) ? root.ActualHeight : height;
+            var rtb = new RenderTargetBitmap((int)Math.Ceiling(width * 2), (int)Math.Ceiling(h * 2), 192, 192, PixelFormats.Pbgra32);
+            rtb.Render(root);
+            rtb.Freeze();
+            return rtb;
+        }
+
+        static void SaveSite(FrameworkElement main, FrameworkElement fly, string file, StringBuilder report)
+        {
+            const double W = 1200, H = 640;
+            var win = Snapshot(main, 1100, 720);
+            var menu = Snapshot(fly, 360, double.PositiveInfinity);
+
+            var stage = new Grid();
+            stage.Width = W; stage.Height = H;
+            stage.Background = new LinearGradientBrush(Color.FromRgb(0xE6, 0xEC, 0xFF), Color.FromRgb(0xF3, 0xEC, 0xFF), 30);
+
+            double ww = 880, wh = ww * win.PixelHeight / win.PixelWidth;
+            var winImg = new Image();
+            winImg.Source = win; winImg.Width = ww; winImg.Height = wh; winImg.Stretch = Stretch.Fill;
+            winImg.Clip = new RectangleGeometry(new Rect(0, 0, ww, wh), 12, 12);
+            var frame = new Border();
+            frame.Child = winImg;
+            frame.HorizontalAlignment = HorizontalAlignment.Left; frame.VerticalAlignment = VerticalAlignment.Top;
+            frame.Margin = new Thickness(44, (H - wh) / 2, 0, 0);
+            frame.Effect = new System.Windows.Media.Effects.DropShadowEffect { BlurRadius = 34, ShadowDepth = 8, Direction = 270, Opacity = 0.16 };
+            stage.Children.Add(frame);
+
+            double mh = Math.Min(H - 20, menu.PixelHeight / 2.0), mw = mh * menu.PixelWidth / menu.PixelHeight;
+            var menuImg = new Image();
+            menuImg.Source = menu; menuImg.Width = mw; menuImg.Height = mh; menuImg.Stretch = Stretch.Fill;
+            menuImg.HorizontalAlignment = HorizontalAlignment.Left; menuImg.VerticalAlignment = VerticalAlignment.Top;
+            menuImg.Margin = new Thickness(W - mw - 24, (H - mh) / 2, 0, 0);
+            stage.Children.Add(menuImg);
+
+            var bmp = Snapshot(stage, W, H);
+            var enc = new PngBitmapEncoder();
+            enc.Frames.Add(BitmapFrame.Create(bmp));
+            using (var f = File.Create(file)) enc.Save(f);
+            report.AppendLine("rendered " + System.IO.Path.GetFileName(file) + " " + W + "x" + H);
         }
 
         static void Save(FrameworkElement root, double width0, string file, StringBuilder report)
