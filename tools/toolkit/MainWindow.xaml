@@ -514,7 +514,10 @@
         <!-- Media Tab Jump -->
         <Border Visibility="{Binding IsMtj, Converter={StaticResource Vis}}">
         <StackPanel DataContext="{Binding Mtj}">
-          <TextBlock Text="Media Tab Jump" Style="{StaticResource H1}"/>
+          <DockPanel>
+            <Border DockPanel.Dock="Left" Style="{StaticResource BigBadge}" Background="{DynamicResource ToolCoral}" Margin="0,0,14,0"><Path Style="{StaticResource BigGlyph}" Data="M 5,5 H 19 A 2.5,2.5 0 0 1 21.5,7.5 V 16.5 A 2.5,2.5 0 0 1 19,19 H 5 A 2.5,2.5 0 0 1 2.5,16.5 V 7.5 A 2.5,2.5 0 0 1 5,5 Z M 10,9.5 V 14.5 L 14.5,12 Z"/></Border>
+            <TextBlock Text="Media Tab Jump" Style="{StaticResource H1}" VerticalAlignment="Center"/>
+          </DockPanel>
           <TextBlock Text="Click the now-playing card in the volume flyout to jump to the tab that's playing it." Style="{StaticResource Lede}" Margin="0,6,0,20"/>
           <TextBlock Text="{Binding Problem}" Style="{StaticResource Hint}" Foreground="#C2410C" Margin="0,0,0,14" Visibility="{Binding HasProblem, Converter={StaticResource Vis}}"/>
           <Border CornerRadius="14" Margin="0,0,0,16" Padding="20,44,20,36">
@@ -638,7 +641,10 @@
         <!-- AutoZoom -->
         <Border Visibility="{Binding IsAz, Converter={StaticResource Vis}}">
         <StackPanel DataContext="{Binding Az}">
-          <TextBlock Text="AutoZoom" Style="{StaticResource H1}"/>
+          <DockPanel>
+            <Border DockPanel.Dock="Left" Style="{StaticResource BigBadge}" Background="{DynamicResource ToolAmber}" Margin="0,0,14,0"><Path Style="{StaticResource BigGlyph}" Data="M 3.5,10.5 A 7,7 0 1 0 17.5,10.5 A 7,7 0 1 0 3.5,10.5 Z M 15.5,15.5 L 21,21 M 10.5,7.5 V 13.5 M 7.5,10.5 H 13.5"/></Border>
+            <TextBlock Text="AutoZoom" Style="{StaticResource H1}" VerticalAlignment="Center"/>
+          </DockPanel>
           <TextBlock Text="Pick how big each app is when its window is maximized, and when it isn't. AutoZoom presses the app's own zoom keys for you as you maximize and restore it." Style="{StaticResource Lede}" Margin="0,6,0,20"/>
           <TextBlock Text="{Binding Problem}" Style="{StaticResource Hint}" Foreground="#C2410C" Margin="0,0,0,14" Visibility="{Binding HasProblem, Converter={StaticResource Vis}}"/>
           <Border Style="{StaticResource Card}">
@@ -707,7 +713,10 @@
         <!-- Startup Minimizer -->
         <Border Visibility="{Binding IsSm, Converter={StaticResource Vis}}">
         <StackPanel DataContext="{Binding Sm}">
-          <TextBlock Text="Startup Minimizer" Style="{StaticResource H1}"/>
+          <DockPanel>
+            <Border DockPanel.Dock="Left" Style="{StaticResource BigBadge}" Background="{DynamicResource ToolGreen}" Margin="0,0,14,0"><Path Style="{StaticResource BigGlyph}" Data="M 4,4 H 20 A 1.5,1.5 0 0 1 21.5,5.5 V 16 A 1.5,1.5 0 0 1 20,17.5 H 4 A 1.5,1.5 0 0 1 2.5,16 V 5.5 A 1.5,1.5 0 0 1 4,4 Z M 8,13.5 H 16 M 9,21 H 15"/></Border>
+            <TextBlock Text="Startup Minimizer" Style="{StaticResource H1}" VerticalAlignment="Center"/>
+          </DockPanel>
           <TextBlock Text="Sign in to a calm desktop. Pick which apps open minimized, and which wait a moment so your PC is ready to use straight away." Style="{StaticResource Lede}" Margin="0,6,0,20"/>
           <TextBlock Text="{Binding Problem}" Style="{StaticResource Hint}" Foreground="#C2410C" Margin="0,0,0,14" Visibility="{Binding HasProblem, Converter={StaticResource Vis}}"/>
           <Border Style="{StaticResource Card}">
@@ -806,7 +815,10 @@
         <!-- Mic Mute -->
         <Border Visibility="{Binding IsMic, Converter={StaticResource Vis}}">
         <StackPanel DataContext="{Binding Mic}">
-          <TextBlock Text="Mic Mute" Style="{StaticResource H1}"/>
+          <DockPanel>
+            <Border DockPanel.Dock="Left" Style="{StaticResource BigBadge}" Background="{DynamicResource ToolRed}" Margin="0,0,14,0"><Path Style="{StaticResource BigGlyph}" Data="M 9,6 A 3,3 0 0 1 15,6 V 11 A 3,3 0 0 1 9,11 Z M 5.5,10.5 A 6.5,6.5 0 0 0 18.5,10.5 M 12,17 V 21"/></Border>
+            <TextBlock Text="Mic Mute" Style="{StaticResource H1}" VerticalAlignment="Center"/>
+          </DockPanel>
           <TextBlock Text="One shortcut mutes your microphone in every app at once: calls, games, the browser, everything." Style="{StaticResource Lede}" Margin="0,6,0,20"/>
           <TextBlock Text="{Binding Problem}" Style="{StaticResource Hint}" Foreground="#C2410C" Margin="0,0,0,14" Visibility="{Binding HasProblem, Converter={StaticResource Vis}}"/>
           <Border CornerRadius="14" Margin="0,0,0,16" Padding="26,26,26,26" Background="{Binding HeroBrush}">
@@ -898,7 +910,10 @@
         <!-- Profiles -->
         <Border Visibility="{Binding IsProfiles, Converter={StaticResource Vis}}">
         <StackPanel DataContext="{Binding Profiles}">
-          <TextBlock Text="Profiles" Style="{StaticResource H1}"/>
+          <DockPanel>
+            <Border DockPanel.Dock="Left" Style="{StaticResource BigBadge}" Background="{DynamicResource ToolPurple}" Margin="0,0,14,0"><Path Style="{StaticResource BigGlyph}" Data="M 12,3 L 21,7.5 L 12,12 L 3,7.5 Z M 3,12 L 12,16.5 L 21,12 M 3,16.5 L 12,21 L 21,16.5"/></Border>
+            <TextBlock Text="Profiles" Style="{StaticResource H1}" VerticalAlignment="Center"/>
+          </DockPanel>
           <TextBlock Text="Save how your tools are set up, then switch everything at once from the tray menu. One for the desk, one for the couch, one for work." Style="{StaticResource Lede}" Margin="0,6,0,20"/>
 
           <Border CornerRadius="10" Background="{DynamicResource Soft}" Padding="16,10" Margin="0,0,0,14" Visibility="{Binding HasNote, Converter={StaticResource Vis}}">
@@ -996,7 +1011,10 @@
         <!-- Focus Guard -->
         <Border Visibility="{Binding IsFocus, Converter={StaticResource Vis}}">
         <StackPanel DataContext="{Binding Focus}">
-          <TextBlock Text="Focus Guard" Style="{StaticResource H1}"/>
+          <DockPanel>
+            <Border DockPanel.Dock="Left" Style="{StaticResource BigBadge}" Background="{DynamicResource ToolCyan}" Margin="0,0,14,0"><Path Style="{StaticResource BigGlyph}" Data="M 12,2.5 L 19.5,5.5 V 11 C 19.5,15.6 16.4,19.3 12,21.5 C 7.6,19.3 4.5,15.6 4.5,11 V 5.5 Z M 8.8,11.6 L 11,13.8 L 15.4,9.4"/></Border>
+            <TextBlock Text="Focus Guard" Style="{StaticResource H1}" VerticalAlignment="Center"/>
+          </DockPanel>
           <TextBlock Text="Windows that open by themselves while you type wait behind yours, instead of jumping in front and catching your keystrokes." Style="{StaticResource Lede}" Margin="0,6,0,20"/>
           <TextBlock Text="{Binding Problem}" Style="{StaticResource Hint}" Foreground="#C2410C" Margin="0,0,0,14" Visibility="{Binding HasProblem, Converter={StaticResource Vis}}"/>
           <Border CornerRadius="14" Margin="0,0,0,16" Padding="26,26,26,26" Background="{Binding HeroBrush}">
@@ -1140,7 +1158,10 @@
         <!-- Appearance -->
         <Border Visibility="{Binding IsLook, Converter={StaticResource Vis}}">
         <StackPanel DataContext="{Binding Look}">
-          <TextBlock Text="Appearance" Style="{StaticResource H1}"/>
+          <DockPanel>
+            <Border DockPanel.Dock="Left" Style="{StaticResource BigBadge}" Background="{DynamicResource ToolPink}" Margin="0,0,14,0"><Path Style="{StaticResource BigGlyph}" Data="M 12,3 A 9,9 0 1 0 12,21 C 13.2,21 13.8,20.1 13.8,19.2 C 13.8,17.9 12.8,17.6 12.8,16.5 C 12.8,15.6 13.5,15 14.4,15 H 16 A 5,5 0 0 0 21,10 C 21,6.1 17,3 12,3 Z M 7,11 A 0.6,0.6 0 1 0 8.2,11 A 0.6,0.6 0 1 0 7,11 Z M 10,7 A 0.6,0.6 0 1 0 11.2,7 A 0.6,0.6 0 1 0 10,7 Z M 14.4,7.5 A 0.6,0.6 0 1 0 15.6,7.5 A 0.6,0.6 0 1 0 14.4,7.5 Z"/></Border>
+            <TextBlock Text="Appearance" Style="{StaticResource H1}" VerticalAlignment="Center"/>
+          </DockPanel>
           <TextBlock Text="Make the toolkit yours. Changes apply right away to this window, the tray menu and the tray icon." Style="{StaticResource Lede}" Margin="0,6,0,20"/>
 
           <!-- Preview: a little toolkit window drawn with the current colours. -->
@@ -1303,7 +1324,10 @@
         <!-- Updates and about -->
         <Border Visibility="{Binding IsAbout, Converter={StaticResource Vis}}">
         <StackPanel DataContext="{Binding About}">
-          <TextBlock Text="Updates and about" Style="{StaticResource H1}"/>
+          <DockPanel>
+            <Border DockPanel.Dock="Left" Style="{StaticResource BigBadge}" Background="{DynamicResource ToolGray}" Margin="0,0,14,0"><Path Style="{StaticResource BigGlyph}" Data="M 3,12 A 9,9 0 1 0 21,12 A 9,9 0 1 0 3,12 Z M 12,11 V 16.5 M 12,7.6 V 7.9"/></Border>
+            <TextBlock Text="Updates and about" Style="{StaticResource H1}" VerticalAlignment="Center"/>
+          </DockPanel>
           <TextBlock Text="Free and open source. Every tool is readable code on GitHub." Style="{StaticResource Lede}" Margin="0,6,0,20"/>
           <Border Style="{StaticResource Card}">
             <StackPanel>
