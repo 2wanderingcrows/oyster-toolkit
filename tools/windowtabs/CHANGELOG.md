@@ -1,5 +1,9 @@
 # Window Tabs changelog
 
+## 1.15
+- A + button at the end of the tabs, like a browser. Click it to pick an app, or start typing to find one, and its window opens as a new tab at the end of the group. Apps you opened this way lately are at the top of the list. Right-click a tab for New tab too, and turn the + off with "New tab button" in the toolkit.
+- Pointing at a group's taskbar button now shows a preview of every tab, not just the one in front.
+
 ## 1.14
 - Pulling a tab out of a group is smooth now. The window peels away from where it was and glides to the pointer, instead of disappearing and popping back up somewhere else. A tab from behind appears in the group's spot and glides out the same way.
 - The tabs left in the group slide together to close the gap instead of jumping.

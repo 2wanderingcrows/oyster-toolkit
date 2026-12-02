@@ -48,6 +48,17 @@ any tab, ungroup, or save the group. Pick the badge size (Small, Medium or
 Large) with "Tab count size" in the toolkit, and turn all of this off with
 "One taskbar button per group".
 
+Taskbar icon: Windows picks the picture on a taskbar button when the button
+first appears and doesn't let another app change it afterwards, so a group's
+button keeps the icon of the window that started the group. The previews and
+the right-click list show which tab is in front.
+
+Open an app as a new tab: click the + at the end of the tabs (or right-click a
+tab and choose New tab). Pick an app from the list, or start typing to find
+one, and press Enter. Its window joins the group as the last tab. The apps you
+opened this way lately are listed first. Turn the + off with "New tab button"
+in the toolkit.
+
 Near the edge of the screen: if a window goes partly off screen, the tabs that
 would be cut off tuck under a small "+N" pill at the edge. Click it to pick one.
 
@@ -109,7 +120,9 @@ PRIVACY
 -------
 Window Tabs watches which windows open, move and close, and reads their titles
 and icons to draw the tabs. Saved groups store each app's program path and the
-window title it had when you saved it, in groups.ini on your PC. For the
+window title it had when you saved it, in groups.ini on your PC. The apps you
+open with the + button are remembered (just their names in Windows' app list)
+in recent-apps.txt next to it, so they can be listed first. For the
 taskbar previews it keeps a picture of each tab in a group as it last looked;
 those pictures stay in memory, are never saved to disk, and are gone when the
 window leaves its group. It never goes online. The only thing it changes on

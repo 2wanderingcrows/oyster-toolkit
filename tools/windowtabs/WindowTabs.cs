@@ -24,6 +24,7 @@
 //     Theme=Auto|Light|Dark   Accent=Auto|#RRGGBB   MaxTabWidth=220
 //     Glass=60                0 = solid tab row; above 0 each tab is a frosted pill, 100 = most see-through
 //     TabStyle=Full|Icons     Icons: each tab shows only its app's icon (full title on hover)
+//     NewTabButton=true       a + at the end of the tabs that opens an app as a new tab
 //     CompactTabs=false       true: tabs always tuck into a small bar on the window's top edge, and
 //                             slide down when you point at it (snapped windows always work this way)
 //     TaskbarGroups=true      a group has one taskbar button with a tab-count badge; point at it to
@@ -958,6 +959,54 @@ namespace WindowTabs
                 if (id != null) PropVariantClear(ref v);
                 st.Commit();
                 return hr == 0;
+            }
+            catch { return false; }
+            finally { Release(st); }
+        }
+
+        static PropKey KeyRelaunchCmd = new PropKey(AppModel, 2);
+        static PropKey KeyRelaunchIcon = new PropKey(AppModel, 3);
+        static PropKey KeyRelaunchName = new PropKey(AppModel, 4);
+
+        // What a window says about relaunching it: command, display name and icon. Explorer draws that icon on the
+        // window's taskbar button and then keeps it there, whichever window is in front, so a window in a group
+        // has these taken off and given back when it leaves (browsers like Edge set them on every window).
+        public static string[] GetRelaunch(IntPtr h)
+        {
+            IPropertyStore st = null;
+            var r = new string[3];
+            try
+            {
+                if (SHGetPropertyStoreForWindow(h, ref IidStore, out st) != 0 || st == null) return r;
+                var keys = new[] { KeyRelaunchCmd, KeyRelaunchName, KeyRelaunchIcon };
+                for (int i = 0; i < 3; i++)
+                {
+                    PropVar v;
+                    if (st.GetValue(ref keys[i], out v) != 0) continue;
+                    if (v.vt == 31) r[i] = Marshal.PtrToStringUni(v.p);
+                    PropVariantClear(ref v);
+                }
+            }
+            catch { }
+            finally { Release(st); }
+            return r;
+        }
+
+        public static bool SetRelaunch(IntPtr h, string[] vals)
+        {
+            IPropertyStore st = null;
+            try
+            {
+                if (SHGetPropertyStoreForWindow(h, ref IidStore, out st) != 0 || st == null) return false;
+                var keys = new[] { KeyRelaunchCmd, KeyRelaunchName, KeyRelaunchIcon };
+                for (int i = 0; i < 3; i++)
+                {
+                    var v = new PropVar();
+                    if (vals[i] != null) { v.vt = 31; v.p = Marshal.StringToCoTaskMemUni(vals[i]); }
+                    st.SetValue(ref keys[i], ref v);
+                    if (vals[i] != null) PropVariantClear(ref v);
+                }
+                return st.Commit() == 0;
             }
             catch { return false; }
             finally { Release(st); }
@@ -4045,6 +4094,7 @@ namespace WindowTabs
         // ---------------------------------------------------------- the group's taskbar button
 
         readonly Dictionary<IntPtr, string> tagged = new Dictionary<IntPtr, string>(); // window -> its own taskbar ID (null: none)
+        readonly Dictionary<IntPtr, string[]> relaunch = new Dictionary<IntPtr, string[]>(); // window -> the relaunch details it had
         readonly HashSet<string> menus = new HashSet<string>();
         bool taskbarSwept;
 
@@ -4071,6 +4121,9 @@ namespace WindowTabs
                 string own = Taskbar.GetId(t.H);
                 if (Taskbar.Ours(own)) own = null;
                 tagged[t.H] = own;
+                // its relaunch icon would stick on the group's button; it comes back when the window leaves
+                var rl = Taskbar.GetRelaunch(t.H);
+                if (rl[0] != null || rl[1] != null || rl[2] != null) { relaunch[t.H] = rl; Taskbar.SetRelaunch(t.H, new string[3]); }
             }
             Taskbar.SetId(t.H, id);
             t.AppId = id;
@@ -4088,6 +4141,8 @@ namespace WindowTabs
             if (!now && !N.IsWindowVisible(h)) return;
             tagged.Remove(h);
             Taskbar.Badge(h, 0, Color.Empty);
+            string[] rl;
+            if (relaunch.TryGetValue(h, out rl)) { relaunch.Remove(h); Taskbar.SetRelaunch(h, rl); }
             Taskbar.SetId(h, own);
         }
 
@@ -5965,6 +6020,8 @@ namespace WindowTabs
                 Check(!W.Tabbable(N.FindWindow(null, Host.Title), false, null), "the toolkit's own windows can't");
 
                 Rectangle frameA = W.Frame(a);
+                // Browsers put a relaunch icon on their windows; give Bravo one to check the group's button still follows the tab in front.
+                Taskbar.SetRelaunch(b, new[] { "\"" + exe + "\"", "WT Test Bravo", Path.Combine(Environment.SystemDirectory, "shell32.dll") + ",-16" });
                 var g = m.Join(b, a);
                 Pump(400);
                 Check(g != null && m.Groups.Count == 1 && g.Tabs.Count == 2, "dropping Bravo on Alpha makes a group of two");
@@ -5975,6 +6032,7 @@ namespace WindowTabs
                     Program.Log("test: taskbar IDs " + ida + " / " + idb + ", menu " + (g.MenuKey != null));
                     Check(idb != null && idb.StartsWith(Taskbar.Prefix) && ida == idb, "both tabs share one taskbar button");
                     Check(g.MenuKey != null, "the group's taskbar button has its menu");
+                    Check(Taskbar.GetRelaunch(b)[2] == null, "a grouped window's own relaunch icon is set aside while it's in the group");
                     try
                     {
                         // The tab-count badge in each size on a light and a dark taskbar, for the build log.
@@ -6017,32 +6075,13 @@ namespace WindowTabs
                     Check(g.Current != null && g.Current.H == a && N.IsWindowVisible(a) && !N.IsWindowVisible(b), "picking a tab in the taskbar menu switches to it");
                     Pump(1200);
                     TaskbarShot(dir, "taskbar-2.png");
-                    foreach (var t in g.Tabs) { var px0 = m.ProxyOf(t.H); if (px0 != null) px0.Asked = false; }
                     {
+                        foreach (var t in g.Tabs) { var px0 = m.ProxyOf(t.H); if (px0 != null) px0.Asked = false; }
                         bool askedAny = SweepTaskbar(dir, "taskbar-hover.png", delegate { foreach (var t in g.Tabs) { var px = m.ProxyOf(t.H); if (px != null && px.Asked) return true; } return false; });
                         Program.Log("test: pointing along the taskbar, Explorer asked the group's tab stand-ins for previews: " + askedAny);
+                        Check(askedAny, "pointing at the group's taskbar button shows a preview of every tab");
                     }
-                    {
-                        // The same with the main window in this process, to see whether Explorer takes tab previews from another app's window at all.
-                        var probe = new Form { Text = "WT Probe", StartPosition = FormStartPosition.Manual, Bounds = new Rectangle(320, 260, 420, 300), ShowInTaskbar = true };
-                        probe.Show();
-                        Pump(300);
-                        Taskbar.SetId(probe.Handle, Taskbar.Prefix + "Probe");
-                        Pump(600);
-                        var p1 = new TabProxy(m, new Tab { H = probe.Handle, Title = "Probe one" });
-                        var p2 = new TabProxy(m, new Tab { H = new IntPtr(1), Title = "Probe two" });
-                        Taskbar.SetId(p1.Handle, Taskbar.Prefix + "Probe"); Taskbar.SetId(p2.Handle, Taskbar.Prefix + "Probe");
-                        var tl = Taskbar.ListForTabs();
-                        int h1 = tl.RegisterTab(p1.Handle, probe.Handle); tl.SetTabOrder(p1.Handle, IntPtr.Zero);
-                        int h2 = tl.RegisterTab(p2.Handle, probe.Handle); tl.SetTabOrder(p2.Handle, IntPtr.Zero);
-                        tl.SetTabActive(p1.Handle, probe.Handle, 0);
-                        Pump(800);
-                        bool probeAsked = SweepTaskbar(dir, "taskbar-probe.png", delegate { return p1.Asked || p2.Asked; });
-                        Program.Log("test: same-process probe: register 0x" + h1.ToString("X8") + "/0x" + h2.ToString("X8") + ", Explorer asked for previews: " + probeAsked);
-                        try { tl.UnregisterTab(p1.Handle); tl.UnregisterTab(p2.Handle); } catch { }
-                        p1.Close(); p2.Close(); probe.Close(); probe.Dispose();
-                        Pump(300);
-                    }
+
                     m.Command("group\t" + g.AppId + "\tswitch\t" + b.ToInt64());
                     Pump(300);
                 }
