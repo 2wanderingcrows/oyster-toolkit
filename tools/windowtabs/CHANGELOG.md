@@ -1,9 +1,12 @@
 # Window Tabs changelog
 
-## 1.8
+## 1.9
 - Fixed a stray taskbar button, still showing a group's tab count, that could stay behind after a window in a group closed to the tray (Claude, Discord and other apps that keep running in the background). Window Tabs now waits until that window shows again before giving it its own button back.
 - The tab-count badge moves to the new tab the moment you switch, and comes off a window as soon as it leaves its group.
 - After Window Tabs restarts (for example after an update), leftover badges from the earlier copy are cleared too.
+
+## 1.8
+- The right-click menu keeps the normal arrow cursor instead of a pointing hand; items still highlight softly as you point at them.
 
 ## 1.7
 - One taskbar button per group: a group's windows share one button that stays put while you switch tabs, with a small, quiet badge showing how many tabs it has. Right-click it to jump to any tab, ungroup, or save the group. Taking a window out of a group gives it its own button back. Turn it off with "One taskbar button per group" in the toolkit.

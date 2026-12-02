@@ -21,7 +21,7 @@
 
       <!-- Header -->
       <DockPanel Margin="16,12,10,8">
-        <Button DockPanel.Dock="Right" Command="{Binding OpenSettings}" Width="36" Height="36" Cursor="Hand" ToolTip="Settings" AutomationProperties.Name="Open settings" Focusable="True">
+        <Button DockPanel.Dock="Right" Command="{Binding OpenSettings}" Width="36" Height="36" ToolTip="Settings" AutomationProperties.Name="Open settings" Focusable="True">
           <Button.Template>
             <ControlTemplate TargetType="Button">
               <Border x:Name="Bg" CornerRadius="8" Background="Transparent">
@@ -35,7 +35,7 @@
             </ControlTemplate>
           </Button.Template>
         </Button>
-        <Button DockPanel.Dock="Right" Command="{Binding OpenKofi}" Width="36" Height="36" Cursor="Hand" ToolTip="If you&#x2019;re feeling generous, anything is appreciated!" AutomationProperties.Name="Support on Ko-fi" Focusable="True">
+        <Button DockPanel.Dock="Right" Command="{Binding OpenKofi}" Width="36" Height="36" ToolTip="If you&#x2019;re feeling generous, anything is appreciated!" AutomationProperties.Name="Support on Ko-fi" Focusable="True">
           <Button.Template>
             <ControlTemplate TargetType="Button">
               <Border x:Name="Bg" CornerRadius="8" Background="Transparent">
@@ -67,7 +67,7 @@
           <Ellipse DockPanel.Dock="Left" Width="9" Height="9" Fill="#FF8A1F" VerticalAlignment="Top" Margin="0,5,10,0"/>
           <StackPanel DockPanel.Dock="Right" Margin="8,0,0,0" VerticalAlignment="Center">
             <Button Command="{Binding NoticeAct}" Style="{StaticResource Primary}" Content="{Binding NoticeAction}" Height="32" Padding="12,0" FontSize="13"/>
-            <Button Command="{Binding NoticeDismiss}" Margin="0,4,0,0" Cursor="Hand" FocusVisualStyle="{x:Null}" AutomationProperties.Name="Dismiss" Visibility="{Binding NoticeCanDismiss, Converter={StaticResource Vis}}">
+            <Button Command="{Binding NoticeDismiss}" Margin="0,4,0,0" FocusVisualStyle="{x:Null}" AutomationProperties.Name="Dismiss" Visibility="{Binding NoticeCanDismiss, Converter={StaticResource Vis}}">
               <Button.Template>
                 <ControlTemplate TargetType="Button">
                   <TextBlock x:Name="T" Text="Dismiss" FontSize="12" Foreground="{DynamicResource Mut}" HorizontalAlignment="Center" Padding="0,2"/>
@@ -90,7 +90,7 @@
         <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
         <ItemsControl.ItemTemplate>
           <DataTemplate>
-            <Button Command="{Binding Use}" Margin="0,0,6,6" Cursor="Hand" ToolTip="{Binding Summary}" AutomationProperties.Name="{Binding Aria}" FocusVisualStyle="{x:Null}">
+            <Button Command="{Binding Use}" Margin="0,0,6,6" ToolTip="{Binding Summary}" AutomationProperties.Name="{Binding Aria}" FocusVisualStyle="{x:Null}">
               <Button.Template>
                 <ControlTemplate TargetType="Button">
                   <Border x:Name="Bg" CornerRadius="15" Height="30" Padding="10,0,13,0" Background="{DynamicResource BgCard}" BorderBrush="{DynamicResource Line}" BorderThickness="1">
@@ -126,7 +126,7 @@
               <TextBlock Text="{Binding HeroSub}" Foreground="#D9FFFFFF" FontSize="13" TextTrimming="CharacterEllipsis"/>
             </StackPanel>
           </DockPanel>
-          <Button Command="{Binding ToggleTv}" Margin="0,12,0,0" Height="40" Cursor="Hand" AutomationProperties.Name="{Binding HeroCta}">
+          <Button Command="{Binding ToggleTv}" Margin="0,12,0,0" Height="40" AutomationProperties.Name="{Binding HeroCta}">
             <Button.Template>
               <ControlTemplate TargetType="Button">
                 <Border x:Name="Bg" CornerRadius="10" Background="#2EFFFFFF">
@@ -165,7 +165,6 @@
           <StackPanel.Resources>
             <Style x:Key="MenuRow" TargetType="Button">
               <Setter Property="Height" Value="42"/>
-              <Setter Property="Cursor" Value="Hand"/>
               <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
               <Setter Property="Template">
                 <Setter.Value>
@@ -183,7 +182,7 @@
             </Style>
           </StackPanel.Resources>
           <!-- Turn off all tools: tinted so it is easy to find; the tint fades in when everything is off. -->
-          <Button Command="{Binding AllOffCommand}" Height="52" Cursor="Hand" Margin="0,0,0,4" AutomationProperties.Name="{Binding AllOffText}" FocusVisualStyle="{x:Null}">
+          <Button Command="{Binding AllOffCommand}" Height="52" Margin="0,0,0,4" AutomationProperties.Name="{Binding AllOffText}" FocusVisualStyle="{x:Null}">
             <Button.Template>
               <ControlTemplate TargetType="Button">
                 <Border x:Name="Bg" CornerRadius="10" Background="{DynamicResource Soft}" Padding="12,0">

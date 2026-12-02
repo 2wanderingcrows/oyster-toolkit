@@ -2332,7 +2332,6 @@ namespace WindowTabs
                 break;
             }
             if (h != hover || sw != hoverSwatch) { hover = h; hoverSwatch = sw; Invalidate(); }
-            Cursor = (h >= 0 && (!items[h].ColorRow || sw > -2)) ? Cursors.Hand : Cursors.Default;
         }
 
         protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); hover = -1; hoverSwatch = -2; Invalidate(); }
