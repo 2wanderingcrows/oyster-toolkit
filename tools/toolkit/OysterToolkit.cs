@@ -7957,18 +7957,20 @@ namespace OysterToolkit
             Leanback.ShowOwnIcon(false); // one tray icon for everything
 
             trayMenu = new WF.ContextMenuStrip();
-            trayMenu.Items.Add("Open settings", null, delegate { ShowSettings(null); });
-            trayMenu.Items.Add("Switch Leanback / desktop mode", null, delegate { ToggleTv(); });
-            var profileItem = new WF.ToolStripMenuItem("Profile");
-            trayMenu.Items.Add(profileItem);
-            var gameItem = new WF.ToolStripMenuItem("Game Mode");
-            trayMenu.Items.Add(gameItem);
-            var pauseItem = new WF.ToolStripMenuItem("Pause everything for 1 hour", null, delegate { if (Paused) Resume(); else PauseAll(); });
-            trayMenu.Items.Add(pauseItem);
-            var offItem = new WF.ToolStripMenuItem("Turn off all tools", null, delegate { ToggleAllOff(); });
-            trayMenu.Items.Add(offItem);
             var updateItem = new WF.ToolStripMenuItem("Check for updates", null, delegate { if (Updater.State == "ready") Updater.UpdateNow(); else Updater.CheckNow(); });
+            var profileItem = new WF.ToolStripMenuItem("Profile");
+            var gameItem = new WF.ToolStripMenuItem("Game Mode");
+            var pauseItem = new WF.ToolStripMenuItem("Pause everything for 1 hour", null, delegate { if (Paused) Resume(); else PauseAll(); });
+            var offItem = new WF.ToolStripMenuItem("Turn off all tools", null, delegate { ToggleAllOff(); });
+            trayMenu.Items.Add("Open settings", null, delegate { ShowSettings(null); });
             trayMenu.Items.Add(updateItem);
+            trayMenu.Items.Add(new WF.ToolStripSeparator());
+            trayMenu.Items.Add("Switch Leanback / desktop mode", null, delegate { ToggleTv(); });
+            trayMenu.Items.Add(profileItem);
+            trayMenu.Items.Add(gameItem);
+            trayMenu.Items.Add(new WF.ToolStripSeparator());
+            trayMenu.Items.Add(pauseItem);
+            trayMenu.Items.Add(offItem);
             trayMenu.Items.Add(new WF.ToolStripSeparator());
             trayMenu.Items.Add("Quit toolkit", null, delegate { Quit(); });
             trayMenu.Opening += delegate

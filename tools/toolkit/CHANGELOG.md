@@ -2,6 +2,7 @@
 
 ## 1.39
 - Right-click the tray icon for Update now (shown when an update is waiting) or Check for updates. It does the same as the button on the Updates and about page.
+- The right-click menu is tidier: settings and updates at the top, then mode, profile and Game Mode, then pause and turn off, then quit, with lines between the groups.
 
 ## 1.36
 - The settings sidebar, page titles, tool cards and tray panel use the new Tonal icons, the same style as the tray icons, in place of the coloured tiles.
