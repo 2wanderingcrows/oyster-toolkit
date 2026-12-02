@@ -3210,6 +3210,17 @@ namespace OysterToolkit
         public string ScrollText { get { return layout.Scroll.ToString("0", CultureInfo.InvariantCulture); } }
         public bool Curve { get { return layout.Curve; } set { Layout(delegate { layout.Curve = value; }); } }
         public bool PauseGames { get { return Ini.Bool(cfg, "PauseMouseInGames", true); } set { Put("PauseMouseInGames", value ? "true" : "false"); } }
+        public string PauseForApps
+        {
+            get { return C("PauseForApps", "yuzu.exe;suyu.exe;sudachi.exe;citron.exe;eden.exe;torzu.exe;Ryujinx*.exe;cemu.exe;Dolphin.exe;retroarch.exe;pcsx2*.exe;rpcs3.exe;duckstation*.exe;PPSSPP*.exe;xemu.exe;xenia*.exe;citra*.exe;lime3ds*.exe;azahar*.exe;melonDS.exe;mGBA.exe;flycast.exe;redream.exe;Vita3K.exe;shadPS4.exe;Project64.exe;snes9x*.exe;Mesen*.exe;ares.exe;bsnes.exe"); }
+            set
+            {
+                var parts = new List<string>();
+                foreach (var x in (value ?? "").Split(new[] { ';', ',', '\n' }, StringSplitOptions.RemoveEmptyEntries))
+                    if (x.Trim().Length > 0) parts.Add(x.Trim());
+                Put("PauseForApps", string.Join(";", parts));
+            }
+        }
         public bool StepAsideApps { get { return Ini.Bool(cfg, "StepAsideForApps", true); } set { Put("StepAsideForApps", value ? "true" : "false"); } }
         public string ControllerApps
         {

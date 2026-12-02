@@ -40,7 +40,8 @@ $startup = [Environment]::GetFolderPath('Startup')
 $shortcuts = @(
     (Join-Path $startup 'AntiMicroX (controller mouse).lnk'),
     (Join-Path $startup 'Leanback Mode.lnk'),
-    (Join-Path $startup 'Controller TV Mode.lnk')
+    (Join-Path $startup 'Controller TV Mode.lnk'),
+    (Join-Path ([Environment]::GetFolderPath('Programs')) 'Leanback Mode.lnk')
 )
 
 function Write-Step([string]$text) { Write-Host "==> $text" -ForegroundColor Cyan }

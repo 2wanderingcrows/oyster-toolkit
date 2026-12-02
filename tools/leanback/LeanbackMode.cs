@@ -170,6 +170,11 @@ namespace LeanbackMode
                 return;
             }
 
+            if (args.Length >= 1 && args[0] == "--open")
+            {
+                // From the Start menu: bring the controller mouse back if it was quit, then run Leanback Mode as usual.
+                try { var st = Settings.Load(); if (!MouseMapper.IsRunning() && !MouseMapper.TurnedOff()) MouseMapper.Start(st); } catch { }
+            }
             bool created;
             using (var mutex = new Mutex(true, "Local\\LeanbackMode_SingleInstance", out created))
             {
@@ -264,6 +269,14 @@ namespace LeanbackMode
         public double ResumeAfterGameSeconds = 2;
         public string GameFolders = @"C:\Games";
         public string NotGames = "";
+        public string PauseForApps = DefaultPauseForApps;  // always pause for these: emulators and the like
+        public const string DefaultPauseForApps = "yuzu.exe;suyu.exe;sudachi.exe;citron.exe;eden.exe;torzu.exe;Ryujinx*.exe;cemu.exe;Dolphin.exe;" +
+            "retroarch.exe;pcsx2*.exe;rpcs3.exe;duckstation*.exe;PPSSPP*.exe;xemu.exe;xenia*.exe;citra*.exe;lime3ds*.exe;azahar*.exe;" +
+            "melonDS.exe;mGBA.exe;flycast.exe;redream.exe;Vita3K.exe;shadPS4.exe;Project64.exe;snes9x*.exe;Mesen*.exe;ares.exe;bsnes.exe";
+        public bool PauseForLaunchedGames = true;          // anything a game launcher starts counts as a game
+        public string GameLaunchers = DefaultGameLaunchers;
+        public const string DefaultGameLaunchers = "Playnite.DesktopApp.exe;Playnite.FullscreenApp.exe;LaunchBox.exe;BigBox.exe;" +
+            "EmulationStation.exe;ES-DE.exe;pegasus-fe.exe;steam.exe;GalaxyClient.exe;EpicGamesLauncher.exe;heroic.exe";
         public bool StepAsideForApps = true;     // let controller-friendly launchers (Playnite, Kodi, Big Picture) have the controller
         public string ControllerApps = DefaultControllerApps;
         public const string DefaultControllerApps = "Playnite.FullscreenApp.exe;kodi.exe;Steam Big Picture Mode";
@@ -338,6 +351,9 @@ namespace LeanbackMode
                     case "resumeaftergameseconds": if (double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out d)) s.ResumeAfterGameSeconds = Math.Max(0, d); break;
                     case "gamefolders": s.GameFolders = v; break;
                     case "notgames": s.NotGames = v; break;
+                    case "pauseforapps": s.PauseForApps = v; break;
+                    case "pauseforlaunchedgames": s.PauseForLaunchedGames = !(v == "0" || v.Equals("false", StringComparison.OrdinalIgnoreCase) || v.Equals("off", StringComparison.OrdinalIgnoreCase)); break;
+                    case "gamelaunchers": s.GameLaunchers = v; break;
                     case "stepasideforapps": s.StepAsideForApps = !(v == "0" || v.Equals("false", StringComparison.OrdinalIgnoreCase) || v.Equals("off", StringComparison.OrdinalIgnoreCase)); break;
                     case "controllerapps": s.ControllerApps = v; break;
                     case "showtrayicon": s.ShowTrayIcon = !(v == "0" || v.Equals("false", StringComparison.OrdinalIgnoreCase) || v.Equals("off", StringComparison.OrdinalIgnoreCase)); break;
@@ -462,12 +478,18 @@ namespace LeanbackMode
             sb.AppendLine("#");
             sb.AppendLine("# Pause the controller mouse (AntiMicroX) while a game is the window in front, so the game gets the controller.");
             sb.AppendLine("# A game = anything run from Steam/Epic/Xbox/GOG/EA/Ubisoft/Riot/Rockstar game folders, a folder in GameFolders,");
-            sb.AppendLine("# or a game Windows Game Bar has recognised. NotGames lists exe names to never treat as games.");
+            sb.AppendLine("# a game Windows Game Bar has recognised, anything running full screen the way games do (exclusive full screen),");
+            sb.AppendLine("# an app in PauseForApps, or (with PauseForLaunchedGames) anything started from a launcher in GameLaunchers,");
+            sb.AppendLine("# like an emulator Playnite opens. NotGames lists exe names to never treat as games.");
+            sb.AppendLine("# PauseForApps: exe names (* matches anything, e.g. Ryujinx*.exe) or words from the window title, separated by ;");
             sb.AppendLine("# Separate multiple entries with ;   e.g.  GameFolders=C:\\Games;D:\\Emulators   NotGames=someapp.exe");
             sb.AppendLine("PauseMouseInGames=" + (PauseMouseInGames ? "true" : "false"));
             sb.AppendLine("ResumeAfterGameSeconds=" + ResumeAfterGameSeconds.ToString(CultureInfo.InvariantCulture));
             sb.AppendLine("GameFolders=" + GameFolders);
             sb.AppendLine("NotGames=" + NotGames);
+            sb.AppendLine("PauseForApps=" + PauseForApps);
+            sb.AppendLine("PauseForLaunchedGames=" + (PauseForLaunchedGames ? "true" : "false"));
+            sb.AppendLine("GameLaunchers=" + GameLaunchers);
             sb.AppendLine("#");
             sb.AppendLine("# Games that don't handle Windows scaling look zoomed in and blurry if they start while Leanback mode has");
             sb.AppendLine("# scaling up. FixGameScaling=true sets each game's \"Override high DPI scaling: Application\" option the first");
@@ -1528,6 +1550,29 @@ namespace LeanbackMode
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern bool QueryFullProcessImageName(IntPtr h, int flags, StringBuilder name, ref int size);
         [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
         const uint PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
+        [DllImport("shell32.dll")] static extern int SHQueryUserNotificationState(out int state);
+        [DllImport("kernel32.dll")] static extern bool GetProcessTimes(IntPtr h, out long created, out long exited, out long kernel, out long user);
+        [DllImport("kernel32.dll", SetLastError = true)] static extern IntPtr CreateToolhelp32Snapshot(uint flags, uint pid);
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, EntryPoint = "Process32FirstW")] static extern bool Process32First(IntPtr snap, ref PROCESSENTRY32 e);
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, EntryPoint = "Process32NextW")] static extern bool Process32Next(IntPtr snap, ref PROCESSENTRY32 e);
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+        struct PROCESSENTRY32
+        {
+            public uint dwSize, cntUsage, th32ProcessID;
+            public IntPtr th32DefaultHeapID;
+            public uint th32ModuleID, cntThreads, th32ParentProcessID;
+            public int pcPriClassBase;
+            public uint dwFlags;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)] public string szExeFile;
+        }
+        const int QUNS_RUNNING_D3D_FULL_SCREEN = 3;
+
+        // Things a launcher opens that aren't games: its own helpers, browsers, the shell.
+        static readonly HashSet<string> NotLaunchedGames = new HashSet<string>(StringComparer.OrdinalIgnoreCase) {
+            "explorer.exe", "steamwebhelper.exe", "gameoverlayui.exe", "steamerrorreporter.exe", "steamservice.exe",
+            "CefSharp.BrowserSubprocess.exe", "Toolbox.exe", "conhost.exe", "cmd.exe", "powershell.exe", "WindowsTerminal.exe",
+            "OpenConsole.exe", "notepad.exe", "msedge.exe", "chrome.exe", "firefox.exe", "brave.exe", "opera.exe", "vivaldi.exe",
+            "iexplore.exe", "ApplicationFrameHost.exe", "SystemSettings.exe", "LeanbackMode.exe", "OysterToolkit.exe" };
 
         // Standard places launchers install games (matched anywhere in the path, any drive).
         static readonly string[] LauncherFolders = {
@@ -1558,7 +1603,81 @@ namespace LeanbackMode
             foreach (var n in (s.NotGames ?? "").Split(';'))
                 if (n.Trim().Length > 0) notGames.Add(Path.GetFileName(n.Trim()));
             fixScaling = s.FixGameScaling;
+            pauseExes.Clear(); pauseTitles.Clear();
+            foreach (var raw in (s.PauseForApps ?? "").Split(';'))
+            {
+                string e = raw.Trim();
+                if (e.Length == 0) continue;
+                if (e.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) pauseExes.Add(Path.GetFileName(e));
+                else pauseTitles.Add(e);
+            }
+            launchers.Clear();
+            if (s.PauseForLaunchedGames)
+                foreach (var raw in (s.GameLaunchers ?? "").Split(';'))
+                    if (raw.Trim().Length > 0) launchers.Add(Path.GetFileName(raw.Trim()));
             lastRefresh = DateTime.MinValue; cachedPid = 0;
+        }
+        List<string> pauseExes = new List<string>(), pauseTitles = new List<string>();
+        HashSet<string> launchers = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        // Why the last game in front counts as one, for the log.
+        public string Why { get; private set; }
+        string cachedWhy;
+
+        // "yuzu.exe" or "Ryujinx*.exe" (* matches anything) against a program's file name.
+        public static bool NameMatches(string pattern, string name)
+        {
+            if (string.IsNullOrEmpty(name)) return false;
+            if (pattern.IndexOf('*') < 0) return pattern.Equals(name, StringComparison.OrdinalIgnoreCase);
+            string rx = "^" + System.Text.RegularExpressions.Regex.Escape(pattern).Replace("\\*", ".*") + "$";
+            return System.Text.RegularExpressions.Regex.IsMatch(name, rx, System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        }
+
+        bool InPauseList(string name)
+        {
+            foreach (var p in pauseExes) if (NameMatches(p, name)) return true;
+            return false;
+        }
+
+        // The launcher (from GameLaunchers) that started this process, a few steps up (Playnite -> emulator,
+        // or Playnite -> a script -> the game), or null. Checks start times so a reused process id can't fool it.
+        string LaunchedBy(uint pid)
+        {
+            if (launchers.Count == 0) return null;
+            var parent = new Dictionary<uint, uint>();
+            var names = new Dictionary<uint, string>();
+            IntPtr snap = CreateToolhelp32Snapshot(0x2, 0); // TH32CS_SNAPPROCESS
+            if (snap == IntPtr.Zero || snap == new IntPtr(-1)) return null;
+            try
+            {
+                var e = new PROCESSENTRY32 { dwSize = (uint)Marshal.SizeOf(typeof(PROCESSENTRY32)) };
+                if (Process32First(snap, ref e))
+                    do { parent[e.th32ProcessID] = e.th32ParentProcessID; names[e.th32ProcessID] = e.szExeFile; }
+                    while (Process32Next(snap, ref e));
+            }
+            finally { CloseHandle(snap); }
+            uint cur = pid;
+            long curStart = StartTime(cur);
+            for (int depth = 0; depth < 4; depth++)
+            {
+                uint up;
+                if (!parent.TryGetValue(cur, out up) || up == 0 || up == cur || !names.ContainsKey(up)) return null;
+                long upStart = StartTime(up);
+                if (curStart != 0 && upStart != 0 && upStart > curStart) return null; // that id now belongs to a newer process
+                string n = names[up];
+                if (launchers.Contains(n)) return n;
+                if (n.Equals("explorer.exe", StringComparison.OrdinalIgnoreCase) || n.Equals("svchost.exe", StringComparison.OrdinalIgnoreCase)) return null;
+                cur = up; curStart = upStart;
+            }
+            return null;
+        }
+
+        static long StartTime(uint pid)
+        {
+            IntPtr h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid);
+            if (h == IntPtr.Zero) return 0;
+            try { long c, x, k, u; return GetProcessTimes(h, out c, out x, out k, out u) ? c : 0; }
+            finally { CloseHandle(h); }
         }
         bool fixScaling = true;
 
@@ -1602,28 +1721,60 @@ namespace LeanbackMode
         public string GameInFront()
         {
             uint pid;
-            GetWindowThreadProcessId(GetForegroundWindow(), out pid);
+            IntPtr hwnd = GetForegroundWindow();
+            GetWindowThreadProcessId(hwnd, out pid);
             if (pid == 0 || pid == (uint)Process.GetCurrentProcess().Id) return null;
             if (pid != cachedPid)
             {
                 cachedPid = pid;
+                cachedWhy = null;
                 cachedPath = ExePath(pid);
                 if (cachedPath != null)
                 {
                     cachedResult = IsGamePath(cachedPath);
-                    if (cachedResult && fixScaling) GameScaling.Ensure(cachedPath);
+                    if (cachedResult) { cachedWhy = "game"; if (fixScaling) GameScaling.Ensure(cachedPath); }
                 }
                 else
                 {
                     // Can't read the path (e.g. protected by anti-cheat): fall back to the process name.
-                    string name = null;
-                    try { name = Process.GetProcessById((int)pid).ProcessName + ".exe"; } catch { }
+                    string pname = null;
+                    try { pname = Process.GetProcessById((int)pid).ProcessName + ".exe"; } catch { }
                     RefreshKnownGames();
-                    cachedPath = name;
-                    cachedResult = name != null && knownGameNames.Contains(name) && !notGames.Contains(name);
+                    cachedPath = pname;
+                    cachedResult = pname != null && knownGameNames.Contains(pname) && !notGames.Contains(pname);
+                    if (cachedResult) cachedWhy = "game";
+                }
+                string file = cachedPath == null ? null : Path.GetFileName(cachedPath);
+                if (!cachedResult && file != null && !notGames.Contains(file))
+                {
+                    if (InPauseList(file)) { cachedResult = true; cachedWhy = "in PauseForApps"; }
+                    else if (!launchers.Contains(file) && !NotLaunchedGames.Contains(file))
+                    {
+                        string by = null;
+                        try { by = LaunchedBy(pid); } catch { }
+                        if (by != null) { cachedResult = true; cachedWhy = "started by " + by; }
+                    }
                 }
             }
-            return cachedResult ? Path.GetFileName(cachedPath) : null;
+            string name = cachedPath == null ? null : Path.GetFileName(cachedPath);
+            if (cachedResult) { Why = cachedWhy; return name; }
+            if (name != null && notGames.Contains(name)) return null;
+            if (pauseTitles.Count > 0)
+            {
+                var sb = new StringBuilder(512); GetWindowText(hwnd, sb, sb.Capacity);
+                string title = sb.ToString();
+                foreach (var t in pauseTitles)
+                    if (title.IndexOf(t, StringComparison.OrdinalIgnoreCase) >= 0) { Why = "title has \"" + t + "\""; return name ?? t; }
+            }
+            // Exclusive full screen (Direct3D): only games and the like run that way.
+            int state;
+            try
+            {
+                if (SHQueryUserNotificationState(out state) == 0 && state == QUNS_RUNNING_D3D_FULL_SCREEN && (name == null || !NotLaunchedGames.Contains(name)))
+                { Why = "full screen"; return name ?? "a full-screen game"; }
+            }
+            catch { }
+            return null;
         }
 
         // Returns the matching ControllerApps entry if the window in front is one of them, otherwise null.
@@ -1689,11 +1840,21 @@ namespace LeanbackMode
 
         public static void Stop()
         {
+            bool stopped = false;
             foreach (var p in Process.GetProcessesByName("antimicrox"))
             {
-                try { p.Kill(); p.WaitForExit(2000); } catch { }
+                try { p.Kill(); p.WaitForExit(2000); stopped = true; } catch { }
                 finally { p.Dispose(); }
             }
+            // A button held at that moment (A = left click, say) would stay pressed in Windows, so let go of it.
+            if (stopped) try { Inject.ReleaseHeld(); } catch { }
+        }
+
+        // The controller mouse is "turned off" in the toolkit app: its startup shortcut is parked there.
+        public static bool TurnedOff()
+        {
+            string parked = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), @"OysterToolkit\turned-off\AntiMicroX (controller mouse).lnk");
+            return File.Exists(parked);
         }
 
         public static string Start(Settings s)
@@ -1722,6 +1883,34 @@ namespace LeanbackMode
         [StructLayout(LayoutKind.Sequential)] struct INPUT { public uint type; public INPUTUNION u; }
         [DllImport("user32.dll")] static extern uint SendInput(uint n, INPUT[] inputs, int size);
         [DllImport("user32.dll")] static extern uint MapVirtualKey(uint code, uint mapType);
+        [DllImport("user32.dll")] static extern short GetAsyncKeyState(int vk);
+
+        // Lets go of every key and mouse button Windows thinks is still down. Used after AntiMicroX is stopped,
+        // since a key it was holding never gets its "up".
+        public static void ReleaseHeld()
+        {
+            var ups = new List<INPUT>();
+            int[] buttons = { 0x01, 0x02, 0x04, 0x05, 0x06 };
+            uint[] upFlags = { 0x0004, 0x0010, 0x0040, 0x0100, 0x0100 };
+            for (int i = 0; i < buttons.Length; i++)
+            {
+                if ((GetAsyncKeyState(buttons[i]) & 0x8000) == 0) continue;
+                var inp = new INPUT(); inp.type = 0; inp.u.mi.dwFlags = upFlags[i];
+                if (buttons[i] == 0x05) inp.u.mi.mouseData = 1; else if (buttons[i] == 0x06) inp.u.mi.mouseData = 2;
+                ups.Add(inp);
+            }
+            for (int vk = 0x08; vk <= 0xFE; vk++)
+            {
+                if (vk == 0x10 || vk == 0x11 || vk == 0x12) continue; // the left/right versions are released instead
+                if ((GetAsyncKeyState(vk) & 0x8000) == 0) continue;
+                var inp = new INPUT(); inp.type = 1;
+                inp.u.ki.wVk = (ushort)vk;
+                inp.u.ki.wScan = (ushort)MapVirtualKey((uint)vk, 0);
+                inp.u.ki.dwFlags = KEYUP | (IsExtended((Keys)vk) ? EXTENDED : 0);
+                ups.Add(inp);
+            }
+            if (ups.Count > 0) SendInput((uint)ups.Count, ups.ToArray(), Marshal.SizeOf(typeof(INPUT)));
+        }
 
         const uint KEYUP = 0x2, EXTENDED = 0x1;
 
@@ -3168,8 +3357,8 @@ namespace LeanbackMode
         ToolStripMenuItem toggleItem;
 
         readonly GameDetector games = new GameDetector();
-        ToolStripMenuItem mouseStatusItem, pauseInGamesItem;
-        bool gameRaw, mousePausedByUs;
+        ToolStripMenuItem mouseStatusItem, pauseInGamesItem, pauseNowItem;
+        bool gameRaw, mousePausedByUs, pausedByHand;
         DateTime gameRawSince = DateTime.Now;
         string pausedFor;
 
@@ -3210,7 +3399,9 @@ namespace LeanbackMode
             screenMenu.DropDownItems.Add("(none)"); // filled in when the menu opens
             menu.Items.Add(screenMenu);
             menu.Items.Add(new ToolStripSeparator());
+            pauseNowItem = new ToolStripMenuItem("Pause controller mouse", null, delegate { PauseByHand(); });
             menu.Items.Add(mouseStatusItem);
+            menu.Items.Add(pauseNowItem);
             menu.Items.Add(pauseInGamesItem);
             menu.Items.Add(new ToolStripSeparator());
             menu.Opening += delegate { UpdateUi(); FillScreenMenu(); };
@@ -3782,6 +3973,7 @@ namespace LeanbackMode
         void GameTick()
         {
             if (QuickMenu.IsOpen) return; // the menu is in front for a moment: keep things as they were
+            if (pausedByHand) return;     // paused from the tray menu: stays paused until you turn it back on
             bool gamesOn = settings.PauseMouseInGames, appsOn = settings.StepAsideForApps;
             if (!gamesOn && !appsOn)
             {
@@ -3823,7 +4015,7 @@ namespace LeanbackMode
                 mousePausedByUs = true;
                 UpdateLayer();
                 pausedFor = game;
-                Log.Write("controller mouse paused: " + game + " is in front");
+                Log.Write("controller mouse paused: " + game + " is in front" + (app == null && games.Why != null ? " (" + games.Why + ")" : ""));
                 UpdateUi();
             }
             else if (!inGame && mousePausedByUs)
@@ -3836,8 +4028,23 @@ namespace LeanbackMode
         {
             string err = MouseMapper.Start(settings);
             mousePausedByUs = false;
+            pausedByHand = false;
             UpdateLayer();
             Log.Write("controller mouse resumed (" + why + ")" + (err != null ? "; failed to start AntiMicroX: " + err : ""));
+            UpdateUi();
+        }
+
+        // The tray menu's "Pause controller mouse": the controller stops driving the desktop (for a game Leanback
+        // doesn't recognise) until you turn it back on. Never leaves it off after Leanback Mode closes.
+        void PauseByHand()
+        {
+            if (mousePausedByUs || !MouseMapper.IsRunning()) { ResumeMouse("turned on from the tray menu"); return; }
+            MouseMapper.Stop();
+            mousePausedByUs = true;
+            pausedByHand = true;
+            pausedFor = "paused from the tray menu";
+            UpdateLayer();
+            Log.Write("controller mouse paused from the tray menu");
             UpdateUi();
         }
 
@@ -4190,9 +4397,10 @@ namespace LeanbackMode
             statusItem.Text = text;
             if (toggleItem != null && hotkey != null)
                 toggleItem.ShortcutKeyDisplayString = hotkey.Current ?? "(shortcut unavailable)";
-            mouseStatusItem.Text = mousePausedByUs ? "Controller mouse paused (" + pausedFor + ")"
+            mouseStatusItem.Text = pausedByHand ? "Controller mouse paused" : mousePausedByUs ? "Controller mouse paused (" + pausedFor + ")"
                 : MouseMapper.IsRunning() ? "Controller mouse on" : "Controller mouse off (AntiMicroX not running)";
             pauseInGamesItem.Checked = settings.PauseMouseInGames;
+            pauseNowItem.Text = mousePausedByUs || !MouseMapper.IsRunning() ? "Turn controller mouse on" : "Pause controller mouse";
             WriteStatus(tv, why);
             autoItem.Checked = string.Equals(settings.Mode, "Auto", StringComparison.OrdinalIgnoreCase);
             tvItem.Checked = string.Equals(settings.Mode, "TV", StringComparison.OrdinalIgnoreCase);
