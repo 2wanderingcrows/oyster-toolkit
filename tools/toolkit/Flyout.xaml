@@ -201,7 +201,7 @@
                             <ItemsControl.ItemTemplate><DataTemplate><Image Source="{Binding}" Width="15" Height="15" Margin="-1,0" Opacity="0.8"/></DataTemplate></ItemsControl.ItemTemplate>
                           </ItemsControl>
                         </Grid>
-                        <TextBlock Text="{Binding Label}" FontSize="11.5" LineHeight="14" TextAlignment="Center" TextWrapping="Wrap" MaxHeight="29" TextTrimming="CharacterEllipsis"
+                        <TextBlock Text="{Binding Label}" FontSize="11.5" LineHeight="14" TextAlignment="Center" TextWrapping="Wrap" Width="80" HorizontalAlignment="Center" MinHeight="28"
                                    Margin="2,6,2,0" Foreground="{DynamicResource Ink2}"/>
                       </StackPanel>
                       <ControlTemplate.Triggers>

@@ -2047,10 +2047,14 @@ namespace SoundMixer
             {
                 icon = new WF.NotifyIcon();
                 var menu = new WF.ContextMenuStrip();
-                menu.Items.Add("Mute or unmute", null, delegate { Set(!muted, true); });
-                menu.Items.Add("Open Sound Mixer", null, delegate { owner.Show(); });
-                icon.ContextMenuStrip = menu;
-                icon.MouseUp += delegate(object s, WF.MouseEventArgs e) { if (e.Button == WF.MouseButtons.Left) Set(!muted, true); };
+                menu.Items.Add(new WF.ToolStripMenuItem("Mute or unmute", null, delegate { Set(!muted, true); }) { Tag = "\uE720" });
+                menu.Items.Add(new WF.ToolStripMenuItem("Open Sound Mixer", null, delegate { owner.Show(); }) { Tag = "\uE767" });
+                ModernMenuRenderer.Style(menu, true);
+                icon.MouseUp += delegate(object s, WF.MouseEventArgs e)
+                {
+                    if (e.Button == WF.MouseButtons.Left) Set(!muted, true);
+                    else if (e.Button == WF.MouseButtons.Right) ModernMenuRenderer.ShowAtCursor(menu);
+                };
             }
             int want = muted ? 1 : 0;
             if (want != iconState)
@@ -2381,9 +2385,158 @@ namespace SoundMixer
     }
 
     // ======================================================================
+    // Windows 11 look for the tray icon's right-click menus (the same code as the toolkit's tray menu)
+    // ======================================================================
+    class ModernMenuRenderer : WF.ToolStripProfessionalRenderer
+    {
+        [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
+        static SD.Font iconFont;
+
+        public static void Style(WF.ToolStripDropDown m, bool glyphs)
+        {
+            m.Renderer = new ModernMenuRenderer();
+            m.Font = new SD.Font("Segoe UI", 9.5f);
+            m.Padding = new WF.Padding(4);
+            var dm = m as WF.ToolStripDropDownMenu;
+            if (dm != null) { dm.ShowImageMargin = glyphs; dm.ShowCheckMargin = false; } // the image column is the icon gutter; text starts after it
+            m.DropShadowEnabled = true;
+            m.HandleCreated += delegate
+            {
+                try { int round = 2; DwmSetWindowAttribute(m.Handle, 33, ref round, 4); } catch { }   // rounded corners (Windows 11)
+                try { int d = Look.Dark ? 1 : 0; DwmSetWindowAttribute(m.Handle, 20, ref d, 4); } catch { }
+            };
+            m.Opening += delegate { Dress(m); };
+        }
+
+        static void Dress(WF.ToolStripDropDown m)
+        {
+            m.BackColor = Bg;
+            m.ForeColor = Fg;
+            foreach (WF.ToolStripItem it in m.Items)
+            {
+                it.ForeColor = Fg;
+                var mi = it as WF.ToolStripMenuItem;
+                if (mi != null)
+                {
+                    it.Padding = new WF.Padding(0, 6, 16, 6);
+                    if (it.Tag is string && it.Image == null) { it.ImageScaling = WF.ToolStripItemImageScaling.None; it.Image = new SD.Bitmap(22, 16); } // blank placeholder: reserves the icon gutter
+                    if (mi.DropDown != m) { mi.DropDown.BackColor = Bg; }
+                }
+            }
+        }
+
+        static SD.Color Bg { get { return Look.Dark ? SD.Color.FromArgb(0x2C, 0x2C, 0x2E) : SD.Color.FromArgb(0xF9, 0xF9, 0xFB); } }
+        static SD.Color Fg { get { return Look.Dark ? SD.Color.White : SD.Color.FromArgb(0x1B, 0x1B, 0x1F); } }
+        static SD.Color Dim { get { return Look.Dark ? SD.Color.FromArgb(0x9A, 0x9A, 0xA2) : SD.Color.FromArgb(0x6B, 0x6B, 0x75); } }
+        static SD.Color Hot { get { return Look.Dark ? SD.Color.FromArgb(0x3C, 0x3C, 0x40) : SD.Color.FromArgb(0xE9, 0xE9, 0xEE); } }
+        static SD.Color Line { get { return Look.Dark ? SD.Color.FromArgb(0x48, 0x48, 0x4C) : SD.Color.FromArgb(0xDC, 0xDC, 0xE2); } }
+
+        static SD.Drawing2D.GraphicsPath Round(SD.Rectangle r, int radius)
+        {
+            int d = radius * 2;
+            var p = new SD.Drawing2D.GraphicsPath();
+            p.AddArc(r.X, r.Y, d, d, 180, 90);
+            p.AddArc(r.Right - d, r.Y, d, d, 270, 90);
+            p.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90);
+            p.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
+            p.CloseFigure();
+            return p;
+        }
+
+        static SD.Font Glyphs()
+        {
+            if (iconFont == null)
+            {
+                string face = "Segoe MDL2 Assets";
+                foreach (var f in SD.FontFamily.Families) if (f.Name == "Segoe Fluent Icons") { face = f.Name; break; }
+                iconFont = new SD.Font(face, 11f);
+            }
+            return iconFont;
+        }
+
+        protected override void OnRenderToolStripBackground(WF.ToolStripRenderEventArgs e)
+        {
+            using (var b = new SD.SolidBrush(Bg)) e.Graphics.FillRectangle(b, e.AffectedBounds);
+        }
+
+        protected override void OnRenderToolStripBorder(WF.ToolStripRenderEventArgs e)
+        {
+            e.Graphics.SmoothingMode = SD.Drawing2D.SmoothingMode.AntiAlias;
+            var r = new SD.Rectangle(0, 0, e.ToolStrip.Width - 1, e.ToolStrip.Height - 1);
+            using (var path = Round(r, 8))
+            using (var pen = new SD.Pen(Line)) e.Graphics.DrawPath(pen, path);
+        }
+
+        protected override void OnRenderMenuItemBackground(WF.ToolStripItemRenderEventArgs e)
+        {
+            var it = e.Item;
+            var g = e.Graphics;
+            g.SmoothingMode = SD.Drawing2D.SmoothingMode.AntiAlias;
+            var r = new SD.Rectangle(2, 1, it.Width - 4, it.Height - 2);
+            if (it.Selected && it.Enabled)
+                using (var path = Round(r, 5))
+                using (var b = new SD.SolidBrush(Hot)) g.FillPath(b, path);
+            if (it.AccessibleDescription == "dot")
+                using (var b = new SD.SolidBrush(SD.Color.FromArgb(Look.Accent.R, Look.Accent.G, Look.Accent.B)))
+                    g.FillEllipse(b, it.Width - 22, it.Height / 2 - 4, 8, 8);
+            var sub = it as WF.ToolStripMenuItem;
+            if (sub != null && sub.HasDropDownItems)
+                using (var b = new SD.SolidBrush(Dim))
+                using (var sf = new SD.StringFormat { Alignment = SD.StringAlignment.Center, LineAlignment = SD.StringAlignment.Center })
+                    g.DrawString("\uE76C", Glyphs(), b, new SD.RectangleF(it.Width - 26, 0, 20, it.Height), sf);
+            if (sub != null && sub.Checked)
+                using (var b = new SD.SolidBrush(SD.Color.FromArgb(Look.Accent.R, Look.Accent.G, Look.Accent.B)))
+                using (var sf = new SD.StringFormat { Alignment = SD.StringAlignment.Center, LineAlignment = SD.StringAlignment.Center })
+                    g.DrawString("\uE73E", Glyphs(), b, new SD.RectangleF(it.Width - 28, 0, 22, it.Height), sf);
+        }
+
+        protected override void OnRenderItemText(WF.ToolStripItemTextRenderEventArgs e)
+        {
+            e.TextColor = e.Item.Enabled ? Fg : Dim;
+            base.OnRenderItemText(e);
+        }
+
+        protected override void OnRenderArrow(WF.ToolStripArrowRenderEventArgs e) { }
+        protected override void OnRenderItemCheck(WF.ToolStripItemImageRenderEventArgs e) { }
+        // The icon: a Segoe Fluent glyph centred in the gutter where the item's image would be.
+        protected override void OnRenderItemImage(WF.ToolStripItemImageRenderEventArgs e)
+        {
+            string glyph = e.Item.Tag as string;
+            if (string.IsNullOrEmpty(glyph)) return;
+            e.Graphics.TextRenderingHint = SD.Text.TextRenderingHint.AntiAlias;
+            using (var b = new SD.SolidBrush(e.Item.Enabled ? Fg : Dim))
+            using (var sf = new SD.StringFormat { Alignment = SD.StringAlignment.Center, LineAlignment = SD.StringAlignment.Center })
+                e.Graphics.DrawString(glyph, Glyphs(), b, new SD.RectangleF(e.ImageRectangle.X - 2, 0, e.ImageRectangle.Width + 4, e.Item.Height), sf);
+        }
+        protected override void OnRenderImageMargin(WF.ToolStripRenderEventArgs e) { }
+
+        protected override void OnRenderSeparator(WF.ToolStripSeparatorRenderEventArgs e)
+        {
+            int y = e.Item.Height / 2;
+            using (var p = new SD.Pen(Line)) e.Graphics.DrawLine(p, 12, y, e.Item.Width - 12, y);
+        }
+
+        // Shows a menu at the pointer, the same way the toolkit's tray menu does, so both open in the same place and
+        // close when you click elsewhere (some window of ours has to be in front first).
+        [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
+        static WF.Form owner;
+        public static void ShowAtCursor(WF.ContextMenuStrip menu)
+        {
+            if (owner == null)
+            {
+                owner = new WF.Form { ShowInTaskbar = false, FormBorderStyle = WF.FormBorderStyle.None, StartPosition = WF.FormStartPosition.Manual, Location = new SD.Point(-32000, -32000), Size = new SD.Size(1, 1), Opacity = 0 };
+                var h = owner.Handle; // create the window without showing it
+            }
+            SetForegroundWindow(owner.Handle);
+            menu.Show(WF.Cursor.Position);
+        }
+    }
+
+
+
+    // ======================================================================
     // Tray icon: click for the panel, scroll for volume, middle-click to mute
     // ======================================================================
-
     class Tray : IDisposable
     {
         readonly Mixer owner;
@@ -2400,17 +2553,20 @@ namespace SoundMixer
         {
             this.owner = owner;
             var menu = new WF.ContextMenuStrip();
-            menu.Items.Add("Open Sound Mixer", null, delegate { owner.Show(); });
-            menu.Items.Add("Sound settings", null, delegate { MixerVm.Open("ms-settings:sound", "mmsys.cpl"); });
-            menu.Items.Add("Windows volume mixer", null, delegate { MixerVm.Open("ms-settings:apps-volume", "sndvol.exe"); });
+            menu.Items.Add(new WF.ToolStripMenuItem("Open Sound Mixer", null, delegate { owner.Show(); }) { Tag = "\uE767", Font = new SD.Font("Segoe UI Semibold", 9.5f) });
             menu.Items.Add(new WF.ToolStripSeparator());
-            var kofi = menu.Items.Add("Support on Ko-fi", null, delegate { MixerVm.Open("https://ko-fi.com/wanderingcrow", null); });
+            menu.Items.Add(new WF.ToolStripMenuItem("Sound settings", null, delegate { MixerVm.Open("ms-settings:sound", "mmsys.cpl"); }) { Tag = "\uE713" });
+            menu.Items.Add(new WF.ToolStripMenuItem("Windows volume mixer", null, delegate { MixerVm.Open("ms-settings:apps-volume", "sndvol.exe"); }) { Tag = "\uE8D6" });
+            menu.Items.Add(new WF.ToolStripSeparator());
+            var kofi = new WF.ToolStripMenuItem("Support on Ko-fi", null, delegate { MixerVm.Open("https://ko-fi.com/wanderingcrow", null); }) { Tag = "\uEB51" };
             kofi.ToolTipText = "If you\u2019re feeling generous, anything is appreciated!";
-            menu.Items.Add("Quit Sound Mixer", null, delegate { SystemIcon.Apply(false); owner.Quit(); });
-            icon.ContextMenuStrip = menu;
+            menu.Items.Add(kofi);
+            menu.Items.Add(new WF.ToolStripMenuItem("Quit Sound Mixer", null, delegate { SystemIcon.Apply(false); owner.Quit(); }) { Tag = "\uE711" });
+            ModernMenuRenderer.Style(menu, true);
             icon.MouseUp += delegate(object s, WF.MouseEventArgs e)
             {
-                if (e.Button == WF.MouseButtons.Left) owner.TogglePanel();
+                if (e.Button == WF.MouseButtons.Right) ModernMenuRenderer.ShowAtCursor(menu);
+                else if (e.Button == WF.MouseButtons.Left) owner.TogglePanel();
                 else if (e.Button == WF.MouseButtons.Middle && owner.Cfg.MiddleMutes) owner.ToggleMasterMute();
             };
             Redraw();
@@ -4034,7 +4190,7 @@ static class OysterGlyphs
             { "mic", new object[] { new int[] { 0xFFC4CA, 0xFF5E6C, 0xC9264F, 0xFFC4CA }, new string[] { "d|M5 10.6H7C7 13.9 9.2 16.2 12 16.2C14.8 16.2 17 13.9 17 10.6H19C19 14.6 16.3 17.6 13 18.1V20H16C16.6 20 17 20.4 17 21C17 21.6 16.6 22 16 22H8C7.4 22 7 21.6 7 21C7 20.4 7.4 20 8 20H11V18.1C7.7 17.6 5 14.6 5 10.6Z", "m|M12 2H12C13.988 2 15.6 3.612 15.6 5.6V10.4C15.6 12.388 13.988 14 12 14H12C10.012 14 8.4 12.388 8.4 10.4V5.6C8.4 3.612 10.012 2 12 2Z", "l|M11.1 4.2H11.1C11.597 4.2 12 4.603 12 5.1V8.3C12 8.797 11.597 9.2 11.1 9.2H11.1C10.603 9.2 10.2 8.797 10.2 8.3V5.1C10.2 4.603 10.603 4.2 11.1 4.2Z" } } },
             { "micon", new object[] { new int[] { 0xB6F2C4, 0x34C759, 0x1E8E3E, 0xB6F2C4 }, new string[] { "d|M5 10.6H7C7 13.9 9.2 16.2 12 16.2C14.8 16.2 17 13.9 17 10.6H19C19 14.6 16.3 17.6 13 18.1V20H16C16.6 20 17 20.4 17 21C17 21.6 16.6 22 16 22H8C7.4 22 7 21.6 7 21C7 20.4 7.4 20 8 20H11V18.1C7.7 17.6 5 14.6 5 10.6Z", "m|M12 2H12C13.988 2 15.6 3.612 15.6 5.6V10.4C15.6 12.388 13.988 14 12 14H12C10.012 14 8.4 12.388 8.4 10.4V5.6C8.4 3.612 10.012 2 12 2Z", "l|M11.1 4.2H11.1C11.597 4.2 12 4.603 12 5.1V8.3C12 8.797 11.597 9.2 11.1 9.2H11.1C10.603 9.2 10.2 8.797 10.2 8.3V5.1C10.2 4.603 10.603 4.2 11.1 4.2Z" } } },
             { "micoff", new object[] { new int[] { 0xFFC4CA, 0xFF5E6C, 0xC9264F, 0xFFC4CA }, new string[] { "d|M5 10.6H7C7 13.9 9.2 16.2 12 16.2C14.8 16.2 17 13.9 17 10.6H19C19 14.6 16.3 17.6 13 18.1V20H16C16.6 20 17 20.4 17 21C17 21.6 16.6 22 16 22H8C7.4 22 7 21.6 7 21C7 20.4 7.4 20 8 20H11V18.1C7.7 17.6 5 14.6 5 10.6Z", "m|M12 2H12C13.988 2 15.6 3.612 15.6 5.6V10.4C15.6 12.388 13.988 14 12 14H12C10.012 14 8.4 12.388 8.4 10.4V5.6C8.4 3.612 10.012 2 12 2Z", "l|M11.1 4.2H11.1C11.597 4.2 12 4.603 12 5.1V8.3C12 8.797 11.597 9.2 11.1 9.2H11.1C10.603 9.2 10.2 8.797 10.2 8.3V5.1C10.2 4.603 10.603 4.2 11.1 4.2Z", "w|P 3.8 3.4 20.2 20.6 4.8", "d|P 3.8 3.4 20.2 20.6 2.4" } } },
-            { "desktop", new object[] { new int[] { 0xCBD5E8, 0x6F82A8, 0x3B4A6B, 0xCBD5E8 }, new string[] { "m|M4.9 3.5H19.1C20.426 3.5 21.5 4.574 21.5 5.9V14.3C21.5 15.626 20.426 16.7 19.1 16.7H4.9C3.574 16.7 2.5 15.626 2.5 14.3V5.9C2.5 4.574 3.574 3.5 4.9 3.5Z", "l|M5.9 5.8H18.1C18.708 5.8 19.2 6.292 19.2 6.9V13.3C19.2 13.908 18.708 14.4 18.1 14.4H5.9C5.292 14.4 4.8 13.908 4.8 13.3V6.9C4.8 6.292 5.292 5.8 5.9 5.8Z", "d|M11 16.2H13C13.331 16.2 13.6 16.469 13.6 16.8V19.2C13.6 19.531 13.331 19.8 13 19.8H11C10.669 19.8 10.4 19.531 10.4 19.2V16.8C10.4 16.469 10.669 16.2 11 16.2Z", "d|M8.1 19.2H15.9C16.508 19.2 17 19.692 17 20.3V20.3C17 20.908 16.508 21.4 15.9 21.4H8.1C7.492 21.4 7 20.908 7 20.3V20.3C7 19.692 7.492 19.2 8.1 19.2Z" } } },
+            { "desktop", new object[] { new int[] { 0xFFC4E4, 0xF0489E, 0xB0226B, 0xFFC4E4 }, new string[] { "m|M4.9 3.5H19.1C20.426 3.5 21.5 4.574 21.5 5.9V14.3C21.5 15.626 20.426 16.7 19.1 16.7H4.9C3.574 16.7 2.5 15.626 2.5 14.3V5.9C2.5 4.574 3.574 3.5 4.9 3.5Z", "l|M5.9 5.8H18.1C18.708 5.8 19.2 6.292 19.2 6.9V13.3C19.2 13.908 18.708 14.4 18.1 14.4H5.9C5.292 14.4 4.8 13.908 4.8 13.3V6.9C4.8 6.292 5.292 5.8 5.9 5.8Z", "d|M11 16.2H13C13.331 16.2 13.6 16.469 13.6 16.8V19.2C13.6 19.531 13.331 19.8 13 19.8H11C10.669 19.8 10.4 19.531 10.4 19.2V16.8C10.4 16.469 10.669 16.2 11 16.2Z", "d|M8.1 19.2H15.9C16.508 19.2 17 19.692 17 20.3V20.3C17 20.908 16.508 21.4 15.9 21.4H8.1C7.492 21.4 7 20.908 7 20.3V20.3C7 19.692 7.492 19.2 8.1 19.2Z" } } },
             { "mouse", new object[] { new int[] { 0xCFD6FF, 0x8B9BFF, 0x4F5BD5, 0xCFD6FF }, new string[] { "m|M12 2H12C15.59 2 18.5 4.91 18.5 8.5V15.5C18.5 19.09 15.59 22 12 22H12C8.41 22 5.5 19.09 5.5 15.5V8.5C5.5 4.91 8.41 2 12 2Z", "d|M12 2C8.4 2 5.5 4.9 5.5 8.5V10H12Z", "l|M12 5.2H12C12.552 5.2 13 5.648 13 6.2V8.8C13 9.352 12.552 9.8 12 9.8H12C11.448 9.8 11 9.352 11 8.8V6.2C11 5.648 11.448 5.2 12 5.2Z" } } },
             { "glow", new object[] { new int[] { 0xFFD0EA, 0xFF7AC6, 0xD63A9A, 0xFFD0EA }, new string[] { "m|M12 2.5L13.9 8.6C14.2 9.5 14.5 9.8 15.4 10.1L21.5 12L15.4 13.9C14.5 14.2 14.2 14.5 13.9 15.4L12 21.5L10.1 15.4C9.8 14.5 9.5 14.2 8.6 13.9L2.5 12L8.6 10.1C9.5 9.8 9.8 9.5 10.1 8.6Z", "l|O 12 12 2.4", "d|O 19 5 1.6" } } },
     };

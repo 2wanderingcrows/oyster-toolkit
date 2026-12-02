@@ -1,5 +1,8 @@
 # Sound Mixer changelog
 
+## 1.18
+- The tray icon's right-click menu now looks like the toolkit's: rounded, with an icon beside each item, light or dark to match your theme. It opens in the same place as the toolkit's menu and closes when you click anywhere else.
+
 
 
 ## 1.17
