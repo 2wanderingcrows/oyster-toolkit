@@ -290,10 +290,13 @@
                 </Border>
               </Border>
               <StackPanel Grid.Column="1" Margin="24,22" VerticalAlignment="Center">
-                <StackPanel Orientation="Horizontal">
-                  <Ellipse Width="8" Height="8" Fill="{Binding StatusBrush}" VerticalAlignment="Center"/>
-                  <TextBlock Text="{Binding StatusText}" Style="{StaticResource Hint}" Margin="8,0,0,0" VerticalAlignment="Center"/>
-                </StackPanel>
+                <DockPanel>
+                  <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" DataContext="{Binding DataContext.PageCard, RelativeSource={RelativeSource AncestorType=Window}}" IsChecked="{Binding IsOn, Mode=TwoWay}" Visibility="{Binding Installed, Converter={StaticResource Vis}}" AutomationProperties.Name="{Binding Name}" Margin="12,0,0,0"/>
+                  <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <Ellipse Width="8" Height="8" Fill="{Binding StatusBrush}" VerticalAlignment="Center"/>
+                    <TextBlock Text="{Binding StatusText}" Style="{StaticResource Hint}" Margin="8,0,0,0" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                  </StackPanel>
+                </DockPanel>
                 <TextBlock Text="Leanback Mode" Style="{StaticResource H1}" Margin="0,8,0,0"/>
                 <TextBlock Text="Turn on a controller and your PC gets big and couch-friendly. Turn it off and everything goes back." Style="{StaticResource Lede}"/>
                 <WrapPanel Margin="0,14,0,0">
@@ -634,6 +637,10 @@
         <StackPanel DataContext="{Binding Mtj}">
           <DockPanel>
             <Image DockPanel.Dock="Left" Style="{StaticResource BigIcon}" Source="{DynamicResource Icon.mediatabjump}" Margin="0,0,14,0"/>
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,0,0" DataContext="{Binding DataContext.PageCard, RelativeSource={RelativeSource AncestorType=Window}}" Visibility="{Binding Installed, Converter={StaticResource Vis}}">
+              <TextBlock Text="{Binding Status}" Style="{StaticResource Hint}" VerticalAlignment="Center" Margin="0,0,10,0"/>
+              <CheckBox Style="{StaticResource Switch}" IsChecked="{Binding IsOn, Mode=TwoWay}" AutomationProperties.Name="{Binding Name}"/>
+            </StackPanel>
             <TextBlock Text="Media Tab Jump" Style="{StaticResource H1}" VerticalAlignment="Center"/>
           </DockPanel>
           <TextBlock Text="Click the now-playing card in the volume flyout to jump to the tab that's playing it." Style="{StaticResource Lede}" Margin="0,6,0,20"/>
@@ -762,6 +769,10 @@
         <StackPanel DataContext="{Binding Az}">
           <DockPanel>
             <Image DockPanel.Dock="Left" Style="{StaticResource BigIcon}" Source="{DynamicResource Icon.autozoom}" Margin="0,0,14,0"/>
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,0,0" DataContext="{Binding DataContext.PageCard, RelativeSource={RelativeSource AncestorType=Window}}" Visibility="{Binding Installed, Converter={StaticResource Vis}}">
+              <TextBlock Text="{Binding Status}" Style="{StaticResource Hint}" VerticalAlignment="Center" Margin="0,0,10,0"/>
+              <CheckBox Style="{StaticResource Switch}" IsChecked="{Binding IsOn, Mode=TwoWay}" AutomationProperties.Name="{Binding Name}"/>
+            </StackPanel>
             <TextBlock Text="AutoZoom" Style="{StaticResource H1}" VerticalAlignment="Center"/>
           </DockPanel>
           <TextBlock Text="Pick how big each app is when its window is maximized, and when it isn't. AutoZoom presses the app's own zoom keys for you as you maximize and restore it." Style="{StaticResource Lede}" Margin="0,6,0,20"/>
@@ -837,6 +848,10 @@
         <StackPanel DataContext="{Binding Sm}">
           <DockPanel>
             <Image DockPanel.Dock="Left" Style="{StaticResource BigIcon}" Source="{DynamicResource Icon.startupminimizer}" Margin="0,0,14,0"/>
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,0,0" DataContext="{Binding DataContext.PageCard, RelativeSource={RelativeSource AncestorType=Window}}" Visibility="{Binding Installed, Converter={StaticResource Vis}}">
+              <TextBlock Text="{Binding Status}" Style="{StaticResource Hint}" VerticalAlignment="Center" Margin="0,0,10,0"/>
+              <CheckBox Style="{StaticResource Switch}" IsChecked="{Binding IsOn, Mode=TwoWay}" AutomationProperties.Name="{Binding Name}"/>
+            </StackPanel>
             <TextBlock Text="Startup Minimizer" Style="{StaticResource H1}" VerticalAlignment="Center"/>
           </DockPanel>
           <TextBlock Text="Sign in to a calm desktop. Pick which apps open minimized, and which wait a moment so your PC is ready to use straight away." Style="{StaticResource Lede}" Margin="0,6,0,20"/>
@@ -1046,6 +1061,10 @@
         <StackPanel DataContext="{Binding Sound}">
           <DockPanel>
             <Image DockPanel.Dock="Left" Style="{StaticResource BigIcon}" Source="{DynamicResource Icon.soundmixer}" Margin="0,0,14,0"/>
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,0,0" DataContext="{Binding DataContext.PageCard, RelativeSource={RelativeSource AncestorType=Window}}" Visibility="{Binding Installed, Converter={StaticResource Vis}}">
+              <TextBlock Text="{Binding Status}" Style="{StaticResource Hint}" VerticalAlignment="Center" Margin="0,0,10,0"/>
+              <CheckBox Style="{StaticResource Switch}" IsChecked="{Binding IsOn, Mode=TwoWay}" AutomationProperties.Name="{Binding Name}"/>
+            </StackPanel>
             <TextBlock Text="Sound Mixer" Style="{StaticResource H1}" VerticalAlignment="Center"/>
           </DockPanel>
           <TextBlock Text="A volume for every app, right in the tray. Send any app to other speakers or headphones, switch where all sound plays in one click, and mute your microphone in every app with one shortcut." Style="{StaticResource Lede}" Margin="0,6,0,20"/>
@@ -1385,6 +1404,10 @@
         <StackPanel DataContext="{Binding Focus}">
           <DockPanel>
             <Image DockPanel.Dock="Left" Style="{StaticResource BigIcon}" Source="{DynamicResource Icon.focusguard}" Margin="0,0,14,0"/>
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,0,0" DataContext="{Binding DataContext.PageCard, RelativeSource={RelativeSource AncestorType=Window}}" Visibility="{Binding Installed, Converter={StaticResource Vis}}">
+              <TextBlock Text="{Binding Status}" Style="{StaticResource Hint}" VerticalAlignment="Center" Margin="0,0,10,0"/>
+              <CheckBox Style="{StaticResource Switch}" IsChecked="{Binding IsOn, Mode=TwoWay}" AutomationProperties.Name="{Binding Name}"/>
+            </StackPanel>
             <TextBlock Text="Focus Guard" Style="{StaticResource H1}" VerticalAlignment="Center"/>
           </DockPanel>
           <TextBlock Text="Windows that open by themselves while you type wait behind yours, instead of jumping in front and catching your keystrokes." Style="{StaticResource Lede}" Margin="0,6,0,20"/>
@@ -1541,6 +1564,10 @@
         <StackPanel DataContext="{Binding WinTabs}">
           <DockPanel>
             <Image DockPanel.Dock="Left" Style="{StaticResource BigIcon}" Source="{DynamicResource Icon.windowtabs}" Margin="0,0,14,0"/>
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,0,0" DataContext="{Binding DataContext.PageCard, RelativeSource={RelativeSource AncestorType=Window}}" Visibility="{Binding Installed, Converter={StaticResource Vis}}">
+              <TextBlock Text="{Binding Status}" Style="{StaticResource Hint}" VerticalAlignment="Center" Margin="0,0,10,0"/>
+              <CheckBox Style="{StaticResource Switch}" IsChecked="{Binding IsOn, Mode=TwoWay}" AutomationProperties.Name="{Binding Name}"/>
+            </StackPanel>
             <Border DockPanel.Dock="Right" CornerRadius="11" Background="{DynamicResource Soft}" Padding="10,3" VerticalAlignment="Center">
               <TextBlock Text="Beta" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Ink2}"/>
             </Border>
@@ -1783,6 +1810,10 @@
 
           <DockPanel>
             <Image DockPanel.Dock="Left" Style="{StaticResource BigIcon}" Source="{DynamicResource Icon.gamemode}" Margin="0,0,14,0"/>
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,0,0" DataContext="{Binding DataContext.PageCard, RelativeSource={RelativeSource AncestorType=Window}}" Visibility="{Binding Installed, Converter={StaticResource Vis}}">
+              <TextBlock Text="{Binding Status}" Style="{StaticResource Hint}" VerticalAlignment="Center" Margin="0,0,10,0"/>
+              <CheckBox Style="{StaticResource Switch}" IsChecked="{Binding IsOn, Mode=TwoWay}" AutomationProperties.Name="{Binding Name}"/>
+            </StackPanel>
             <TextBlock Text="Game Mode" Style="{StaticResource H1}" VerticalAlignment="Center"/>
           </DockPanel>
           <TextBlock Text="One press pauses or slows down the apps you pick, so a game or a stream gets their memory and CPU. Press again and everything is back exactly as it was." Style="{StaticResource Lede}" Margin="0,6,0,20"/>

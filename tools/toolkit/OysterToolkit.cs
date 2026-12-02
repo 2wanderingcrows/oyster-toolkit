@@ -66,7 +66,7 @@ namespace OysterToolkit
 
     static class Program
     {
-        public const string Version = "1.57";
+        public const string Version = "1.58";
         public const string Site = "https://2wanderingcrows.github.io/oyster-toolkit/";
         public const string Repo = "https://github.com/2wanderingcrows/oyster-toolkit";
         public const string Kofi = "https://ko-fi.com/wanderingcrow";
@@ -3767,7 +3767,6 @@ namespace OysterToolkit
             {
                 if (!S.MtjInstalled) return ""; // the Install banner at the top of the page says so
                 if (Shell.Paused) return "The toolkit is paused. Media Tab Jump comes back when you resume.";
-                if (!S.MtjEnabled) return "Media Tab Jump is turned off. Turn it on from All tools.";
                 return "";
             }
         }
@@ -4248,7 +4247,6 @@ namespace OysterToolkit
             {
                 if (!S.AzInstalled) return ""; // the Install banner at the top of the page says so
                 if (Shell.Paused) return "The toolkit is paused. AutoZoom comes back when you resume.";
-                if (!S.AzEnabled) return "AutoZoom is turned off. Turn it on from All tools.";
                 return "";
             }
         }
@@ -4545,7 +4543,6 @@ namespace OysterToolkit
             get
             {
                 if (!S.SmInstalled) return ""; // the Install banner at the top of the page says so
-                if (!S.SmEnabled) return "Startup Minimizer is turned off, so every app opens as usual. Turn it on from All tools.";
                 return "";
             }
         }
@@ -5103,7 +5100,7 @@ namespace OysterToolkit
         {
             get
             {
-                if (!S.SmxRunning) return "Turn it on from All tools to get the mixer in the tray.";
+                if (!S.SmxRunning) return "Turn it on with the switch at the top of this page to get the mixer in the tray.";
                 if (Ini.Bool(S.SmxStatus, "Muted", false)) return "Muted. Click the Sound Mixer icon in the tray to set each app's volume.";
                 return "Volume " + Ini.Get(S.SmxStatus, "Volume", "0") + "%. Click the Sound Mixer icon in the tray to set each app's volume.";
             }
@@ -5124,7 +5121,6 @@ namespace OysterToolkit
             {
                 if (!S.SmxInstalled) return ""; // the Install banner at the top of the page says so
                 if (Shell.Paused) return "The toolkit is paused. Sound Mixer comes back when you resume.";
-                if (!S.SmxEnabled) return "Sound Mixer is turned off. Turn it on from All tools.";
                 return "";
             }
         }
@@ -5990,7 +5986,7 @@ namespace OysterToolkit
         {
             get
             {
-                if (!On) return Shell.Paused ? "The toolkit is paused." : "Turn it on from All tools.";
+                if (!On) return Shell.Paused ? "The toolkit is paused." : "Turn it on with the switch at the top of this page.";
                 if (heldToday == 0) return "Nothing has jumped in front today.";
                 return "Held back " + (heldToday == 1 ? "1 window" : heldToday + " windows") + " today. The last was " + lastHeld + ".";
             }
@@ -6010,7 +6006,6 @@ namespace OysterToolkit
             {
                 if (!S.FgInstalled) return ""; // the Install banner at the top of the page says so
                 if (Shell.Paused) return "The toolkit is paused. Focus Guard comes back when you resume.";
-                if (!S.FgEnabled) return "Focus Guard is turned off. Turn it on from All tools.";
                 return "";
             }
         }
@@ -6390,7 +6385,7 @@ namespace OysterToolkit
         {
             get
             {
-                if (!On) return Shell.Paused ? "The toolkit is paused. Your tabs are separate windows until it resumes." : "Turn it on from All tools.";
+                if (!On) return Shell.Paused ? "The toolkit is paused. Your tabs are separate windows until it resumes." : "Turn it on with the switch at the top of this page.";
                 if (GroupsOpen == 0) return "Drag a window by its title bar onto the top of another window, wait for it to light up, and let go.";
                 return TabsOpen + " windows are tabs right now. Pull a tab down off its row to take it out.";
             }
@@ -6411,7 +6406,6 @@ namespace OysterToolkit
             {
                 if (!S.WtInstalled) return ""; // the Install banner at the top of the page says so
                 if (Shell.Paused) return "The toolkit is paused. Window Tabs comes back when you resume.";
-                if (!S.WtEnabled) return "Window Tabs is turned off. Turn it on from All tools.";
                 return "";
             }
         }
@@ -7164,7 +7158,7 @@ namespace OysterToolkit
         {
             get
             {
-                if (!S.GmRunning) return Shell.Paused ? "The toolkit is paused." : "Turn it on from All tools.";
+                if (!S.GmRunning) return Shell.Paused ? "The toolkit is paused." : "Turn it on with the switch at the top of this page.";
                 if (On)
                 {
                     string auto = Ini.Get(S.GmStatus, "Auto", "");
@@ -7238,7 +7232,6 @@ namespace OysterToolkit
             {
                 if (!S.GmInstalled) return "";
                 if (Shell.Paused) return "The toolkit is paused. Game Mode comes back when you resume.";
-                if (!S.GmEnabled) return "Game Mode is turned off. Turn it on from All tools.";
                 return "";
             }
         }

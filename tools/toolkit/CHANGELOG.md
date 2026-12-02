@@ -1,5 +1,9 @@
 # Toolkit tray app changelog
 
+## 1.58
+- Every tool's page now has a small on/off switch at the top, next to its name, so you can turn a tool on or off right there. It stays in step with the switch on All tools.
+- The red "Turn it on from All tools" note is gone from tool pages.
+
 ## 1.57
 - The tray panel tile for Desktop mode is now a clear magenta, so it looks switched on in both modes (blue for Leanback, magenta for Desktop).
 - The Controller mouse round toggle is gone from the tray panel. Its on/off stays on the Leanback Mode page.
