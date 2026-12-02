@@ -6070,12 +6070,12 @@ namespace WindowTabs
                     if (apps != null) foreach (var ap in apps) if (ap.Name.Equals("Notepad", StringComparison.OrdinalIgnoreCase)) { np = ap; break; }
                     if (np != null)
                     {
-                        int before = g.Tabs.Count;
+                        int tabsBefore = g.Tabs.Count;
                         m.LaunchInto(g, np);
-                        for (int k = 0; k < 100 && g.Tabs.Count == before; k++) Pump(100);
-                        Program.Log("test: opened " + np.Name + " (" + np.Id + ") from +, tabs " + before + " -> " + g.Tabs.Count);
-                        Check(g.Tabs.Count == before + 1 && g.Current != null && g.Tabs.IndexOf(g.Current) == g.Tabs.Count - 1, "an app opened from + joins the group as the last tab, in front");
-                        if (g.Tabs.Count == before + 1)
+                        for (int k = 0; k < 100 && g.Tabs.Count == tabsBefore; k++) Pump(100);
+                        Program.Log("test: opened " + np.Name + " (" + np.Id + ") from +, tabs " + tabsBefore + " -> " + g.Tabs.Count);
+                        Check(g.Tabs.Count == tabsBefore + 1 && g.Current != null && g.Tabs.IndexOf(g.Current) == g.Tabs.Count - 1, "an app opened from + joins the group as the last tab, in front");
+                        if (g.Tabs.Count == tabsBefore + 1)
                         {
                             var nh = g.Current.H;
                             Pump(600);
