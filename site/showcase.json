@@ -137,7 +137,7 @@
       "accent": "#16a37b"
     },
     "soundmixer": {
-      "tagline": "A volume for every app, right in the tray.",
+      "tagline": "A volume for every app, plus a global mic on/off toggle.",
       "problem": "Music too loud, call too quiet, game on the wrong speakers. Set each app's volume and output in one click from the tray, and mute your mic everywhere with one shortcut.",
       "bullets": [
         "**A slider for every app**, with a live level so you see what's making noise",

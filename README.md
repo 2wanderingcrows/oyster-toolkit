@@ -3,16 +3,18 @@
 # Oyster Toolkit
 
 Small, free tools that open up more of Windows and give you back a little time
-every day. Install the ones you want, skip the rest.
+every day. Install the ones you want, skip the rest. The world is your oyster!
 
 Formerly Windows Unlocked Toolkit. Installed copies switch to the new name on
 their next update and keep your settings.
 
 **[Website](https://2wanderingcrows.github.io/oyster-toolkit/)** ·
-**[Download the setup](https://2wanderingcrows.github.io/oyster-toolkit/OysterToolkitSetup.exe)** ·
+**[Install](#install)** ·
 [Releases](https://github.com/2wanderingcrows/oyster-toolkit/releases)
 
 ## Tools
+
+You don't need the whole toolkit. Every tool has an **Install just this** link, so pick only the ones you want.
 
 <details>
 <summary><img src="site/assets/icons/leanback.svg" width="20" height="20" alt=""> <b>Leanback Mode</b>: use your PC from the couch with a game controller.</summary>
@@ -95,7 +97,7 @@ You're halfway through a sentence and some app grabs the focus, and your words l
 </details>
 
 <details>
-<summary><img src="site/assets/icons/soundmixer.svg" width="20" height="20" alt=""> <b>Sound Mixer</b>: a volume for every app, right in the tray.</summary>
+<summary><img src="site/assets/icons/soundmixer.svg" width="20" height="20" alt=""> <b>Sound Mixer</b>: a volume for every app, plus a global mic on/off toggle.</summary>
 
 Music too loud, call too quiet, game on the wrong speakers. Set each app's volume and output in one click from the tray.
 
@@ -156,17 +158,18 @@ Every tool behind one tray icon, with quick switches and a settings page for eac
 
 ## Install
 
-1. Download [`OysterToolkitSetup.exe`](https://2wanderingcrows.github.io/oyster-toolkit/OysterToolkitSetup.exe).
-2. Open it, pick your tools and press **Install**. No admin rights needed.
+Recommended: open PowerShell, paste this and press Enter. You get a text menu to pick your tools. No admin rights needed.
+
+```powershell
+irm https://2wanderingcrows.github.io/oyster-toolkit/install.ps1 | iex
+```
 
 Want just one tool? Use the **Install just this** link under any tool above.
 
-Windows may ask before opening new apps that aren't signed yet. If it does,
-choose **More info**, then **Run anyway**.
-
-This project uses SignPath Foundation for code signing: free code signing provided by
-[SignPath.io](https://signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).
-See the [code signing policy](CODE_SIGNING_POLICY.md) for how the setup app is built and signed.
+Prefer a window? Download [`OysterToolkitSetup.exe`](https://2wanderingcrows.github.io/oyster-toolkit/OysterToolkitSetup.exe),
+pick your tools and press **Install**. It isn't code-signed yet, so Windows Defender
+or SmartScreen may flag it. If it does, choose **More info**, then **Run anyway**,
+or use the PowerShell command instead.
 
 Updates install themselves in the background and keep your settings. You can
 turn that off in the tray app under **Updates and about**.
@@ -174,13 +177,7 @@ turn that off in the tray app under **Updates and about**.
 <details>
 <summary>Other ways to install</summary>
 
-From PowerShell:
-
-```powershell
-irm https://2wanderingcrows.github.io/oyster-toolkit/install.ps1 | iex
-```
-
-Or download [`OysterToolkit.cmd`](https://2wanderingcrows.github.io/oyster-toolkit/OysterToolkit.cmd).
+Download [`OysterToolkit.cmd`](https://2wanderingcrows.github.io/oyster-toolkit/OysterToolkit.cmd).
 Each tool's folder under [`tools/`](tools) also has its own `Install.cmd`.
 </details>
 
