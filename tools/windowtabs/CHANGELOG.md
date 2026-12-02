@@ -1,5 +1,9 @@
 # Window Tabs changelog
 
+## 1.11
+- Tabs no longer get pushed sideways and bunched up when a window goes past the edge of the screen. The tabs stay lined up with the window, and the ones that would be cut off tuck under a small "+N" pill at that edge of the screen. Click the pill for a list of those tabs and pick one to switch to it. Drag the window back and the tabs slide out from under the pill as it fades away.
+- The pill takes on the group's colour when the tab in front is one of the tucked-away ones.
+
 ## 1.10
 - Point at a group's taskbar button to see a preview of every tab side by side, each with its title and icon, like Windows' own grouped previews. Click one to switch to that tab, or use its close button to close that window. Tabs behind the one in front show how they looked when you last left them.
 - The tab-count badge on the taskbar is bigger and easier to read, and on a dark taskbar it's now a light disc with a dark number so it stands out. Pick Small, Medium or Large with "Tab count size" in the toolkit.

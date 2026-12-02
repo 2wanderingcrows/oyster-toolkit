@@ -1441,6 +1441,12 @@ namespace WindowTabs
         int tabW, tabH, pad, gap, margin;
         int hover = -1; bool hoverClose;
         string drawn = "";
+        // Tabs past the edge of the screen: the row stays lined up with its window, and the tabs that would be cut
+        // off tuck under a small "+N" pill pinned to that edge. clipL/clipR: the part of the row (in row pixels)
+        // where tabs show; nL/nR: how many tabs are tucked away on each side; aL/aR: how far each pill has faded in.
+        float clipL = float.MinValue, clipR = float.MaxValue, aL, aR;
+        int nL, nR, pillHover = -1;
+        RectangleF pillL, pillR;
         Point origin;
         int press = -1; Point pressAt; bool dragging;
         Font fontReg, fontBold; double fontScale;
@@ -1454,6 +1460,7 @@ namespace WindowTabs
         bool hoverMode; double open = 1; int openTarget = 1; int winTop; DateTime openAt; double openFrom;
         System.Windows.Forms.Timer opener;
         public bool Collapsed { get { return hoverMode && openTarget == 0; } }
+        public int Tucked { get { return nL + nR; } } // tabs tucked into the pills at the screen's edges
         public bool HoverBar { get { return hoverMode; } }
         // Tabs picked with Ctrl+click or Shift+click (the tab in front counts as picked too, once any are).
         readonly HashSet<IntPtr> picked = new HashSet<IntPtr>();
@@ -1572,8 +1579,13 @@ namespace WindowTabs
             // Above the window the row is attached: its left edge lines up with the window's visible edge and its bottom touches the top.
             int x = inside ? frame.Left + (frame.Width - capW) / 2 : frame.Left;
             int y = inside ? frame.Top + R(5) : frame.Top - capH;
-            x = Math.Max(work.Left + R(2), Math.Min(work.Right - capW - R(2), x));
-            Capsule = new Rectangle(x, y, capW, capH);
+            var at = new Point(x - margin, y - margin);
+            Overflow(x, capW, work, at);
+            {
+                int left = aL > 0 ? work.Left + R(2) : Math.Min(x, work.Right - R(2) - R(44));
+                int right = aR > 0 ? work.Right - R(2) : Math.Max(x + capW, work.Left + R(2) + R(44));
+                Capsule = new Rectangle(left, y, Math.Max(1, right - left), capH);
+            }
 
             var key = new StringBuilder();
             key.Append(inside).Append(capW).Append('x').Append(capH).Append('|').Append(G.Active).Append('|').Append(hover).Append(hoverClose)
@@ -1581,8 +1593,8 @@ namespace WindowTabs
             foreach (var t in G.Tabs) key.Append('|').Append(t.Title).Append(t.Icon != null);
             if (dragTab != null || slideX.Count > 0) key.Append("|anim").Append(dragX).Append(slideX.Count).Append(DateTime.UtcNow.Ticks);
             key.Append('|').Append(hoverMode).Append(open).Append(winTop - y).Append(mgr.S.IconTabs);
+            key.Append("|o").Append(clipL).Append(',').Append(clipR).Append(',').Append(nL).Append(',').Append(nR).Append(',').Append(aL).Append(',').Append(aR).Append(',').Append(pillHover);
             foreach (var ph in picked) key.Append("|p").Append(ph.ToInt64());
-            var at = new Point(x - margin, y - margin);
             string k = key.ToString();
             bool appearing = !IsUp;
             if (appearing) { StopFade(); level = Fx.On ? (byte)0 : (byte)255; }
@@ -1599,6 +1611,104 @@ namespace WindowTabs
             }
             if (!IsUp) { N.ShowWindow(Handle, N.SW_SHOWNA); IsUp = true; }
             if (appearing && level < 255) StartFade(1, null);
+        }
+
+        // Works out which tabs run past the screen's edge (row at screen x, capW wide, drawn from "at").
+        void Overflow(int x, int capW, Rectangle work, Point at)
+        {
+            int n = G.Tabs.Count;
+            float lo = work.Left + R(2) - at.X, hi = work.Right - R(2) - at.X; // the screen's edges, in row pixels
+            float rowL = margin, rowR = margin + capW;
+            float pw = R(44), ramp = R(24);
+            // A pill fades in over the first few pixels the row goes past the edge, and the tabs tuck under it as it
+            // does, so nothing jumps.
+            aL = (float)Math.Max(0, Math.Min(1, (lo - rowL) / ramp));
+            aR = (float)Math.Max(0, Math.Min(1, (rowR - hi) / ramp));
+            if (n < 2 || hoverMode && open < 1 && openTarget == 0) { aL = aR = 0; }
+            clipL = aL > 0 ? lo + (pw + gap) * aL : float.MinValue;
+            clipR = aR > 0 ? hi - (pw + gap) * aR : float.MaxValue;
+            if (clipL != float.MinValue && clipR != float.MaxValue && clipR < clipL) clipR = clipL;
+            nL = nR = 0;
+            for (int i = 0; i < n; i++)
+            {
+                float l = SlotX(i), r = l + tabW;
+                if (l < clipL - 0.5f) nL++;
+                else if (r > clipR + 0.5f) nR++;
+            }
+            if (nL == 0) { aL = 0; clipL = float.MinValue; }
+            if (nR == 0) { aR = 0; clipR = float.MaxValue; }
+            pillL = aL > 0 ? new RectangleF(lo, margin + pad, pw, tabH) : RectangleF.Empty;
+            pillR = aR > 0 ? new RectangleF(hi - pw, margin + pad, pw, tabH) : RectangleF.Empty;
+        }
+
+        bool Shown(int i)
+        {
+            float l = SlotX(i);
+            return l >= clipL - 0.5f && l + tabW <= clipR + 0.5f;
+        }
+
+        // 0: the left pill, 1: the right one, -1: neither.
+        int PillAt(Point client)
+        {
+            if (aL > 0.5f && pillL.Contains(client)) return 0;
+            if (aR > 0.5f && pillR.Contains(client)) return 1;
+            return -1;
+        }
+
+        // Clicking a pill: a short list of the tabs tucked away on that side.
+        void ShowOverflow(int side)
+        {
+            if (openMenu != null && !openMenu.IsDisposed) openMenu.Close();
+            var m = new List<MenuSpec>();
+            for (int i = 0; i < G.Tabs.Count; i++)
+            {
+                if (Shown(i)) continue;
+                bool leftSide = SlotX(i) < clipL - 0.5f;
+                if (leftSide != (side == 0)) continue;
+                var t = G.Tabs[i];
+                IntPtr h = t.H;
+                m.Add(new MenuSpec
+                {
+                    Text = t.Title.Length > 0 ? t.Title : Program.AppName(t.Exe),
+                    Image = t.Icon, Wrap = true, Checked = i == G.Active,
+                    Click = delegate { int k = G.IndexOf(h); if (k >= 0) mgr.Activate(G, k, true); }
+                });
+            }
+            if (m.Count == 0) return;
+            openMenu = new PopupMenu(m, Look.Dark(mgr.S), Look.Accent(mgr.S, G.Color), G.Color, null, s);
+            openMenu.ShowAtCursor();
+        }
+
+        // The "+N" pill: like a tab, at the screen's edge. Tinted with the group's colour when the tab in front is
+        // one of the tucked-away ones.
+        void DrawPill(Graphics g, RectangleF r, int count, float alpha, bool hot, bool hasActive, bool dark, Color accent)
+        {
+            if (alpha <= 0.01f || count <= 0) return;
+            int a255 = (int)Math.Round(255 * alpha);
+            Func<Color, Color> A = c => Color.FromArgb(c.A * a255 / 255, c.R, c.G, c.B);
+            for (int k = 1; k <= 3; k++)
+            {
+                var sr = r; sr.Inflate(k * 0.8f, k * 0.6f); sr.Offset(0, k * 0.5f);
+                using (var p = Look.Round(sr, R(8) + k * 0.6f))
+                using (var b = new SolidBrush(A(Color.FromArgb(dark ? 22 : 12, 0, 0, 0)))) g.FillPath(b, p);
+            }
+            Color bg = dark ? Color.FromArgb(250, 44, 45, 52) : Color.FromArgb(252, 252, 252, 254);
+            if (hot) bg = dark ? Color.FromArgb(252, 58, 59, 67) : Color.FromArgb(252, 238, 239, 243);
+            Color fg = dark ? Color.FromArgb(235, 236, 237, 242) : Color.FromArgb(230, 24, 26, 32);
+            using (var p = Look.Round(r, R(8)))
+            {
+                using (var b = new SolidBrush(A(bg))) g.FillPath(b, p);
+                if (hasActive)
+                {
+                    using (var b = new SolidBrush(A(Color.FromArgb(hot ? 70 : 52, accent)))) g.FillPath(b, p);
+                    using (var pen = new Pen(A(Color.FromArgb(170, accent)), (float)Math.Max(1, s))) g.DrawPath(pen, p);
+                }
+                else using (var pen = new Pen(A(dark ? Color.FromArgb(60, 255, 255, 255) : Color.FromArgb(36, 0, 0, 0)), 1f)) g.DrawPath(pen, p);
+            }
+            Fonts();
+            using (var sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center, FormatFlags = StringFormatFlags.NoWrap })
+            using (var b = new SolidBrush(A(fg)))
+                g.DrawString("+" + count.ToString(CultureInfo.InvariantCulture), fontBold, b, r, sf);
         }
 
         // Fading in when the row appears, and out when its group goes away.
@@ -1786,7 +1896,7 @@ namespace WindowTabs
                         if (a > 2)
                         {
                             float hw = R(112), hh = Math.Max(6, R(9));
-                            var hr = new RectangleF(margin + Capsule.Width / 2f - hw / 2f, clipTop + R(4), hw, hh);
+                            var hr = new RectangleF(Capsule.Left - origin.X + Capsule.Width / 2f - hw / 2f, clipTop + R(4), hw, hh);
                             for (int k = 1; k <= 3; k++)
                             {
                                 var sr = hr; sr.Inflate(k * 0.9f, k * 0.5f); sr.Offset(0, k * 0.6f + 0.4f);
@@ -1871,6 +1981,9 @@ namespace WindowTabs
                 g.Clear(Color.Transparent);
 
                 var cap = new RectangleF(margin, margin, capW, capH);
+                // Only the part of the row between the pills shows.
+                if (clipL != float.MinValue) { float l = Math.Max(cap.Left, clipL - pad); cap.Width = Math.Max(0, cap.Right - l); cap.X = l; }
+                if (clipR != float.MaxValue) { float r0 = Math.Min(cap.Right, clipR + pad); cap.Width = Math.Max(0, r0 - cap.X); }
                 float radius = R(10);
 
                 // soft shadow (not with glass: the row is cut to its own shape then)
@@ -1925,6 +2038,12 @@ namespace WindowTabs
                 }
 
                 bool animating = dragTab != null || slideX.Count > 0;
+                bool clipping = clipL != float.MinValue || clipR != float.MaxValue;
+                if (clipping)
+                {
+                    float l = clipL == float.MinValue ? 0 : clipL, r0 = clipR == float.MaxValue ? bmp.Width : clipR;
+                    g.SetClip(new RectangleF(l - 1, 0, Math.Max(0, r0 - l + 2), bmp.Height));
+                }
                 var order = new List<int>();
                 for (int i = 0; i < G.Tabs.Count; i++) if (G.Tabs[i] != dragTab) order.Add(i);
                 for (int i = 0; i < G.Tabs.Count; i++) if (G.Tabs[i] == dragTab) order.Add(i);
@@ -2018,6 +2137,14 @@ namespace WindowTabs
                         }
                     }
                 }
+                if (clipping)
+                {
+                    g.ResetClip();
+                    bool actL = false, actR = false;
+                    if (G.Active >= 0 && G.Active < G.Tabs.Count && !Shown(G.Active)) { if (SlotX(G.Active) < clipL - 0.5f) actL = true; else actR = true; }
+                    DrawPill(g, pillL, nL, aL, pillHover == 0, actL, dark, accent);
+                    DrawPill(g, pillR, nR, aR, pillHover == 1, actR, dark, accent);
+                }
             }
             return bmp;
         }
@@ -2052,6 +2179,8 @@ namespace WindowTabs
         int Hit(Point client, out bool onClose)
         {
             onClose = false;
+            if (PillAt(client) >= 0) return -1;
+            if (client.X < clipL || client.X > clipR) return -1;
             for (int i = 0; i < G.Tabs.Count; i++)
             {
                 var r = TabRect(i);
@@ -2126,6 +2255,8 @@ namespace WindowTabs
             bool onClose;
             int h = Hit(e.Location, out onClose);
             if (Collapsed) { mgr.Refresh(G); return; }
+            int ph = PillAt(e.Location);
+            if (ph != pillHover) { pillHover = ph; mgr.Refresh(G); }
             TipHover(h);
             if (h != hover || onClose != hoverClose) { hover = h; hoverClose = onClose; mgr.Refresh(G); }
         }
@@ -2135,6 +2266,7 @@ namespace WindowTabs
             base.OnMouseLeave(e);
             TipHover(-1);
             if (press >= 0) return;
+            if (pillHover != -1) { pillHover = -1; mgr.Refresh(G); }
             if (hover != -1) { hover = -1; hoverClose = false; mgr.Refresh(G); }
         }
 
@@ -2143,6 +2275,13 @@ namespace WindowTabs
             base.OnMouseDown(e);
             tipFor = -2; if (tipTimer != null) tipTimer.Stop(); if (tip != null) tip.HideTip();
             bool onClose;
+            int pill = PillAt(e.Location);
+            if (pill >= 0)
+            {
+                if (e.Button == MouseButtons.Left) ShowOverflow(pill);
+                else if (e.Button == MouseButtons.Right) ShowMenu(G.Active);
+                return;
+            }
             int i = Hit(e.Location, out onClose);
             Program.Log("Tab row: " + e.Button + " pressed on tab " + i);
             bool ctrl = (Control.ModifierKeys & Keys.Control) != 0, shift = (Control.ModifierKeys & Keys.Shift) != 0;
@@ -2484,6 +2623,8 @@ namespace WindowTabs
     {
         public string Text = "", Icon = "";
         public Action Click;
+        public Bitmap Image;      // an app icon instead of a symbol
+        public bool Wrap;         // long text wraps onto more lines instead of being cut short
         public bool Checked, Enabled = true, Separator, Header, ColorRow;
         public Rectangle Bounds;
     }
@@ -2540,6 +2681,13 @@ namespace WindowTabs
             foreach (var it in items)
             {
                 int h = it.Separator ? S(9) : it.Header ? S(28) : it.ColorRow ? S(58) : S(34);
+                if (it.Wrap && !it.Separator && !it.Header && !it.ColorRow)
+                    using (var tmp = new Bitmap(1, 1)) using (var g = Graphics.FromImage(tmp))
+                    {
+                        int tw = w - pad * 2 - S(40) - S(30);
+                        var need = g.MeasureString(it.Text, font, tw);
+                        h = Math.Max(h, (int)Math.Ceiling(need.Height) + S(14));
+                    }
                 it.Bounds = new Rectangle(pad, y, w - pad * 2, h);
                 y += h;
             }
@@ -2679,8 +2827,17 @@ namespace WindowTabs
                     using (var path = Look.Round(new RectangleF(r.Left, r.Top + S(1), r.Width, r.Height - S(2)), S(4)))
                     using (var b = new SolidBrush(hot)) g.FillPath(b, path);
                 Color fg = it.Enabled ? text : dim;
-                if (it.Icon.Length > 0)
+                if (it.Image != null)
+                {
+                    int ic = S(16);
+                    try { g.DrawImage(it.Image, new Rectangle(r.Left + S(14), r.Top + (r.Height - ic) / 2, ic, ic)); } catch { }
+                }
+                else if (it.Icon.Length > 0)
                     using (var b = new SolidBrush(fg)) g.DrawString(it.Icon, icons, b, new RectangleF(r.Left + S(10), r.Top, S(24), r.Height), sf);
+                if (it.Wrap)
+                    using (var wf = new StringFormat { LineAlignment = StringAlignment.Center })
+                    using (var b = new SolidBrush(fg)) g.DrawString(it.Text, font, b, new RectangleF(r.Left + S(40), r.Top, r.Width - S(40) - S(30), r.Height), wf);
+                else
                 using (var b = new SolidBrush(fg)) g.DrawString(it.Text, font, b, new RectangleF(r.Left + S(40), r.Top, r.Width - S(40) - S(30), r.Height), sf);
                 if (it.Checked)
                     using (var b = new SolidBrush(fg)) g.DrawString("", icons, b, new RectangleF(r.Right - S(30), r.Top, S(24), r.Height), sf);
@@ -5018,6 +5175,30 @@ namespace WindowTabs
                 Pump(300);
                 Check(Near(W.Frame(g.Current.H), moved, 4), "after moving and resizing, the next tab opens in the same place");
                 if (g.Strip != null) Check(g.Strip.IsUp && Math.Abs(g.Strip.Capsule.Bottom - moved.Top) <= (int)(12 * W.Scale(cur)), "the tab row followed the window");
+
+                // Past the left edge of the screen: the row stays lined up with the window and the cut-off tabs tuck
+                // under a "+N" pill at the edge; back on screen, they all show again.
+                if (g.Strip != null && g.Tabs.Count >= 2)
+                {
+                    var cw = g.Current.H;
+                    var b0 = W.Bounds(cw);
+                    var f0 = W.Frame(cw);
+                    var work = W.Monitor(cw).rcWork.ToRect();
+                    int push = Math.Max(f0.Width / 2, (int)(160 * W.Scale(cw)));
+                    N.SetWindowPos(cw, IntPtr.Zero, b0.Left - (f0.Left - work.Left) - push, b0.Top, 0, 0, N.SWP_NOSIZE | N.SWP_NOZORDER | N.SWP_NOACTIVATE);
+                    Pump(400);
+                    m.Refresh(g);
+                    Pump(100);
+                    var f1 = W.Frame(cw);
+                    Program.Log("test: overflow frame " + f1 + ", row " + g.Strip.Capsule + ", tucked " + g.Strip.Tucked + ", work " + work);
+                    Check(g.Strip.Tucked > 0, "tabs past the screen's edge tuck into a pill");
+                    Check(g.Strip.Capsule.Left >= work.Left, "the pill stays on screen");
+                    N.SetWindowPos(cw, IntPtr.Zero, b0.Left, b0.Top, 0, 0, N.SWP_NOSIZE | N.SWP_NOZORDER | N.SWP_NOACTIVATE);
+                    Pump(400);
+                    m.Refresh(g);
+                    Pump(100);
+                    Check(g.Strip.Tucked == 0, "back on screen, every tab shows again");
+                }
 
                 // Compact tabs: the row tucks into a small bar on the window's top edge until pointed at.
                 m.S.Compact = true;

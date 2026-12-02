@@ -48,6 +48,9 @@ any tab, ungroup, or save the group. Pick the badge size (Small, Medium or
 Large) with "Tab count size" in the toolkit, and turn all of this off with
 "One taskbar button per group".
 
+Near the edge of the screen: if a window goes partly off screen, the tabs that
+would be cut off tuck under a small "+N" pill at the edge. Click it to pick one.
+
 Switch tabs:
 - Click a tab.
 - Scroll the mouse wheel over the row of tabs.
