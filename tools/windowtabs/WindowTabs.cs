@@ -6037,7 +6037,8 @@ namespace WindowTabs
 
         // Glides the pointer along the middle of the taskbar, resting on each button, until 'done' says so. Pictures of
         // the first few preview pop-ups that show are stacked into one image for the build log.
-        static bool SweepTaskbar(string dir, string name, Func<bool> done)
+        static bool SweepTaskbar(string dir, string name, Func<bool> done) { return SweepTaskbar(dir, name, done, false); }
+        static bool SweepTaskbar(string dir, string name, Func<bool> done, bool stay)
         {
             var bar = Screen.PrimaryScreen.Bounds; var work = Screen.PrimaryScreen.WorkingArea;
             int top = work.Bottom, hgt = bar.Bottom - work.Bottom;
@@ -6062,8 +6063,7 @@ namespace WindowTabs
                     Program.Log("test: preview pop-up at x=" + x + " (thumbnail window " + pop + ")");
                 }
             }
-            MoveTo(new Point(bar.Left + bar.Width / 2, bar.Top + bar.Height / 3));
-            Pump(500);
+            if (!stay || !ok) { MoveTo(new Point(bar.Left + bar.Width / 2, bar.Top + bar.Height / 3)); Pump(500); }
             if (shots.Count > 0)
             {
                 try
@@ -6271,6 +6271,44 @@ namespace WindowTabs
                         bool askedAny = SweepTaskbar(dir, "taskbar-hover.png", delegate { foreach (var t in g.Tabs) { var px = m.ProxyOf(t.H); if (px != null && px.Asked) return true; } return false; });
                         Program.Log("test: pointing along the taskbar, Explorer asked the group's tab stand-ins for previews: " + askedAny);
                         Check(askedAny, "pointing at the group's taskbar button shows a preview of every tab");
+                    }
+                    {
+                        // Three tabs; click a preview to switch, then point again: each tab should be there once.
+                        var g3 = m.Join(c, a);
+                        Pump(1500);
+                        Func<string> asked = delegate
+                        {
+                            var sb = new StringBuilder();
+                            foreach (var t in g.Tabs) { var px = m.ProxyOf(t.H); sb.Append(W.Title(t.H)).Append(px == null ? " (no stand-in)" : px.Asked ? " asked" : " not asked").Append("; "); }
+                            return sb.ToString();
+                        };
+                        Action reset = delegate { foreach (var t in g.Tabs) { var px = m.ProxyOf(t.H); if (px != null) px.Asked = false; } };
+                        reset();
+                        bool open1 = SweepTaskbar(dir, "taskbar-3a.png", delegate { foreach (var t in g.Tabs) { var px = m.ProxyOf(t.H); if (px != null && px.Asked) return true; } return false; }, true);
+                        Pump(800);
+                        Program.Log("test: 3 tabs, front " + W.Title(g.Current.H) + ": " + asked());
+                        if (open1)
+                        {
+                            N.POINT q; N.GetCursorPos(out q);
+                            MoveTo(new Point(q.X, q.Y - 150));
+                            Pump(700);
+                            N.mouse_event(0x2, 0, 0, 0, IntPtr.Zero); Pump(60); N.mouse_event(0x4, 0, 0, 0, IntPtr.Zero);
+                            Pump(1500);
+                            Program.Log("test: clicked a preview, front is now " + W.Title(g.Current.H) + ", foreground " + W.Title(N.GetForegroundWindow()));
+                            reset();
+                            bool open2 = SweepTaskbar(dir, "taskbar-3b.png", delegate { foreach (var t in g.Tabs) { var px = m.ProxyOf(t.H); if (px != null && px.Asked) return true; } return false; }, true);
+                            Pump(1200);
+                            string after = asked();
+                            Program.Log("test: after the click: " + after);
+                            int n = 0; foreach (var t in g.Tabs) { var px = m.ProxyOf(t.H); if (px != null && px.Asked) n++; }
+                            Check(open2 && n == g.Tabs.Count, "after switching from a preview, pointing at the button shows each tab once");
+                            var bar = Screen.PrimaryScreen.Bounds;
+                            MoveTo(new Point(bar.Left + bar.Width / 2, bar.Top + bar.Height / 3));
+                            Pump(400);
+                        }
+                        if (m.GroupOf(c) == g) { m.TakeOut(g, c); Pump(400); }
+                        m.Command("group\t" + g.AppId + "\tswitch\t" + a.ToInt64());
+                        Pump(400);
                     }
 
                     m.Command("group\t" + g.AppId + "\tswitch\t" + b.ToInt64());
