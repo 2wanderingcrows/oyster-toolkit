@@ -1,5 +1,9 @@
 # Toolkit tray app changelog
 
+## 1.55
+- The Leanback tile in the tray panel now shows the mode: a slate monitor labelled Desktop mode, and the blue controller labelled Leanback when you lean back. It fades between them.
+- The Desktop mode / Lean back card is gone from the panel, since it repeated the toggle. You can still switch modes from the tray icon's right-click menu.
+
 ## 1.54
 - Fixed "Restart to finish updating" staying on screen after you restart the tray app. The app now always knows its own version, so the notice goes away once the new version is running.
 

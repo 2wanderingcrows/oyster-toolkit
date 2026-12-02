@@ -167,6 +167,15 @@ GLYPHS.update({
             ("w", "P 3.8 3.4 20.2 20.6 4.8"), ("d", "P 3.8 3.4 20.2 20.6 2.4"),
         ],
     },
+    # The Leanback tile in the tray panel while the PC is in desktop mode (a monitor; slate, so it reads differently from Leanback's blue).
+    "desktop": {
+        "name": "Desktop mode",
+        "hue": ["#CBD5E8", "#6F82A8", "#3B4A6B"],
+        "parts": [
+            ("m", _rr(2.5, 3.5, 19, 13.2, 2.4)), ("l", _rr(4.8, 5.8, 14.4, 8.6, 1.1)),
+            ("d", _rr(10.4, 16.2, 3.2, 3.6, 0.6)), ("d", _rr(7, 19.2, 10, 2.2, 1.1)),
+        ],
+    },
     "mouse": {
         "name": "Controller mouse",
         "hue": ["#CFD6FF", "#8B9BFF", "#4F5BD5"],
