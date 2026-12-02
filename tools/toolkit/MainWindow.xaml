@@ -1682,7 +1682,19 @@
               <Border Style="{StaticResource Row}">
                 <DockPanel>
                   <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" IsChecked="{Binding TaskbarGroups, Mode=TwoWay}" AutomationProperties.Name="One taskbar button per group"/>
-                  <StackPanel Margin="0,0,12,0"><TextBlock Text="One taskbar button per group" Style="{StaticResource Label}"/><TextBlock Text="A group's windows share one taskbar button with a small tab count. Right-click it to switch tabs, ungroup or save the group." Style="{StaticResource Hint}" TextWrapping="Wrap"/></StackPanel>
+                  <StackPanel Margin="0,0,12,0"><TextBlock Text="One taskbar button per group" Style="{StaticResource Label}"/><TextBlock Text="A group's windows share one taskbar button with a tab count. Point at it to see every tab; right-click it to switch tabs, ungroup or save the group." Style="{StaticResource Hint}" TextWrapping="Wrap"/></StackPanel>
+                </DockPanel>
+              </Border>
+              <Border Style="{StaticResource Row}">
+                <DockPanel>
+                  <Border DockPanel.Dock="Right" Style="{StaticResource SegmentBox}">
+                    <StackPanel Orientation="Horizontal">
+                      <RadioButton Style="{StaticResource Seg}" GroupName="WtBadge" Content="Small" IsChecked="{Binding BadgeSmall, Mode=TwoWay}"/>
+                      <RadioButton Style="{StaticResource Seg}" GroupName="WtBadge" Content="Medium" IsChecked="{Binding BadgeMedium, Mode=TwoWay}"/>
+                      <RadioButton Style="{StaticResource Seg}" GroupName="WtBadge" Content="Large" IsChecked="{Binding BadgeLarge, Mode=TwoWay}"/>
+                    </StackPanel>
+                  </Border>
+                  <StackPanel Margin="0,0,16,0"><TextBlock Text="Tab count size" Style="{StaticResource Label}"/><TextBlock Text="How big the tab count is on a group's taskbar button." Style="{StaticResource Hint}" TextWrapping="Wrap"/></StackPanel>
                 </DockPanel>
               </Border>
               <Border Style="{StaticResource Row}">

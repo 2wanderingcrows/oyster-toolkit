@@ -40,10 +40,13 @@ Windows 11 drops from the top of the screen. Your Snap settings stay as they are
 Merge two groups: drag a group by its window's title bar onto another group's
 row of tabs (or onto a single window's title bar), and every tab joins it.
 
-Taskbar: a group has one taskbar button, showing the tab in front, with a small
-badge for the number of tabs. It stays in the same spot while you switch tabs.
-Right-click it to jump to any tab, ungroup, or save the group. Turn this off
-with "One taskbar button per group" in the toolkit.
+Taskbar: a group has one taskbar button with a badge for the number of tabs.
+It stays in the same spot while you switch tabs. Point at it to see a preview
+of every tab side by side, each with its title; click one to switch to it, or
+use its close button to close that window. Right-click the button to jump to
+any tab, ungroup, or save the group. Pick the badge size (Small, Medium or
+Large) with "Tab count size" in the toolkit, and turn all of this off with
+"One taskbar button per group".
 
 Switch tabs:
 - Click a tab.
@@ -103,8 +106,10 @@ PRIVACY
 -------
 Window Tabs watches which windows open, move and close, and reads their titles
 and icons to draw the tabs. Saved groups store each app's program path and the
-window title it had when you saved it, in groups.ini on your PC. It doesn't
-read what's inside windows and never goes online. The only thing it changes on
+window title it had when you saved it, in groups.ini on your PC. For the
+taskbar previews it keeps a picture of each tab in a group as it last looked;
+those pictures stay in memory, are never saved to disk, and are gone when the
+window leaves its group. It never goes online. The only thing it changes on
 other apps' windows is which taskbar button they belong to while they're in a
 group; they get their own back when they leave it, or when Window Tabs stops.
 

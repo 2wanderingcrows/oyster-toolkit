@@ -1,5 +1,9 @@
 # Window Tabs changelog
 
+## 1.10
+- Point at a group's taskbar button to see a preview of every tab side by side, each with its title and icon, like Windows' own grouped previews. Click one to switch to that tab, or use its close button to close that window. Tabs behind the one in front show how they looked when you last left them.
+- The tab-count badge on the taskbar is bigger and easier to read, and on a dark taskbar it's now a light disc with a dark number so it stands out. Pick Small, Medium or Large with "Tab count size" in the toolkit.
+
 ## 1.9
 - Fixed a stray taskbar button, still showing a group's tab count, that could stay behind after a window in a group closed to the tray (Claude, Discord and other apps that keep running in the background). Window Tabs now waits until that window shows again before giving it its own button back.
 - The tab-count badge moves to the new tab the moment you switch, and comes off a window as soon as it leaves its group.
