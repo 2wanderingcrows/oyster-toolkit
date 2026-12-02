@@ -806,8 +806,10 @@
                           </StackPanel>
                         </StackPanel>
                         <Border Width="36" Height="36" CornerRadius="10" Background="{Binding Tile}" VerticalAlignment="Center">
-                          <TextBlock Text="{Binding Mono}" Foreground="#FFFFFF" FontWeight="Bold" FontSize="14" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="{Binding NoIcon, Converter={StaticResource Vis}}"/>
-                          <Image Source="{Binding AppIcon}" Width="30" Height="30" RenderOptions.BitmapScalingMode="HighQuality"/>
+                          <Grid>
+                            <TextBlock Text="{Binding Mono}" Foreground="#FFFFFF" FontWeight="Bold" FontSize="14" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="{Binding NoIcon, Converter={StaticResource Vis}}"/>
+                            <Image Source="{Binding AppIcon}" Width="30" Height="30" RenderOptions.BitmapScalingMode="HighQuality"/>
+                          </Grid>
                         </Border>
                         <StackPanel Margin="12,0,0,0" VerticalAlignment="Center">
                           <TextBlock Text="{Binding Name}" Style="{StaticResource Label}" TextTrimming="CharacterEllipsis"/>
@@ -858,8 +860,10 @@
                           </StackPanel>
                         </Border>
                         <Border Width="36" Height="36" CornerRadius="10" Background="{Binding Tile}" VerticalAlignment="Center">
-                          <TextBlock Text="{Binding Mono}" Foreground="#FFFFFF" FontWeight="Bold" FontSize="14" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="{Binding NoIcon, Converter={StaticResource Vis}}"/>
-                          <Image Source="{Binding AppIcon}" Width="30" Height="30" RenderOptions.BitmapScalingMode="HighQuality"/>
+                          <Grid>
+                            <TextBlock Text="{Binding Mono}" Foreground="#FFFFFF" FontWeight="Bold" FontSize="14" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="{Binding NoIcon, Converter={StaticResource Vis}}"/>
+                            <Image Source="{Binding AppIcon}" Width="30" Height="30" RenderOptions.BitmapScalingMode="HighQuality"/>
+                          </Grid>
                         </Border>
                         <StackPanel Margin="12,0,0,0" VerticalAlignment="Center">
                           <TextBlock Text="{Binding Name}" Style="{StaticResource Label}" TextTrimming="CharacterEllipsis"/>
@@ -891,8 +895,10 @@
                       <DockPanel>
                         <Button DockPanel.Dock="Right" Style="{StaticResource Secondary}" Content="Remove" Command="{Binding Remove}" VerticalAlignment="Center" Margin="16,0,0,0" AutomationProperties.Name="Remove"/>
                         <Border Width="36" Height="36" CornerRadius="10" Background="{Binding Tile}" VerticalAlignment="Center">
-                          <TextBlock Text="{Binding Mono}" Foreground="#FFFFFF" FontWeight="Bold" FontSize="14" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="{Binding NoIcon, Converter={StaticResource Vis}}"/>
-                          <Image Source="{Binding AppIcon}" Width="30" Height="30" RenderOptions.BitmapScalingMode="HighQuality"/>
+                          <Grid>
+                            <TextBlock Text="{Binding Mono}" Foreground="#FFFFFF" FontWeight="Bold" FontSize="14" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="{Binding NoIcon, Converter={StaticResource Vis}}"/>
+                            <Image Source="{Binding AppIcon}" Width="30" Height="30" RenderOptions.BitmapScalingMode="HighQuality"/>
+                          </Grid>
                         </Border>
                         <StackPanel Margin="12,0,0,0" VerticalAlignment="Center">
                           <TextBlock Text="{Binding Name}" Style="{StaticResource Label}" TextTrimming="CharacterEllipsis"/>
@@ -1428,8 +1434,10 @@
                           <Button Style="{StaticResource Secondary}" Content="Never in front" Command="{Binding Never}" Margin="8,0,0,0" AutomationProperties.Name="Never in front"/>
                         </StackPanel>
                         <Border Width="36" Height="36" CornerRadius="10" Background="{Binding Tile}" VerticalAlignment="Center">
-                          <TextBlock Text="{Binding Mono}" Foreground="#FFFFFF" FontWeight="Bold" FontSize="14" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="{Binding NoIcon, Converter={StaticResource Vis}}"/>
-                          <Image Source="{Binding AppIcon}" Width="30" Height="30" RenderOptions.BitmapScalingMode="HighQuality"/>
+                          <Grid>
+                            <TextBlock Text="{Binding Mono}" Foreground="#FFFFFF" FontWeight="Bold" FontSize="14" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="{Binding NoIcon, Converter={StaticResource Vis}}"/>
+                            <Image Source="{Binding AppIcon}" Width="30" Height="30" RenderOptions.BitmapScalingMode="HighQuality"/>
+                          </Grid>
                         </Border>
                         <StackPanel Margin="12,0,0,0" VerticalAlignment="Center">
                           <TextBlock Text="{Binding Name}" Style="{StaticResource Label}" TextTrimming="CharacterEllipsis"/>
@@ -1464,8 +1472,10 @@
                       <DockPanel>
                         <Button DockPanel.Dock="Right" Style="{StaticResource Secondary}" Content="Remove" Command="{Binding Remove}" VerticalAlignment="Center" Margin="16,0,0,0" AutomationProperties.Name="Remove"/>
                         <Border Width="36" Height="36" CornerRadius="10" Background="{Binding Tile}" VerticalAlignment="Center">
-                          <TextBlock Text="{Binding Mono}" Foreground="#FFFFFF" FontWeight="Bold" FontSize="14" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="{Binding NoIcon, Converter={StaticResource Vis}}"/>
-                          <Image Source="{Binding AppIcon}" Width="30" Height="30" RenderOptions.BitmapScalingMode="HighQuality"/>
+                          <Grid>
+                            <TextBlock Text="{Binding Mono}" Foreground="#FFFFFF" FontWeight="Bold" FontSize="14" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="{Binding NoIcon, Converter={StaticResource Vis}}"/>
+                            <Image Source="{Binding AppIcon}" Width="30" Height="30" RenderOptions.BitmapScalingMode="HighQuality"/>
+                          </Grid>
                         </Border>
                         <StackPanel Margin="12,0,0,0" VerticalAlignment="Center">
                           <TextBlock Text="{Binding Name}" Style="{StaticResource Label}" TextTrimming="CharacterEllipsis"/>
@@ -1500,8 +1510,10 @@
                       <DockPanel>
                         <Button DockPanel.Dock="Right" Style="{StaticResource Secondary}" Content="Remove" Command="{Binding Remove}" VerticalAlignment="Center" Margin="16,0,0,0" AutomationProperties.Name="Remove"/>
                         <Border Width="36" Height="36" CornerRadius="10" Background="{Binding Tile}" VerticalAlignment="Center">
-                          <TextBlock Text="{Binding Mono}" Foreground="#FFFFFF" FontWeight="Bold" FontSize="14" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="{Binding NoIcon, Converter={StaticResource Vis}}"/>
-                          <Image Source="{Binding AppIcon}" Width="30" Height="30" RenderOptions.BitmapScalingMode="HighQuality"/>
+                          <Grid>
+                            <TextBlock Text="{Binding Mono}" Foreground="#FFFFFF" FontWeight="Bold" FontSize="14" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="{Binding NoIcon, Converter={StaticResource Vis}}"/>
+                            <Image Source="{Binding AppIcon}" Width="30" Height="30" RenderOptions.BitmapScalingMode="HighQuality"/>
+                          </Grid>
                         </Border>
                         <StackPanel Margin="12,0,0,0" VerticalAlignment="Center">
                           <TextBlock Text="{Binding Name}" Style="{StaticResource Label}" TextTrimming="CharacterEllipsis"/>
@@ -1566,8 +1578,10 @@
                           <Button Style="{StaticResource Secondary}" Content="Delete" Command="{Binding Delete}" Margin="8,0,0,0" AutomationProperties.Name="Delete this saved group"/>
                         </StackPanel>
                         <Border Width="36" Height="36" CornerRadius="10" Background="{Binding Tile}" VerticalAlignment="Center">
-                          <TextBlock Text="{Binding Mono}" Foreground="#FFFFFF" FontWeight="Bold" FontSize="14" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="{Binding NoIcon, Converter={StaticResource Vis}}"/>
-                          <Image Source="{Binding AppIcon}" Width="30" Height="30" RenderOptions.BitmapScalingMode="HighQuality"/>
+                          <Grid>
+                            <TextBlock Text="{Binding Mono}" Foreground="#FFFFFF" FontWeight="Bold" FontSize="14" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="{Binding NoIcon, Converter={StaticResource Vis}}"/>
+                            <Image Source="{Binding AppIcon}" Width="30" Height="30" RenderOptions.BitmapScalingMode="HighQuality"/>
+                          </Grid>
                         </Border>
                         <StackPanel Margin="12,0,0,0" VerticalAlignment="Center">
                           <TextBlock Text="{Binding Name}" Style="{StaticResource Label}" TextTrimming="CharacterEllipsis"/>
@@ -1746,8 +1760,10 @@
                     </StackPanel>
                   </Border>
                   <Border Width="36" Height="36" CornerRadius="10" Background="{Binding Tile}" VerticalAlignment="Center">
-                    <TextBlock Text="{Binding Mono}" Foreground="#FFFFFF" FontWeight="Bold" FontSize="14" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="{Binding NoIcon, Converter={StaticResource Vis}}"/>
-                    <Image Source="{Binding AppIcon}" Width="30" Height="30" RenderOptions.BitmapScalingMode="HighQuality"/>
+                    <Grid>
+                      <TextBlock Text="{Binding Mono}" Foreground="#FFFFFF" FontWeight="Bold" FontSize="14" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="{Binding NoIcon, Converter={StaticResource Vis}}"/>
+                      <Image Source="{Binding AppIcon}" Width="30" Height="30" RenderOptions.BitmapScalingMode="HighQuality"/>
+                    </Grid>
                   </Border>
                   <StackPanel Margin="12,0,12,0" VerticalAlignment="Center">
                     <TextBlock Text="{Binding NameText}" Style="{StaticResource Label}" TextTrimming="CharacterEllipsis"/>
