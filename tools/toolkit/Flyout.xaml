@@ -175,48 +175,6 @@
       <Grid>
         <StackPanel x:Name="Home">
 
-          <!-- Leanback: one slim card. It turns shell blue while you lean back. -->
-          <Grid Margin="12,2,12,6" Visibility="{Binding LeanInstalled, Converter={StaticResource Vis}}">
-            <Border CornerRadius="14" Background="{DynamicResource BgCard}" BorderBrush="{DynamicResource Line}" BorderThickness="1"/>
-            <Border CornerRadius="14" Background="{StaticResource ShellGrad}" Style="{StaticResource TvFade}"/>
-            <DockPanel Margin="10,9,9,9">
-              <Button DockPanel.Dock="Right" Command="{Binding ToggleTv}" VerticalAlignment="Center" FocusVisualStyle="{x:Null}" AutomationProperties.Name="{Binding LeanCta}">
-                <Button.Template>
-                  <ControlTemplate TargetType="Button">
-                    <Grid Height="32" MinWidth="72">
-                      <Border x:Name="Bg" CornerRadius="16" Background="{DynamicResource Accent}"/>
-                      <Border x:Name="TvBg" CornerRadius="16" Background="#3DFFFFFF" Opacity="0"/>
-                      <Border x:Name="Hover" CornerRadius="16" Background="#FFFFFF" Opacity="0"/>
-                      <Border x:Name="Ring" CornerRadius="16" BorderBrush="{DynamicResource Ink}" BorderThickness="2" Margin="-3" Opacity="0"/>
-                      <TextBlock x:Name="T" Text="{Binding LeanCta}" Margin="14,0" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource AccentInk}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                    </Grid>
-                    <ControlTemplate.Triggers>
-                      <DataTrigger Binding="{Binding LeanTv}" Value="True">
-                        <Setter TargetName="Bg" Property="Opacity" Value="0"/>
-                        <Setter TargetName="TvBg" Property="Opacity" Value="1"/>
-                        <Setter TargetName="T" Property="Foreground" Value="#FFFFFF"/>
-                      </DataTrigger>
-                      <Trigger Property="IsMouseOver" Value="True">
-                        <Trigger.EnterActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="Hover" Storyboard.TargetProperty="Opacity" To="0.14" Duration="0:0:0.15"/></Storyboard></BeginStoryboard></Trigger.EnterActions>
-                        <Trigger.ExitActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="Hover" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.2"/></Storyboard></BeginStoryboard></Trigger.ExitActions>
-                      </Trigger>
-                      <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Ring" Property="Opacity" Value="1"/></Trigger>
-                    </ControlTemplate.Triggers>
-                  </ControlTemplate>
-                </Button.Template>
-              </Button>
-              <Grid Width="38" Height="38" VerticalAlignment="Center">
-                <Ellipse Fill="{Binding LeanBadge}"/>
-                <Ellipse Fill="#F2FFFFFF" Style="{StaticResource TvFade}"/>
-                <Image Source="{DynamicResource Icon.leanback}" Width="22" Height="22"/>
-              </Grid>
-              <StackPanel Margin="11,0,8,0" VerticalAlignment="Center">
-                <TextBlock Text="{Binding CardTitle}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" Style="{StaticResource TvInk}"/>
-                <TextBlock Text="{Binding CardSub}" FontSize="12" TextTrimming="CharacterEllipsis" Margin="0,1,0,0" Style="{StaticResource TvMut}"/>
-              </StackPanel>
-            </DockPanel>
-          </Grid>
-
           <!-- Round toggles, four across. Drag one to move it; the order is saved. -->
           <ItemsControl x:Name="TileGrid" ItemsSource="{Binding PanelTiles}" Margin="8,2,8,8" Focusable="False" Background="Transparent">
             <ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid Columns="4"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
