@@ -4479,7 +4479,10 @@ namespace WindowTabs
             W.NoAnimation(h, next);
             // Above everything first, so the tab that shows in its place never covers it, not even for a frame.
             Lift(h, false);
+            var others = new List<IntPtr>();
+            foreach (var t in g.Tabs) if (t.H != h) others.Add(t.H);
             Remove(g, h, true, false);
+            BehindIt(g, others);
             if (oldX != null && Groups.Contains(g) && g.Strip != null) g.Strip.SlideFrom(oldX); // the other tabs slide closed
             wp.showCmd = N.SW_SHOWNORMAL;
             wp.flags = 0;
@@ -4494,6 +4497,18 @@ namespace WindowTabs
             detached = h;
             candidate = IntPtr.Zero;
             dragTimer.Start();
+        }
+
+        // The group (or the window left when it ended) goes right behind the window being pulled out, which is above
+        // everything for now: the group stays where it was, just below.
+        void BehindIt(Group g, List<IntPtr> others)
+        {
+            IntPtr rem = IntPtr.Zero;
+            if (Groups.Contains(g) && g.Current != null) rem = g.Current.H;
+            else foreach (var o in others) if (N.IsWindow(o) && N.IsWindowVisible(o)) { rem = o; break; }
+            if (rem == IntPtr.Zero || (W.ExStyle(rem) & N.WS_EX_TOPMOST) != 0) return;
+            N.SetWindowPos(rem, N.HWND_TOP, 0, 0, 0, 0, N.SWP_NOMOVE | N.SWP_NOSIZE | N.SWP_NOACTIVATE);
+            if (Groups.Contains(g)) UpdateStrip(g);
         }
 
         // The pulled-out window glides from where it was to the pointer over a short moment, then follows it exactly.
@@ -4553,7 +4568,10 @@ namespace WindowTabs
             bool wasShowing = N.IsWindowVisible(grabbed) && !N.IsIconic(grabbed);
             foreach (var h in order) W.NoAnimation(h, IntPtr.Zero);
             Lift(grabbed, false);
+            var others = new List<IntPtr>();
+            foreach (var t in g.Tabs) if (!order.Contains(t.H)) others.Add(t.H);
             foreach (var h in order) Remove(g, h, true, false);
+            BehindIt(g, others);
             if (oldX != null && Groups.Contains(g) && g.Strip != null) g.Strip.SlideFrom(oldX);
             foreach (var h in order) if (h != grabbed && N.IsWindow(h) && N.IsWindowVisible(h)) W.Hide(h);
             wp.showCmd = N.SW_SHOWNORMAL;
