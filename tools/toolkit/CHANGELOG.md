@@ -1,12 +1,15 @@
 # Toolkit tray app changelog
 
-## 1.48
+## 1.49
 - A new, much shorter tray panel. Each tool is a round toggle, four across, that glows in the tool's own colour when it's on and turns grey when it's off.
 - Drag a toggle to move it. The others slide out of the way, and the panel remembers your order.
 - Tools you haven't installed fold into one "more" circle. Click it to see them, with an Install button for each; click a name to open its settings page.
 - Leanback is now one slim card with a Lean back button. The card turns Oyster blue while you're leaning back.
 - Turn off all and Pause 1 hour are two small buttons at the bottom. Open settings is the gear at the top, and Quit is in the right-click menu.
 - The Support on Ko-fi link at the bottom of the panel is gone; the cup next to the gear does the same thing.
+
+## 1.47
+- Startup Minimizer, AutoZoom, Focus Guard, Game Mode and Window Tabs lists show each app's own icon instead of a coloured letter. Apps whose icon can't be found keep the letter.
 
 ## 1.46
 - The toolkit's tray icon stays next to the clock on Windows 11. Windows sometimes tucks new tray icons under the ^ arrow, for example after an update; the toolkit now puts its icon back beside the wifi and sound button each time. Turn it off with "Keep icon next to the clock" under Updates and about. Windows 10 doesn't let apps do this, so there the switch is hidden.

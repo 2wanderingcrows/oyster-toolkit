@@ -66,7 +66,7 @@ namespace OysterToolkit
 
     static class Program
     {
-        public const string Version = "1.48";
+        public const string Version = "1.49";
         public const string Site = "https://2wanderingcrows.github.io/oyster-toolkit/";
         public const string Repo = "https://github.com/2wanderingcrows/oyster-toolkit";
         public const string Kofi = "https://ko-fi.com/wanderingcrow";
@@ -2433,6 +2433,77 @@ namespace OysterToolkit
     // ------------------------------------------------------------------ All tools page
 
     // Each tool's outline icon (24 by 24, drawn with a stroke). The sidebar in MainWindow.xaml has its own copies.
+    // The real icon of an app, for the lists on the Startup Minimizer, AutoZoom, Focus Guard and Game Mode pages.
+    // Taken from the app's file when known, else found from its process name; null shows the letter tile.
+    static class AppIcons
+    {
+        static readonly Dictionary<string, ImageSource> cache = new Dictionary<string, ImageSource>(StringComparer.OrdinalIgnoreCase);
+
+        public static ImageSource For(string proc, string path)
+        {
+            string key = !string.IsNullOrEmpty(path) ? path : "proc:" + (proc ?? "");
+            ImageSource img;
+            if (cache.TryGetValue(key, out img)) return img;
+            img = null;
+            try
+            {
+                string file = !string.IsNullOrEmpty(path) && File.Exists(path) ? path : Find(proc);
+                if (file != null)
+                    using (var ic = SD.Icon.ExtractAssociatedIcon(file))
+                        if (ic != null)
+                        {
+                            var bmp = System.Windows.Interop.Imaging.CreateBitmapSourceFromHIcon(ic.Handle, Int32Rect.Empty, BitmapSizeOptions.FromEmptyOptions());
+                            bmp.Freeze();
+                            img = bmp;
+                        }
+            }
+            catch { }
+            cache[key] = img;
+            return img;
+        }
+
+        static string Find(string proc)
+        {
+            if (string.IsNullOrEmpty(proc)) return null;
+            string exe = proc + ".exe";
+            foreach (var hive in new[] { Registry.CurrentUser, Registry.LocalMachine })
+            {
+                try
+                {
+                    using (var k = hive.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\App Paths\" + exe))
+                    {
+                        var v = k == null ? null : k.GetValue("") as string;
+                        if (!string.IsNullOrEmpty(v))
+                        {
+                            v = Environment.ExpandEnvironmentVariables(v).Trim('"');
+                            if (File.Exists(v)) return v;
+                        }
+                    }
+                }
+                catch { }
+            }
+            try
+            {
+                foreach (var p in Process.GetProcessesByName(proc))
+                {
+                    try { var f = p.MainModule.FileName; if (File.Exists(f)) return f; }
+                    catch { }
+                    finally { p.Dispose(); }
+                }
+            }
+            catch { }
+            try
+            {
+                string sys = Path.Combine(Environment.SystemDirectory, exe);
+                if (File.Exists(sys)) return sys;
+                string win = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), exe);
+                if (File.Exists(win)) return win;
+            }
+            catch { }
+            return null;
+        }
+    }
+
     static class Glyphs
     {
         public const string Home = "M 3,3 H 10.5 V 10.5 H 3 Z M 13.5,3 H 21 V 10.5 H 13.5 Z M 3,13.5 H 10.5 V 21 H 3 Z M 13.5,13.5 H 21 V 21 H 13.5 Z";
@@ -3749,6 +3820,8 @@ namespace OysterToolkit
             }
         }
         public string Mono { get { return Name.Length > 0 ? Name.Substring(0, 1).ToUpperInvariant() : "?"; } }
+        public ImageSource AppIcon { get { return AppIcons.For(ProcName, null); } }
+        public bool NoIcon { get { return AppIcon == null; } }
         public string MaxText { get { return Steps(Max); } }
         public string NormalText { get { return Steps(Normal); } }
         public string MaxAria { get { return Name + " when maximized: " + Spoken(Max); } }
@@ -3759,6 +3832,7 @@ namespace OysterToolkit
         {
             get
             {
+                if (AppIcon != null) return Brushes.Transparent;
                 int h = 0;
                 foreach (char c in ProcName.ToLowerInvariant()) h = (h * 31 + c) & 0x7FFFFFFF;
                 var t = Tiles[h % Tiles.Length];
@@ -4127,6 +4201,7 @@ namespace OysterToolkit
         public string Name { get; set; }
         public string ProcName { get; set; }
         public string Title { get; set; }     // window title pattern for web apps, else ""
+        public string IconPath { get; set; }  // the file whose icon the row shows, when it is the app itself
 
         public SmEntry(SmVm owner) { this.owner = owner; Title = ""; }
 
@@ -4154,7 +4229,9 @@ namespace OysterToolkit
             }
         }
         public string Mono { get { return Name.Length > 0 ? Name.Substring(0, 1).ToUpperInvariant() : "?"; } }
-        public Brush Tile { get { return SmVm.TileFor(ProcName.Length > 0 ? ProcName : Name); } }
+        public ImageSource AppIcon { get { return AppIcons.For(ProcName, IconPath); } }
+        public bool NoIcon { get { return AppIcon == null; } }
+        public Brush Tile { get { return AppIcon != null ? Brushes.Transparent : SmVm.TileFor(ProcName.Length > 0 ? ProcName : Name); } }
         public string LaterTip { get { return CanLater ? "Open this app a little after you sign in" : "This app starts for everyone on this PC, so it can only be minimized"; } }
     }
 
@@ -4167,7 +4244,9 @@ namespace OysterToolkit
         public ICommand Remove { get; set; }
         public string Meta { get { return ProcName + ".exe" + (Title.Length > 0 ? " · window “" + SmVm.Plain(Title) + "”" : ""); } }
         public string Mono { get { return Name.Length > 0 ? Name.Substring(0, 1).ToUpperInvariant() : "?"; } }
-        public Brush Tile { get { return SmVm.TileFor(ProcName); } }
+        public ImageSource AppIcon { get { return AppIcons.For(ProcName, null); } }
+        public bool NoIcon { get { return AppIcon == null; } }
+        public Brush Tile { get { return AppIcon != null ? Brushes.Transparent : SmVm.TileFor(ProcName); } }
     }
 
     class SmVm : Obs
@@ -4453,6 +4532,7 @@ namespace OysterToolkit
                         string exe, args;
                         SplitCommand(Environment.ExpandEnvironmentVariables(cmd), out exe, out args);
                         e.ProcName = ProcFor(exe, args);
+                        e.IconPath = Path.GetFileNameWithoutExtension(exe ?? "").Equals(e.ProcName, StringComparison.OrdinalIgnoreCase) ? exe : null;
                         e.Title = "";
                         list.Add(e);
                     }
@@ -4478,9 +4558,10 @@ namespace OysterToolkit
                     string target = file, args = "";
                     if (name.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase)) ReadShortcut(file, out target, out args);
                     e.ProcName = ProcFor(target, args);
+                    e.IconPath = Path.GetFileNameWithoutExtension(target ?? "").Equals(e.ProcName, StringComparison.OrdinalIgnoreCase) ? target : null;
                     foreach (var b in Browsers)
                         if (e.ProcName.Equals(b, StringComparison.OrdinalIgnoreCase) && (args.Contains("--app-id") || args.Contains("--app=")))
-                            e.Title = "^" + Regex.Escape(e.Name);
+                            { e.Title = "^" + Regex.Escape(e.Name); e.IconPath = file; }
                     list.Add(e);
                 }
             }
@@ -5641,7 +5722,9 @@ namespace OysterToolkit
         public ICommand Never { get; set; }
         public ICommand Remove { get; set; }
         public string Mono { get { return Name.Length > 0 ? Name.Substring(0, 1).ToUpperInvariant() : "?"; } }
-        public Brush Tile { get { return SmVm.TileFor(ProcName); } }
+        public ImageSource AppIcon { get { return AppIcons.For(ProcName, null); } }
+        public bool NoIcon { get { return AppIcon == null; } }
+        public Brush Tile { get { return AppIcon != null ? Brushes.Transparent : SmVm.TileFor(ProcName); } }
     }
 
     class FocusVm : Obs
@@ -5922,8 +6005,12 @@ namespace OysterToolkit
         public string Color { get; set; }
         public List<string> TabLines { get; set; }
         public string Meta { get; set; }
-        public Brush Tile { get; set; }
+        Brush tile;
+        public Brush Tile { get { return AppIcon != null ? Brushes.Transparent : tile; } set { tile = value; } }
+        public string Proc { get; set; }
         public string Mono { get { return Name.Length > 0 ? Name.Substring(0, 1).ToUpperInvariant() : "?"; } }
+        public ImageSource AppIcon { get { return AppIcons.For(Proc, null); } }
+        public bool NoIcon { get { return AppIcon == null; } }
         public ICommand Open { get; set; }
         public ICommand Delete { get; set; }
         public Action Changed;
@@ -6056,6 +6143,7 @@ namespace OysterToolkit
             }
             int n = g.TabLines.Count;
             g.Meta = (n == 1 ? "1 tab" : n + " tabs") + (apps.Count > 0 ? " \u00B7 " + string.Join(", ", apps.ToArray()) : "");
+            g.Proc = apps.Count > 0 ? apps[0] : "";
             g.Tile = SmVm.TileFor(apps.Count > 0 ? apps[0] : g.Name);
         }
 
@@ -6344,7 +6432,9 @@ namespace OysterToolkit
 
         public string NameText { get { return Name; } }
         public string Mono { get { return Name.Length > 0 ? Name.Substring(0, 1).ToUpperInvariant() : "?"; } }
-        public Brush Tile { get { return SmVm.TileFor(Proc); } }
+        public ImageSource AppIcon { get { return AppIcons.For(Proc, null); } }
+        public bool NoIcon { get { return AppIcon == null; } }
+        public Brush Tile { get { return AppIcon != null ? Brushes.Transparent : SmVm.TileFor(Proc); } }
         public string GroupName { get { return Group; } }
         public string Method
         {
