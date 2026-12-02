@@ -1,5 +1,8 @@
 # Sound Mixer changelog
 
+## 1.13
+- Keeps its icon next to the clock on Windows 11. Windows sometimes tucks new tray icons under the ^ arrow, for example after an update; Sound Mixer now puts its faders back beside the wifi and sound button each time. Turn it off with "Keep icon next to the clock" on the Sound page of the tray app. Windows 10 doesn't let apps do this, so there the switch is hidden.
+
 ## 1.12
 - The Ko-fi tooltip now says "If you're feeling generous, anything is appreciated!"
 

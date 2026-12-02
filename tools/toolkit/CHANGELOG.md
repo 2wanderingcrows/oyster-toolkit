@@ -1,5 +1,9 @@
 # Toolkit tray app changelog
 
+## 1.44
+- The toolkit's tray icon stays next to the clock on Windows 11. Windows sometimes tucks new tray icons under the ^ arrow, for example after an update; the toolkit now puts its icon back beside the wifi and sound button each time. Turn it off with "Keep icon next to the clock" under Updates and about. Windows 10 doesn't let apps do this, so there the switch is hidden.
+- Sound page: the same switch for Sound Mixer's icon.
+
 ## 1.41
 - The Ko-fi tooltip now says "If you're feeling generous, anything is appreciated!"
 
