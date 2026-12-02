@@ -1716,6 +1716,138 @@ namespace OysterToolkit
         }
     }
 
+    // ------------------------------------------------------------------ modern tray menu
+
+    // Windows 11 look for the tray icon's right-click menu: rounded corners, roomy rows with a
+    // glyph, a soft rounded highlight in the accent colour, hairline separators and light/dark colours.
+    class ModernMenuRenderer : WF.ToolStripProfessionalRenderer
+    {
+        [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
+        static SD.Font iconFont;
+
+        public static void Style(WF.ToolStripDropDown m)
+        {
+            m.Renderer = new ModernMenuRenderer();
+            m.Font = new SD.Font("Segoe UI", 9.5f);
+            m.Padding = new WF.Padding(4);
+            var dm = m as WF.ToolStripDropDownMenu;
+            if (dm != null) { dm.ShowImageMargin = false; dm.ShowCheckMargin = false; }
+            m.DropShadowEnabled = true;
+            m.HandleCreated += delegate
+            {
+                try { int round = 2; DwmSetWindowAttribute(m.Handle, 33, ref round, 4); } catch { }   // rounded corners (Windows 11)
+                try { int d = Theme.Dark ? 1 : 0; DwmSetWindowAttribute(m.Handle, 20, ref d, 4); } catch { }
+            };
+            m.Opening += delegate { Dress(m); };
+        }
+
+        static void Dress(WF.ToolStripDropDown m)
+        {
+            m.BackColor = Bg;
+            m.ForeColor = Fg;
+            foreach (WF.ToolStripItem it in m.Items)
+            {
+                it.ForeColor = Fg;
+                var mi = it as WF.ToolStripMenuItem;
+                if (mi != null)
+                {
+                    it.Padding = it.Tag is string ? new WF.Padding(34, 7, 22, 7) : new WF.Padding(10, 7, 26, 7); // room for the glyph, and the check or arrow
+                    if (mi.DropDown != m) { mi.DropDown.BackColor = Bg; }
+                }
+            }
+        }
+
+        static SD.Color Bg { get { return Theme.Dark ? SD.Color.FromArgb(0x2C, 0x2C, 0x2E) : SD.Color.FromArgb(0xF9, 0xF9, 0xFB); } }
+        static SD.Color Fg { get { return Theme.Dark ? SD.Color.White : SD.Color.FromArgb(0x1B, 0x1B, 0x1F); } }
+        static SD.Color Dim { get { return Theme.Dark ? SD.Color.FromArgb(0x9A, 0x9A, 0xA2) : SD.Color.FromArgb(0x6B, 0x6B, 0x75); } }
+        static SD.Color Hot { get { return Theme.Dark ? SD.Color.FromArgb(0x3C, 0x3C, 0x40) : SD.Color.FromArgb(0xE9, 0xE9, 0xEE); } }
+        static SD.Color Line { get { return Theme.Dark ? SD.Color.FromArgb(0x48, 0x48, 0x4C) : SD.Color.FromArgb(0xDC, 0xDC, 0xE2); } }
+
+        static SD.Drawing2D.GraphicsPath Round(SD.Rectangle r, int radius)
+        {
+            int d = radius * 2;
+            var p = new SD.Drawing2D.GraphicsPath();
+            p.AddArc(r.X, r.Y, d, d, 180, 90);
+            p.AddArc(r.Right - d, r.Y, d, d, 270, 90);
+            p.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90);
+            p.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
+            p.CloseFigure();
+            return p;
+        }
+
+        static SD.Font Glyphs()
+        {
+            if (iconFont == null)
+            {
+                string face = "Segoe MDL2 Assets";
+                foreach (var f in SD.FontFamily.Families) if (f.Name == "Segoe Fluent Icons") { face = f.Name; break; }
+                iconFont = new SD.Font(face, 11f);
+            }
+            return iconFont;
+        }
+
+        protected override void OnRenderToolStripBackground(WF.ToolStripRenderEventArgs e)
+        {
+            using (var b = new SD.SolidBrush(Bg)) e.Graphics.FillRectangle(b, e.AffectedBounds);
+        }
+
+        protected override void OnRenderToolStripBorder(WF.ToolStripRenderEventArgs e)
+        {
+            e.Graphics.SmoothingMode = SD.Drawing2D.SmoothingMode.AntiAlias;
+            var r = new SD.Rectangle(0, 0, e.ToolStrip.Width - 1, e.ToolStrip.Height - 1);
+            using (var path = Round(r, 8))
+            using (var pen = new SD.Pen(Line)) e.Graphics.DrawPath(pen, path);
+        }
+
+        protected override void OnRenderMenuItemBackground(WF.ToolStripItemRenderEventArgs e)
+        {
+            var it = e.Item;
+            var g = e.Graphics;
+            g.SmoothingMode = SD.Drawing2D.SmoothingMode.AntiAlias;
+            var r = new SD.Rectangle(2, 1, it.Width - 4, it.Height - 2);
+            if (it.Selected && it.Enabled)
+                using (var path = Round(r, 5))
+                using (var b = new SD.SolidBrush(Hot)) g.FillPath(b, path);
+            string glyph = it.Tag as string;
+            if (!string.IsNullOrEmpty(glyph))
+            {
+                var c = it.Enabled ? Fg : Dim;
+                using (var b = new SD.SolidBrush(c))
+                using (var sf = new SD.StringFormat { Alignment = SD.StringAlignment.Center, LineAlignment = SD.StringAlignment.Center })
+                    g.DrawString(glyph, Glyphs(), b, new SD.RectangleF(8, 0, 26, it.Height), sf);
+            }
+            if (it.AccessibleDescription == "dot")
+                using (var b = new SD.SolidBrush(SD.Color.FromArgb(Theme.Accent.R, Theme.Accent.G, Theme.Accent.B)))
+                    g.FillEllipse(b, it.Width - 22, it.Height / 2 - 4, 8, 8);
+            var sub = it as WF.ToolStripMenuItem;
+            if (sub != null && sub.HasDropDownItems)
+                using (var b = new SD.SolidBrush(Dim))
+                using (var sf = new SD.StringFormat { Alignment = SD.StringAlignment.Center, LineAlignment = SD.StringAlignment.Center })
+                    g.DrawString("\uE76C", Glyphs(), b, new SD.RectangleF(it.Width - 26, 0, 20, it.Height), sf);
+            if (sub != null && sub.Checked)
+                using (var b = new SD.SolidBrush(SD.Color.FromArgb(Theme.Accent.R, Theme.Accent.G, Theme.Accent.B)))
+                using (var sf = new SD.StringFormat { Alignment = SD.StringAlignment.Center, LineAlignment = SD.StringAlignment.Center })
+                    g.DrawString("\uE73E", Glyphs(), b, new SD.RectangleF(it.Width - 28, 0, 22, it.Height), sf);
+        }
+
+        protected override void OnRenderItemText(WF.ToolStripItemTextRenderEventArgs e)
+        {
+            e.TextColor = e.Item.Enabled ? Fg : Dim;
+            base.OnRenderItemText(e);
+        }
+
+        protected override void OnRenderArrow(WF.ToolStripArrowRenderEventArgs e) { }
+        protected override void OnRenderItemCheck(WF.ToolStripItemImageRenderEventArgs e) { }
+        protected override void OnRenderItemImage(WF.ToolStripItemImageRenderEventArgs e) { }
+        protected override void OnRenderImageMargin(WF.ToolStripRenderEventArgs e) { }
+
+        protected override void OnRenderSeparator(WF.ToolStripSeparatorRenderEventArgs e)
+        {
+            int y = e.Item.Height / 2;
+            using (var p = new SD.Pen(Line)) e.Graphics.DrawLine(p, 12, y, e.Item.Width - 12, y);
+        }
+    }
+
     // ------------------------------------------------------------------ look (theme + accent)
 
     // ======================================================================
@@ -8040,23 +8172,33 @@ namespace OysterToolkit
             Leanback.ShowOwnIcon(false); // one tray icon for everything
 
             trayMenu = new WF.ContextMenuStrip();
-            trayMenu.Items.Add("Open settings", null, delegate { ShowSettings(null); });
-            trayMenu.Items.Add("Switch Leanback / desktop mode", null, delegate { ToggleTv(); });
-            var profileItem = new WF.ToolStripMenuItem("Profile");
+            var updateItem = new WF.ToolStripMenuItem("Check for updates", null, delegate { if (Updater.State == "ready") Updater.UpdateNow(); else Updater.CheckNow(); }) { Tag = "\uE895" };
+            var tvItem = new WF.ToolStripMenuItem("Leanback mode", null, delegate { ToggleTv(); }) { Tag = "\uE7FC" };
+            var profileItem = new WF.ToolStripMenuItem("Profile") { Tag = "\uE77B" };
+            var gameItem = new WF.ToolStripMenuItem("Game Mode") { Tag = "\uE7FC" };
+            var pauseItem = new WF.ToolStripMenuItem("Pause for 1 hour", null, delegate { if (Paused) Resume(); else PauseAll(); }) { Tag = "\uE769" };
+            var offItem = new WF.ToolStripMenuItem("Turn off all tools", null, delegate { ToggleAllOff(); }) { Tag = "\uE7E8" };
+            trayMenu.Items.Add(new WF.ToolStripMenuItem("Open Oyster Toolkit", null, delegate { ShowSettings(null); }) { Tag = "\uE713", Font = new SD.Font("Segoe UI Semibold", 9.5f) });
+            trayMenu.Items.Add(new WF.ToolStripSeparator());
+            trayMenu.Items.Add(tvItem);
             trayMenu.Items.Add(profileItem);
-            var gameItem = new WF.ToolStripMenuItem("Game Mode");
             trayMenu.Items.Add(gameItem);
-            var pauseItem = new WF.ToolStripMenuItem("Pause everything for 1 hour", null, delegate { if (Paused) Resume(); else PauseAll(); });
+            trayMenu.Items.Add(new WF.ToolStripSeparator());
             trayMenu.Items.Add(pauseItem);
-            var offItem = new WF.ToolStripMenuItem("Turn off all tools", null, delegate { ToggleAllOff(); });
             trayMenu.Items.Add(offItem);
             trayMenu.Items.Add(new WF.ToolStripSeparator());
-            trayMenu.Items.Add("Quit toolkit", null, delegate { Quit(); });
+            trayMenu.Items.Add(updateItem);
+            trayMenu.Items.Add(new WF.ToolStripMenuItem("Quit toolkit", null, delegate { Quit(); }) { Tag = "\uE711" });
             trayMenu.Opening += delegate
             {
                 Fx.Off = !Theme.Motion;
-                pauseItem.Text = Paused ? "Resume everything" : "Pause everything for 1 hour";
+                pauseItem.Text = Paused ? "Paused until " + PausedUntil.ToString("t", CultureInfo.CurrentCulture) + " \u00B7 Resume" : "Pause for 1 hour";
+                tvItem.Checked = State.Tv;
                 offItem.Text = IsAllOff ? "Turn everything back on" : "Turn off all tools";
+                bool upBusy = Updater.State == "checking" || Updater.State == "updating";
+                updateItem.Text = Updater.State == "ready" ? "Update now" : Updater.State == "checking" ? "Checking\u2026" : Updater.State == "updating" ? "Updating\u2026" : (Updater.State == "current" && DateTime.Now - Updater.LastCheck < TimeSpan.FromSeconds(8)) ? "Up to date" : "Check for updates";
+                updateItem.AccessibleDescription = Updater.State == "ready" ? "dot" : "";
+                updateItem.Enabled = !upBusy;
                 profileItem.DropDownItems.Clear();
                 foreach (var row in vm.Profiles.Rows)
                 {
@@ -8082,11 +8224,16 @@ namespace OysterToolkit
                 gameItem.DropDownItems.Add("Edit modes\u2026", null, delegate { ShowSettings("game"); });
             };
 
+            ModernMenuRenderer.Style(trayMenu);
+            ModernMenuRenderer.Style(profileItem.DropDown);
+            ModernMenuRenderer.Style(gameItem.DropDown);
             Fx.Menu(trayMenu);
             Fx.Menu(profileItem.DropDown);
+            Fx.Menu(gameItem.DropDown);
 
             tray = new WF.NotifyIcon();
             tray.Text = "Oyster Toolkit";
+            tray.DoubleClick += delegate { HideFlyout(); ShowSettings(null); };
             tray.MouseUp += delegate(object s, WF.MouseEventArgs e)
             {
                 if (e.Button == WF.MouseButtons.Left) ToggleFlyout();

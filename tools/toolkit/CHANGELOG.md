@@ -4,6 +4,10 @@
 - About a month after you start using the toolkit, opening settings shows a small card in the corner asking for a star on GitHub or a coffee on Ko-fi. Press Later and it waits a few months before asking again (three times at most); press either link and it never comes back.
 - Fixed the "Restart the tray app" notice that could keep showing after the last few updates.
 
+## 1.45
+- Right-click the tray icon for Update now (shown when an update is waiting) or Check for updates. It does the same as the button on the Updates and about page.
+- The right-click menu is tidier and looks like Windows 11: rounded corners, roomy rows with an icon, a soft rounded highlight, and light or dark to match your theme. Open Oyster Toolkit is on top in bold (double-click the tray icon does the same), then Leanback mode with a check mark, Profile and Game Mode, then pause and turn off, then one update item that reads Check for updates, Checking, Up to date, or Update now with a dot, then quit. While paused it says when it ends and offers Resume.
+
 ## 1.43
 - Installing from inside Claude desktop or another packaged app now works. Windows hid those installs from the rest of the PC (tools showed as "Not installed" and the Start menu icon was generic), so the installer now runs itself again outside the app.
 
