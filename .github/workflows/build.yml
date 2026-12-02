@@ -141,8 +141,10 @@ jobs:
           Get-Content (Join-Path $dir 'selftest.txt') -ErrorAction SilentlyContinue
           Write-Host '--- log ---'
           Get-Content (Join-Path $dir 'log.txt') -ErrorAction SilentlyContinue
-          $png = Join-Path $dir 'badges.png'
-          if (Test-Path $png) { Write-Host "PNG-BEGIN badges.png"; [Convert]::ToBase64String([IO.File]::ReadAllBytes($png)) -split '(.{4000})' | Where-Object { $_ } | ForEach-Object { Write-Host "PNG: $_" }; Write-Host "PNG-END badges.png" }
+          foreach ($f in @('badges.png', 'taskbar-1.png', 'taskbar-2.png', 'taskbar-hover.png')) {
+            $png = Join-Path $dir $f
+            if (Test-Path $png) { Write-Host "PNG-BEGIN $f"; [Convert]::ToBase64String([IO.File]::ReadAllBytes($png)) -split '(.{4000})' | Where-Object { $_ } | ForEach-Object { Write-Host "PNG: $_" }; Write-Host "PNG-END $f" }
+          }
           if ($p.ExitCode -ne 0) { Write-Host "::error::Window Tabs self-test failed (exit $($p.ExitCode))"; exit 1 }
 
       - name: Check Game Mode freezes, calms, closes and wakes a real app

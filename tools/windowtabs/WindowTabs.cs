@@ -499,6 +499,8 @@ namespace WindowTabs
         public bool Compact = false; // always tuck the tabs into a small bar on the window's top edge
         public bool IconTabs = false; // TabStyle=Icons: each tab is just its app's icon, like a pinned browser tab
         public int BadgeSize = 1; // the tab count on the taskbar: 0 small, 1 medium, 2 large
+        public bool StackIcon = true; // TaskbarIcon=Stack: the group's button shows its apps' icons stacked, the tab in front on top
+        public bool NewTabButton = true; // a "+" at the end of the tab row that opens an app as a new tab
         public string NextTab = "Win+Alt+PageDown", PrevTab = "Win+Alt+PageUp";
         public string Theme = "Auto", Accent = "Auto", TopTabs = "Hover";
         public HashSet<string> Exclude = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -524,6 +526,8 @@ namespace WindowTabs
                     case "taskbargroups": s.TaskbarGroups = Bool(v, true); break;
                     case "badgesize":
                         { string b = v.Trim().ToLowerInvariant(); s.BadgeSize = b == "small" ? 0 : b == "large" ? 2 : 1; break; }
+                    case "taskbaricon": s.StackIcon = !v.Trim().Equals("App", StringComparison.OrdinalIgnoreCase); break;
+                    case "newtabbutton": s.NewTabButton = Bool(v, true); break;
                     case "tabstyle": s.IconTabs = v.Trim().Equals("Icons", StringComparison.OrdinalIgnoreCase); break;
                     case "glass": s.Glass = Math.Max(0, Math.Min(100, Int(v, 60))); break;
                     case "maxtabwidth": s.MaxTabWidth = Math.Max(100, Math.Min(400, Int(v, 220))); break;
@@ -961,6 +965,119 @@ namespace WindowTabs
             finally { Release(st); }
         }
 
+        static PropKey KeyRelaunchCmd = new PropKey(AppModel, 2);
+        static PropKey KeyRelaunchIcon = new PropKey(AppModel, 3);
+        static PropKey KeyRelaunchName = new PropKey(AppModel, 4);
+
+        static void SetText(IPropertyStore st, PropKey k, string text)
+        {
+            var v = new PropVar();
+            if (text != null) { v.vt = 31; v.p = Marshal.StringToCoTaskMemUni(text); }
+            st.SetValue(ref k, ref v);
+            if (text != null) PropVariantClear(ref v);
+        }
+
+        // What the window says about relaunching it: command, display name and icon (the icon is the one Explorer
+        // can draw on its taskbar button). Kept so a window that leaves a group gets its own back.
+        public static string[] GetRelaunch(IntPtr h)
+        {
+            IPropertyStore st = null;
+            var r = new string[3];
+            try
+            {
+                if (SHGetPropertyStoreForWindow(h, ref IidStore, out st) != 0 || st == null) return r;
+                var keys = new[] { KeyRelaunchCmd, KeyRelaunchName, KeyRelaunchIcon };
+                for (int i = 0; i < 3; i++)
+                {
+                    PropVar v;
+                    if (st.GetValue(ref keys[i], out v) != 0) continue;
+                    if (v.vt == 31) r[i] = Marshal.PtrToStringUni(v.p);
+                    PropVariantClear(ref v);
+                }
+            }
+            catch { }
+            finally { Release(st); }
+            return r;
+        }
+
+        public static bool SetRelaunch(IntPtr h, string[] vals)
+        {
+            IPropertyStore st = null;
+            try
+            {
+                if (SHGetPropertyStoreForWindow(h, ref IidStore, out st) != 0 || st == null) return false;
+                SetText(st, KeyRelaunchCmd, vals[0]);
+                SetText(st, KeyRelaunchName, vals[1]);
+                SetText(st, KeyRelaunchIcon, vals[2]);
+                return st.Commit() == 0;
+            }
+            catch { return false; }
+            finally { Release(st); }
+        }
+
+        // A stack of app icons, like cards: the tab in front on top, the next one peeking out behind it.
+        public static Bitmap Stack(Bitmap front, Bitmap back, int px)
+        {
+            var b = new Bitmap(px, px, PixelFormat.Format32bppArgb);
+            using (var g = Graphics.FromImage(b))
+            {
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                g.Clear(Color.Transparent);
+                float fs = px * 0.80f, bs = px * 0.66f;
+                if (back != null)
+                {
+                    var br = new RectangleF(px - bs, 0, bs, bs);
+                    // dimmed a little, so the front one reads as the one in front
+                    var cm = new ColorMatrix(); cm.Matrix33 = 0.78f;
+                    using (var ia = new ImageAttributes())
+                    {
+                        ia.SetColorMatrix(cm);
+                        g.DrawImage(back, Rectangle.Round(br), 0, 0, back.Width, back.Height, GraphicsUnit.Pixel, ia);
+                    }
+                }
+                if (front != null)
+                {
+                    var fr = new RectangleF(0, px - fs, fs, fs);
+                    // a soft shadow under the front icon lifts it off the one behind
+                    for (int k = 1; k <= 3; k++)
+                    {
+                        var sr = fr; sr.Inflate(-fs * 0.12f + k * px / 64f, -fs * 0.12f + k * px / 64f); sr.Offset(px / 48f, px / 40f);
+                        using (var p = Look.Round(sr, sr.Width * 0.28f)) using (var sb = new SolidBrush(Color.FromArgb(26, 0, 0, 0))) g.FillPath(sb, p);
+                    }
+                    g.DrawImage(front, Rectangle.Round(fr));
+                }
+            }
+            return b;
+        }
+
+        // Writes an .ico with the picture at the sizes the taskbar uses (PNG inside, as Windows allows since Vista).
+        public static void SaveIco(string path, Func<int, Bitmap> draw)
+        {
+            int[] sizes = { 16, 20, 24, 32, 40, 48, 64, 256 };
+            var pngs = new List<byte[]>();
+            foreach (int sz in sizes)
+                using (var bmp = draw(sz))
+                using (var ms = new MemoryStream()) { bmp.Save(ms, ImageFormat.Png); pngs.Add(ms.ToArray()); }
+            using (var fs = new MemoryStream())
+            using (var w = new BinaryWriter(fs))
+            {
+                w.Write((short)0); w.Write((short)1); w.Write((short)sizes.Length);
+                int offset = 6 + 16 * sizes.Length;
+                for (int i = 0; i < sizes.Length; i++)
+                {
+                    w.Write((byte)(sizes[i] >= 256 ? 0 : sizes[i])); w.Write((byte)(sizes[i] >= 256 ? 0 : sizes[i]));
+                    w.Write((byte)0); w.Write((byte)0); w.Write((short)1); w.Write((short)32);
+                    w.Write(pngs[i].Length); w.Write(offset);
+                    offset += pngs[i].Length;
+                }
+                foreach (var d in pngs) w.Write(d);
+                w.Flush();
+                File.WriteAllBytes(path, fs.ToArray());
+            }
+        }
+
         static ITaskbarList3 list;
         static bool listFailed;
 
@@ -1276,6 +1393,8 @@ namespace WindowTabs
         readonly Manager mgr;
         public readonly Tab Tab;
         public IntPtr Main;        // the window it's registered to (the tab in front), or zero
+        public string Id;          // the taskbar ID it carries (its group's)
+        public bool Asked;         // Explorer has asked it for a picture (logged once)
         public int LastHr = -1;    // what Windows said to the last preview (self-test)
         string title;
         IntPtr icon;
@@ -1330,6 +1449,7 @@ namespace WindowTabs
                     {
                         long lp = m.LParam.ToInt64();
                         int w = (int)((lp >> 16) & 0xFFFF), h = (int)(lp & 0xFFFF);
+                        if (!Asked) { Asked = true; Program.Log("Taskbar asked for a preview of a tab (" + w + "x" + h + ")."); }
                         Point at;
                         using (var b = mgr.PreviewImage(Tab, w, h, false, out at))
                             LastHr = Send(b, Point.Empty, false);
@@ -1412,6 +1532,7 @@ namespace WindowTabs
         public DateTime RevealUntil;
         public string AppId, MenuKey, BadgeKey; // its taskbar button: ID, and what its menu and badge show now
         public string PreviewKey;  // the window in front and the tab order its taskbar previews were set up for
+        public string IconKey;     // the window in front and the apps its taskbar button's stacked icon shows
         public DateTime MenuAt, BadgeAt;
         public bool DragNear;      // a drag is near the top of this group's window (its hover bar is open for a drop)
         public Tab Current { get { return Active >= 0 && Active < Tabs.Count ? Tabs[Active] : null; } }
@@ -3504,6 +3625,8 @@ namespace WindowTabs
             if (!now && !N.IsWindowVisible(h)) return;
             tagged.Remove(h);
             Taskbar.Badge(h, 0, Color.Empty);
+            string[] rl;
+            if (relaunch.TryGetValue(h, out rl)) { relaunch.Remove(h); Taskbar.SetRelaunch(h, rl); }
             Taskbar.SetId(h, own);
         }
 
@@ -3541,6 +3664,7 @@ namespace WindowTabs
                 // The badge belongs to the button of the window in front; it's redrawn now and then in case Explorer restarted.
                 if ((now - g.BadgeAt).TotalSeconds > 20) g.BadgeKey = null;
                 BadgeNow(g);
+                ButtonIconNow(g);
                 var mk = new StringBuilder(g.AppId);
                 foreach (var t in g.Tabs) mk.Append('|').Append(t.H.ToInt64()).Append(MenuTitle(t));
                 string key = mk.ToString();
@@ -3554,6 +3678,42 @@ namespace WindowTabs
                 foreach (var id in new List<string>(menus))
                     if (!live.Contains(id)) { Taskbar.DropMenu(id); menus.Remove(id); }
             Previews();
+        }
+
+        // The group's taskbar button shows a small stack of its apps' icons: the tab in front on top, the next one
+        // peeking out behind it, so the button follows whichever tab is showing. The window's own relaunch details
+        // are kept and given back when it leaves the group.
+        readonly Dictionary<IntPtr, string[]> relaunch = new Dictionary<IntPtr, string[]>();
+
+        void ButtonIconNow(Group g)
+        {
+            var cur = g.Current;
+            if (!S.StackIcon || !S.TaskbarGroups || cur == null || cur.AppId == null || cur.Icon == null || !N.IsWindowVisible(cur.H) || g.Tabs.Count < 2) return;
+            Tab back = null;
+            for (int k = 1; k < g.Tabs.Count && back == null; k++) { var t = g.Tabs[(g.Active + k) % g.Tabs.Count]; if (t.Icon != null) back = t; }
+            string apps = cur.Exe + "|" + (back != null ? back.Exe : "");
+            string key = cur.H.ToInt64() + "|" + apps;
+            if (key == g.IconKey) return;
+            g.IconKey = key;
+            try
+            {
+                string dir = Path.Combine(Program.DataDir, "Button icons");
+                Directory.CreateDirectory(dir);
+                string name;
+                using (var md5 = System.Security.Cryptography.MD5.Create())
+                    name = BitConverter.ToString(md5.ComputeHash(Encoding.UTF8.GetBytes(apps.ToLowerInvariant()))).Replace("-", "").Substring(0, 16);
+                string file = Path.Combine(dir, name + ".ico");
+                if (!File.Exists(file))
+                {
+                    var fi = cur.Icon; var bi = back != null ? back.Icon : null;
+                    Taskbar.SaveIco(file, px => Taskbar.Stack(fi, bi, px));
+                }
+                if (!relaunch.ContainsKey(cur.H)) relaunch[cur.H] = Taskbar.GetRelaunch(cur.H);
+                string cmd = File.Exists(cur.Exe) ? "\"" + cur.Exe + "\"" : "\"" + Application.ExecutablePath + "\"";
+                bool ok = Taskbar.SetRelaunch(cur.H, new[] { cmd, Program.AppName(cur.Exe), file + ",0" });
+                if (!ok) Program.Log("Couldn't set the group's taskbar icon.");
+            }
+            catch (Exception ex) { Program.Log("Taskbar icon: " + ex.Message); }
         }
 
         // Puts the tab count on the button of the window in front, if it changed.
@@ -3600,6 +3760,7 @@ namespace WindowTabs
         readonly Dictionary<IntPtr, TabProxy> proxies = new Dictionary<IntPtr, TabProxy>(); // tab window -> its stand-in
         bool previewsFailed;
         DateTime previewsAt;
+        readonly HashSet<string> previewsLogged = new HashSet<string>();
         public const int ShotMax = 1920;
 
         public int PreviewCount(Group g)
@@ -3642,6 +3803,15 @@ namespace WindowTabs
                         TabProxy p;
                         if (!proxies.TryGetValue(t.H, out p)) { p = new TabProxy(this, t); proxies[t.H] = p; fresh = true; }
                         else p.Update();
+                        // Explorer only shows a stand-in on a button with the same taskbar ID, so each one carries the
+                        // group's. (Without it the stand-ins count as Window Tabs' own windows and the button shows
+                        // just the tab in front.)
+                        if (g.AppId != null && p.Id != g.AppId)
+                        {
+                            if (p.Main != IntPtr.Zero) { try { l.UnregisterTab(p.Handle); } catch { } p.Main = IntPtr.Zero; }
+                            if (!Taskbar.SetId(p.Handle, g.AppId)) Program.Log("Couldn't give a tab preview its group's taskbar ID.");
+                            p.Id = g.AppId;
+                        }
                         if (p.Main != cur.H) fresh = true;
                     }
                     string key = sb.ToString();
@@ -3663,6 +3833,11 @@ namespace WindowTabs
                     }
                     if (!ok) { previewsFailed = true; break; }
                     try { l.SetTabActive(proxies[cur.H].Handle, cur.H, 0); } catch { }
+                    if (!previewsLogged.Contains(g.AppId ?? ""))
+                    {
+                        previewsLogged.Add(g.AppId ?? "");
+                        Program.Log("Taskbar previews: " + g.Tabs.Count + " tabs registered on " + (g.AppId ?? "(no ID)") + ".");
+                    }
                 }
                 // The tab in front changes while it shows: Windows asks for its picture again next time.
                 if ((DateTime.UtcNow - previewsAt).TotalMilliseconds > 1500)
@@ -5085,6 +5260,26 @@ namespace WindowTabs
             if (args.Length > 3) { int.TryParse(args[2], out x); int.TryParse(args[3], out y); }
             f.Bounds = new Rectangle(x, y, 640, 420);
             f.BackColor = Color.FromArgb(245, 246, 248);
+            // each test window has its own coloured icon, so the taskbar pictures show which is which
+            try
+            {
+                int hue = Math.Abs(f.Text.GetHashCode()) % 6;
+                var cols = new[] { Color.FromArgb(40, 110, 230), Color.FromArgb(240, 130, 30), Color.FromArgb(40, 170, 90), Color.FromArgb(200, 50, 60), Color.FromArgb(140, 70, 200), Color.FromArgb(20, 160, 170) };
+                using (var bmp = new Bitmap(32, 32))
+                {
+                    using (var g = Graphics.FromImage(bmp))
+                    {
+                        g.SmoothingMode = SmoothingMode.AntiAlias;
+                        g.Clear(Color.Transparent);
+                        using (var b = new SolidBrush(cols[hue])) g.FillEllipse(b, 1, 1, 30, 30);
+                        using (var fnt = new Font("Segoe UI", 15f, FontStyle.Bold, GraphicsUnit.Pixel))
+                        using (var sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
+                            g.DrawString(f.Text.Length > 8 ? f.Text.Substring(8, 1) : "?", fnt, Brushes.White, new RectangleF(0, 0, 32, 32), sf);
+                    }
+                    f.Icon = Icon.FromHandle(bmp.GetHicon());
+                }
+            }
+            catch { }
             var l = new Label();
             l.Text = f.Text;
             l.Font = new Font("Segoe UI", 20f);
@@ -5101,6 +5296,27 @@ namespace WindowTabs
 
     static class SelfTest
     {
+        static void Shot(string dir, string name, Rectangle r)
+        {
+            try
+            {
+                using (var b = new Bitmap(r.Width, r.Height))
+                {
+                    using (var g = Graphics.FromImage(b)) g.CopyFromScreen(r.Location, Point.Empty, r.Size);
+                    b.Save(Path.Combine(dir, name), ImageFormat.Png);
+                }
+            }
+            catch (Exception ex) { Program.Log("test: picture " + name + ": " + ex.Message); }
+        }
+
+        // The taskbar, for the build log.
+        static void TaskbarShot(string dir, string name)
+        {
+            var bar = Screen.PrimaryScreen.Bounds; var work = Screen.PrimaryScreen.WorkingArea;
+            int h = Math.Max(48, bar.Bottom - work.Bottom);
+            Shot(dir, name, new Rectangle(bar.Left, bar.Bottom - h, bar.Width, h));
+        }
+
         static readonly StringBuilder report = new StringBuilder();
         static int failures;
 
@@ -5269,9 +5485,30 @@ namespace WindowTabs
                                 Check(pic != null && pic.Width <= 240 && pic.Height <= 160 && pic.Width > 40, "the hidden tab's preview picture fits the size the taskbar asks for");
                         }
                     }
+                    Pump(1200);
+                    TaskbarShot(dir, "taskbar-1.png");
                     m.Command("group\t" + g.AppId + "\tswitch\t" + a.ToInt64());
                     Pump(300);
                     Check(g.Current != null && g.Current.H == a && N.IsWindowVisible(a) && !N.IsWindowVisible(b), "picking a tab in the taskbar menu switches to it");
+                    Pump(1200);
+                    TaskbarShot(dir, "taskbar-2.png");
+                    {
+                        // Point along the taskbar until Explorer asks a tab's stand-in for its preview, and take a picture.
+                        var bar = Screen.PrimaryScreen.Bounds; var work = Screen.PrimaryScreen.WorkingArea;
+                        int top = work.Bottom, hgt = bar.Bottom - work.Bottom;
+                        bool askedAny = false;
+                        if (hgt > 10)
+                            for (int x = bar.Left + 16; x < bar.Right - 16 && !askedAny; x += 30)
+                            {
+                                N.SetCursorPos(x, top + hgt / 2);
+                                Pump(650);
+                                foreach (var t in g.Tabs) { var px = m.ProxyOf(t.H); if (px != null && px.Asked) askedAny = true; }
+                                if (askedAny) { Pump(900); Shot(dir, "taskbar-hover.png", new Rectangle(bar.Left, Math.Max(bar.Top, top - 340), bar.Width, bar.Bottom - Math.Max(bar.Top, top - 340))); Program.Log("test: taskbar asked for tab previews while pointing at x=" + x); }
+                            }
+                        Program.Log("test: taskbar height " + hgt + ", asked for tab previews " + askedAny);
+                        N.SetCursorPos(bar.Left + bar.Width / 2, bar.Top + bar.Height / 3);
+                        Pump(400);
+                    }
                     m.Command("group\t" + g.AppId + "\tswitch\t" + b.ToInt64());
                     Pump(300);
                 }
