@@ -1466,6 +1466,7 @@ namespace WindowTabs
         public DateTime RevealUntil;
         public string AppId, MenuKey, BadgeKey; // its taskbar button: ID, and what its menu and badge show now
         public string PreviewKey;  // the window in front and the tab order its taskbar previews were set up for
+        public DateTime PreviewAgain = DateTime.MinValue; // set the previews up once more then (after a switch)
         public Rectangle SizedTo; public Rectangle SeenRect; public DateTime SeenAt; // hidden tabs kept at the front tab's size
         public DateTime MenuAt, BadgeAt;
         public bool DragNear;      // a drag is near the top of this group's window (its hover bar is open for a drop)
@@ -4460,15 +4461,25 @@ namespace WindowTabs
                         if (p.Main != cur.H) fresh = true;
                     }
                     string key = sb.ToString();
-                    if (!fresh && key == g.PreviewKey) continue;
+                    // Once more a moment after a switch: Explorer catches up with the window that hid and the one
+                    // that showed in its own time, and could otherwise keep a stale list (a tab twice, another missing).
+                    bool again = g.PreviewAgain != DateTime.MinValue && DateTime.UtcNow >= g.PreviewAgain;
+                    if (again) g.PreviewAgain = DateTime.MinValue;
+                    if (!fresh && !again && key == g.PreviewKey) continue;
+                    if (key != g.PreviewKey && g.PreviewKey != null) g.PreviewAgain = DateTime.UtcNow.AddMilliseconds(1200);
                     g.PreviewKey = key;
                     bool ok = true;
+                    // The whole list is set up afresh, in tab order, so each tab is on it exactly once.
+                    foreach (var t in g.Tabs)
+                    {
+                        var p = proxies[t.H];
+                        if (p.Main != IntPtr.Zero) { try { l.UnregisterTab(p.Handle); } catch { } p.Main = IntPtr.Zero; }
+                    }
                     foreach (var t in g.Tabs)
                     {
                         var p = proxies[t.H];
                         if (p.Main != cur.H)
                         {
-                            if (p.Main != IntPtr.Zero) { try { l.UnregisterTab(p.Handle); } catch { } }
                             int hr;
                             try { hr = l.RegisterTab(p.Handle, cur.H); } catch (Exception ex) { hr = Marshal.GetHRForException(ex); }
                             if (hr != 0) { ok = false; Program.Log("Couldn't add tab previews to the taskbar (0x" + hr.ToString("X8") + "); the button shows the tab in front only."); break; }
