@@ -1546,6 +1546,50 @@ namespace WindowTabs
 
         public void ClearPicked() { if (picked.Count > 0) { picked.Clear(); mgr.Refresh(G); } }
 
+        // How lit up each tab is by the pointer: eases toward 1 on the tab under it and back to 0 on the rest.
+        readonly Dictionary<Tab, float> hoverLvl = new Dictionary<Tab, float>();
+        System.Windows.Forms.Timer hoverAnim; DateTime hoverLast;
+
+        float HoverLevel(Tab t)
+        {
+            float v;
+            if (hoverLvl.TryGetValue(t, out v)) return v;
+            return !Fx.On && hover >= 0 && hover < G.Tabs.Count && G.Tabs[hover] == t ? 1 : 0;
+        }
+
+        void StartHover()
+        {
+            if (!Fx.On) { hoverLvl.Clear(); return; }
+            if (hoverAnim == null)
+            {
+                hoverAnim = new System.Windows.Forms.Timer();
+                hoverAnim.Interval = 15;
+                hoverAnim.Tick += delegate { HoverTick(); };
+            }
+            if (!hoverAnim.Enabled) { hoverLast = DateTime.UtcNow; hoverAnim.Start(); }
+        }
+
+        void HoverTick()
+        {
+            if (IsDisposed) { hoverAnim.Stop(); return; }
+            var now = DateTime.UtcNow;
+            double ms = Math.Max(1, Math.Min(50, (now - hoverLast).TotalMilliseconds));
+            hoverLast = now;
+            float k = (float)(1 - Math.Exp(-ms / 40.0));
+            bool moving = false;
+            Tab under = hover >= 0 && hover < G.Tabs.Count && press < 0 ? G.Tabs[hover] : null;
+            if (under != null && !hoverLvl.ContainsKey(under)) hoverLvl[under] = 0;
+            foreach (var t in new List<Tab>(hoverLvl.Keys))
+            {
+                float v = hoverLvl[t], target = t == under && G.Tabs.Contains(t) ? 1 : 0;
+                v += (target - v) * k;
+                if (Math.Abs(target - v) < 0.02f) v = target; else moving = true;
+                if (v <= 0 && target == 0) hoverLvl.Remove(t); else hoverLvl[t] = v;
+            }
+            if (!moving) hoverAnim.Stop();
+            Frame();
+        }
+
         // Full title on hover, for tabs too narrow to show it.
         TabTip tip; System.Windows.Forms.Timer tipTimer; int tipFor = -1;
 
@@ -1783,7 +1827,7 @@ namespace WindowTabs
         // The "+" button: a small round-cornered square like a tab, with a plus. Glass like the tabs when they are.
         void DrawPlus(Graphics g, RectangleF r, bool dark, double gl, bool hot, Color fg)
         {
-            if (gl > 0) GlassPill(g, r, dark, gl, hot);
+            if (gl > 0) GlassPill(g, r, dark, gl, hot ? 1f : 0f);
             else if (hot)
                 using (var p = Look.Round(r, R(8)))
                 using (var b = new SolidBrush(dark ? Color.FromArgb(26, 255, 255, 255) : Color.FromArgb(16, 0, 0, 0))) g.FillPath(b, p);
@@ -1863,7 +1907,8 @@ namespace WindowTabs
         // a sheen over the top half and a thin light along the top edge.
         // A frosted glass pill: mostly solid (so titles stay easy to read) with a milky frost, a bright sheen across
         // the top, a crisp light edge and a soft shade along the bottom, so it reads as a thick piece of glass.
-        void GlassPill(Graphics g, RectangleF r, bool dark, double gl, bool hot)
+        // hot: 0..1, how lit up it is by the pointer (eased in and out).
+        void GlassPill(Graphics g, RectangleF r, bool dark, double gl, float hot)
         {
             float rad = R(8);
             for (int k = 1; k <= 3; k++)
@@ -1873,11 +1918,15 @@ namespace WindowTabs
             }
             using (var p = Look.Round(r, rad))
             {
-                int a = (int)Math.Round(252 - 42 * gl) + (hot ? 10 : 0);
-                Color fill = dark ? Color.FromArgb(Math.Min(255, a), hot ? 52 : 39, hot ? 54 : 41, hot ? 62 : 48) : Color.FromArgb(Math.Min(255, a), 250, 250, 253);
+                int a = (int)Math.Round(252 - 42 * gl + 12 * hot);
+                Func<int, int, int> L = (x, y) => (int)Math.Round(x + (y - x) * hot);
+                Color fill = dark ? Color.FromArgb(Math.Min(255, a), L(39, 60), L(41, 63), L(48, 72)) : Color.FromArgb(Math.Min(255, a), 250, 250, 253);
                 using (var b = new SolidBrush(fill)) g.FillPath(b, p);
                 var clip = g.Clip;
                 g.SetClip(p);
+                // pointed at: a soft wash of the accent colour, so the tab reads as something to click
+                if (hot > 0.01f)
+                    using (var b = new SolidBrush(Color.FromArgb((int)((dark ? 30 : 34) * hot), lastAccent))) g.FillRectangle(b, r);
                 // frost: a milky wash that's strongest at the top
                 using (var b = new LinearGradientBrush(new RectangleF(r.X, r.Y - 1, r.Width, r.Height + 2),
                     Color.FromArgb((int)((dark ? 26 : 70) * gl), 255, 255, 255), Color.FromArgb((int)((dark ? 6 : 18) * gl), 255, 255, 255), LinearGradientMode.Vertical))
@@ -1891,7 +1940,9 @@ namespace WindowTabs
                     Color.FromArgb(0, 0, 0, 0), Color.FromArgb((int)((dark ? 40 : 16) * gl), 0, 0, 0), LinearGradientMode.Vertical))
                     g.FillRectangle(b, new RectangleF(r.X, r.Bottom - r.Height * 0.35f, r.Width, r.Height * 0.35f));
                 g.Clip = clip;
-                using (var pen = new Pen(dark ? Color.FromArgb(62, 255, 255, 255) : Color.FromArgb(38, 0, 0, 0), 1f)) g.DrawPath(pen, p);
+                using (var pen = new Pen(dark ? Color.FromArgb(L(62, 110), 255, 255, 255) : Color.FromArgb(L(38, 30), 0, 0, 0), 1f)) g.DrawPath(pen, p);
+                if (hot > 0.01f)
+                    using (var pen = new Pen(Color.FromArgb((int)(90 * hot), lastAccent), 1f)) g.DrawPath(pen, p);
             }
             var rim = r; rim.Inflate(-1f, -1f);
             using (var rp = Look.Round(rim, rad - 1))
@@ -2189,7 +2240,8 @@ namespace WindowTabs
                         using (var pen = new Pen(dark ? Color.FromArgb(60, 255, 255, 255) : Color.FromArgb(40, 0, 0, 0), 1f)) g.DrawPath(pen, p);
                     }
                     Color fg = text;
-                    if (gl > 0) GlassPill(g, r, dark, gl, hov && !active);
+                    float hl = active ? 0 : HoverLevel(t);
+                    if (gl > 0) GlassPill(g, r, dark, gl, hl);
                     if (active)
                     {
                         using (var p = Look.Round(r, R(8)))
@@ -2215,10 +2267,10 @@ namespace WindowTabs
                             using (var pen = new Pen(Color.FromArgb(150, accent), (float)Math.Max(1, s))) g.DrawPath(pen, p);
                         }
                     }
-                    else if (hov && gl <= 0)
+                    else if (hl > 0.01f && gl <= 0)
                     {
                         using (var p = Look.Round(r, R(8)))
-                        using (var b = new SolidBrush(hoverBg)) g.FillPath(b, p);
+                        using (var b = new SolidBrush(Color.FromArgb((int)(hoverBg.A * hl * 1.6f), hoverBg.R, hoverBg.G, hoverBg.B))) g.FillPath(b, p);
                     }
                     else if (gl <= 0 && !animating && i > 0 && i - 1 != G.Active && i - 1 != hover && !IsPicked(i - 1))
                     {
@@ -2287,7 +2339,7 @@ namespace WindowTabs
                         if (hov && hoverClose)
                             using (var b = new SolidBrush(Color.FromArgb(active ? 60 : 36, fg.R, fg.G, fg.B))) g.FillEllipse(b, c.X - rad, c.Y - rad, rad * 2, rad * 2);
                         float a = R(3.6);
-                        using (var pen = new Pen(Color.FromArgb(active ? 230 : 190, fg.R, fg.G, fg.B), (float)(1.4 * s)))
+                        using (var pen = new Pen(Color.FromArgb(active ? 230 : 225, fg.R, fg.G, fg.B), (float)(1.5 * s)))
                         {
                             pen.StartCap = pen.EndCap = LineCap.Round;
                             g.DrawLine(pen, c.X - a, c.Y - a, c.X + a, c.Y + a);
@@ -2419,7 +2471,7 @@ namespace WindowTabs
             bool onPlus = PlusAt(e.Location);
             if (onPlus != plusHover) { plusHover = onPlus; if (onPlus) AppCatalog.Warm(); mgr.Refresh(G); }
             TipHover(h);
-            if (h != hover || onClose != hoverClose) { hover = h; hoverClose = onClose; mgr.Refresh(G); }
+            if (h != hover || onClose != hoverClose) { hover = h; hoverClose = onClose; mgr.Refresh(G); StartHover(); }
         }
 
         protected override void OnMouseLeave(EventArgs e)
@@ -2429,7 +2481,7 @@ namespace WindowTabs
             if (press >= 0) return;
             if (pillHover != -1) { pillHover = -1; mgr.Refresh(G); }
             if (plusHover) { plusHover = false; mgr.Refresh(G); }
-            if (hover != -1) { hover = -1; hoverClose = false; mgr.Refresh(G); }
+            if (hover != -1) { hover = -1; hoverClose = false; mgr.Refresh(G); StartHover(); }
         }
 
         protected override void OnMouseDown(MouseEventArgs e)
@@ -2540,6 +2592,7 @@ namespace WindowTabs
             if (disposing && tipTimer != null) { tipTimer.Stop(); tipTimer.Dispose(); tipTimer = null; }
             if (disposing && tip != null) { tip.Close(); tip.Dispose(); tip = null; }
             if (disposing && slide != null) { slide.Stop(); slide.Dispose(); slide = null; }
+            if (disposing && hoverAnim != null) { hoverAnim.Stop(); hoverAnim.Dispose(); hoverAnim = null; }
             if (disposing && fontReg != null) { fontReg.Dispose(); fontBold.Dispose(); fontReg = null; }
             base.Dispose(disposing);
         }

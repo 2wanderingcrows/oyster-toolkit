@@ -5,6 +5,7 @@
 - Pointing at a group's taskbar button now shows a preview of every tab, not just the one in front.
 - A group's taskbar button now shows the icon of the tab in front, so it changes as you switch tabs. It used to keep the icon of the window that started the group (often Edge).
 - Tab titles are easier to read, especially in dark mode: crisp near-white semibold text with a faint shadow on dark tabs, and a long title fades out at the end of the tab instead of being cut off with dots.
+- Pointing at a tab lights it up with a soft glow in your accent colour that fades in and out, so you can tell it's clickable. Its close button is easier to see too.
 
 ## 1.14
 - Pulling a tab out of a group is smooth now. The window peels away from where it was and glides to the pointer, instead of disappearing and popping back up somewhere else. A tab from behind appears in the group's spot and glides out the same way.
