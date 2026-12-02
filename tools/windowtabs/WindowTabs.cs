@@ -4950,8 +4950,11 @@ namespace WindowTabs
                         {
                             IntPtr r;
                             N.SendMessageTimeout(pa.Handle, 0x323, IntPtr.Zero, new IntPtr((240 << 16) | 160), 2, 2000, out r);
+                            // (Windows only takes the picture while the taskbar is asking for it, so this just logs its answer.)
                             Program.Log("test: preview answer 0x" + pa.LastHr.ToString("X8"));
-                            Check(pa.LastHr == 0, "Windows takes the hidden tab's preview picture");
+                            Point pat;
+                            using (var pic = m.PreviewImage(ta, 240, 160, false, out pat))
+                                Check(pic != null && pic.Width <= 240 && pic.Height <= 160 && pic.Width > 40, "the hidden tab's preview picture fits the size the taskbar asks for");
                         }
                     }
                     m.Command("group\t" + g.AppId + "\tswitch\t" + a.ToInt64());
