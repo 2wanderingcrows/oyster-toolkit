@@ -1,5 +1,10 @@
 # Window Tabs changelog
 
+## 1.14
+- Pulling a tab out of a group is smooth now. The window peels away from where it was and glides to the pointer, instead of disappearing and popping back up somewhere else. A tab from behind appears in the group's spot and glides out the same way.
+- The tabs left in the group slide together to close the gap instead of jumping.
+- No minimize or restore flash on the window coming out or on the tab that takes its place.
+
 ## 1.13
 - A tab you drag out of a group now stays on top of everything while you drag it, and when you let go it lands in front, ready to use, with the group behind it. It used to slip behind the group it came from.
 
