@@ -232,10 +232,12 @@
                           <Grid.RenderTransform><ScaleTransform x:Name="Squish" ScaleX="1" ScaleY="1"/></Grid.RenderTransform>
                           <Ellipse x:Name="Base" Fill="{DynamicResource Soft}" StrokeThickness="1.5"/>
                           <Ellipse x:Name="OnFill" Fill="{Binding HueSoft}" Stroke="{Binding HueRing}" StrokeThickness="1.5" Opacity="0"/>
-                          <Ellipse x:Name="Hover" Fill="{DynamicResource Ink}" Opacity="0"/>
-                          <Ellipse x:Name="Ring" Stroke="{DynamicResource Ink}" StrokeThickness="2" Margin="-3" Opacity="0"/>
                           <Image x:Name="Grey" Source="{Binding GreyIcon}" Width="26" Height="26" Opacity="0.7"/>
                           <Image x:Name="Colour" Source="{Binding Icon}" Width="26" Height="26" Opacity="0"/>
+                          <Ellipse x:Name="AlertFill" Fill="{Binding AlertSoft}" Stroke="{Binding AlertRing}" StrokeThickness="1.5" Opacity="0"/>
+                          <Image x:Name="AlertIcon" Source="{Binding AlertIcon}" Width="26" Height="26" Opacity="0"/>
+                          <Ellipse x:Name="Hover" Fill="{DynamicResource Ink}" Opacity="0"/>
+                          <Ellipse x:Name="Ring" Stroke="{DynamicResource Ink}" StrokeThickness="2" Margin="-3" Opacity="0"/>
                           <ItemsControl ItemsSource="{Binding MoreIcons}" Focusable="False" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="{Binding IsMore, Converter={StaticResource Vis}}">
                             <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
                             <ItemsControl.ItemTemplate><DataTemplate><Image Source="{Binding}" Width="15" Height="15" Margin="-1,0" Opacity="0.8"/></DataTemplate></ItemsControl.ItemTemplate>
@@ -255,6 +257,16 @@
                             <DoubleAnimation Storyboard.TargetName="OnFill" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.24"><DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction></DoubleAnimation>
                             <DoubleAnimation Storyboard.TargetName="Colour" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.24"/>
                             <DoubleAnimation Storyboard.TargetName="Grey" Storyboard.TargetProperty="Opacity" To="0.7" Duration="0:0:0.24"/>
+                          </Storyboard></BeginStoryboard></DataTrigger.ExitActions>
+                        </DataTrigger>
+                        <DataTrigger Binding="{Binding IsAlert}" Value="True">
+                          <DataTrigger.EnterActions><BeginStoryboard><Storyboard>
+                            <DoubleAnimation Storyboard.TargetName="AlertFill" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.24"><DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction></DoubleAnimation>
+                            <DoubleAnimation Storyboard.TargetName="AlertIcon" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.24"><DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction></DoubleAnimation>
+                          </Storyboard></BeginStoryboard></DataTrigger.EnterActions>
+                          <DataTrigger.ExitActions><BeginStoryboard><Storyboard>
+                            <DoubleAnimation Storyboard.TargetName="AlertFill" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.24"><DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction></DoubleAnimation>
+                            <DoubleAnimation Storyboard.TargetName="AlertIcon" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.24"><DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction></DoubleAnimation>
                           </Storyboard></BeginStoryboard></DataTrigger.ExitActions>
                         </DataTrigger>
                         <DataTrigger Binding="{Binding IsMore}" Value="True">

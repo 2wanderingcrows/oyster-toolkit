@@ -2582,7 +2582,7 @@ namespace OysterToolkit
     static class TonalIcons
     {
         public static readonly string[] Ids = { "alltools", "leanback", "mediatabjump", "autozoom", "startupminimizer", "focusguard",
-            "soundmixer", "windowtabs", "gamemode", "profiles", "appearance", "about", "mic", "mouse", "glow", "oyster" };
+            "soundmixer", "windowtabs", "gamemode", "profiles", "appearance", "about", "mic", "micon", "micoff", "mouse", "glow", "oyster" };
 
         static readonly Dictionary<string, string> byGlyph = new Dictionary<string, string>
         {
@@ -2604,6 +2604,13 @@ namespace OysterToolkit
             if (id == null) return null;
             var app = Application.Current;
             return (app == null ? null : app.TryFindResource("IconGrey." + id) as ImageSource) ?? Build(id, Theme.Dark, true);
+        }
+
+        public static ImageSource ForId(string id)
+        {
+            if (id == null) return null;
+            var app = Application.Current;
+            return (app == null ? null : app.TryFindResource("Icon." + id) as ImageSource) ?? Build(id, Theme.Dark);
         }
 
         // The icon for one of the outline glyphs in Glyphs, or null.
@@ -8078,17 +8085,28 @@ namespace OysterToolkit
     class Tile : Obs
     {
         public string Id { get; set; }
-        public string Label { get; set; }
+        string label;
+        public string Label { get { return GetLabel != null ? GetLabel() : label; } set { label = value; } }
+        public Func<string> GetLabel;
         public string GlyphData, ColorKey;
         public bool IsMore { get; set; }
         public Geometry Glyph { get { return Glyphs.Get(GlyphData); } }
         public Brush Badge { get { return Theme.Tool(ColorKey); } }
-        public ImageSource Icon { get { return IsMore ? null : TonalIcons.ForGlyph(GlyphData); } }
+        public ImageSource Icon { get { return IsMore ? null : OnId != null ? TonalIcons.ForId(OnId) : TonalIcons.ForGlyph(GlyphData); } }
         public ImageSource GreyIcon { get { return IsMore ? null : TonalIcons.Grey(Id); } }
         public Func<string> GetSub;
         public Func<bool> GetOn, GetEnabled, GetInstalled;
         public Action<bool> SetOn;
         public Action OnMore;
+        // A two-state tile that is lit either way (the microphone: green while on, red while muted).
+        // GetAlert says which; OnPress is what a click does instead of flipping IsOn.
+        public Func<bool> GetAlert;
+        public Action OnPress;
+        public string AlertId, OnId; // icon and colour ids for the two states
+        public bool IsAlert { get { return !IsMore && GetAlert != null && GetAlert(); } }
+        public Brush AlertSoft { get { return GetAlert == null ? Brushes.Transparent : Theme.Brush(Theme.Mix(Card(), Hue(AlertId), Theme.Dark ? 0.3 : 0.2)); } }
+        public Brush AlertRing { get { return GetAlert == null ? Brushes.Transparent : Theme.Brush(Color.FromArgb(Theme.Dark ? (byte)0xA0 : (byte)0x8C, Hue(AlertId).R, Hue(AlertId).G, Hue(AlertId).B)); } }
+        public ImageSource AlertIcon { get { return GetAlert == null ? null : TonalIcons.ForId(AlertId); } }
         public string Sub { get { return GetSub == null ? "" : GetSub(); } }
         public bool Enabled { get { return GetEnabled == null || GetEnabled(); } }
         public bool Clickable { get { return IsMore || Enabled; } }
@@ -8100,8 +8118,8 @@ namespace OysterToolkit
         }
 
         // The tool's own colour: a soft fill and a ring while it's on.
-        public Brush HueSoft { get { return IsMore ? Brushes.Transparent : Theme.Brush(Theme.Mix(Card(), Hue(Id), Theme.Dark ? 0.3 : 0.2)); } }
-        public Brush HueRing { get { return IsMore ? Brushes.Transparent : Theme.Brush(Color.FromArgb(Theme.Dark ? (byte)0xA0 : (byte)0x8C, Hue(Id).R, Hue(Id).G, Hue(Id).B)); } }
+        public Brush HueSoft { get { return IsMore ? Brushes.Transparent : Theme.Brush(Theme.Mix(Card(), Hue(OnId ?? Id), Theme.Dark ? 0.3 : 0.2)); } }
+        public Brush HueRing { get { return IsMore ? Brushes.Transparent : Theme.Brush(Color.FromArgb(Theme.Dark ? (byte)0xA0 : (byte)0x8C, Hue(OnId ?? Id).R, Hue(OnId ?? Id).G, Hue(OnId ?? Id).B)); } }
         public static Color Hue(string id) { var c = OysterGlyphs.Tones(id)[1]; return Color.FromRgb(c.R, c.G, c.B); }
         public static Color Card()
         {
@@ -8115,7 +8133,7 @@ namespace OysterToolkit
 
         public string Tip { get { return IsMore ? MoreNames : Label + ": " + Sub; } }
         public string Aria { get { return IsMore ? "Show " + Label + ": " + MoreNames : Label + ", " + Sub; } }
-        public ICommand Press { get { return new Cmd(delegate { if (IsMore) { if (OnMore != null) OnMore(); } else IsOn = !IsOn; }); } }
+        public ICommand Press { get { return new Cmd(delegate { if (IsMore) { if (OnMore != null) OnMore(); } else if (OnPress != null) { OnPress(); RaiseAll(); } else IsOn = !IsOn; }); } }
 
         bool dragging;
         public bool IsDragging { get { return dragging; } set { dragging = value; Raise(); } }
@@ -8279,11 +8297,6 @@ namespace OysterToolkit
                 delegate { return S.MtjEnabled; },
                 delegate { return S.MtjRunning ? "Edge, Chrome, Brave" : "Starting\u2026"; },
                 shell.SetMtj));
-            Tiles.Add(MakeTile("glow", "Hover glow", Glyphs.Glow, "ToolPink",
-                delegate { return S.MtjInstalled; },
-                delegate { return S.GlowOn && S.MtjEnabled; },
-                delegate { return GlowName(); },
-                shell.SetGlow));
             Tiles.Add(MakeTile("autozoom", "AutoZoom", Glyphs.Az, "ToolAmber",
                 delegate { return S.AzInstalled; },
                 delegate { return S.AzEnabled; },
@@ -8292,18 +8305,23 @@ namespace OysterToolkit
 
             // The microphone tile mutes and unmutes every microphone, through Sound Mixer (which used to be Mic Mute's job).
             var mic = new Tile();
-            mic.Id = "mic"; mic.Label = "Microphone";
+            mic.Id = "mic"; mic.OnId = "micon"; mic.AlertId = "micoff"; mic.Label = "Microphone";
             mic.GetInstalled = delegate { return S.SmxInstalled; };
             mic.GlyphData = Glyphs.Mic; mic.ColorKey = "ToolRed";
             mic.GetEnabled = delegate { return S.SmxInstalled && S.SmxEnabled && S.SmxRunning && !Shell.Paused; };
-            mic.GetOn = delegate { return S.SmxInstalled && S.SmxRunning && S.MicMuted && !Shell.Paused; };
+            // Lit green while the mic is on and red (with a slash) while it's muted; grey only when it can't be reached.
+            Func<bool> micReady = delegate { return S.SmxInstalled && S.SmxEnabled && S.SmxRunning && !Shell.Paused; };
+            mic.GetOn = micReady;
+            mic.GetAlert = delegate { return micReady() && S.MicMuted; };
+            mic.GetLabel = delegate { return !micReady() ? "Microphone" : S.MicMuted ? "Muted" : "Mic on"; };
+            mic.OnPress = delegate { shell.SetMicMuted(!S.MicMuted); };
             mic.GetSub = delegate
             {
                 if (!S.SmxInstalled) return "Needs Sound Mixer";
                 if (Shell.Paused) return "Paused";
                 if (!S.SmxEnabled) return "Sound Mixer is off";
                 if (!S.SmxRunning) return "Starting\u2026";
-                return S.MicMuted ? "Muted in every app" : "On";
+                return S.MicMuted ? "Click to unmute every app" : "Click to mute every app";
             };
             mic.SetOn = shell.SetMicMuted;
             Tiles.Add(mic);
@@ -10116,6 +10134,8 @@ static class OysterGlyphs
             { "appearance", new object[] { new int[] { 0xFFD0EA, 0xFF7AC6, 0xD63A9A, 0xFFD0EA }, new string[] { "m|M12 2.5C6.5 2.5 2.5 6.6 2.5 11.8C2.5 17.3 6.8 21.5 12 21.5C13.4 21.5 14.2 20.6 14.2 19.5C14.2 18.2 13.1 17.8 13.1 16.6C13.1 15.6 13.9 14.9 15 14.9H16.8C19.6 14.9 21.5 12.9 21.5 10.3C21.5 5.8 17.3 2.5 12 2.5Z", "w|O 7.4 11.2 1.6", "d|O 10.2 6.9 1.6", "l|O 15.2 7 1.6" } } },
             { "about", new object[] { new int[] { 0xDCE1EA, 0x98A2B5, 0x5D6679, 0xDCE1EA }, new string[] { "m|O 12 12 9.5", "w|O 12 7.6 1.4", "w|M12 10.2H12C12.663 10.2 13.2 10.737 13.2 11.4V16.6C13.2 17.263 12.663 17.8 12 17.8H12C11.337 17.8 10.8 17.263 10.8 16.6V11.4C10.8 10.737 11.337 10.2 12 10.2Z" } } },
             { "mic", new object[] { new int[] { 0xFFC4CA, 0xFF5E6C, 0xC9264F, 0xFFC4CA }, new string[] { "d|M5 10.6H7C7 13.9 9.2 16.2 12 16.2C14.8 16.2 17 13.9 17 10.6H19C19 14.6 16.3 17.6 13 18.1V20H16C16.6 20 17 20.4 17 21C17 21.6 16.6 22 16 22H8C7.4 22 7 21.6 7 21C7 20.4 7.4 20 8 20H11V18.1C7.7 17.6 5 14.6 5 10.6Z", "m|M12 2H12C13.988 2 15.6 3.612 15.6 5.6V10.4C15.6 12.388 13.988 14 12 14H12C10.012 14 8.4 12.388 8.4 10.4V5.6C8.4 3.612 10.012 2 12 2Z", "l|M11.1 4.2H11.1C11.597 4.2 12 4.603 12 5.1V8.3C12 8.797 11.597 9.2 11.1 9.2H11.1C10.603 9.2 10.2 8.797 10.2 8.3V5.1C10.2 4.603 10.603 4.2 11.1 4.2Z" } } },
+            { "micon", new object[] { new int[] { 0xB6F2C4, 0x34C759, 0x1E8E3E, 0xB6F2C4 }, new string[] { "d|M5 10.6H7C7 13.9 9.2 16.2 12 16.2C14.8 16.2 17 13.9 17 10.6H19C19 14.6 16.3 17.6 13 18.1V20H16C16.6 20 17 20.4 17 21C17 21.6 16.6 22 16 22H8C7.4 22 7 21.6 7 21C7 20.4 7.4 20 8 20H11V18.1C7.7 17.6 5 14.6 5 10.6Z", "m|M12 2H12C13.988 2 15.6 3.612 15.6 5.6V10.4C15.6 12.388 13.988 14 12 14H12C10.012 14 8.4 12.388 8.4 10.4V5.6C8.4 3.612 10.012 2 12 2Z", "l|M11.1 4.2H11.1C11.597 4.2 12 4.603 12 5.1V8.3C12 8.797 11.597 9.2 11.1 9.2H11.1C10.603 9.2 10.2 8.797 10.2 8.3V5.1C10.2 4.603 10.603 4.2 11.1 4.2Z" } } },
+            { "micoff", new object[] { new int[] { 0xFFC4CA, 0xFF5E6C, 0xC9264F, 0xFFC4CA }, new string[] { "d|M5 10.6H7C7 13.9 9.2 16.2 12 16.2C14.8 16.2 17 13.9 17 10.6H19C19 14.6 16.3 17.6 13 18.1V20H16C16.6 20 17 20.4 17 21C17 21.6 16.6 22 16 22H8C7.4 22 7 21.6 7 21C7 20.4 7.4 20 8 20H11V18.1C7.7 17.6 5 14.6 5 10.6Z", "m|M12 2H12C13.988 2 15.6 3.612 15.6 5.6V10.4C15.6 12.388 13.988 14 12 14H12C10.012 14 8.4 12.388 8.4 10.4V5.6C8.4 3.612 10.012 2 12 2Z", "l|M11.1 4.2H11.1C11.597 4.2 12 4.603 12 5.1V8.3C12 8.797 11.597 9.2 11.1 9.2H11.1C10.603 9.2 10.2 8.797 10.2 8.3V5.1C10.2 4.603 10.603 4.2 11.1 4.2Z", "w|P 3.8 3.4 20.2 20.6 4.8", "d|P 3.8 3.4 20.2 20.6 2.4" } } },
             { "mouse", new object[] { new int[] { 0xCFD6FF, 0x8B9BFF, 0x4F5BD5, 0xCFD6FF }, new string[] { "m|M12 2H12C15.59 2 18.5 4.91 18.5 8.5V15.5C18.5 19.09 15.59 22 12 22H12C8.41 22 5.5 19.09 5.5 15.5V8.5C5.5 4.91 8.41 2 12 2Z", "d|M12 2C8.4 2 5.5 4.9 5.5 8.5V10H12Z", "l|M12 5.2H12C12.552 5.2 13 5.648 13 6.2V8.8C13 9.352 12.552 9.8 12 9.8H12C11.448 9.8 11 9.352 11 8.8V6.2C11 5.648 11.448 5.2 12 5.2Z" } } },
             { "glow", new object[] { new int[] { 0xFFD0EA, 0xFF7AC6, 0xD63A9A, 0xFFD0EA }, new string[] { "m|M12 2.5L13.9 8.6C14.2 9.5 14.5 9.8 15.4 10.1L21.5 12L15.4 13.9C14.5 14.2 14.2 14.5 13.9 15.4L12 21.5L10.1 15.4C9.8 14.5 9.5 14.2 8.6 13.9L2.5 12L8.6 10.1C9.5 9.8 9.8 9.5 10.1 8.6Z", "l|O 12 12 2.4", "d|O 19 5 1.6" } } },
     };

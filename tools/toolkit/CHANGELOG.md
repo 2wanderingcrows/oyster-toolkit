@@ -1,5 +1,10 @@
 # Toolkit tray app changelog
 
+
+## 1.51
+- The Microphone toggle in the tray panel now shows its state at a glance: a green tile labelled "Mic on" while your microphone works, and a red tile with a slashed microphone labelled "Muted" while it is off. It fades between the two. Click it to switch.
+- The separate Hover glow toggle is gone from the tray panel. The glow is still switched on and off, and styled, on the Media Tab Jump page in settings.
+
 ## 1.50
 - About a month after you start using the toolkit, opening settings shows a small card in the corner asking for a star on GitHub or a coffee on Ko-fi. It shows once: whatever you press, it doesn't come back.
 
