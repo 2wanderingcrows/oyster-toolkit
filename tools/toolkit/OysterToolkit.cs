@@ -107,6 +107,14 @@ namespace OysterToolkit
             try
             {
                 Legacy.CopySettings(); // from Windows Unlocked Toolkit, the toolkit's old name
+                // WPF draws through DirectX, which NVIDIA's overlay mistakes for a game starting ("Press Alt+' to open
+                // NVIDIA Overlay"). With an NVIDIA driver installed, draw on the CPU instead; these windows are small.
+                try
+                {
+                    if (File.Exists(Path.Combine(Environment.SystemDirectory, "nvapi64.dll")))
+                        System.Windows.Media.RenderOptions.ProcessRenderMode = System.Windows.Interop.RenderMode.SoftwareOnly;
+                }
+                catch { }
                 var app = new Application();
                 app.ShutdownMode = ShutdownMode.OnExplicitShutdown;
                 app.DispatcherUnhandledException += delegate(object s, DispatcherUnhandledExceptionEventArgs e)
@@ -3162,6 +3170,9 @@ namespace OysterToolkit
             RaiseAll();
         }
 
+        // The controller-mouse switch (it used to be a round toggle in the tray panel).
+        public bool MouseOn { get { return S.AmxEnabled; } set { shell.SetMouse(value); RaiseAll(); } }
+        public bool MouseInstalled { get { return S.AmxInstalled; } }
         public double Speed { get { return layout.Speed; } set { Layout(delegate { layout.Speed = Math.Round(value); }); } }
         public string SpeedText { get { return layout.Speed.ToString("0", CultureInfo.InvariantCulture); } }
         public double Fast { get { return layout.Fast; } set { Layout(delegate { layout.Fast = Math.Round(value, 1); }); } }
@@ -8293,11 +8304,6 @@ namespace OysterToolkit
             leanTile.OnPress = shell.ToggleTv; // a click switches between Leanback and desktop (it starts Leanback Mode first if it is off)
             leanTile.GetLabel = delegate { return !(S.LeanInstalled && S.LeanEnabled && S.LeanRunning && !Shell.Paused) ? "Leanback Mode" : S.Tv ? "Leanback" : "Desktop mode"; };
             Tiles.Add(leanTile);
-            Tiles.Add(MakeTile("mouse", "Controller mouse", Glyphs.Mouse, "ToolIndigo",
-                delegate { return S.AmxInstalled; },
-                delegate { return S.AmxEnabled; },
-                delegate { return S.Mouse.StartsWith("paused") ? "Paused for a game" : S.AmxRunning ? "Left stick moves" : "Starting\u2026"; },
-                shell.SetMouse));
             Tiles.Add(MakeTile("mediatabjump", "Media Tab Jump", Glyphs.Mtj, "ToolCoral",
                 delegate { return S.MtjInstalled; },
                 delegate { return S.MtjEnabled; },

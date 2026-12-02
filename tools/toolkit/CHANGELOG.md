@@ -2,6 +2,8 @@
 
 ## 1.57
 - The tray panel tile for Desktop mode is now a clear magenta, so it looks switched on in both modes (blue for Leanback, magenta for Desktop).
+- The Controller mouse round toggle is gone from the tray panel. Its on/off stays on the Leanback Mode page.
+- On PCs with an NVIDIA graphics driver, the toolkit now draws its windows without DirectX, so NVIDIA's "Press Alt+' to open NVIDIA Overlay" notice should stop appearing when you open the toolkit.
 - Names under the round toggles in the tray panel now wrap onto a second line between words instead of ending in "...", for example "Desktop / mode" and "Controller / mouse".
 - The extra Support on Ko-fi button is gone from the Updates and about page. The one in the sidebar and the cup in the tray panel stay.
 
