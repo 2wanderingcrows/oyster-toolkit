@@ -291,7 +291,7 @@
               </Border>
               <StackPanel Grid.Column="1" Margin="24,22" VerticalAlignment="Center">
                 <DockPanel>
-                  <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" DataContext="{Binding DataContext.PageCard, RelativeSource={RelativeSource AncestorType=Window}}" IsChecked="{Binding IsOn, Mode=TwoWay}" Visibility="{Binding Installed, Converter={StaticResource Vis}}" AutomationProperties.Name="{Binding Name}" Margin="12,0,0,0"/>
+                  <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" DataContext="{Binding Card}" IsChecked="{Binding IsOn, Mode=TwoWay}" Visibility="{Binding Installed, Converter={StaticResource Vis}}" AutomationProperties.Name="{Binding Name}" Margin="12,0,0,0"/>
                   <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                     <Ellipse Width="8" Height="8" Fill="{Binding StatusBrush}" VerticalAlignment="Center"/>
                     <TextBlock Text="{Binding StatusText}" Style="{StaticResource Hint}" Margin="8,0,0,0" VerticalAlignment="Center" TextWrapping="Wrap"/>
@@ -637,7 +637,7 @@
         <StackPanel DataContext="{Binding Mtj}">
           <DockPanel>
             <Image DockPanel.Dock="Left" Style="{StaticResource BigIcon}" Source="{DynamicResource Icon.mediatabjump}" Margin="0,0,14,0"/>
-            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,0,0" DataContext="{Binding DataContext.PageCard, RelativeSource={RelativeSource AncestorType=Window}}" Visibility="{Binding Installed, Converter={StaticResource Vis}}">
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,0,0" DataContext="{Binding Card}" Visibility="{Binding Installed, Converter={StaticResource Vis}}">
               <TextBlock Text="{Binding Status}" Style="{StaticResource Hint}" VerticalAlignment="Center" Margin="0,0,10,0"/>
               <CheckBox Style="{StaticResource Switch}" IsChecked="{Binding IsOn, Mode=TwoWay}" AutomationProperties.Name="{Binding Name}"/>
             </StackPanel>
@@ -769,7 +769,7 @@
         <StackPanel DataContext="{Binding Az}">
           <DockPanel>
             <Image DockPanel.Dock="Left" Style="{StaticResource BigIcon}" Source="{DynamicResource Icon.autozoom}" Margin="0,0,14,0"/>
-            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,0,0" DataContext="{Binding DataContext.PageCard, RelativeSource={RelativeSource AncestorType=Window}}" Visibility="{Binding Installed, Converter={StaticResource Vis}}">
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,0,0" DataContext="{Binding Card}" Visibility="{Binding Installed, Converter={StaticResource Vis}}">
               <TextBlock Text="{Binding Status}" Style="{StaticResource Hint}" VerticalAlignment="Center" Margin="0,0,10,0"/>
               <CheckBox Style="{StaticResource Switch}" IsChecked="{Binding IsOn, Mode=TwoWay}" AutomationProperties.Name="{Binding Name}"/>
             </StackPanel>
@@ -848,7 +848,7 @@
         <StackPanel DataContext="{Binding Sm}">
           <DockPanel>
             <Image DockPanel.Dock="Left" Style="{StaticResource BigIcon}" Source="{DynamicResource Icon.startupminimizer}" Margin="0,0,14,0"/>
-            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,0,0" DataContext="{Binding DataContext.PageCard, RelativeSource={RelativeSource AncestorType=Window}}" Visibility="{Binding Installed, Converter={StaticResource Vis}}">
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,0,0" DataContext="{Binding Card}" Visibility="{Binding Installed, Converter={StaticResource Vis}}">
               <TextBlock Text="{Binding Status}" Style="{StaticResource Hint}" VerticalAlignment="Center" Margin="0,0,10,0"/>
               <CheckBox Style="{StaticResource Switch}" IsChecked="{Binding IsOn, Mode=TwoWay}" AutomationProperties.Name="{Binding Name}"/>
             </StackPanel>
@@ -1061,7 +1061,7 @@
         <StackPanel DataContext="{Binding Sound}">
           <DockPanel>
             <Image DockPanel.Dock="Left" Style="{StaticResource BigIcon}" Source="{DynamicResource Icon.soundmixer}" Margin="0,0,14,0"/>
-            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,0,0" DataContext="{Binding DataContext.PageCard, RelativeSource={RelativeSource AncestorType=Window}}" Visibility="{Binding Installed, Converter={StaticResource Vis}}">
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,0,0" DataContext="{Binding Card}" Visibility="{Binding Installed, Converter={StaticResource Vis}}">
               <TextBlock Text="{Binding Status}" Style="{StaticResource Hint}" VerticalAlignment="Center" Margin="0,0,10,0"/>
               <CheckBox Style="{StaticResource Switch}" IsChecked="{Binding IsOn, Mode=TwoWay}" AutomationProperties.Name="{Binding Name}"/>
             </StackPanel>
@@ -1404,7 +1404,7 @@
         <StackPanel DataContext="{Binding Focus}">
           <DockPanel>
             <Image DockPanel.Dock="Left" Style="{StaticResource BigIcon}" Source="{DynamicResource Icon.focusguard}" Margin="0,0,14,0"/>
-            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,0,0" DataContext="{Binding DataContext.PageCard, RelativeSource={RelativeSource AncestorType=Window}}" Visibility="{Binding Installed, Converter={StaticResource Vis}}">
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,0,0" DataContext="{Binding Card}" Visibility="{Binding Installed, Converter={StaticResource Vis}}">
               <TextBlock Text="{Binding Status}" Style="{StaticResource Hint}" VerticalAlignment="Center" Margin="0,0,10,0"/>
               <CheckBox Style="{StaticResource Switch}" IsChecked="{Binding IsOn, Mode=TwoWay}" AutomationProperties.Name="{Binding Name}"/>
             </StackPanel>
@@ -1564,7 +1564,7 @@
         <StackPanel DataContext="{Binding WinTabs}">
           <DockPanel>
             <Image DockPanel.Dock="Left" Style="{StaticResource BigIcon}" Source="{DynamicResource Icon.windowtabs}" Margin="0,0,14,0"/>
-            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,0,0" DataContext="{Binding DataContext.PageCard, RelativeSource={RelativeSource AncestorType=Window}}" Visibility="{Binding Installed, Converter={StaticResource Vis}}">
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,0,0" DataContext="{Binding Card}" Visibility="{Binding Installed, Converter={StaticResource Vis}}">
               <TextBlock Text="{Binding Status}" Style="{StaticResource Hint}" VerticalAlignment="Center" Margin="0,0,10,0"/>
               <CheckBox Style="{StaticResource Switch}" IsChecked="{Binding IsOn, Mode=TwoWay}" AutomationProperties.Name="{Binding Name}"/>
             </StackPanel>
@@ -1810,7 +1810,7 @@
 
           <DockPanel>
             <Image DockPanel.Dock="Left" Style="{StaticResource BigIcon}" Source="{DynamicResource Icon.gamemode}" Margin="0,0,14,0"/>
-            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,0,0" DataContext="{Binding DataContext.PageCard, RelativeSource={RelativeSource AncestorType=Window}}" Visibility="{Binding Installed, Converter={StaticResource Vis}}">
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,0,0" DataContext="{Binding Card}" Visibility="{Binding Installed, Converter={StaticResource Vis}}">
               <TextBlock Text="{Binding Status}" Style="{StaticResource Hint}" VerticalAlignment="Center" Margin="0,0,10,0"/>
               <CheckBox Style="{StaticResource Switch}" IsChecked="{Binding IsOn, Mode=TwoWay}" AutomationProperties.Name="{Binding Name}"/>
             </StackPanel>

@@ -2393,6 +2393,8 @@ namespace OysterToolkit
         public event PropertyChangedEventHandler PropertyChanged;
 
         public ICommand OpenKofi { get { return new Cmd(delegate { Procs.Open(Program.Kofi); }); } }
+        // On a tool's page: that tool's card, so the on/off switch at the top of the page is the same one All tools shows.
+        public ToolCard Card { get; set; }
 
         protected void Raise([CallerMemberName] string name = null)
         {
@@ -7897,6 +7899,7 @@ namespace OysterToolkit
             lean.GetRunning = delegate { return shell.State.LeanRunning; };
             lean.SetOn = shell.SetLeanback;
             lean.Open = new Cmd(delegate { Page = "lean"; });
+            Lean.Card = lean;
             Tools.Add(lean);
 
             var mtj = new ToolCard();
@@ -7908,6 +7911,7 @@ namespace OysterToolkit
             mtj.GetRunning = delegate { return shell.State.MtjRunning; };
             mtj.SetOn = shell.SetMtj;
             mtj.Open = new Cmd(delegate { Page = "mtj"; });
+            Mtj.Card = mtj;
             Tools.Add(mtj);
 
             var az = new ToolCard();
@@ -7919,6 +7923,7 @@ namespace OysterToolkit
             az.GetRunning = delegate { return shell.State.AzRunning; };
             az.SetOn = shell.SetAz;
             az.Open = new Cmd(delegate { Page = "az"; });
+            Az.Card = az;
             Tools.Add(az);
 
             var sm = new ToolCard();
@@ -7930,6 +7935,7 @@ namespace OysterToolkit
             sm.GetRunning = delegate { return true; }; // it only runs for a few minutes after sign-in
             sm.SetOn = shell.SetSm;
             sm.Open = new Cmd(delegate { Page = "sm"; });
+            Sm.Card = sm;
             Tools.Add(sm);
 
             var fg = new ToolCard();
@@ -7941,6 +7947,7 @@ namespace OysterToolkit
             fg.GetRunning = delegate { return shell.State.FgRunning; };
             fg.SetOn = shell.SetFocusGuard;
             fg.Open = new Cmd(delegate { Page = "focus"; });
+            Focus.Card = fg;
             Tools.Add(fg);
 
             var smx = new ToolCard();
@@ -7952,6 +7959,7 @@ namespace OysterToolkit
             smx.GetRunning = delegate { return shell.State.SmxRunning; };
             smx.SetOn = shell.SetSoundMixer;
             smx.Open = new Cmd(delegate { Page = "sound"; });
+            Sound.Card = smx;
             Tools.Add(smx);
             var wt = new ToolCard();
             wt.Id = "windowtabs"; wt.NameText = "Window Tabs"; wt.MonoText = "T";
@@ -7962,6 +7970,7 @@ namespace OysterToolkit
             wt.GetRunning = delegate { return shell.State.WtRunning; };
             wt.SetOn = shell.SetWindowTabs;
             wt.Open = new Cmd(delegate { Page = "tabs"; });
+            WinTabs.Card = wt;
             Tools.Add(wt);
 
             var gm = new ToolCard();
@@ -7973,6 +7982,7 @@ namespace OysterToolkit
             gm.GetRunning = delegate { return shell.State.GmRunning; };
             gm.SetOn = shell.SetGameMode;
             gm.Open = new Cmd(delegate { Page = "game"; });
+            Game.Card = gm;
             Tools.Add(gm);
         }
 
