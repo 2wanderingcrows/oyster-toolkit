@@ -4,6 +4,9 @@
 - The toolkit's tray icon stays next to the clock on Windows 11. Windows sometimes tucks new tray icons under the ^ arrow, for example after an update; the toolkit now puts its icon back beside the wifi and sound button each time. Turn it off with "Keep icon next to the clock" under Updates and about. Windows 10 doesn't let apps do this, so there the switch is hidden.
 - Sound page: the same switch for Sound Mixer's icon.
 
+## 1.43
+- Installing from inside Claude desktop or another packaged app now works. Windows hid those installs from the rest of the PC (tools showed as "Not installed" and the Start menu icon was generic), so the installer now runs itself again outside the app.
+
 ## 1.42
 - The pointing-hand cursor is gone; buttons and toggles keep the normal arrow and show a soft shade when you point at them.
 
