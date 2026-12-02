@@ -73,8 +73,11 @@ Double-click `Install.cmd`. It builds the app on your PC and starts it with the
 settings window open. It then starts each time you sign in, and it's in the
 Start menu as **Oyster Toolkit** (that opens the settings window).
 
-The icon may land in the tray's overflow (the **^** next to the clock). Drag it
-onto the taskbar to keep it in view.
+On Windows 11 its icon stays on the taskbar next to the clock: Windows sometimes
+tucks new tray icons under the **^** arrow (for example after an update), and the
+toolkit puts its icon back each time. Turn that off with **Keep icon next to the
+clock** under **Updates and about**. On Windows 10, drag the icon from under the
+**^** onto the taskbar once.
 
 ## Remove
 

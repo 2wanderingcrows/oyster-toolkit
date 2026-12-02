@@ -336,6 +336,101 @@ namespace OysterToolkit
         public static string GmStatus { get { return Path.Combine(GmDir, "status.ini"); } }
     }
 
+    // Windows 11 keeps a "show on the taskbar" choice for every tray icon (Settings > Personalization >
+    // Taskbar > Other system tray icons), stored per app under Control Panel\NotifyIconSettings. A new
+    // entry starts hidden under the ^ arrow, and Windows makes new ones now and then (after an update,
+    // when an app moves folders, for a second icon). While "Keep icon next to the clock" is on, the app
+    // turns its own entries back on: a few times right after it starts, then once a minute. Windows 10
+    // has no such setting that apps can change, so there this does nothing.
+    static class TrayPin
+    {
+        const string RootKey = @"Control Panel\NotifyIconSettings";
+        public static readonly bool Supported = Build() >= 22000;
+        static Func<bool> wanted;
+        static Action<string> log;
+        static Action changed;
+        static System.Threading.Timer timer;
+        static int ticks;
+        static string tail;
+
+        // want: whether the setting is on (read on a background thread). onChange: called on that thread
+        // when an entry was switched on, to show the icon again so Windows puts it in its new place.
+        public static void Start(Func<bool> want, Action<string> logger, Action onChange)
+        {
+            if (!Supported || timer != null) return;
+            wanted = want; log = logger; changed = onChange;
+            try
+            {
+                // Windows may write the path with a known-folder id in place of AppData, so match the end.
+                string exe = Process.GetCurrentProcess().MainModule.FileName;
+                tail = "\\" + Path.GetFileName(Path.GetDirectoryName(exe)) + "\\" + Path.GetFileName(exe);
+            }
+            catch { return; }
+            timer = new System.Threading.Timer(delegate { Tick(); }, null, 1500, 3000);
+        }
+
+        // The setting was just turned on: check now and for the next minute.
+        public static void Soon()
+        {
+            if (timer == null) return;
+            ticks = 0;
+            try { timer.Change(200, 3000); } catch { }
+        }
+
+        static void Tick()
+        {
+            ticks++;
+            if (ticks == 20) { try { timer.Change(60000, 60000); } catch { } } // every 3 s for a minute, then once a minute
+            try { if (wanted == null || !wanted()) return; } catch { return; }
+            int n = Now();
+            if (n > 0)
+            {
+                if (log != null) log("Put the tray icon back next to the clock (" + n + " Windows entr" + (n == 1 ? "y" : "ies") + ").");
+                if (changed != null) try { changed(); } catch { }
+            }
+        }
+
+        // Switches on every entry for this app that Windows has off. Returns how many it changed.
+        public static int Now()
+        {
+            if (!Supported || tail == null) return 0;
+            int n = 0;
+            try
+            {
+                using (var root = Registry.CurrentUser.OpenSubKey(RootKey, true))
+                {
+                    if (root == null) return 0;
+                    foreach (var name in root.GetSubKeyNames())
+                        using (var k = root.OpenSubKey(name, true))
+                        {
+                            var path = k == null ? null : k.GetValue("ExecutablePath") as string;
+                            if (path == null || !path.EndsWith(tail, StringComparison.OrdinalIgnoreCase)) continue;
+                            object v = k.GetValue("IsPromoted");
+                            int cur = 0;
+                            try { if (v != null) cur = Convert.ToInt32(v, CultureInfo.InvariantCulture); } catch { }
+                            if (cur == 1) continue;
+                            k.SetValue("IsPromoted", 1, RegistryValueKind.DWord);
+                            n++;
+                        }
+                }
+            }
+            catch (Exception ex) { if (log != null) log("Couldn't keep the tray icon next to the clock: " + ex.Message); }
+            return n;
+        }
+
+        static int Build()
+        {
+            int build = 0;
+            try
+            {
+                using (var k = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion"))
+                    if (k != null) int.TryParse(Convert.ToString(k.GetValue("CurrentBuildNumber"), CultureInfo.InvariantCulture), out build);
+            }
+            catch { }
+            return build;
+        }
+    }
+
     static class Log
     {
         static readonly object gate = new object();
@@ -4808,6 +4903,8 @@ namespace OysterToolkit
         public bool MiddleMutes { get { return Ini.Bool(cfg, "MiddleClickMutes", true); } set { Put("MiddleClickMutes", value ? "true" : "false"); } }
         public bool Osd { get { return Ini.Bool(cfg, "ShowOsd", true); } set { Put("ShowOsd", value ? "true" : "false"); } }
         public bool VolumeSound { get { return Ini.Bool(cfg, "VolumeSound", true); } set { Put("VolumeSound", value ? "true" : "false"); } }
+        public bool KeepIconInView { get { return Ini.Bool(cfg, "KeepIconInView", true); } set { Put("KeepIconInView", value ? "true" : "false"); } }
+        public bool CanPinIcon { get { return TrayPin.Supported; } }
         public double Step
         {
             get { return Math.Max(1, Math.Min(20, Ini.Num(cfg, "HotkeyStep", 5))); }
@@ -4925,7 +5022,7 @@ namespace OysterToolkit
             new Part { Id = "mediatabjump", PathOf = delegate { return P.MtjSettings; }, Keep = new string[0] },
             new Part { Id = "autozoom", PathOf = delegate { return P.AzSettings; }, Keep = new string[0] },
             new Part { Id = "focusguard", PathOf = delegate { return P.FgSettings; }, Keep = new string[0] },
-            new Part { Id = "soundmixer", PathOf = delegate { return P.SmxSettings; }, Keep = new[] { "ReplaceWindowsIcon" } },
+            new Part { Id = "soundmixer", PathOf = delegate { return P.SmxSettings; }, Keep = new[] { "ReplaceWindowsIcon", "KeepIconInView" } },
             new Part { Id = "windowtabs", PathOf = delegate { return P.WtSettings; }, Keep = new string[0] },
             new Part { Id = "gamemode", PathOf = delegate { return P.GmSettings; }, Keep = new string[0] },
         };
@@ -7582,6 +7679,19 @@ namespace OysterToolkit
         public ICommand OpenIssues { get { return new Cmd(delegate { Procs.Open(Program.Repo + "/issues"); }); } }
         public ICommand OpenLogs { get { return new Cmd(delegate { Directory.CreateDirectory(P.Data); Procs.Open(P.Data); }); } }
 
+        public static bool KeepInView { get { return Ini.Bool(Ini.Read(P.Settings), "KeepIconInView", true); } }
+        public bool KeepIconInView
+        {
+            get { return KeepInView; }
+            set
+            {
+                Ini.Update(P.Settings, Ini.Pairs("KeepIconInView", value ? "true" : "false"));
+                if (value) TrayPin.Soon();
+                Raise();
+            }
+        }
+        public bool CanPinIcon { get { return TrayPin.Supported; } }
+
         public bool StartWithWindows
         {
             get { return Shell.Demo || Startup.GetRunValue(RunName) != null; }
@@ -8488,6 +8598,16 @@ namespace OysterToolkit
             };
             UpdateIcon();
             tray.Visible = true;
+            TrayPin.Start(delegate { return AboutVm.KeepInView; }, Log.Write, delegate
+            {
+                // Show the icon again so Windows moves it out from under the ^ arrow.
+                Application.Current.Dispatcher.BeginInvoke(new Action(delegate
+                {
+                    if (tray == null) return;
+                    tray.Visible = false;
+                    tray.Visible = true;
+                }));
+            });
 
             Theme.Changed += delegate { UpdateIcon(); vm.Refresh(); fvm.Refresh(); if (main != null) Theme.Dress(main); };
             SystemEvents.UserPreferenceChanged += delegate(object s, UserPreferenceChangedEventArgs e)

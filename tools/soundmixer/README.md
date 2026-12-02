@@ -33,12 +33,12 @@ INSTALL
 
 It starts automatically each time you sign in.
 
-Windows may put new tray icons behind the ^ arrow. Drag the Sound Mixer icon from
-there onto the taskbar to keep it in view.
-
 Its tray icon is three little mixer faders, so you can tell it apart from
-Windows' speaker. On Windows 11 it's put on the taskbar next to the wifi and
-sound button the first time it runs.
+Windows' speaker. On Windows 11 it stays on the taskbar next to the wifi and
+sound button: Windows sometimes tucks new tray icons under the ^ arrow (for
+example after an update), and Sound Mixer puts its icon back each time. Turn
+that off with "Keep icon next to the clock" on the Sound page of the tray app.
+On Windows 10, drag the icon from under the ^ arrow onto the taskbar once.
 
 On Windows 10 you can make Sound Mixer your volume icon: turn on "Use it as the
 Windows volume icon" in the toolkit tray app (Sound page). Its icon turns into
@@ -104,6 +104,7 @@ Change all of this in the toolkit tray app (Sound page), or edit
 
     ShowTrayIcon=true             the icon in the tray
     ReplaceWindowsIcon=false      use it in place of Windows' volume icon (Windows 10)
+    KeepIconInView=true           keep the icon next to the clock (Windows 11)
     ShowMic=true                  the microphone row
     RememberVolumes=true          apps get back their volume from last time
     ScrollOnTray=true             scroll on the tray icon for volume
@@ -183,7 +184,8 @@ IF IT DOESN'T WORK
   themselves (Discord, Zoom, many games). Choose the output in the app's own
   settings instead.
 - Scrolling on the tray icon does nothing: the icon may be behind the ^ arrow.
-  Drag it onto the taskbar.
+  Drag it onto the taskbar (on Windows 11, check that "Keep icon next to the
+  clock" is on).
 - No volume icon at all: Sound Mixer may have been closed while it was
   standing in for Windows' icon. Start it again, or turn off "Use it as the
   Windows volume icon". Uninstalling it also brings Windows' icon back.
