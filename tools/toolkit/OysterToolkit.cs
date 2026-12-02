@@ -6122,7 +6122,7 @@ namespace OysterToolkit
 
     class TabsVm : Obs
     {
-        static readonly string[] Known = { "DragToGroup", "HoldShift", "DropDelayMs", "NextTab", "PrevTab", "TopTabs", "Theme", "Glass", "CompactTabs", "TabStyle", "TaskbarGroups", "BadgeSize" };
+        static readonly string[] Known = { "DragToGroup", "HoldShift", "DropDelayMs", "NextTab", "PrevTab", "TopTabs", "Theme", "Glass", "CompactTabs", "TabStyle", "TaskbarGroups", "BadgeSize", "NewTabButton" };
         readonly Shell shell;
         readonly Debounce save;
         readonly List<string> other = new List<string>(); // comments, Exclude= lines and other settings, kept as they are
@@ -6343,6 +6343,12 @@ namespace OysterToolkit
         {
             get { return Icons; }
             set { if (value) Put("TabStyle", "Icons"); }
+        }
+
+        public bool NewTabButton
+        {
+            get { return Ini.Bool(values, "NewTabButton", true); }
+            set { Put("NewTabButton", value ? "true" : "false"); }
         }
 
         public bool TaskbarGroups
