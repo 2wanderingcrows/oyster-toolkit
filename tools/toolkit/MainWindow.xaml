@@ -1617,12 +1617,42 @@
                 <DockPanel>
                   <Border DockPanel.Dock="Right" Style="{StaticResource SegmentBox}">
                     <StackPanel Orientation="Horizontal">
+                      <RadioButton Style="{StaticResource Seg}" GroupName="WtStyle" Content="Full" IsChecked="{Binding StyleFull, Mode=TwoWay}"/>
+                      <RadioButton Style="{StaticResource Seg}" GroupName="WtStyle" Content="Icons only" IsChecked="{Binding StyleIcons, Mode=TwoWay}"/>
+                    </StackPanel>
+                  </Border>
+                  <StackPanel Margin="0,0,16,0"><TextBlock Text="Tab style" Style="{StaticResource Label}"/><TextBlock Text="Icons only makes each tab a small square with the app's icon, like a pinned browser tab. Point at one to see its title." Style="{StaticResource Hint}" TextWrapping="Wrap"/></StackPanel>
+                </DockPanel>
+              </Border>
+              <Border Style="{StaticResource Row}">
+                <DockPanel>
+                  <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" IsChecked="{Binding TaskbarGroups, Mode=TwoWay}" AutomationProperties.Name="One taskbar button per group"/>
+                  <StackPanel Margin="0,0,12,0"><TextBlock Text="One taskbar button per group" Style="{StaticResource Label}"/><TextBlock Text="A group's windows share one taskbar button with a small tab count. Right-click it to switch tabs, ungroup or save the group." Style="{StaticResource Hint}" TextWrapping="Wrap"/></StackPanel>
+                </DockPanel>
+              </Border>
+              <Border Style="{StaticResource Row}">
+                <DockPanel>
+                  <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" IsChecked="{Binding CompactTabs, Mode=TwoWay}" AutomationProperties.Name="Compact tabs"/>
+                  <StackPanel Margin="0,0,12,0"><TextBlock Text="Compact tabs" Style="{StaticResource Label}"/><TextBlock Text="Always tuck the tabs into a small bar on the window's top edge. Point at it and they slide down. Snapped windows always work this way." Style="{StaticResource Hint}" TextWrapping="Wrap"/></StackPanel>
+                </DockPanel>
+              </Border>
+              <Border Style="{StaticResource Row}">
+                <DockPanel>
+                  <Border DockPanel.Dock="Right" Style="{StaticResource SegmentBox}">
+                    <StackPanel Orientation="Horizontal">
                       <RadioButton Style="{StaticResource Seg}" GroupName="WtTheme" Content="Auto" IsChecked="{Binding ThemeAuto, Mode=TwoWay}"/>
                       <RadioButton Style="{StaticResource Seg}" GroupName="WtTheme" Content="Light" IsChecked="{Binding ThemeLight, Mode=TwoWay}"/>
                       <RadioButton Style="{StaticResource Seg}" GroupName="WtTheme" Content="Dark" IsChecked="{Binding ThemeDark, Mode=TwoWay}"/>
                     </StackPanel>
                   </Border>
                   <StackPanel Margin="0,0,16,0"><TextBlock Text="Tab colours" Style="{StaticResource Label}"/><TextBlock Text="Auto follows Windows. Right-click a tab to give its group a colour." Style="{StaticResource Hint}" TextWrapping="Wrap"/></StackPanel>
+                </DockPanel>
+              </Border>
+              <Border Style="{StaticResource Row}">
+                <DockPanel>
+                  <TextBlock DockPanel.Dock="Right" Text="{Binding GlassText}" Style="{StaticResource Value}"/>
+                  <Slider DockPanel.Dock="Right" Style="{StaticResource Range}" Minimum="0" Maximum="100" TickFrequency="5" IsSnapToTickEnabled="True" Value="{Binding Glass, Mode=TwoWay}" AutomationProperties.Name="Glass"/>
+                  <StackPanel Margin="0,0,12,0"><TextBlock Text="Glass" Style="{StaticResource Label}"/><TextBlock Text="Each tab is a frosted glass pill. Higher lets more of what's behind show through; Off gives a solid row." Style="{StaticResource Hint}" TextWrapping="Wrap"/></StackPanel>
                 </DockPanel>
               </Border>
               <Border Style="{StaticResource Row}">

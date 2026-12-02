@@ -1,5 +1,11 @@
 # Toolkit tray app changelog
 
+## 1.38
+- Window Tabs page: a "One taskbar button per group" switch (on by default).
+- Window Tabs page: Tab style (Full or Icons only).
+- Window Tabs page: a Compact tabs switch tucks the tabs into a small bar on the window's top edge.
+- Window Tabs page: a Glass slider sets how see-through the tab row is.
+
 ## 1.37
 - Scrolling in the settings window is smooth: each turn of the mouse wheel glides the page instead of jumping, quick turns build up speed and coast to a stop, and touchpad scrolling is softer. It follows the Motion switch and Windows' Animation effects setting.
 - The setup app scrolls the same way.

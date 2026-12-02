@@ -66,7 +66,7 @@ namespace OysterToolkit
 
     static class Program
     {
-        public const string Version = "1.36";
+        public const string Version = "1.38";
         public const string Site = "https://2wanderingcrows.github.io/oyster-toolkit/";
         public const string Repo = "https://github.com/2wanderingcrows/oyster-toolkit";
         public const string Kofi = "https://ko-fi.com/wanderingcrow";
@@ -5698,7 +5698,7 @@ namespace OysterToolkit
 
     class TabsVm : Obs
     {
-        static readonly string[] Known = { "DragToGroup", "HoldShift", "DropDelayMs", "NextTab", "PrevTab", "TopTabs", "Theme" };
+        static readonly string[] Known = { "DragToGroup", "HoldShift", "DropDelayMs", "NextTab", "PrevTab", "TopTabs", "Theme", "Glass", "CompactTabs", "TabStyle", "TaskbarGroups" };
         readonly Shell shell;
         readonly Debounce save;
         readonly List<string> other = new List<string>(); // comments, Exclude= lines and other settings, kept as they are
@@ -5908,6 +5908,37 @@ namespace OysterToolkit
             get { double dd = Math.Max(0, Math.Min(1500, Ini.Num(values, "DropDelayMs", 0))); return dd == 350 ? 0 : dd; }
             set { Put("DropDelayMs", ((int)(Math.Round(value / 50) * 50)).ToString(CultureInfo.InvariantCulture)); }
         }
+        bool Icons { get { return Ini.Get(values, "TabStyle", "Full").Equals("Icons", StringComparison.OrdinalIgnoreCase); } }
+        public bool StyleFull
+        {
+            get { return !Icons; }
+            set { if (value) Put("TabStyle", "Full"); }
+        }
+        public bool StyleIcons
+        {
+            get { return Icons; }
+            set { if (value) Put("TabStyle", "Icons"); }
+        }
+
+        public bool TaskbarGroups
+        {
+            get { return Ini.Bool(values, "TaskbarGroups", true); }
+            set { Put("TaskbarGroups", value ? "true" : "false"); }
+        }
+
+        public bool CompactTabs
+        {
+            get { return Ini.Bool(values, "CompactTabs", false); }
+            set { Put("CompactTabs", value ? "true" : "false"); }
+        }
+
+        public double Glass
+        {
+            get { return Math.Max(0, Math.Min(100, Ini.Num(values, "Glass", 60))); }
+            set { Put("Glass", ((int)(Math.Round(value / 5) * 5)).ToString(CultureInfo.InvariantCulture)); }
+        }
+        public string GlassText { get { return Glass < 1 ? "Off" : ((int)Glass).ToString(CultureInfo.InvariantCulture) + "%"; } }
+
         public string DropDelayText { get { return DropDelay < 1 ? "None" : (DropDelay / 1000).ToString("0.0#", CultureInfo.CurrentCulture) + " s"; } }
 
         string Top { get { return Ini.Get(values, "TopTabs", "Hover"); } }
