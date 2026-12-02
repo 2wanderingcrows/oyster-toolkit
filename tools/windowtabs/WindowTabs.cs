@@ -24,6 +24,7 @@
 //     Theme=Auto|Light|Dark   Accent=Auto|#RRGGBB   MaxTabWidth=220
 //     Glass=60                0 = solid tab row; above 0 each tab is a frosted pill, 100 = most see-through
 //     TabStyle=Full|Icons     Icons: each tab shows only its app's icon (full title on hover)
+//     NewTabButton=true       a + at the end of the tabs that opens an app as a new tab
 //     CompactTabs=false       true: tabs always tuck into a small bar on the window's top edge, and
 //                             slide down when you point at it (snapped windows always work this way)
 //     TaskbarGroups=true      a group has one taskbar button with a tab-count badge; point at it to
@@ -499,6 +500,7 @@ namespace WindowTabs
         public bool Compact = false; // always tuck the tabs into a small bar on the window's top edge
         public bool IconTabs = false; // TabStyle=Icons: each tab is just its app's icon, like a pinned browser tab
         public int BadgeSize = 1; // the tab count on the taskbar: 0 small, 1 medium, 2 large
+        public bool NewTabButton = true; // a "+" at the end of the tab row that opens an app as a new tab
         public string NextTab = "Win+Alt+PageDown", PrevTab = "Win+Alt+PageUp";
         public string Theme = "Auto", Accent = "Auto", TopTabs = "Hover";
         public HashSet<string> Exclude = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -524,6 +526,7 @@ namespace WindowTabs
                     case "taskbargroups": s.TaskbarGroups = Bool(v, true); break;
                     case "badgesize":
                         { string b = v.Trim().ToLowerInvariant(); s.BadgeSize = b == "small" ? 0 : b == "large" ? 2 : 1; break; }
+                    case "newtabbutton": s.NewTabButton = Bool(v, true); break;
                     case "tabstyle": s.IconTabs = v.Trim().Equals("Icons", StringComparison.OrdinalIgnoreCase); break;
                     case "glass": s.Glass = Math.Max(0, Math.Min(100, Int(v, 60))); break;
                     case "maxtabwidth": s.MaxTabWidth = Math.Max(100, Math.Min(400, Int(v, 220))); break;
@@ -961,6 +964,54 @@ namespace WindowTabs
             finally { Release(st); }
         }
 
+        static PropKey KeyRelaunchCmd = new PropKey(AppModel, 2);
+        static PropKey KeyRelaunchIcon = new PropKey(AppModel, 3);
+        static PropKey KeyRelaunchName = new PropKey(AppModel, 4);
+
+        // What a window says about relaunching it: command, display name and icon. Explorer draws that icon on the
+        // window's taskbar button and then keeps it there, whichever window is in front, so a window in a group
+        // has these taken off and given back when it leaves (browsers like Edge set them on every window).
+        public static string[] GetRelaunch(IntPtr h)
+        {
+            IPropertyStore st = null;
+            var r = new string[3];
+            try
+            {
+                if (SHGetPropertyStoreForWindow(h, ref IidStore, out st) != 0 || st == null) return r;
+                var keys = new[] { KeyRelaunchCmd, KeyRelaunchName, KeyRelaunchIcon };
+                for (int i = 0; i < 3; i++)
+                {
+                    PropVar v;
+                    if (st.GetValue(ref keys[i], out v) != 0) continue;
+                    if (v.vt == 31) r[i] = Marshal.PtrToStringUni(v.p);
+                    PropVariantClear(ref v);
+                }
+            }
+            catch { }
+            finally { Release(st); }
+            return r;
+        }
+
+        public static bool SetRelaunch(IntPtr h, string[] vals)
+        {
+            IPropertyStore st = null;
+            try
+            {
+                if (SHGetPropertyStoreForWindow(h, ref IidStore, out st) != 0 || st == null) return false;
+                var keys = new[] { KeyRelaunchCmd, KeyRelaunchName, KeyRelaunchIcon };
+                for (int i = 0; i < 3; i++)
+                {
+                    var v = new PropVar();
+                    if (vals[i] != null) { v.vt = 31; v.p = Marshal.StringToCoTaskMemUni(vals[i]); }
+                    st.SetValue(ref keys[i], ref v);
+                    if (vals[i] != null) PropVariantClear(ref v);
+                }
+                return st.Commit() == 0;
+            }
+            catch { return false; }
+            finally { Release(st); }
+        }
+
         static ITaskbarList3 list;
         static bool listFailed;
 
@@ -1276,6 +1327,8 @@ namespace WindowTabs
         readonly Manager mgr;
         public readonly Tab Tab;
         public IntPtr Main;        // the window it's registered to (the tab in front), or zero
+        public string Id;          // the taskbar ID it carries (its group's)
+        public bool Asked;         // Explorer has asked it for a picture (logged once)
         public int LastHr = -1;    // what Windows said to the last preview (self-test)
         string title;
         IntPtr icon;
@@ -1330,6 +1383,7 @@ namespace WindowTabs
                     {
                         long lp = m.LParam.ToInt64();
                         int w = (int)((lp >> 16) & 0xFFFF), h = (int)(lp & 0xFFFF);
+                        if (!Asked) { Asked = true; Program.Log("Taskbar asked for a preview of a tab (" + w + "x" + h + ")."); }
                         Point at;
                         using (var b = mgr.PreviewImage(Tab, w, h, false, out at))
                             LastHr = Send(b, Point.Empty, false);
@@ -1450,6 +1504,19 @@ namespace WindowTabs
         RectangleF pillL, pillR;
         Point origin;
         int press = -1; Point pressAt; bool dragging;
+        // The "+" at the end of the row: opens an app as a new tab. plusX: where it's drawn while it slides to its spot.
+        int plusW; bool plusHover; float plusX = float.NaN;
+        bool PlusOn { get { return mgr.S.NewTabButton && G.Tabs.Count > 0; } }
+        int PlusRoom { get { return plusW > 0 ? gap + plusW : 0; } }
+        int CapW() { int n = Math.Max(1, G.Tabs.Count); return 2 * pad + n * tabW + (n - 1) * gap + PlusRoom; }
+        RectangleF PlusRect() { return new RectangleF(float.IsNaN(plusX) ? SlotX(G.Tabs.Count) : plusX, margin + pad, plusW, tabH); }
+        bool PlusAt(Point client)
+        {
+            if (plusW <= 0 || Collapsed || client.X > clipR || client.X < clipL) return false;
+            var r = PlusRect(); r.Inflate(R(2), R(2));
+            return r.Contains(client);
+        }
+        public Rectangle PlusScreen() { var r = PlusRect(); return new Rectangle(origin.X + (int)r.X, origin.Y + (int)r.Y, (int)r.Width, (int)r.Height); }
         Font fontReg, fontBold; double fontScale;
         // Reordering like browser tabs: the dragged tab follows the pointer, the others slide to their new places.
         Tab dragTab; float dragX, grabDX;
@@ -1479,6 +1546,50 @@ namespace WindowTabs
 
         public void ClearPicked() { if (picked.Count > 0) { picked.Clear(); mgr.Refresh(G); } }
 
+        // How lit up each tab is by the pointer: eases toward 1 on the tab under it and back to 0 on the rest.
+        readonly Dictionary<Tab, float> hoverLvl = new Dictionary<Tab, float>();
+        System.Windows.Forms.Timer hoverAnim; DateTime hoverLast;
+
+        float HoverLevel(Tab t)
+        {
+            float v;
+            if (hoverLvl.TryGetValue(t, out v)) return v;
+            return !Fx.On && hover >= 0 && hover < G.Tabs.Count && G.Tabs[hover] == t ? 1 : 0;
+        }
+
+        void StartHover()
+        {
+            if (!Fx.On) { hoverLvl.Clear(); return; }
+            if (hoverAnim == null)
+            {
+                hoverAnim = new System.Windows.Forms.Timer();
+                hoverAnim.Interval = 15;
+                hoverAnim.Tick += delegate { HoverTick(); };
+            }
+            if (!hoverAnim.Enabled) { hoverLast = DateTime.UtcNow; hoverAnim.Start(); }
+        }
+
+        void HoverTick()
+        {
+            if (IsDisposed) { hoverAnim.Stop(); return; }
+            var now = DateTime.UtcNow;
+            double ms = Math.Max(1, Math.Min(50, (now - hoverLast).TotalMilliseconds));
+            hoverLast = now;
+            float k = (float)(1 - Math.Exp(-ms / 40.0));
+            bool moving = false;
+            Tab under = hover >= 0 && hover < G.Tabs.Count && press < 0 ? G.Tabs[hover] : null;
+            if (under != null && !hoverLvl.ContainsKey(under)) hoverLvl[under] = 0;
+            foreach (var t in new List<Tab>(hoverLvl.Keys))
+            {
+                float v = hoverLvl[t], target = t == under && G.Tabs.Contains(t) ? 1 : 0;
+                v += (target - v) * k;
+                if (Math.Abs(target - v) < 0.02f) v = target; else moving = true;
+                if (v <= 0 && target == 0) hoverLvl.Remove(t); else hoverLvl[t] = v;
+            }
+            if (!moving) hoverAnim.Stop();
+            Frame();
+        }
+
         // Full title on hover, for tabs too narrow to show it.
         TabTip tip; System.Windows.Forms.Timer tipTimer; int tipFor = -1;
 
@@ -1507,7 +1618,7 @@ namespace WindowTabs
             Fonts();
             float room = mgr.S.IconTabs ? 0 : tabW - R(31) - R(26);
             float need;
-            using (var tmp = new Bitmap(1, 1)) using (var g = Graphics.FromImage(tmp)) need = g.MeasureString(title, i == G.Active ? fontBold : fontReg).Width;
+            using (var tmp = new Bitmap(1, 1)) using (var g = Graphics.FromImage(tmp)) need = g.MeasureString(title, fontBold).Width;
             if (need <= room) { if (tip != null) tip.HideTip(); return; }
             if (tip == null) tip = new TabTip();
             var r = TabRect(i);
@@ -1575,8 +1686,9 @@ namespace WindowTabs
             tabH = R(30); pad = R(3); gap = mgr.S.Glass > 0 ? R(6) : R(2); margin = R(12);
             int n = Math.Max(1, G.Tabs.Count);
             int avail = Math.Max(R(220), frame.Width - R(36)) - 2 * pad;
-            tabW = mgr.S.IconTabs ? R(40) : Math.Max(R(92), Math.Min(R(mgr.S.MaxTabWidth), (avail - gap * (n - 1)) / n));
-            int capW = 2 * pad + n * tabW + (n - 1) * gap, capH = tabH + 2 * pad;
+            plusW = PlusOn ? tabH : 0;
+            tabW = mgr.S.IconTabs ? R(40) : Math.Max(R(92), Math.Min(R(mgr.S.MaxTabWidth), (avail - gap * (n - 1) - PlusRoom) / n));
+            int capW = CapW(), capH = tabH + 2 * pad;
             // Above the window the row is attached: its left edge lines up with the window's visible edge and its bottom touches the top.
             int x = inside ? frame.Left + (frame.Width - capW) / 2 : frame.Left;
             int y = inside ? frame.Top + R(5) : frame.Top - capH;
@@ -1594,7 +1706,7 @@ namespace WindowTabs
             foreach (var t in G.Tabs) key.Append('|').Append(t.Title).Append(t.Icon != null);
             if (dragTab != null || slideX.Count > 0) key.Append("|anim").Append(dragX).Append(slideX.Count).Append(DateTime.UtcNow.Ticks);
             key.Append('|').Append(hoverMode).Append(open).Append(winTop - y).Append(mgr.S.IconTabs);
-            key.Append("|o").Append(clipL).Append(',').Append(clipR).Append(',').Append(nL).Append(',').Append(nR).Append(',').Append(aL).Append(',').Append(aR).Append(',').Append(pillHover);
+            key.Append("|o").Append(clipL).Append(',').Append(clipR).Append(',').Append(nL).Append(',').Append(nR).Append(',').Append(aL).Append(',').Append(aR).Append(',').Append(pillHover).Append("|+").Append(plusW).Append(plusHover).Append(plusX);
             foreach (var ph in picked) key.Append("|p").Append(ph.ToInt64());
             string k = key.ToString();
             bool appearing = !IsUp;
@@ -1712,6 +1824,22 @@ namespace WindowTabs
                 g.DrawString("+" + count.ToString(CultureInfo.InvariantCulture), fontBold, b, r, sf);
         }
 
+        // The "+" button: a small round-cornered square like a tab, with a plus. Glass like the tabs when they are.
+        void DrawPlus(Graphics g, RectangleF r, bool dark, double gl, bool hot, Color fg)
+        {
+            if (gl > 0) GlassPill(g, r, dark, gl, hot ? 1f : 0f);
+            else if (hot)
+                using (var p = Look.Round(r, R(8)))
+                using (var b = new SolidBrush(dark ? Color.FromArgb(26, 255, 255, 255) : Color.FromArgb(16, 0, 0, 0))) g.FillPath(b, p);
+            float cx = r.X + r.Width / 2f, cy = r.Y + r.Height / 2f, a = R(5);
+            using (var pen = new Pen(Color.FromArgb(hot ? 240 : 200, fg.R, fg.G, fg.B), (float)(1.5 * s)))
+            {
+                pen.StartCap = pen.EndCap = LineCap.Round;
+                g.DrawLine(pen, cx - a, cy, cx + a, cy);
+                g.DrawLine(pen, cx, cy - a, cx, cy + a);
+            }
+        }
+
         // Fading in when the row appears, and out when its group goes away.
         [DllImport("user32.dll", EntryPoint = "UpdateLayeredWindow")]
         static extern bool UpdateAlpha(IntPtr h, IntPtr dstDc, IntPtr dst, IntPtr size, IntPtr srcDc, IntPtr src, int key, ref N.BLENDFUNCTION blend, int flags);
@@ -1779,7 +1907,8 @@ namespace WindowTabs
         // a sheen over the top half and a thin light along the top edge.
         // A frosted glass pill: mostly solid (so titles stay easy to read) with a milky frost, a bright sheen across
         // the top, a crisp light edge and a soft shade along the bottom, so it reads as a thick piece of glass.
-        void GlassPill(Graphics g, RectangleF r, bool dark, double gl, bool hot)
+        // hot: 0..1, how lit up it is by the pointer (eased in and out).
+        void GlassPill(Graphics g, RectangleF r, bool dark, double gl, float hot)
         {
             float rad = R(8);
             for (int k = 1; k <= 3; k++)
@@ -1789,11 +1918,15 @@ namespace WindowTabs
             }
             using (var p = Look.Round(r, rad))
             {
-                int a = (int)Math.Round(252 - 42 * gl) + (hot ? 10 : 0);
-                Color fill = dark ? Color.FromArgb(Math.Min(255, a), hot ? 56 : 44, hot ? 58 : 46, hot ? 66 : 53) : Color.FromArgb(Math.Min(255, a), 250, 250, 253);
+                int a = (int)Math.Round(252 - 42 * gl + 12 * hot);
+                Func<int, int, int> L = (x, y) => (int)Math.Round(x + (y - x) * hot);
+                Color fill = dark ? Color.FromArgb(Math.Min(255, a), L(39, 60), L(41, 63), L(48, 72)) : Color.FromArgb(Math.Min(255, a), 250, 250, 253);
                 using (var b = new SolidBrush(fill)) g.FillPath(b, p);
                 var clip = g.Clip;
                 g.SetClip(p);
+                // pointed at: a soft wash of the accent colour, so the tab reads as something to click
+                if (hot > 0.01f)
+                    using (var b = new SolidBrush(Color.FromArgb((int)((dark ? 30 : 34) * hot), lastAccent))) g.FillRectangle(b, r);
                 // frost: a milky wash that's strongest at the top
                 using (var b = new LinearGradientBrush(new RectangleF(r.X, r.Y - 1, r.Width, r.Height + 2),
                     Color.FromArgb((int)((dark ? 26 : 70) * gl), 255, 255, 255), Color.FromArgb((int)((dark ? 6 : 18) * gl), 255, 255, 255), LinearGradientMode.Vertical))
@@ -1807,7 +1940,9 @@ namespace WindowTabs
                     Color.FromArgb(0, 0, 0, 0), Color.FromArgb((int)((dark ? 40 : 16) * gl), 0, 0, 0), LinearGradientMode.Vertical))
                     g.FillRectangle(b, new RectangleF(r.X, r.Bottom - r.Height * 0.35f, r.Width, r.Height * 0.35f));
                 g.Clip = clip;
-                using (var pen = new Pen(dark ? Color.FromArgb(62, 255, 255, 255) : Color.FromArgb(38, 0, 0, 0), 1f)) g.DrawPath(pen, p);
+                using (var pen = new Pen(dark ? Color.FromArgb(L(62, 110), 255, 255, 255) : Color.FromArgb(L(38, 30), 0, 0, 0), 1f)) g.DrawPath(pen, p);
+                if (hot > 0.01f)
+                    using (var pen = new Pen(Color.FromArgb((int)(90 * hot), lastAccent), 1f)) g.DrawPath(pen, p);
             }
             var rim = r; rim.Inflate(-1f, -1f);
             using (var rp = Look.Round(rim, rad - 1))
@@ -1839,13 +1974,18 @@ namespace WindowTabs
         {
             var d = new Dictionary<IntPtr, float>();
             for (int i = 0; i < G.Tabs.Count; i++) d[G.Tabs[i].H] = DrawX(i);
+            if (plusW > 0) d[PlusKey] = PlusRect().X;
             return d;
         }
+
+        static readonly IntPtr PlusKey = new IntPtr(-1);
 
         public void SlideFrom(Dictionary<IntPtr, float> old)
         {
             if (old == null || !Fx.On || !IsUp) return;
             bool any = false;
+            float px;
+            if (plusW > 0 && old.TryGetValue(PlusKey, out px) && Math.Abs(px - SlotX(G.Tabs.Count)) >= 0.5f) { plusX = px; any = true; }
             for (int i = 0; i < G.Tabs.Count; i++)
             {
                 float x;
@@ -1888,7 +2028,13 @@ namespace WindowTabs
             var stale = new List<Tab>();
             foreach (var t in slideX.Keys) if (!G.Tabs.Contains(t)) stale.Add(t);
             foreach (var t in stale) slideX.Remove(t);
-            if (slideX.Count == 0 && dragTab == null) slide.Stop();
+            if (!float.IsNaN(plusX))
+            {
+                float target = SlotX(G.Tabs.Count);
+                plusX += (target - plusX) * k;
+                if (Math.Abs(target - plusX) < 0.4f) plusX = float.NaN;
+            }
+            if (slideX.Count == 0 && dragTab == null && float.IsNaN(plusX)) slide.Stop();
             Frame();
         }
 
@@ -2002,8 +2148,7 @@ namespace WindowTabs
         public Bitmap Draw(bool dark, Color accent)
         {
             Fonts();
-            int n = Math.Max(1, G.Tabs.Count);
-            int capW = 2 * pad + n * tabW + (n - 1) * gap, capH = tabH + 2 * pad;
+            int capW = CapW(), capH = tabH + 2 * pad;
             var bmp = new Bitmap(capW + 2 * margin, capH + 2 * margin, PixelFormat.Format32bppArgb);
             using (var g = Graphics.FromImage(bmp))
             {
@@ -2095,7 +2240,8 @@ namespace WindowTabs
                         using (var pen = new Pen(dark ? Color.FromArgb(60, 255, 255, 255) : Color.FromArgb(40, 0, 0, 0), 1f)) g.DrawPath(pen, p);
                     }
                     Color fg = text;
-                    if (gl > 0) GlassPill(g, r, dark, gl, hov && !active);
+                    float hl = active ? 0 : HoverLevel(t);
+                    if (gl > 0) GlassPill(g, r, dark, gl, hl);
                     if (active)
                     {
                         using (var p = Look.Round(r, R(8)))
@@ -2121,10 +2267,10 @@ namespace WindowTabs
                             using (var pen = new Pen(Color.FromArgb(150, accent), (float)Math.Max(1, s))) g.DrawPath(pen, p);
                         }
                     }
-                    else if (hov && gl <= 0)
+                    else if (hl > 0.01f && gl <= 0)
                     {
                         using (var p = Look.Round(r, R(8)))
-                        using (var b = new SolidBrush(hoverBg)) g.FillPath(b, p);
+                        using (var b = new SolidBrush(Color.FromArgb((int)(hoverBg.A * hl * 1.6f), hoverBg.R, hoverBg.G, hoverBg.B))) g.FillPath(b, p);
                     }
                     else if (gl <= 0 && !animating && i > 0 && i - 1 != G.Active && i - 1 != hover && !IsPicked(i - 1))
                     {
@@ -2146,13 +2292,44 @@ namespace WindowTabs
                     if (iconsOnly) continue; // no title or close button: hover shows the title, middle-click closes
                     bool showClose = active || hov;
                     var textRect = new RectangleF(r.X + R(31), r.Y, r.Width - R(31) - (showClose ? R(26) : R(10)), r.Height);
-                    using (var sf = new StringFormat(StringFormatFlags.NoWrap))
-                    using (var b = new SolidBrush(active ? fg : Color.FromArgb(hov ? 240 : 200, fg.R, fg.G, fg.B)))
                     {
-                        sf.Trimming = StringTrimming.EllipsisCharacter;
-                        sf.LineAlignment = StringAlignment.Center;
+                        // Crisp, semibold titles: near-white on dark tabs (a faint shadow keeps them clear over busy
+                        // glass), near-black on light ones. A title too long for the tab fades out at its end, like a
+                        // browser's, instead of being cut off with dots.
                         string title = t.Title.Length > 0 ? t.Title : Program.AppName(t.Exe);
-                        g.DrawString(title, active ? fontBold : fontReg, b, textRect, sf);
+                        Color tc = active ? fg : dark ? Color.FromArgb(hov ? 255 : 242, 246, 247, 250) : Color.FromArgb(hov ? 250 : 232, 22, 24, 30);
+                        using (var sf = new StringFormat(StringFormatFlags.NoWrap))
+                        {
+                            sf.Trimming = StringTrimming.None;
+                            sf.LineAlignment = StringAlignment.Center;
+                            var font = fontBold;
+                            bool fits = g.MeasureString(title, font).Width <= textRect.Width;
+                            float fade = Math.Min(R(22), textRect.Width / 3f);
+                            var clip = g.Clip;
+                            g.SetClip(textRect, CombineMode.Intersect);
+                            Func<Color, Brush> paint = col =>
+                            {
+                                if (fits || fade < 2) return new SolidBrush(col);
+                                var gr = new RectangleF(textRect.X - 1, textRect.Y, textRect.Width + 2, textRect.Height);
+                                var lb = new LinearGradientBrush(gr, col, Color.FromArgb(0, col.R, col.G, col.B), LinearGradientMode.Horizontal);
+                                float start = Math.Max(0, Math.Min(1, 1 - (fade + 1) / gr.Width));
+                                var bl = new Blend(3);
+                                bl.Positions = new[] { 0f, start, 1f };
+                                bl.Factors = new[] { 0f, 0f, 1f };
+                                lb.Blend = bl;
+                                return lb;
+                            };
+                            if (dark || active && !Look.Light(accent))
+                            {
+                                // a faint shadow one pixel down
+                                var st = g.Save();
+                                g.TranslateTransform(0, (float)Math.Max(1, s * 0.8));
+                                using (var sb = paint(Color.FromArgb(active ? 70 : 110, 0, 0, 0))) g.DrawString(title, font, sb, textRect, sf);
+                                g.Restore(st);
+                            }
+                            using (var b = paint(tc)) g.DrawString(title, font, b, textRect, sf);
+                            g.Clip = clip;
+                        }
                     }
 
                     if (showClose)
@@ -2162,7 +2339,7 @@ namespace WindowTabs
                         if (hov && hoverClose)
                             using (var b = new SolidBrush(Color.FromArgb(active ? 60 : 36, fg.R, fg.G, fg.B))) g.FillEllipse(b, c.X - rad, c.Y - rad, rad * 2, rad * 2);
                         float a = R(3.6);
-                        using (var pen = new Pen(Color.FromArgb(active ? 230 : 190, fg.R, fg.G, fg.B), (float)(1.4 * s)))
+                        using (var pen = new Pen(Color.FromArgb(active ? 230 : 225, fg.R, fg.G, fg.B), (float)(1.5 * s)))
                         {
                             pen.StartCap = pen.EndCap = LineCap.Round;
                             g.DrawLine(pen, c.X - a, c.Y - a, c.X + a, c.Y + a);
@@ -2170,6 +2347,7 @@ namespace WindowTabs
                         }
                     }
                 }
+                if (plusW > 0) DrawPlus(g, PlusRect(), dark, gl, plusHover, text);
                 if (clipping)
                 {
                     g.ResetClip();
@@ -2290,8 +2468,10 @@ namespace WindowTabs
             if (Collapsed) { mgr.Refresh(G); return; }
             int ph = PillAt(e.Location);
             if (ph != pillHover) { pillHover = ph; mgr.Refresh(G); }
+            bool onPlus = PlusAt(e.Location);
+            if (onPlus != plusHover) { plusHover = onPlus; if (onPlus) AppCatalog.Warm(); mgr.Refresh(G); }
             TipHover(h);
-            if (h != hover || onClose != hoverClose) { hover = h; hoverClose = onClose; mgr.Refresh(G); }
+            if (h != hover || onClose != hoverClose) { hover = h; hoverClose = onClose; mgr.Refresh(G); StartHover(); }
         }
 
         protected override void OnMouseLeave(EventArgs e)
@@ -2300,7 +2480,8 @@ namespace WindowTabs
             TipHover(-1);
             if (press >= 0) return;
             if (pillHover != -1) { pillHover = -1; mgr.Refresh(G); }
-            if (hover != -1) { hover = -1; hoverClose = false; mgr.Refresh(G); }
+            if (plusHover) { plusHover = false; mgr.Refresh(G); }
+            if (hover != -1) { hover = -1; hoverClose = false; mgr.Refresh(G); StartHover(); }
         }
 
         protected override void OnMouseDown(MouseEventArgs e)
@@ -2312,6 +2493,12 @@ namespace WindowTabs
             if (pill >= 0)
             {
                 if (e.Button == MouseButtons.Left) ShowOverflow(pill);
+                else if (e.Button == MouseButtons.Right) ShowMenu(G.Active);
+                return;
+            }
+            if (PlusAt(e.Location))
+            {
+                if (e.Button == MouseButtons.Left) mgr.NewTab(G);
                 else if (e.Button == MouseButtons.Right) ShowMenu(G.Active);
                 return;
             }
@@ -2377,6 +2564,7 @@ namespace WindowTabs
             IntPtr h = G.Tabs[i].H;
             if (openMenu != null && !openMenu.IsDisposed) openMenu.Close();
             var m = new List<MenuSpec>();
+            m.Add(new MenuSpec { Text = "New tab", Icon = "\uE710", Click = delegate { mgr.NewTab(G); } });
             m.Add(new MenuSpec { Text = "Take out of the group", Icon = "\uE8A7", Click = delegate { mgr.TakeOut(G, h); } });
             m.Add(new MenuSpec { Text = "Close this tab", Icon = "\uE711", Click = delegate { int k = G.IndexOf(h); if (k >= 0) mgr.CloseTab(G, k); } });
             m.Add(new MenuSpec { Separator = true });
@@ -2404,6 +2592,7 @@ namespace WindowTabs
             if (disposing && tipTimer != null) { tipTimer.Stop(); tipTimer.Dispose(); tipTimer = null; }
             if (disposing && tip != null) { tip.Close(); tip.Dispose(); tip = null; }
             if (disposing && slide != null) { slide.Stop(); slide.Dispose(); slide = null; }
+            if (disposing && hoverAnim != null) { hoverAnim.Stop(); hoverAnim.Dispose(); hoverAnim = null; }
             if (disposing && fontReg != null) { fontReg.Dispose(); fontBold.Dispose(); fontReg = null; }
             base.Dispose(disposing);
         }
@@ -3220,7 +3409,535 @@ namespace WindowTabs
         }
     }
 
-    class Pending { public string Saved = ""; public SavedTab Tab; public HashSet<IntPtr> Before; public DateTime Until; }
+    // ======================================================================
+    // Apps for the "+" button: the same list as Start's "All apps" (desktop and Store apps)
+    // ======================================================================
+
+    static class AppCatalog
+    {
+        public class App
+        {
+            public string Name = "", Id = "", ExeName = "";
+            public Bitmap Icon; public bool IconTried;
+        }
+
+        static List<App> apps;
+        static DateTime loadedAt;
+        static bool loading;
+        static readonly object gate = new object();
+
+        public static List<App> Apps { get { lock (gate) return apps; } }
+
+        // Reads the list in the background (it takes a moment), at most every few minutes.
+        public static void Warm()
+        {
+            lock (gate)
+            {
+                if (loading || apps != null && (DateTime.UtcNow - loadedAt).TotalMinutes < 5) return;
+                loading = true;
+            }
+            var t = new Thread(delegate()
+            {
+                List<App> l = null;
+                try { l = Load(); } catch (Exception ex) { Program.Log("Couldn't list apps: " + ex.Message); }
+                lock (gate) { if (l != null) { apps = l; loadedAt = DateTime.UtcNow; } loading = false; }
+            });
+            t.SetApartmentState(ApartmentState.STA);
+            t.IsBackground = true;
+            t.Start();
+        }
+
+        static object Call(object o, string name, System.Reflection.BindingFlags how, params object[] args)
+        {
+            return o.GetType().InvokeMember(name, how, null, o, args);
+        }
+
+        static List<App> Load()
+        {
+            var list = new List<App>();
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var shell = Activator.CreateInstance(Type.GetTypeFromProgID("Shell.Application"));
+            try
+            {
+                var M = System.Reflection.BindingFlags.InvokeMethod; var P = System.Reflection.BindingFlags.GetProperty;
+                object folder = Call(shell, "NameSpace", M, "shell:AppsFolder");
+                if (folder == null) return list;
+                object items = Call(folder, "Items", M);
+                int n = (int)Call(items, "Count", P);
+                for (int i = 0; i < n; i++)
+                {
+                    object it = Call(items, "Item", M, i);
+                    if (it == null) continue;
+                    string name = (Call(it, "Name", P) as string ?? "").Trim(), id = (Call(it, "Path", P) as string ?? "").Trim();
+                    Marshal.ReleaseComObject(it);
+                    if (name.Length == 0 || id.Length == 0 || !Wanted(name, id) || !seen.Add(name + "|" + id)) continue;
+                    list.Add(new App { Name = name, Id = id, ExeName = ExeOf(id) });
+                }
+                Marshal.ReleaseComObject(items); Marshal.ReleaseComObject(folder);
+            }
+            finally { Marshal.ReleaseComObject(shell); }
+            list.Sort((a, b) => string.Compare(a.Name, b.Name, StringComparison.CurrentCultureIgnoreCase));
+            return list;
+        }
+
+        // Leaves out what isn't an app: uninstallers, readme files, web links and help.
+        static bool Wanted(string name, string id)
+        {
+            string l = name.ToLowerInvariant(), i = id.ToLowerInvariant();
+            if (l.Contains("uninstall") || l.Contains("readme") || l.Contains("read me") || l.StartsWith("release notes")) return false;
+            if (i.StartsWith("http:") || i.StartsWith("https:")) return false;
+            foreach (var ext in new[] { ".url", ".txt", ".chm", ".pdf", ".htm", ".html", ".ini", ".rtf", ".hlp", ".msc", ".log" })
+                if (i.EndsWith(ext)) return false;
+            return true;
+        }
+
+        // The program file an app runs, when its ID says (e.g. "...\OUTLOOK.EXE" or "Microsoft.Office.OUTLOOK.EXE.15").
+        static string ExeOf(string id)
+        {
+            int k = id.IndexOf(".exe", StringComparison.OrdinalIgnoreCase);
+            if (k < 0) return "";
+            int start = Math.Max(id.LastIndexOf('\\', k) + 1, id.LastIndexOf('.', Math.Max(0, k - 1)) + 1);
+            if (start >= k) return "";
+            return id.Substring(start, k - start) + ".exe";
+        }
+
+        public static bool Launch(App a)
+        {
+            try
+            {
+                if (Path.IsPathRooted(a.Id) && File.Exists(a.Id))
+                {
+                    var psi = new ProcessStartInfo(a.Id);
+                    psi.UseShellExecute = true;
+                    try { psi.WorkingDirectory = Path.GetDirectoryName(a.Id); } catch { }
+                    Process.Start(psi);
+                }
+                else Process.Start(new ProcessStartInfo("explorer.exe", "shell:AppsFolder\\" + a.Id) { UseShellExecute = true });
+                return true;
+            }
+            catch (Exception ex) { Program.Log("Couldn't open " + a.Name + ": " + ex.Message); return false; }
+        }
+
+        // ---- icons, from Windows' own picture of each app
+
+        [ComImport, Guid("bcc18b79-ba16-442f-80c4-8a59c30c463b"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        interface IShellItemImageFactory { [PreserveSig] int GetImage(SIZE size, int flags, out IntPtr bmp); }
+        [StructLayout(LayoutKind.Sequential)] struct SIZE { public int cx, cy; }
+        [StructLayout(LayoutKind.Sequential)] struct BITMAP { public int bmType, bmWidth, bmHeight, bmWidthBytes; public short bmPlanes, bmBitsPixel; public IntPtr bmBits; }
+        [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+        static extern int SHCreateItemFromParsingName(string path, IntPtr bc, ref Guid riid, [MarshalAs(UnmanagedType.Interface)] out IShellItemImageFactory f);
+        [DllImport("gdi32.dll")] static extern int GetObject(IntPtr h, int size, IntPtr buffer);
+        static Guid IidFactory = new Guid("bcc18b79-ba16-442f-80c4-8a59c30c463b");
+
+        public static Bitmap IconFor(App a, int px)
+        {
+            if (a.IconTried) return a.Icon;
+            a.IconTried = true;
+            IShellItemImageFactory f = null;
+            IntPtr hb = IntPtr.Zero;
+            try
+            {
+                if (SHCreateItemFromParsingName("shell:AppsFolder\\" + a.Id, IntPtr.Zero, ref IidFactory, out f) != 0 || f == null) return null;
+                if (f.GetImage(new SIZE { cx = px, cy = px }, 0x4, out hb) != 0 || hb == IntPtr.Zero) return null; // SIIGBF_ICONONLY
+                a.Icon = WithAlpha(hb);
+            }
+            catch { }
+            finally
+            {
+                if (hb != IntPtr.Zero) N.DeleteObject(hb);
+                if (f != null) Marshal.ReleaseComObject(f);
+            }
+            return a.Icon;
+        }
+
+        // A 32-bit bitmap from Windows, keeping its see-through edges (Image.FromHbitmap drops them).
+        static Bitmap WithAlpha(IntPtr hb)
+        {
+            int bsz = Marshal.SizeOf(typeof(BITMAP));
+            IntPtr buf = Marshal.AllocHGlobal(bsz + 64);
+            try
+            {
+                int got = GetObject(hb, bsz + 40, buf);
+                var bm = (BITMAP)Marshal.PtrToStructure(buf, typeof(BITMAP));
+                if (bm.bmBitsPixel != 32 || bm.bmBits == IntPtr.Zero) return Image.FromHbitmap(hb);
+                bool bottomUp = got >= bsz + 12 && Marshal.ReadInt32(buf, bsz + 8) > 0;
+                using (var wrap = new Bitmap(bm.bmWidth, bm.bmHeight, bm.bmWidthBytes, PixelFormat.Format32bppPArgb, bm.bmBits))
+                {
+                    var copy = new Bitmap(bm.bmWidth, bm.bmHeight, PixelFormat.Format32bppArgb);
+                    using (var g = Graphics.FromImage(copy)) { g.Clear(Color.Transparent); g.DrawImage(wrap, 0, 0, bm.bmWidth, bm.bmHeight); }
+                    if (bottomUp) copy.RotateFlip(RotateFlipType.RotateNoneFlipY);
+                    return copy;
+                }
+            }
+            finally { Marshal.FreeHGlobal(buf); }
+        }
+
+        // ---- the apps opened with "+" lately (newest first)
+
+        public static List<string> Recent(string dir)
+        {
+            var l = new List<string>();
+            try
+            {
+                string f = Path.Combine(dir, "recent-apps.txt");
+                if (File.Exists(f)) foreach (var line in File.ReadAllLines(f)) if (line.Trim().Length > 0) l.Add(line.Trim());
+            }
+            catch { }
+            return l;
+        }
+
+        public static void Used(string dir, App a)
+        {
+            var l = Recent(dir);
+            l.RemoveAll(x => string.Equals(x, a.Id, StringComparison.OrdinalIgnoreCase));
+            l.Insert(0, a.Id);
+            if (l.Count > 6) l.RemoveRange(6, l.Count - 6);
+            try { Files.WriteAll(Path.Combine(dir, "recent-apps.txt"), string.Join("\r\n", l.ToArray()) + "\r\n"); } catch { }
+        }
+    }
+
+    // The small flyout under the "+" button: a search box, the apps opened lately, then every app.
+    class AppPicker : Form
+    {
+        readonly bool dark;
+        readonly Color accent;
+        readonly float sc;
+        readonly string dir;
+        readonly Action<AppCatalog.App> pick;
+        readonly Font font, small, icons;
+        readonly TextBox box;
+        readonly System.Windows.Forms.Timer watch = new System.Windows.Forms.Timer(), anim = new System.Windows.Forms.Timer();
+        class Row { public string Header; public AppCatalog.App App; }
+        readonly List<Row> rows = new List<Row>();
+        int sel = -1, hover = -1;
+        float scroll, scrollTo;
+        bool ready, chosen;
+        const int Visible = 9;
+
+        int S(double v) { return (int)Math.Round(v * sc); }
+        int Pad { get { return S(8); } }
+        int FieldH { get { return S(36); } }
+        int RowH { get { return S(36); } }
+        int HeadH { get { return S(28); } }
+        Rectangle ListArea { get { int top = Pad + FieldH + S(6); return new Rectangle(Pad, top, ClientSize.Width - 2 * Pad, ClientSize.Height - top - Pad); } }
+
+        public AppPicker(bool dark, Color accent, double scale, string dir, Action<AppCatalog.App> pick)
+        {
+            this.dark = dark; this.accent = accent; this.dir = dir; this.pick = pick;
+            sc = (float)Math.Max(1.0, scale);
+            FormBorderStyle = FormBorderStyle.None;
+            ShowInTaskbar = false;
+            StartPosition = FormStartPosition.Manual;
+            KeyPreview = true;
+            DoubleBuffered = true;
+            Text = "Window Tabs new tab";
+            BackColor = dark ? Color.FromArgb(44, 44, 44) : Color.FromArgb(249, 249, 249);
+            font = new Font("Segoe UI", 9.5f, FontStyle.Regular, GraphicsUnit.Point);
+            small = new Font("Segoe UI", 8.5f, FontStyle.Regular, GraphicsUnit.Point);
+            string iconFace = "Segoe MDL2 Assets";
+            foreach (var f in FontFamily.Families) if (f.Name == "Segoe Fluent Icons") { iconFace = f.Name; break; }
+            icons = new Font(iconFace, 10f, FontStyle.Regular, GraphicsUnit.Point);
+            ClientSize = new Size(S(320), Pad + FieldH + S(6) + Visible * RowH + Pad);
+
+            box = new TextBox();
+            box.BorderStyle = BorderStyle.None;
+            box.Font = font;
+            box.BackColor = FieldColor;
+            box.ForeColor = dark ? Color.White : Color.FromArgb(27, 27, 27);
+            box.Location = new Point(Pad + S(34), Pad + (FieldH - box.PreferredHeight) / 2);
+            box.Width = ClientSize.Width - 2 * Pad - S(44);
+            box.TextChanged += delegate { Build(); };
+            Controls.Add(box);
+
+            watch.Interval = 150;
+            watch.Tick += delegate
+            {
+                if (IsDisposed) return;
+                var fg = N.GetForegroundWindow();
+                if (fg != Handle && fg != box.Handle) Close();
+                if (!ready && AppCatalog.Apps != null) Build();
+            };
+            anim.Interval = 12;
+            anim.Tick += delegate
+            {
+                float d = scrollTo - scroll;
+                if (Math.Abs(d) < 0.5f) { scroll = scrollTo; anim.Stop(); }
+                else scroll += d * 0.28f;
+                Invalidate();
+            };
+            AppCatalog.Warm();
+            Build();
+        }
+
+        [DllImport("user32.dll", EntryPoint = "SendMessageW", CharSet = CharSet.Unicode)] static extern IntPtr SendText(IntPtr h, int msg, IntPtr w, string l);
+
+        Color FieldColor { get { return dark ? Color.FromArgb(56, 56, 56) : Color.FromArgb(255, 255, 255); } }
+
+        protected override CreateParams CreateParams
+        {
+            get
+            {
+                var cp = base.CreateParams;
+                cp.ExStyle |= N.WS_EX_TOOLWINDOW;
+                cp.ClassStyle |= 0x00020000; // drop shadow
+                return cp;
+            }
+        }
+
+        public void ShowBelow(Rectangle plus)
+        {
+            var area = Screen.FromPoint(plus.Location).WorkingArea;
+            int x = plus.Left, y = plus.Bottom + S(6);
+            if (x + Width > area.Right) x = area.Right - Width - S(4);
+            bool above = y + Height > area.Bottom;
+            if (above) y = Math.Max(area.Top, plus.Top - Height - S(6));
+            Location = new Point(Math.Max(area.Left, x), y);
+            int rise = above ? S(6) : -S(6);
+            Fx.SoftClose(this, rise);
+            Fx.Open(this, rise);
+            N.SetForegroundWindow(Handle);
+            Activate();
+            box.Focus();
+            watch.Start();
+        }
+
+        protected override void OnShown(EventArgs e)
+        {
+            base.OnShown(e);
+            try { int round = 2; N.DwmSetWindowAttribute(Handle, 33, ref round, 4); } catch { }
+            try { int d = dark ? 1 : 0; N.DwmSetWindowAttribute(Handle, 20, ref d, 4); } catch { }
+            try { SendText(box.Handle, 0x1501, new IntPtr(1), "Search apps"); } catch { } // EM_SETCUEBANNER
+        }
+
+        // Fills the list: the apps opened lately and then all of them, or the ones that match what's typed.
+        void Build()
+        {
+            rows.Clear();
+            var all = AppCatalog.Apps;
+            ready = all != null;
+            string q = box.Text.Trim();
+            if (all != null)
+            {
+                if (q.Length == 0)
+                {
+                    var recent = new List<AppCatalog.App>();
+                    foreach (var id in AppCatalog.Recent(dir))
+                        foreach (var a in all) if (string.Equals(a.Id, id, StringComparison.OrdinalIgnoreCase)) { recent.Add(a); break; }
+                    if (recent.Count > 0)
+                    {
+                        rows.Add(new Row { Header = "Recent" });
+                        foreach (var a in recent) rows.Add(new Row { App = a });
+                        rows.Add(new Row { Header = "All apps" });
+                    }
+                    foreach (var a in all) rows.Add(new Row { App = a });
+                }
+                else
+                {
+                    var scored = new List<KeyValuePair<int, AppCatalog.App>>();
+                    string l = q.ToLowerInvariant();
+                    foreach (var a in all)
+                    {
+                        string n = a.Name.ToLowerInvariant();
+                        int k = n.IndexOf(l, StringComparison.Ordinal);
+                        if (k < 0) continue;
+                        int score = k == 0 ? 0 : (n[k - 1] == ' ' || n[k - 1] == '-' || n[k - 1] == '(') ? 1 : 2;
+                        scored.Add(new KeyValuePair<int, AppCatalog.App>(score, a));
+                    }
+                    scored.Sort((x, y) => x.Key != y.Key ? x.Key.CompareTo(y.Key) : string.Compare(x.Value.Name, y.Value.Name, StringComparison.CurrentCultureIgnoreCase));
+                    foreach (var kv in scored) rows.Add(new Row { App = kv.Value });
+                }
+            }
+            sel = -1;
+            for (int i = 0; i < rows.Count; i++) if (rows[i].App != null) { sel = i; break; }
+            scroll = scrollTo = 0;
+            hover = -1;
+            Invalidate();
+        }
+
+        int RowTop(int i) { int y = 0; for (int k = 0; k < i; k++) y += rows[k].Header != null ? HeadH : RowH; return y; }
+        int Total { get { return RowTop(rows.Count); } }
+        float MaxScroll { get { return Math.Max(0, Total - ListArea.Height); } }
+
+        int RowAt(Point p)
+        {
+            var la = ListArea;
+            if (!la.Contains(p)) return -1;
+            float y = p.Y - la.Top + scroll;
+            int top = 0;
+            for (int i = 0; i < rows.Count; i++)
+            {
+                int h = rows[i].Header != null ? HeadH : RowH;
+                if (y >= top && y < top + h) return rows[i].App != null ? i : -1;
+                top += h;
+            }
+            return -1;
+        }
+
+        void ScrollTo(float v)
+        {
+            scrollTo = Math.Max(0, Math.Min(MaxScroll, v));
+            if (!Fx.On) { scroll = scrollTo; Invalidate(); return; }
+            if (!anim.Enabled) anim.Start();
+        }
+
+        void KeepInView(int i)
+        {
+            if (i < 0) return;
+            int top = RowTop(i), h = RowH, view = ListArea.Height;
+            // a header just above the first row comes along into view
+            if (i > 0 && rows[i - 1].Header != null) { top -= HeadH; h += HeadH; }
+            if (top < scrollTo) ScrollTo(top);
+            else if (top + h > scrollTo + view) ScrollTo(top + h - view);
+        }
+
+        protected override bool ProcessCmdKey(ref Message m, Keys k)
+        {
+            if (k == Keys.Escape) { Close(); return true; }
+            if (k == Keys.Down || k == Keys.Up)
+            {
+                int d = k == Keys.Down ? 1 : -1;
+                for (int i = sel + d; i >= 0 && i < rows.Count; i += d) if (rows[i].App != null) { sel = i; break; }
+                KeepInView(sel);
+                Invalidate();
+                return true;
+            }
+            if (k == Keys.Enter) { Choose(sel); return true; }
+            return base.ProcessCmdKey(ref m, k);
+        }
+
+        protected override void OnMouseWheel(MouseEventArgs e)
+        {
+            base.OnMouseWheel(e);
+            ScrollTo(scrollTo - e.Delta / 120f * RowH * 3);
+        }
+
+        protected override void WndProc(ref Message m)
+        {
+            // the wheel goes to the search box (it has the focus); the list scrolls instead
+            if (m.Msg == N.WM_MOUSEWHEEL) { int delta = (short)((m.WParam.ToInt64() >> 16) & 0xFFFF); ScrollTo(scrollTo - delta / 120f * RowH * 3); return; }
+            base.WndProc(ref m);
+        }
+
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            base.OnMouseMove(e);
+            int h = RowAt(e.Location);
+            if (h != hover) { hover = h; Invalidate(); }
+        }
+
+        protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); if (hover != -1) { hover = -1; Invalidate(); } }
+
+        protected override void OnMouseUp(MouseEventArgs e)
+        {
+            base.OnMouseUp(e);
+            if (e.Button == MouseButtons.Left) Choose(RowAt(e.Location));
+        }
+
+        void Choose(int i)
+        {
+            if (chosen || i < 0 || i >= rows.Count || rows[i].App == null) return;
+            chosen = true;
+            var a = rows[i].App;
+            AppCatalog.Used(dir, a);
+            Close();
+            var t = new System.Windows.Forms.Timer { Interval = 10 };
+            t.Tick += delegate { t.Stop(); t.Dispose(); try { pick(a); } catch (Exception ex) { Program.Log("New tab: " + ex.Message); } };
+            t.Start();
+        }
+
+        protected override void OnDeactivate(EventArgs e) { base.OnDeactivate(e); if (!IsDisposed && !ContainsFocus) Close(); }
+
+        protected override void OnFormClosed(FormClosedEventArgs e)
+        {
+            watch.Stop(); watch.Dispose(); anim.Stop(); anim.Dispose();
+            base.OnFormClosed(e);
+            font.Dispose(); small.Dispose(); icons.Dispose();
+            BeginInvoke(new MethodInvoker(Dispose));
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+            g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+            Color text = dark ? Color.White : Color.FromArgb(27, 27, 27);
+            Color dim = dark ? Color.FromArgb(165, 165, 165) : Color.FromArgb(100, 100, 100);
+            Color hot = dark ? Color.FromArgb(62, 62, 62) : Color.FromArgb(235, 235, 235);
+            using (var pen = new Pen(dark ? Color.FromArgb(70, 70, 70) : Color.FromArgb(215, 215, 215)))
+                g.DrawRectangle(pen, 0, 0, Width - 1, Height - 1);
+            // the search field, with a line in the accent colour along its bottom like Windows' own boxes
+            var field = new RectangleF(Pad, Pad, ClientSize.Width - 2 * Pad, FieldH);
+            using (var p = Look.Round(field, S(5)))
+            {
+                using (var b = new SolidBrush(FieldColor)) g.FillPath(b, p);
+                using (var pen = new Pen(dark ? Color.FromArgb(72, 72, 72) : Color.FromArgb(222, 222, 222))) g.DrawPath(pen, p);
+            }
+            using (var pen = new Pen(accent, Math.Max(1.5f, S(2))))
+                g.DrawLine(pen, field.Left + S(4), field.Bottom - 1, field.Right - S(4), field.Bottom - 1);
+            var sf = new StringFormat { LineAlignment = StringAlignment.Center, FormatFlags = StringFormatFlags.NoWrap };
+            using (var b = new SolidBrush(dim)) g.DrawString("", icons, b, new RectangleF(field.Left + S(10), field.Top, S(24), field.Height), sf);
+
+            var la = ListArea;
+            if (!ready || rows.Count == 0)
+            {
+                using (var cf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
+                using (var b = new SolidBrush(dim))
+                    g.DrawString(!ready ? "Finding your apps" : "No apps match “" + box.Text.Trim() + "”", font, b, new RectangleF(la.Left + S(10), la.Top, la.Width - S(20), S(80)), cf);
+                sf.Dispose();
+                return;
+            }
+            g.SetClip(la);
+            int y = la.Top - (int)Math.Round(scroll);
+            var wrap = new StringFormat { LineAlignment = StringAlignment.Center };
+            for (int i = 0; i < rows.Count; i++)
+            {
+                var row = rows[i];
+                int h = row.Header != null ? HeadH : RowH;
+                if (y + h >= la.Top && y <= la.Bottom)
+                {
+                    if (row.Header != null)
+                        using (var b = new SolidBrush(dim)) g.DrawString(row.Header, small, b, new RectangleF(la.Left + S(10), y + S(4), la.Width - S(20), h - S(4)), sf);
+                    else
+                    {
+                        var r = new Rectangle(la.Left, y, la.Width - S(6), h);
+                        if (i == hover || i == sel && hover < 0)
+                            using (var p = Look.Round(new RectangleF(r.Left, r.Top + S(1), r.Width, r.Height - S(2)), S(4)))
+                            using (var b = new SolidBrush(hot)) g.FillPath(b, p);
+                        if (i == sel && hover < 0)
+                            using (var p = Look.Round(new RectangleF(r.Left + S(1), r.Top + r.Height / 2f - S(8), S(3), S(16)), S(1.5)))
+                            using (var b = new SolidBrush(accent)) g.FillPath(b, p);
+                        int ic = S(20);
+                        var icon = AppCatalog.IconFor(row.App, Math.Max(32, ic));
+                        var ir = new Rectangle(r.Left + S(12), r.Top + (r.Height - ic) / 2, ic, ic);
+                        if (icon != null) g.DrawImage(icon, ir);
+                        else using (var p = Look.Round(ir, S(4))) using (var b = new SolidBrush(Color.FromArgb(40, text))) g.FillPath(b, p);
+                        // long names wrap onto a second line rather than being cut short
+                        using (var b = new SolidBrush(text))
+                            g.DrawString(row.App.Name, font, b, new RectangleF(r.Left + S(42), r.Top, r.Width - S(50), r.Height), wrap);
+                    }
+                }
+                y += h;
+            }
+            g.ResetClip();
+            // a slim scroll bar, when there's more than fits
+            if (MaxScroll > 0)
+            {
+                float th = Math.Max(S(24), la.Height * (float)la.Height / Total);
+                float ty = la.Top + (la.Height - th) * (scroll / MaxScroll);
+                using (var p = Look.Round(new RectangleF(la.Right - S(3), ty, S(3), th), S(1.5)))
+                using (var b = new SolidBrush(dark ? Color.FromArgb(90, 255, 255, 255) : Color.FromArgb(80, 0, 0, 0))) g.FillPath(b, p);
+            }
+            wrap.Dispose(); sf.Dispose();
+        }
+    }
+
+    class Pending
+    {
+        public string Saved = ""; public SavedTab Tab; public HashSet<IntPtr> Before; public DateTime Until;
+        public Group Into; public string ExeName = ""; // an app opened with the "+" button: its first new window joins this group
+        public IntPtr FrontAtStart;
+    }
 
     // ======================================================================
     // Everything else: groups, switching, dragging, saving
@@ -3461,6 +4178,7 @@ namespace WindowTabs
         // ---------------------------------------------------------- the group's taskbar button
 
         readonly Dictionary<IntPtr, string> tagged = new Dictionary<IntPtr, string>(); // window -> its own taskbar ID (null: none)
+        readonly Dictionary<IntPtr, string[]> relaunch = new Dictionary<IntPtr, string[]>(); // window -> the relaunch details it had
         readonly HashSet<string> menus = new HashSet<string>();
         bool taskbarSwept;
 
@@ -3487,6 +4205,9 @@ namespace WindowTabs
                 string own = Taskbar.GetId(t.H);
                 if (Taskbar.Ours(own)) own = null;
                 tagged[t.H] = own;
+                // its relaunch icon would stick on the group's button; it comes back when the window leaves
+                var rl = Taskbar.GetRelaunch(t.H);
+                if (rl[0] != null || rl[1] != null || rl[2] != null) { relaunch[t.H] = rl; Taskbar.SetRelaunch(t.H, new string[3]); }
             }
             Taskbar.SetId(t.H, id);
             t.AppId = id;
@@ -3504,6 +4225,8 @@ namespace WindowTabs
             if (!now && !N.IsWindowVisible(h)) return;
             tagged.Remove(h);
             Taskbar.Badge(h, 0, Color.Empty);
+            string[] rl;
+            if (relaunch.TryGetValue(h, out rl)) { relaunch.Remove(h); Taskbar.SetRelaunch(h, rl); }
             Taskbar.SetId(h, own);
         }
 
@@ -3600,6 +4323,7 @@ namespace WindowTabs
         readonly Dictionary<IntPtr, TabProxy> proxies = new Dictionary<IntPtr, TabProxy>(); // tab window -> its stand-in
         bool previewsFailed;
         DateTime previewsAt;
+        readonly HashSet<string> previewsLogged = new HashSet<string>();
         public const int ShotMax = 1920;
 
         public int PreviewCount(Group g)
@@ -3642,6 +4366,15 @@ namespace WindowTabs
                         TabProxy p;
                         if (!proxies.TryGetValue(t.H, out p)) { p = new TabProxy(this, t); proxies[t.H] = p; fresh = true; }
                         else p.Update();
+                        // Explorer only shows a stand-in on a button with the same taskbar ID, so each one carries the
+                        // group's. (Without it the stand-ins count as Window Tabs' own windows and the button shows
+                        // just the tab in front.)
+                        if (g.AppId != null && p.Id != g.AppId)
+                        {
+                            if (p.Main != IntPtr.Zero) { try { l.UnregisterTab(p.Handle); } catch { } p.Main = IntPtr.Zero; }
+                            if (!Taskbar.SetId(p.Handle, g.AppId)) Program.Log("Couldn't give a tab preview its group's taskbar ID.");
+                            p.Id = g.AppId;
+                        }
                         if (p.Main != cur.H) fresh = true;
                     }
                     string key = sb.ToString();
@@ -3663,6 +4396,11 @@ namespace WindowTabs
                     }
                     if (!ok) { previewsFailed = true; break; }
                     try { l.SetTabActive(proxies[cur.H].Handle, cur.H, 0); } catch { }
+                    if (!previewsLogged.Contains(g.AppId ?? ""))
+                    {
+                        previewsLogged.Add(g.AppId ?? "");
+                        Program.Log("Taskbar previews: " + g.Tabs.Count + " tabs registered on " + (g.AppId ?? "(no ID)") + ".");
+                    }
                 }
                 // The tab in front changes while it shows: Windows asks for its picture again next time.
                 if ((DateTime.UtcNow - previewsAt).TotalMilliseconds > 1500)
@@ -4797,6 +5535,7 @@ namespace WindowTabs
             {
                 if (now > p.Until) { pending.Remove(p); continue; }
                 if (wins == null) wins = AppWindows();
+                if (p.Into != null) { if (JoinNewTab(p, wins)) pending.Remove(p); continue; }
                 foreach (var h in wins)
                 {
                     if (p.Before.Contains(h) || GroupOf(h) != null) continue;
@@ -4807,6 +5546,61 @@ namespace WindowTabs
                     break;
                 }
             }
+        }
+
+        // ---------------------------------------------------------- the "+" button: an app opened as a new tab
+
+        public AppPicker picker;
+
+        public void NewTab(Group g)
+        {
+            if (g == null || g.Strip == null || !Groups.Contains(g)) return;
+            if (picker != null && !picker.IsDisposed) { picker.Close(); picker = null; return; }
+            var at = g.Strip.PlusScreen();
+            double sc = W.Scale(g.Current != null ? g.Current.H : g.Strip.Handle);
+            picker = new AppPicker(Look.Dark(S), Look.Accent(S, g.Color), sc, Dir, delegate(AppCatalog.App app) { LaunchInto(g, app); });
+            picker.ShowBelow(at);
+        }
+
+        public void LaunchInto(Group g, AppCatalog.App app)
+        {
+            var p = new Pending();
+            p.Into = g;
+            p.Before = new HashSet<IntPtr>(W.TopLevel());
+            p.Until = DateTime.UtcNow.AddSeconds(25);
+            p.ExeName = app.ExeName;
+            p.FrontAtStart = N.GetForegroundWindow();
+            if (!AppCatalog.Launch(app)) return;
+            pending.Add(p);
+            Program.Log("Opening " + app.Name + " as a new tab.");
+        }
+
+        // The app's first new window joins the group, at the end of the row. An app that only brings back a window
+        // it already had (one that allows a single window) adds that window instead, if it's not in a group yet.
+        bool JoinNewTab(Pending p, List<IntPtr> wins)
+        {
+            var g = p.Into;
+            if (!Groups.Contains(g) || g.Current == null) return true;
+            IntPtr pick = IntPtr.Zero;
+            foreach (var h in wins)
+            {
+                if (p.Before.Contains(h) || GroupOf(h) != null) continue;
+                if (pick == IntPtr.Zero) pick = h;
+                if (p.ExeName.Length > 0 && string.Equals(Path.GetFileName(W.ExeOf(h)), p.ExeName, StringComparison.OrdinalIgnoreCase)) { pick = h; break; }
+            }
+            if (pick == IntPtr.Zero && p.ExeName.Length > 0)
+            {
+                var fg = N.GetForegroundWindow();
+                if (fg != p.FrontAtStart && GroupOf(fg) == null && wins.Contains(fg) && string.Equals(Path.GetFileName(W.ExeOf(fg)), p.ExeName, StringComparison.OrdinalIgnoreCase)) pick = fg;
+            }
+            if (pick == IntPtr.Zero) return false;
+            var j = Join(pick, g.Current.H);
+            if (j != null)
+            {
+                int i = j.IndexOf(pick);
+                if (i >= 0 && i != j.Tabs.Count - 1) MoveTab(j, i, j.Tabs.Count - 1);
+            }
+            return true;
         }
 
         void AttachToSaved(string name, IntPtr h)
@@ -5085,6 +5879,26 @@ namespace WindowTabs
             if (args.Length > 3) { int.TryParse(args[2], out x); int.TryParse(args[3], out y); }
             f.Bounds = new Rectangle(x, y, 640, 420);
             f.BackColor = Color.FromArgb(245, 246, 248);
+            // each test window has its own coloured icon, so the taskbar pictures show which is which
+            try
+            {
+                int hue = Math.Abs(f.Text.GetHashCode()) % 6;
+                var cols = new[] { Color.FromArgb(40, 110, 230), Color.FromArgb(240, 130, 30), Color.FromArgb(40, 170, 90), Color.FromArgb(200, 50, 60), Color.FromArgb(140, 70, 200), Color.FromArgb(20, 160, 170) };
+                using (var bmp = new Bitmap(32, 32))
+                {
+                    using (var g = Graphics.FromImage(bmp))
+                    {
+                        g.SmoothingMode = SmoothingMode.AntiAlias;
+                        g.Clear(Color.Transparent);
+                        using (var b = new SolidBrush(cols[hue])) g.FillEllipse(b, 1, 1, 30, 30);
+                        using (var fnt = new Font("Segoe UI", 15f, FontStyle.Bold, GraphicsUnit.Pixel))
+                        using (var sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
+                            g.DrawString(f.Text.Length > 8 ? f.Text.Substring(8, 1) : "?", fnt, Brushes.White, new RectangleF(0, 0, 32, 32), sf);
+                    }
+                    f.Icon = Icon.FromHandle(bmp.GetHicon());
+                }
+            }
+            catch { }
             var l = new Label();
             l.Text = f.Text;
             l.Font = new Font("Segoe UI", 20f);
@@ -5101,6 +5915,72 @@ namespace WindowTabs
 
     static class SelfTest
     {
+        static void Shot(string dir, string name, Rectangle r)
+        {
+            try
+            {
+                using (var b = new Bitmap(r.Width, r.Height))
+                {
+                    using (var g = Graphics.FromImage(b)) g.CopyFromScreen(r.Location, Point.Empty, r.Size);
+                    b.Save(Path.Combine(dir, name), ImageFormat.Png);
+                }
+            }
+            catch (Exception ex) { Program.Log("test: picture " + name + ": " + ex.Message); }
+        }
+
+        // Glides the pointer along the middle of the taskbar, resting on each button, until 'done' says so. Pictures of
+        // the first few preview pop-ups that show are stacked into one image for the build log.
+        static bool SweepTaskbar(string dir, string name, Func<bool> done)
+        {
+            var bar = Screen.PrimaryScreen.Bounds; var work = Screen.PrimaryScreen.WorkingArea;
+            int top = work.Bottom, hgt = bar.Bottom - work.Bottom;
+            if (hgt < 10) return false;
+            var shots = new List<Bitmap>();
+            int lastShotX = -1000;
+            bool ok = false;
+            for (int x = bar.Left + bar.Width * 2 / 5; x < bar.Right - bar.Width / 6 && !ok; x += 20)
+            {
+                MoveTo(new Point(x, top + hgt / 2));
+                Pump(700);
+                ok = done();
+                IntPtr th = N.FindWindow("TaskListThumbnailWnd", null);
+                bool pop = th != IntPtr.Zero && N.IsWindowVisible(th);
+                if ((pop || ok) && shots.Count < 5 && x - lastShotX >= 40)
+                {
+                    lastShotX = x;
+                    var r = new Rectangle(bar.Left, Math.Max(bar.Top, top - 300), bar.Width, bar.Bottom - Math.Max(bar.Top, top - 300));
+                    var b = new Bitmap(r.Width, r.Height);
+                    using (var gg = Graphics.FromImage(b)) gg.CopyFromScreen(r.Location, Point.Empty, r.Size);
+                    shots.Add(b);
+                    Program.Log("test: preview pop-up at x=" + x + " (thumbnail window " + pop + ")");
+                }
+            }
+            MoveTo(new Point(bar.Left + bar.Width / 2, bar.Top + bar.Height / 3));
+            Pump(500);
+            if (shots.Count > 0)
+            {
+                try
+                {
+                    using (var sheet = new Bitmap(shots[0].Width, shots[0].Height * shots.Count))
+                    {
+                        using (var gs = Graphics.FromImage(sheet)) for (int i = 0; i < shots.Count; i++) gs.DrawImage(shots[i], 0, i * shots[0].Height);
+                        sheet.Save(Path.Combine(dir, name), ImageFormat.Png);
+                    }
+                }
+                catch { }
+                foreach (var b in shots) b.Dispose();
+            }
+            return ok;
+        }
+
+        // The taskbar, for the build log.
+        static void TaskbarShot(string dir, string name)
+        {
+            var bar = Screen.PrimaryScreen.Bounds; var work = Screen.PrimaryScreen.WorkingArea;
+            int h = Math.Max(48, bar.Bottom - work.Bottom);
+            Shot(dir, name, new Rectangle(bar.Left, bar.Bottom - h, bar.Width, h));
+        }
+
         static readonly StringBuilder report = new StringBuilder();
         static int failures;
 
@@ -5224,6 +6104,8 @@ namespace WindowTabs
                 Check(!W.Tabbable(N.FindWindow(null, Host.Title), false, null), "the toolkit's own windows can't");
 
                 Rectangle frameA = W.Frame(a);
+                // Browsers put a relaunch icon on their windows; give Bravo one to check the group's button still follows the tab in front.
+                Taskbar.SetRelaunch(b, new[] { "\"" + exe + "\"", "WT Test Bravo", Path.Combine(Environment.SystemDirectory, "shell32.dll") + ",-16" });
                 var g = m.Join(b, a);
                 Pump(400);
                 Check(g != null && m.Groups.Count == 1 && g.Tabs.Count == 2, "dropping Bravo on Alpha makes a group of two");
@@ -5234,6 +6116,7 @@ namespace WindowTabs
                     Program.Log("test: taskbar IDs " + ida + " / " + idb + ", menu " + (g.MenuKey != null));
                     Check(idb != null && idb.StartsWith(Taskbar.Prefix) && ida == idb, "both tabs share one taskbar button");
                     Check(g.MenuKey != null, "the group's taskbar button has its menu");
+                    Check(Taskbar.GetRelaunch(b)[2] == null, "a grouped window's own relaunch icon is set aside while it's in the group");
                     try
                     {
                         // The tab-count badge in each size on a light and a dark taskbar, for the build log.
@@ -5269,11 +6152,83 @@ namespace WindowTabs
                                 Check(pic != null && pic.Width <= 240 && pic.Height <= 160 && pic.Width > 40, "the hidden tab's preview picture fits the size the taskbar asks for");
                         }
                     }
+                    Pump(1200);
+                    TaskbarShot(dir, "taskbar-1.png");
                     m.Command("group\t" + g.AppId + "\tswitch\t" + a.ToInt64());
                     Pump(300);
                     Check(g.Current != null && g.Current.H == a && N.IsWindowVisible(a) && !N.IsWindowVisible(b), "picking a tab in the taskbar menu switches to it");
+                    Pump(1200);
+                    TaskbarShot(dir, "taskbar-2.png");
+                    {
+                        foreach (var t in g.Tabs) { var px0 = m.ProxyOf(t.H); if (px0 != null) px0.Asked = false; }
+                        bool askedAny = SweepTaskbar(dir, "taskbar-hover.png", delegate { foreach (var t in g.Tabs) { var px = m.ProxyOf(t.H); if (px != null && px.Asked) return true; } return false; });
+                        Program.Log("test: pointing along the taskbar, Explorer asked the group's tab stand-ins for previews: " + askedAny);
+                        Check(askedAny, "pointing at the group's taskbar button shows a preview of every tab");
+                    }
+
                     m.Command("group\t" + g.AppId + "\tswitch\t" + b.ToInt64());
                     Pump(300);
+                }
+                // The "+" button: the app list, the picker, and an app opened from it joining as a new tab.
+                if (g.Strip != null && g.Strip.IsUp)
+                {
+                    var plus = g.Strip.PlusScreen();
+                    Check(plus.Width > 10 && g.Strip.Capsule.Contains(new Point(plus.Left + plus.Width / 2, plus.Top + plus.Height / 2)), "the tab row ends with a + button");
+                    AppCatalog.Warm();
+                    for (int k = 0; k < 50 && AppCatalog.Apps == null; k++) Pump(100);
+                    var apps = AppCatalog.Apps;
+                    Program.Log("test: " + (apps == null ? "no" : apps.Count.ToString()) + " apps listed for the + button");
+                    Check(apps != null && apps.Count > 3, "the + button lists the PC's apps");
+                    m.NewTab(g);
+                    Pump(700);
+                    Check(m.picker != null && m.picker.Visible, "clicking + opens the app picker");
+                    if (m.picker != null && m.picker.Visible)
+                    {
+                        var pr = m.picker.Bounds;
+                        Shot(dir, "picker.png", Rectangle.Inflate(pr, 16, 16));
+                        m.picker.Close();
+                        Pump(400);
+                    }
+                    AppCatalog.App np = null;
+                    if (apps != null) foreach (var ap in apps) if (ap.Name.Equals("Notepad", StringComparison.OrdinalIgnoreCase)) { np = ap; break; }
+                    if (np != null)
+                    {
+                        int tabsBefore = g.Tabs.Count;
+                        m.LaunchInto(g, np);
+                        for (int k = 0; k < 100 && g.Tabs.Count == tabsBefore; k++) Pump(100);
+                        Program.Log("test: opened " + np.Name + " (" + np.Id + ") from +, tabs " + tabsBefore + " -> " + g.Tabs.Count);
+                        Check(g.Tabs.Count == tabsBefore + 1 && g.Current != null && g.Tabs.IndexOf(g.Current) == g.Tabs.Count - 1, "an app opened from + joins the group as the last tab, in front");
+                        if (g.Tabs.Count == tabsBefore + 1)
+                        {
+                            var nh = g.Current.H;
+                            Pump(600);
+                            Shot(dir, "newtab.png", Rectangle.Inflate(Rectangle.Union(g.Strip.Capsule, W.Frame(nh)), 12, 12));
+                            try
+                            {
+                                // the tab row drawn dark and light over a busy background, to check the titles read well
+                                using (var dk = g.Strip.Draw(true, Color.FromArgb(0, 103, 192)))
+                                using (var lt = g.Strip.Draw(false, Color.FromArgb(0, 103, 192)))
+                                using (var sheet = new Bitmap(Math.Max(dk.Width, lt.Width), dk.Height + lt.Height))
+                                {
+                                    using (var gs = Graphics.FromImage(sheet))
+                                    {
+                                        using (var bg = new LinearGradientBrush(new Rectangle(0, 0, sheet.Width, dk.Height), Color.FromArgb(20, 22, 30), Color.FromArgb(150, 40, 60), LinearGradientMode.Horizontal)) gs.FillRectangle(bg, 0, 0, sheet.Width, dk.Height);
+                                        using (var bg = new LinearGradientBrush(new Rectangle(0, dk.Height, sheet.Width, lt.Height), Color.FromArgb(240, 240, 245), Color.FromArgb(120, 170, 220), LinearGradientMode.Horizontal)) gs.FillRectangle(bg, 0, dk.Height, sheet.Width, lt.Height);
+                                        gs.DrawImage(dk, 0, 0); gs.DrawImage(lt, 0, dk.Height);
+                                    }
+                                    sheet.Save(Path.Combine(dir, "tabs.png"), ImageFormat.Png);
+                                }
+                            }
+                            catch (Exception ex) { Program.Log("test: tabs picture: " + ex.Message); }
+                            m.CloseTab(g, g.Tabs.Count - 1);
+                            for (int k = 0; k < 40 && N.IsWindow(nh); k++) Pump(100);
+                            if (N.IsWindow(nh)) { m.TakeOut(g, nh); Pump(300); N.PostMessage(nh, N.WM_CLOSE, IntPtr.Zero, IntPtr.Zero); }
+                            Pump(500);
+                        }
+                        m.Command("group\t" + g.AppId + "\tswitch\t" + b.ToInt64());
+                        Pump(400);
+                    }
+                    else Program.Log("test: no Notepad in the app list, so opening an app from + wasn't tried");
                 }
                 Check(Near(W.Frame(b), frameA, 4), "Bravo took Alpha's place and size");
                 Check(g.Strip != null && g.Strip.IsUp, "the tab row is showing");
@@ -5370,7 +6325,7 @@ namespace WindowTabs
                 m.S.IconTabs = true;
                 m.Refresh(g);
                 Pump(300);
-                Check(g.Strip != null && g.Strip.Capsule.Width < fullW / 2 && g.Strip.Capsule.Width <= g.Tabs.Count * (int)(50 * W.Scale(g.Current.H)), "icons-only tabs are small squares");
+                Check(g.Strip != null && g.Strip.Capsule.Width < fullW / 2 && g.Strip.Capsule.Width <= (g.Tabs.Count + 1) * (int)(50 * W.Scale(g.Current.H)), "icons-only tabs are small squares");
                 m.S.IconTabs = false;
                 m.Refresh(g);
                 Pump(200);

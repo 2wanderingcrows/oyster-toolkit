@@ -1687,6 +1687,12 @@
               </Border>
               <Border Style="{StaticResource Row}">
                 <DockPanel>
+                  <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" IsChecked="{Binding NewTabButton, Mode=TwoWay}" AutomationProperties.Name="New tab button"/>
+                  <StackPanel Margin="0,0,12,0"><TextBlock Text="New tab button" Style="{StaticResource Label}"/><TextBlock Text="A + at the end of the tabs, like a browser. Pick or search for an app and its window opens as a new tab." Style="{StaticResource Hint}" TextWrapping="Wrap"/></StackPanel>
+                </DockPanel>
+              </Border>
+              <Border Style="{StaticResource Row}">
+                <DockPanel>
                   <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" IsChecked="{Binding TaskbarGroups, Mode=TwoWay}" AutomationProperties.Name="One taskbar button per group"/>
                   <StackPanel Margin="0,0,12,0"><TextBlock Text="One taskbar button per group" Style="{StaticResource Label}"/><TextBlock Text="A group's windows share one taskbar button with a tab count. Point at it to see every tab; right-click it to switch tabs, ungroup or save the group." Style="{StaticResource Hint}" TextWrapping="Wrap"/></StackPanel>
                 </DockPanel>

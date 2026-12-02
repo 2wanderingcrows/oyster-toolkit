@@ -1,5 +1,8 @@
 # Toolkit tray app changelog
 
+## 1.63
+- Window Tabs page: a "New tab button" switch for the new + at the end of the tabs.
+
 ## 1.62
 - A first install of the toolkit now puts every tool on your PC switched off, so nothing runs until you choose. The tray app greets you on All tools and invites you to turn on the ones you want. Turning on Leanback Mode brings its controller mouse along.
 - Existing installs and updates keep each tool on or off as it was. Installing one tool on its own, or adding one later from the tray app, still starts it right away.
