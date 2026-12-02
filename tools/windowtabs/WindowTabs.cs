@@ -5278,8 +5278,8 @@ namespace WindowTabs
                 // The window in front hides itself (like closing to the tray): the other tab comes forward.
                 // It was moved first, and was the window you were using: the other one takes its exact spot and comes to the front.
                 var front = g.Current.H;
-                var fb = W.Bounds(front);
-                N.SetWindowPos(front, IntPtr.Zero, fb.Left + 50, fb.Top + 30, 0, 0, N.SWP_NOSIZE | N.SWP_NOZORDER | N.SWP_NOACTIVATE);
+                var fbx = W.Bounds(front);
+                N.SetWindowPos(front, IntPtr.Zero, fbx.Left + 50, fbx.Top + 30, 0, 0, N.SWP_NOSIZE | N.SWP_NOZORDER | N.SWP_NOACTIVATE);
                 Pump(300);
                 W.Focus(front);
                 Pump(300);
