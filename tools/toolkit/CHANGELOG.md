@@ -1,7 +1,15 @@
 # Toolkit tray app changelog
 
-## 1.48
+## 1.50
 - About a month after you start using the toolkit, opening settings shows a small card in the corner asking for a star on GitHub or a coffee on Ko-fi. Press Later and it waits a few months before asking again (three times at most); press either link and it never comes back.
+
+## 1.49
+- A new, much shorter tray panel. Each tool is a round toggle, four across, that glows in the tool's own colour when it's on and turns grey when it's off.
+- Drag a toggle to move it. The others slide out of the way, and the panel remembers your order.
+- Tools you haven't installed fold into one "more" circle. Click it to see them, with an Install button for each; click a name to open its settings page.
+- Leanback is now one slim card with a Lean back button. The card turns Oyster blue while you're leaning back.
+- Turn off all and Pause 1 hour are two small buttons at the bottom. Open settings is the gear at the top, and Quit is in the right-click menu.
+- The Support on Ko-fi link at the bottom of the panel is gone; the cup next to the gear does the same thing.
 
 ## 1.47
 - Startup Minimizer, AutoZoom, Focus Guard, Game Mode and Window Tabs lists show each app's own icon instead of a coloured letter. Apps whose icon can't be found keep the letter.
