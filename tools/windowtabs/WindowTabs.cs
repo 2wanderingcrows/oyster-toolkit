@@ -1574,7 +1574,7 @@ namespace WindowTabs
             Fonts();
             float room = mgr.S.IconTabs ? 0 : tabW - R(31) - R(26);
             float need;
-            using (var tmp = new Bitmap(1, 1)) using (var g = Graphics.FromImage(tmp)) need = g.MeasureString(title, i == G.Active ? fontBold : fontReg).Width;
+            using (var tmp = new Bitmap(1, 1)) using (var g = Graphics.FromImage(tmp)) need = g.MeasureString(title, fontBold).Width;
             if (need <= room) { if (tip != null) tip.HideTip(); return; }
             if (tip == null) tip = new TabTip();
             var r = TabRect(i);
@@ -1874,7 +1874,7 @@ namespace WindowTabs
             using (var p = Look.Round(r, rad))
             {
                 int a = (int)Math.Round(252 - 42 * gl) + (hot ? 10 : 0);
-                Color fill = dark ? Color.FromArgb(Math.Min(255, a), hot ? 56 : 44, hot ? 58 : 46, hot ? 66 : 53) : Color.FromArgb(Math.Min(255, a), 250, 250, 253);
+                Color fill = dark ? Color.FromArgb(Math.Min(255, a), hot ? 52 : 39, hot ? 54 : 41, hot ? 62 : 48) : Color.FromArgb(Math.Min(255, a), 250, 250, 253);
                 using (var b = new SolidBrush(fill)) g.FillPath(b, p);
                 var clip = g.Clip;
                 g.SetClip(p);
@@ -2240,13 +2240,44 @@ namespace WindowTabs
                     if (iconsOnly) continue; // no title or close button: hover shows the title, middle-click closes
                     bool showClose = active || hov;
                     var textRect = new RectangleF(r.X + R(31), r.Y, r.Width - R(31) - (showClose ? R(26) : R(10)), r.Height);
-                    using (var sf = new StringFormat(StringFormatFlags.NoWrap))
-                    using (var b = new SolidBrush(active ? fg : Color.FromArgb(hov ? 240 : 200, fg.R, fg.G, fg.B)))
                     {
-                        sf.Trimming = StringTrimming.EllipsisCharacter;
-                        sf.LineAlignment = StringAlignment.Center;
+                        // Crisp, semibold titles: near-white on dark tabs (a faint shadow keeps them clear over busy
+                        // glass), near-black on light ones. A title too long for the tab fades out at its end, like a
+                        // browser's, instead of being cut off with dots.
                         string title = t.Title.Length > 0 ? t.Title : Program.AppName(t.Exe);
-                        g.DrawString(title, active ? fontBold : fontReg, b, textRect, sf);
+                        Color tc = active ? fg : dark ? Color.FromArgb(hov ? 255 : 242, 246, 247, 250) : Color.FromArgb(hov ? 250 : 232, 22, 24, 30);
+                        using (var sf = new StringFormat(StringFormatFlags.NoWrap))
+                        {
+                            sf.Trimming = StringTrimming.None;
+                            sf.LineAlignment = StringAlignment.Center;
+                            var font = fontBold;
+                            bool fits = g.MeasureString(title, font).Width <= textRect.Width;
+                            float fade = Math.Min(R(22), textRect.Width / 3f);
+                            var clip = g.Clip;
+                            g.SetClip(textRect, CombineMode.Intersect);
+                            Func<Color, Brush> paint = col =>
+                            {
+                                if (fits || fade < 2) return new SolidBrush(col);
+                                var gr = new RectangleF(textRect.X - 1, textRect.Y, textRect.Width + 2, textRect.Height);
+                                var lb = new LinearGradientBrush(gr, col, Color.FromArgb(0, col.R, col.G, col.B), LinearGradientMode.Horizontal);
+                                float start = Math.Max(0, Math.Min(1, 1 - (fade + 1) / gr.Width));
+                                var bl = new Blend(3);
+                                bl.Positions = new[] { 0f, start, 1f };
+                                bl.Factors = new[] { 0f, 0f, 1f };
+                                lb.Blend = bl;
+                                return lb;
+                            };
+                            if (dark || active && !Look.Light(accent))
+                            {
+                                // a faint shadow one pixel down
+                                var st = g.Save();
+                                g.TranslateTransform(0, (float)Math.Max(1, s * 0.8));
+                                using (var sb = paint(Color.FromArgb(active ? 70 : 110, 0, 0, 0))) g.DrawString(title, font, sb, textRect, sf);
+                                g.Restore(st);
+                            }
+                            using (var b = paint(tc)) g.DrawString(title, font, b, textRect, sf);
+                            g.Clip = clip;
+                        }
                     }
 
                     if (showClose)
@@ -6119,6 +6150,23 @@ namespace WindowTabs
                             var nh = g.Current.H;
                             Pump(600);
                             Shot(dir, "newtab.png", Rectangle.Inflate(Rectangle.Union(g.Strip.Capsule, W.Frame(nh)), 12, 12));
+                            try
+                            {
+                                // the tab row drawn dark and light over a busy background, to check the titles read well
+                                using (var dk = g.Strip.Draw(true, Color.FromArgb(0, 103, 192)))
+                                using (var lt = g.Strip.Draw(false, Color.FromArgb(0, 103, 192)))
+                                using (var sheet = new Bitmap(Math.Max(dk.Width, lt.Width), dk.Height + lt.Height))
+                                {
+                                    using (var gs = Graphics.FromImage(sheet))
+                                    {
+                                        using (var bg = new LinearGradientBrush(new Rectangle(0, 0, sheet.Width, dk.Height), Color.FromArgb(20, 22, 30), Color.FromArgb(150, 40, 60), LinearGradientMode.Horizontal)) gs.FillRectangle(bg, 0, 0, sheet.Width, dk.Height);
+                                        using (var bg = new LinearGradientBrush(new Rectangle(0, dk.Height, sheet.Width, lt.Height), Color.FromArgb(240, 240, 245), Color.FromArgb(120, 170, 220), LinearGradientMode.Horizontal)) gs.FillRectangle(bg, 0, dk.Height, sheet.Width, lt.Height);
+                                        gs.DrawImage(dk, 0, 0); gs.DrawImage(lt, 0, dk.Height);
+                                    }
+                                    sheet.Save(Path.Combine(dir, "tabs.png"), ImageFormat.Png);
+                                }
+                            }
+                            catch (Exception ex) { Program.Log("test: tabs picture: " + ex.Message); }
                             m.CloseTab(g, g.Tabs.Count - 1);
                             for (int k = 0; k < 40 && N.IsWindow(nh); k++) Pump(100);
                             if (N.IsWindow(nh)) { m.TakeOut(g, nh); Pump(300); N.PostMessage(nh, N.WM_CLOSE, IntPtr.Zero, IntPtr.Zero); }

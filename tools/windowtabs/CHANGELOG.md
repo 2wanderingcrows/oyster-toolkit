@@ -3,6 +3,8 @@
 ## 1.15
 - A + button at the end of the tabs, like a browser. Click it to pick an app, or start typing to find one, and its window opens as a new tab at the end of the group. Apps you opened this way lately are at the top of the list. Right-click a tab for New tab too, and turn the + off with "New tab button" in the toolkit.
 - Pointing at a group's taskbar button now shows a preview of every tab, not just the one in front.
+- A group's taskbar button now shows the icon of the tab in front, so it changes as you switch tabs. It used to keep the icon of the window that started the group (often Edge).
+- Tab titles are easier to read, especially in dark mode: crisp near-white semibold text with a faint shadow on dark tabs, and a long title fades out at the end of the tab instead of being cut off with dots.
 
 ## 1.14
 - Pulling a tab out of a group is smooth now. The window peels away from where it was and glides to the pointer, instead of disappearing and popping back up somewhere else. A tab from behind appears in the group's spot and glides out the same way.

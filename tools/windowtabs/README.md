@@ -48,10 +48,10 @@ any tab, ungroup, or save the group. Pick the badge size (Small, Medium or
 Large) with "Tab count size" in the toolkit, and turn all of this off with
 "One taskbar button per group".
 
-Taskbar icon: Windows picks the picture on a taskbar button when the button
-first appears and doesn't let another app change it afterwards, so a group's
-button keeps the icon of the window that started the group. The previews and
-the right-click list show which tab is in front.
+Taskbar icon: the group's button shows the icon of the tab in front and
+changes when you switch tabs. (Browsers like Edge put their own icon on their
+windows, which would keep the button showing the browser; Window Tabs sets it
+aside while the window is in a group and gives it back when it leaves.)
 
 Open an app as a new tab: click the + at the end of the tabs (or right-click a
 tab and choose New tab). Pick an app from the list, or start typing to find
@@ -127,7 +127,8 @@ taskbar previews it keeps a picture of each tab in a group as it last looked;
 those pictures stay in memory, are never saved to disk, and are gone when the
 window leaves its group. It never goes online. The only thing it changes on
 other apps' windows is which taskbar button they belong to while they're in a
-group; they get their own back when they leave it, or when Window Tabs stops.
+group (and, for the same reason, the icon an app asks the taskbar to show for
+it); they get their own back when they leave it, or when Window Tabs stops.
 
 
 HOW IT WORKS AND TROUBLESHOOTING
