@@ -1,5 +1,8 @@
 # Sound Mixer changelog
 
+## 1.23
+- The volume slider at the bottom now sits on its own card titled "Master volume", with the output's name beside it and the level in percent on the right, so it no longer looks like one more app.
+
 ## 1.22
 - The main volume slider moved from the top of the panel to the bottom, just above Sound settings and Windows mixer, so it sits right next to the taskbar. The output picker stays at the top.
 

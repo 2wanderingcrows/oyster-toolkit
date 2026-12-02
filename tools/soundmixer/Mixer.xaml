@@ -589,22 +589,34 @@
         </StackPanel>
       </StackPanel>
 
-      <!-- The output's volume, at the bottom next to the taskbar. -->
+      <!-- The master volume, at the bottom next to the taskbar: a card of its own with a title and the level, so it
+           doesn't read as one more app. -->
       <Border Height="1" Background="{DynamicResource Line}"/>
-      <Grid DataContext="{Binding Output}" Margin="10,6,18,4">
-        <Grid.ColumnDefinitions>
-          <ColumnDefinition Width="46"/>
-          <ColumnDefinition Width="*"/>
-        </Grid.ColumnDefinitions>
-        <Button Style="{StaticResource Round}" Width="40" Height="40" Command="{Binding ToggleMute}" ToolTip="{Binding MuteTip}" AutomationProperties.Name="{Binding MuteTip}">
-          <Viewbox Width="21" Height="21"><Path Width="24" Height="24" Stretch="None" Stroke="{Binding GlyphInk}" StrokeThickness="1.8" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Data="{Binding Glyph}"/></Viewbox>
-        </Button>
-        <Slider Grid.Column="1" Style="{StaticResource Vol}" Margin="2,0,8,0" Value="{Binding Volume, Mode=TwoWay}" AutomationProperties.Name="{Binding VolumeTip}"/>
-      </Grid>
+      <Border DataContext="{Binding Output}" Margin="10,8,10,6" Padding="6,6,10,4" CornerRadius="12" Background="{DynamicResource Card}" BorderBrush="{DynamicResource Line}" BorderThickness="1">
+        <Grid>
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="46"/>
+            <ColumnDefinition Width="*"/>
+          </Grid.ColumnDefinitions>
+          <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+          </Grid.RowDefinitions>
+          <Button Grid.RowSpan="2" Style="{StaticResource Round}" Width="40" Height="40" VerticalAlignment="Center" Command="{Binding ToggleMute}" ToolTip="{Binding MuteTip}" AutomationProperties.Name="{Binding MuteTip}">
+            <Viewbox Width="23" Height="23"><Path Width="24" Height="24" Stretch="None" Stroke="{Binding GlyphInk}" StrokeThickness="1.8" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Data="{Binding Glyph}"/></Viewbox>
+          </Button>
+          <DockPanel Grid.Column="1" Margin="4,0,0,0">
+            <TextBlock DockPanel.Dock="Right" Style="{StaticResource Pct}" FontSize="12.5"><Run Text="{Binding VolumeText, Mode=OneWay}"/><Run Text="%"/></TextBlock>
+            <TextBlock VerticalAlignment="Center" TextWrapping="Wrap">
+              <Run Text="Master volume" FontSize="12.5" FontWeight="SemiBold"/><Run Text="  "/><Run Text="{Binding Name, Mode=OneWay}" FontSize="12" Foreground="{DynamicResource Mut}"/>
+            </TextBlock>
+          </DockPanel>
+          <Slider Grid.Row="1" Grid.Column="1" Style="{StaticResource Vol}" Margin="2,0,0,0" Value="{Binding Volume, Mode=TwoWay}" AutomationProperties.Name="{Binding VolumeTip}"/>
+        </Grid>
+      </Border>
 
       <!-- Footer -->
-      <Border Height="1" Background="{DynamicResource Line}"/>
-      <DockPanel Margin="10,6,10,8">
+      <DockPanel Margin="10,0,10,8">
         <Button DockPanel.Dock="Right" Style="{StaticResource Flat}" Padding="8,4" Command="{Binding OpenWindowsMixer}">
           <TextBlock Text="Windows mixer" FontSize="12.5" Foreground="{DynamicResource Ink2}"/>
         </Button>
