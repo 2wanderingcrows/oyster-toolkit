@@ -1,5 +1,9 @@
 # Toolkit tray app changelog
 
+## 1.37
+- Scrolling in the settings window is smooth: each turn of the mouse wheel glides the page instead of jumping, quick turns build up speed and coast to a stop, and touchpad scrolling is softer. It follows the Motion switch and Windows' Animation effects setting.
+- The setup app scrolls the same way.
+
 ## 1.36
 - The settings sidebar, page titles, tool cards and tray panel use the new Tonal icons, the same style as the tray icons, in place of the coloured tiles.
 

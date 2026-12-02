@@ -1,5 +1,8 @@
 # Sound Mixer changelog
 
+## 1.11
+- The app list in the mixer scrolls smoothly with the mouse wheel and touchpad instead of jumping. It follows the toolkit's Motion switch and Windows' Animation effects setting.
+
 ## 1.10
 - A small Ko-fi cup button next to the settings gear in the mixer. It turns pink when you hover it.
 
