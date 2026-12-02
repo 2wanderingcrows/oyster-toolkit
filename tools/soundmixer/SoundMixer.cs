@@ -1459,7 +1459,7 @@ namespace SoundMixer
             taskbarEdge = wa.Top > b.Top ? "top" : wa.Left > b.Left ? "left" : wa.Right < b.Right ? "right" : "bottom";
             Point tl = toDip.Transform(new Point(wa.Left, wa.Top));
             Point br = toDip.Transform(new Point(wa.Right, wa.Bottom));
-            double maxList = Math.Max(160, (br.Y - tl.Y) - 396);   // room for the header, the bottom volume row and the footer
+            double maxList = Math.Max(160, (br.Y - tl.Y) - 346);   // room for the header, the volume row and the footer
             if (Math.Abs(Vm.ListMax - maxList) > 1) Vm.ListMax = maxList;
             // The window takes the whole height next to the taskbar and the card sits at its taskbar end, so
             // opening a list grows the card inside it; the window itself never resizes or moves, which is
