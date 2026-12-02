@@ -8,7 +8,7 @@
     <BooleanToVisibilityConverter x:Key="Vis"/>
     <!-- A screen you can pick: a little monitor, its name and size. Used by Leanback Mode and AutoZoom. -->
     <DataTemplate x:Key="ScreenChipTemplate">
-      <RadioButton GroupName="{Binding Group}" IsChecked="{Binding IsSelected, Mode=TwoWay}" Cursor="Hand" Margin="0,0,8,8" FocusVisualStyle="{x:Null}" AutomationProperties.Name="{Binding Aria}">
+      <RadioButton GroupName="{Binding Group}" IsChecked="{Binding IsSelected, Mode=TwoWay}" Margin="0,0,8,8" FocusVisualStyle="{x:Null}" AutomationProperties.Name="{Binding Aria}">
         <RadioButton.Template>
           <ControlTemplate TargetType="RadioButton">
             <Border x:Name="Bg" CornerRadius="12" MinHeight="48" Padding="10,7,14,7" BorderThickness="1" BorderBrush="{DynamicResource Line}" Background="Transparent">
@@ -181,7 +181,7 @@
               </Border.Background>
               <DockPanel Margin="30,28,30,28">
                 <StackPanel DockPanel.Dock="Right" VerticalAlignment="Bottom" Orientation="Horizontal">
-                  <Button Command="{Binding AllOffCommand}" Height="38" Cursor="Hand" Margin="0,0,10,0" AutomationProperties.Name="{Binding AllOffText}" FocusVisualStyle="{x:Null}">
+                  <Button Command="{Binding AllOffCommand}" Height="38" Margin="0,0,10,0" AutomationProperties.Name="{Binding AllOffText}" FocusVisualStyle="{x:Null}">
                     <Button.Template>
                       <ControlTemplate TargetType="Button">
                         <Border x:Name="Bg" CornerRadius="19" Background="#2EFFFFFF" BorderBrush="#33FFFFFF" BorderThickness="1" Padding="16,0">
@@ -198,7 +198,7 @@
                       </ControlTemplate>
                     </Button.Template>
                   </Button>
-                  <Button Command="{Binding PauseCommand}" Height="38" Cursor="Hand" AutomationProperties.Name="{Binding PauseText}" FocusVisualStyle="{x:Null}">
+                  <Button Command="{Binding PauseCommand}" Height="38" AutomationProperties.Name="{Binding PauseText}" FocusVisualStyle="{x:Null}">
                     <Button.Template>
                       <ControlTemplate TargetType="Button">
                         <Border x:Name="Bg" CornerRadius="19" Background="#2EFFFFFF" BorderBrush="#33FFFFFF" BorderThickness="1" Padding="16,0">
@@ -542,7 +542,7 @@
                     <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
                     <ItemsControl.ItemTemplate>
                       <DataTemplate>
-                        <CheckBox IsChecked="{Binding IsOn, Mode=TwoWay}" Cursor="Hand" Margin="0,0,8,8" FocusVisualStyle="{x:Null}" AutomationProperties.Name="{Binding Label}">
+                        <CheckBox IsChecked="{Binding IsOn, Mode=TwoWay}" Margin="0,0,8,8" FocusVisualStyle="{x:Null}" AutomationProperties.Name="{Binding Label}">
                           <CheckBox.Template>
                             <ControlTemplate TargetType="CheckBox">
                               <Border x:Name="Bg" CornerRadius="16" Padding="14,6" BorderThickness="1" BorderBrush="{DynamicResource Line}" Background="Transparent">
@@ -675,7 +675,7 @@
                     <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
                     <ItemsControl.ItemTemplate>
                       <DataTemplate>
-                        <RadioButton GroupName="GlowStyle" IsChecked="{Binding IsSelected, Mode=TwoWay}" Cursor="Hand" Margin="0,0,8,8" FocusVisualStyle="{x:Null}" AutomationProperties.Name="{Binding Label}">
+                        <RadioButton GroupName="GlowStyle" IsChecked="{Binding IsSelected, Mode=TwoWay}" Margin="0,0,8,8" FocusVisualStyle="{x:Null}" AutomationProperties.Name="{Binding Label}">
                           <RadioButton.Template>
                             <ControlTemplate TargetType="RadioButton">
                               <Border x:Name="Bg" CornerRadius="18" Height="36" Padding="5,0,13,0" BorderThickness="1" BorderBrush="{DynamicResource Line}" Background="Transparent">
@@ -689,6 +689,7 @@
                                   <Setter TargetName="Bg" Property="BorderBrush" Value="{DynamicResource Accent}"/>
                                   <Setter TargetName="Bg" Property="Background" Value="{DynamicResource Soft}"/>
                                 </Trigger>
+                                <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Bg" Property="Background" Value="{DynamicResource Soft}"/></Trigger>
                                 <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Bg" Property="BorderBrush" Value="{DynamicResource Ink}"/></Trigger>
                               </ControlTemplate.Triggers>
                             </ControlTemplate>
@@ -946,7 +947,7 @@
                 <DataTemplate>
                   <Border BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1" Padding="18,14,18,10">
                     <DockPanel>
-                      <Button DockPanel.Dock="Left" Command="{Binding Recolor}" Width="40" Height="40" Cursor="Hand" VerticalAlignment="Top" ToolTip="Change colour" AutomationProperties.Name="Change colour" FocusVisualStyle="{x:Null}">
+                      <Button DockPanel.Dock="Left" Command="{Binding Recolor}" Width="40" Height="40" VerticalAlignment="Top" ToolTip="Change colour" AutomationProperties.Name="Change colour" FocusVisualStyle="{x:Null}">
                         <Button.Template>
                           <ControlTemplate TargetType="Button">
                             <Border x:Name="Bg" CornerRadius="11" Background="{Binding Tile}" BorderThickness="2" BorderBrush="Transparent">
@@ -995,7 +996,7 @@
                     <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
                     <ItemsControl.ItemTemplate>
                       <DataTemplate>
-                        <Button Command="{Binding Pick}" Margin="0,0,6,0" Cursor="Hand" AutomationProperties.Name="{Binding Label}" FocusVisualStyle="{x:Null}">
+                        <Button Command="{Binding Pick}" Margin="0,0,6,0" AutomationProperties.Name="{Binding Label}" FocusVisualStyle="{x:Null}">
                           <Button.Template>
                             <ControlTemplate TargetType="Button">
                               <Border x:Name="Bg" CornerRadius="14" Height="28" Padding="12,0" Background="{DynamicResource Soft}" BorderThickness="1" BorderBrush="Transparent">
@@ -1149,7 +1150,7 @@
                     <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
                     <ItemsControl.ItemTemplate>
                       <DataTemplate>
-                        <RadioButton GroupName="SliderColors" IsChecked="{Binding IsSelected, Mode=TwoWay}" Cursor="Hand" Margin="0,0,8,8" FocusVisualStyle="{x:Null}" AutomationProperties.Name="{Binding Label}">
+                        <RadioButton GroupName="SliderColors" IsChecked="{Binding IsSelected, Mode=TwoWay}" Margin="0,0,8,8" FocusVisualStyle="{x:Null}" AutomationProperties.Name="{Binding Label}">
                           <RadioButton.Template>
                             <ControlTemplate TargetType="RadioButton">
                               <Border x:Name="Bg" CornerRadius="18" Height="36" Padding="5,0,13,0" BorderThickness="1" BorderBrush="{DynamicResource Line}" Background="Transparent">
@@ -1176,7 +1177,7 @@
                     <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
                     <ItemsControl.ItemTemplate>
                       <DataTemplate>
-                        <RadioButton GroupName="SliderColors" IsChecked="{Binding IsSelected, Mode=TwoWay}" Cursor="Hand" Margin="0,0,8,4" FocusVisualStyle="{x:Null}" AutomationProperties.Name="{Binding Label}">
+                        <RadioButton GroupName="SliderColors" IsChecked="{Binding IsSelected, Mode=TwoWay}" Margin="0,0,8,4" FocusVisualStyle="{x:Null}" AutomationProperties.Name="{Binding Label}">
                           <RadioButton.Template>
                             <ControlTemplate TargetType="RadioButton">
                               <Grid Width="32" Height="32">
@@ -1250,7 +1251,7 @@
             </StackPanel>
           </Border>
           <!-- The microphone (it was the Mic Mute tool): folded away until you open it, so the page stays calm. -->
-          <Button Command="{Binding ToggleMic}" Cursor="Hand" FocusVisualStyle="{x:Null}" Margin="0,0,0,16" AutomationProperties.Name="Microphone settings">
+          <Button Command="{Binding ToggleMic}" FocusVisualStyle="{x:Null}" Margin="0,0,0,16" AutomationProperties.Name="Microphone settings">
             <Button.Template>
               <ControlTemplate TargetType="Button">
                 <Border x:Name="Box" Style="{StaticResource Card}" Margin="0" Padding="18,14">
@@ -1695,7 +1696,6 @@
             </Style>
             <!-- A mode you can pick: a tile in the mode's colour, its name and what it does. -->
             <Style x:Key="GmModeCard" TargetType="Button">
-              <Setter Property="Cursor" Value="Hand"/>
               <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
               <Setter Property="Margin" Value="0,0,10,10"/>
               <Setter Property="Template">

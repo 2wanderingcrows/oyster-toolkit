@@ -33,7 +33,6 @@
     </Style>
     <!-- Footer chip: Turn off all, Pause. -->
     <Style x:Key="Chip" TargetType="Button">
-      <Setter Property="Cursor" Value="Hand"/>
       <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
       <Setter Property="FontSize" Value="12.5"/>
       <Setter Property="FontWeight" Value="SemiBold"/>
@@ -78,7 +77,7 @@
 
       <!-- Header -->
       <DockPanel Margin="16,12,10,8">
-        <Button DockPanel.Dock="Right" Command="{Binding OpenSettings}" Width="36" Height="36" Cursor="Hand" ToolTip="Settings" AutomationProperties.Name="Open settings" Focusable="True">
+        <Button DockPanel.Dock="Right" Command="{Binding OpenSettings}" Width="36" Height="36" ToolTip="Settings" AutomationProperties.Name="Open settings" Focusable="True">
           <Button.Template>
             <ControlTemplate TargetType="Button">
               <Border x:Name="Bg" CornerRadius="8" Background="Transparent">
@@ -92,7 +91,7 @@
             </ControlTemplate>
           </Button.Template>
         </Button>
-        <Button DockPanel.Dock="Right" Command="{Binding OpenKofi}" Width="36" Height="36" Cursor="Hand" ToolTip="If you&#x2019;re feeling generous, anything is appreciated!" AutomationProperties.Name="Support on Ko-fi" Focusable="True">
+        <Button DockPanel.Dock="Right" Command="{Binding OpenKofi}" Width="36" Height="36" ToolTip="If you&#x2019;re feeling generous, anything is appreciated!" AutomationProperties.Name="Support on Ko-fi" Focusable="True">
           <Button.Template>
             <ControlTemplate TargetType="Button">
               <Border x:Name="Bg" CornerRadius="8" Background="Transparent">
@@ -124,7 +123,7 @@
           <Ellipse DockPanel.Dock="Left" Width="9" Height="9" Fill="#FF8A1F" VerticalAlignment="Top" Margin="0,5,10,0"/>
           <StackPanel DockPanel.Dock="Right" Margin="8,0,0,0" VerticalAlignment="Center">
             <Button Command="{Binding NoticeAct}" Style="{StaticResource Primary}" Content="{Binding NoticeAction}" Height="32" Padding="12,0" FontSize="13"/>
-            <Button Command="{Binding NoticeDismiss}" Margin="0,4,0,0" Cursor="Hand" FocusVisualStyle="{x:Null}" AutomationProperties.Name="Dismiss" Visibility="{Binding NoticeCanDismiss, Converter={StaticResource Vis}}">
+            <Button Command="{Binding NoticeDismiss}" Margin="0,4,0,0" FocusVisualStyle="{x:Null}" AutomationProperties.Name="Dismiss" Visibility="{Binding NoticeCanDismiss, Converter={StaticResource Vis}}">
               <Button.Template>
                 <ControlTemplate TargetType="Button">
                   <TextBlock x:Name="T" Text="Dismiss" FontSize="12" Foreground="{DynamicResource Mut}" HorizontalAlignment="Center" Padding="0,2"/>
@@ -147,7 +146,7 @@
         <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
         <ItemsControl.ItemTemplate>
           <DataTemplate>
-            <Button Command="{Binding Use}" Margin="0,0,6,6" Cursor="Hand" ToolTip="{Binding Summary}" AutomationProperties.Name="{Binding Aria}" FocusVisualStyle="{x:Null}">
+            <Button Command="{Binding Use}" Margin="0,0,6,6" ToolTip="{Binding Summary}" AutomationProperties.Name="{Binding Aria}" FocusVisualStyle="{x:Null}">
               <Button.Template>
                 <ControlTemplate TargetType="Button">
                   <Border x:Name="Bg" CornerRadius="15" Height="30" Padding="10,0,13,0" Background="{DynamicResource BgCard}" BorderBrush="{DynamicResource Line}" BorderThickness="1">
@@ -181,7 +180,7 @@
             <Border CornerRadius="14" Background="{DynamicResource BgCard}" BorderBrush="{DynamicResource Line}" BorderThickness="1"/>
             <Border CornerRadius="14" Background="{StaticResource ShellGrad}" Style="{StaticResource TvFade}"/>
             <DockPanel Margin="10,9,9,9">
-              <Button DockPanel.Dock="Right" Command="{Binding ToggleTv}" Cursor="Hand" VerticalAlignment="Center" FocusVisualStyle="{x:Null}" AutomationProperties.Name="{Binding LeanCta}">
+              <Button DockPanel.Dock="Right" Command="{Binding ToggleTv}" VerticalAlignment="Center" FocusVisualStyle="{x:Null}" AutomationProperties.Name="{Binding LeanCta}">
                 <Button.Template>
                   <ControlTemplate TargetType="Button">
                     <Grid Height="32" MinWidth="72">
@@ -223,7 +222,7 @@
             <ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid Columns="4"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
             <ItemsControl.ItemTemplate>
               <DataTemplate>
-                <Button Command="{Binding Press}" IsEnabled="{Binding Clickable}" Cursor="Hand" FocusVisualStyle="{x:Null}" Margin="0,4"
+                <Button Command="{Binding Press}" IsEnabled="{Binding Clickable}" FocusVisualStyle="{x:Null}" Margin="0,4"
                         ToolTip="{Binding Tip}" ToolTipService.InitialShowDelay="600" AutomationProperties.Name="{Binding Aria}">
                   <Button.Template>
                     <ControlTemplate TargetType="Button">
@@ -327,7 +326,7 @@
           <Border.RenderTransform><TranslateTransform x:Name="MoreSlide" X="0"/></Border.RenderTransform>
           <DockPanel>
             <DockPanel DockPanel.Dock="Top" Margin="8,0,12,2">
-              <Button Command="{Binding HideMore}" Width="34" Height="34" Cursor="Hand" ToolTip="Back" AutomationProperties.Name="Back" FocusVisualStyle="{x:Null}">
+              <Button Command="{Binding HideMore}" Width="34" Height="34" ToolTip="Back" AutomationProperties.Name="Back" FocusVisualStyle="{x:Null}">
                 <Button.Template>
                   <ControlTemplate TargetType="Button">
                     <Border x:Name="Bg" CornerRadius="9" Background="Transparent">
@@ -347,7 +346,7 @@
                 <ItemsControl.ItemTemplate>
                   <DataTemplate>
                     <DockPanel Margin="0,0,0,2">
-                      <Button DockPanel.Dock="Right" Command="{Binding Install}" IsEnabled="{Binding CanInstall}" VerticalAlignment="Center" Margin="6,0,4,0" Cursor="Hand" FocusVisualStyle="{x:Null}" AutomationProperties.Name="{Binding InstallName}">
+                      <Button DockPanel.Dock="Right" Command="{Binding Install}" IsEnabled="{Binding CanInstall}" VerticalAlignment="Center" Margin="6,0,4,0" FocusVisualStyle="{x:Null}" AutomationProperties.Name="{Binding InstallName}">
                         <Button.Template>
                           <ControlTemplate TargetType="Button">
                             <Border x:Name="Bg" CornerRadius="14" Height="28" Padding="12,0" Background="{DynamicResource AccentSoft}" BorderBrush="Transparent" BorderThickness="1.5">
@@ -361,7 +360,7 @@
                           </ControlTemplate>
                         </Button.Template>
                       </Button>
-                      <Button Command="{Binding Open}" Cursor="Hand" FocusVisualStyle="{x:Null}" ToolTip="Open its settings page" AutomationProperties.Name="{Binding Name}">
+                      <Button Command="{Binding Open}" FocusVisualStyle="{x:Null}" ToolTip="Open its settings page" AutomationProperties.Name="{Binding Name}">
                         <Button.Template>
                           <ControlTemplate TargetType="Button">
                             <Border x:Name="Bg" CornerRadius="10" Background="Transparent" Padding="8,7">

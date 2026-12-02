@@ -1,12 +1,22 @@
 # Toolkit tray app changelog
 
-## 1.44
+## 1.48
 - A new, much shorter tray panel. Each tool is a round toggle, four across, that glows in the tool's own colour when it's on and turns grey when it's off.
 - Drag a toggle to move it. The others slide out of the way, and the panel remembers your order.
 - Tools you haven't installed fold into one "more" circle. Click it to see them, with an Install button for each; click a name to open its settings page.
 - Leanback is now one slim card with a Lean back button. The card turns Oyster blue while you're leaning back.
 - Turn off all and Pause 1 hour are two small buttons at the bottom. Open settings is the gear at the top, and Quit is in the right-click menu.
 - The Support on Ko-fi link at the bottom of the panel is gone; the cup next to the gear does the same thing.
+
+## 1.45
+- Right-click the tray icon for Update now (shown when an update is waiting) or Check for updates. It does the same as the button on the Updates and about page.
+- The right-click menu is tidier and looks like Windows 11: rounded corners, roomy rows with an icon, a soft rounded highlight, and light or dark to match your theme. Open Oyster Toolkit is on top in bold (double-click the tray icon does the same), then Leanback mode with a check mark, Profile and Game Mode, then pause and turn off, then one update item that reads Check for updates, Checking, Up to date, or Update now with a dot, then quit. While paused it says when it ends and offers Resume.
+
+## 1.43
+- Installing from inside Claude desktop or another packaged app now works. Windows hid those installs from the rest of the PC (tools showed as "Not installed" and the Start menu icon was generic), so the installer now runs itself again outside the app.
+
+## 1.42
+- The pointing-hand cursor is gone; buttons and toggles keep the normal arrow and show a soft shade when you point at them.
 
 ## 1.41
 - The Ko-fi tooltip now says "If you're feeling generous, anything is appreciated!"
