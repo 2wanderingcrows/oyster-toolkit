@@ -71,74 +71,74 @@
           <TextBlock Text="Tools" Style="{StaticResource Section}"/>
           <RadioButton Style="{StaticResource Nav}" GroupName="Nav" IsChecked="{Binding IsHome, Mode=TwoWay}" AutomationProperties.Name="All tools">
             <StackPanel Orientation="Horizontal">
-              <Border Style="{StaticResource NavBadge}" Background="{DynamicResource AccentGrad}"><Path Style="{StaticResource NavGlyph}" Data="M 3,3 H 10.5 V 10.5 H 3 Z M 13.5,3 H 21 V 10.5 H 13.5 Z M 3,13.5 H 10.5 V 21 H 3 Z M 13.5,13.5 H 21 V 21 H 13.5 Z"/></Border>
+              <Image Style="{StaticResource NavIcon}" Source="{DynamicResource Icon.alltools}"/>
               <TextBlock Text="All tools" Margin="12,0,0,0" VerticalAlignment="Center"/>
             </StackPanel>
           </RadioButton>
           <RadioButton Style="{StaticResource Nav}" GroupName="Nav" IsChecked="{Binding IsLean, Mode=TwoWay}" AutomationProperties.Name="Leanback Mode">
             <StackPanel Orientation="Horizontal">
-              <Border Style="{StaticResource NavBadge}" Background="{DynamicResource ToolBlue}"><Path Style="{StaticResource NavGlyph}" Data="M 6.5,8 H 17.5 A 4,4 0 0 1 21.4,12.9 L 20.4,17.2 A 2.3,2.3 0 0 1 16.4,18.1 L 14.8,16 H 9.2 L 7.6,18.1 A 2.3,2.3 0 0 1 3.6,17.2 L 2.6,12.9 A 4,4 0 0 1 6.5,8 Z M 7.5,11 V 14 M 6,12.5 H 9"/></Border>
+              <Image Style="{StaticResource NavIcon}" Source="{DynamicResource Icon.leanback}"/>
               <TextBlock Text="Leanback Mode" Margin="12,0,0,0" VerticalAlignment="Center"/>
             </StackPanel>
           </RadioButton>
           <RadioButton Style="{StaticResource Nav}" GroupName="Nav" IsChecked="{Binding IsMtj, Mode=TwoWay}" AutomationProperties.Name="Media Tab Jump">
             <StackPanel Orientation="Horizontal">
-              <Border Style="{StaticResource NavBadge}" Background="{DynamicResource ToolCoral}"><Path Style="{StaticResource NavGlyph}" Data="M 5,5 H 19 A 2.5,2.5 0 0 1 21.5,7.5 V 16.5 A 2.5,2.5 0 0 1 19,19 H 5 A 2.5,2.5 0 0 1 2.5,16.5 V 7.5 A 2.5,2.5 0 0 1 5,5 Z M 10,9.5 V 14.5 L 14.5,12 Z"/></Border>
+              <Image Style="{StaticResource NavIcon}" Source="{DynamicResource Icon.mediatabjump}"/>
               <TextBlock Text="Media Tab Jump" Margin="12,0,0,0" VerticalAlignment="Center"/>
             </StackPanel>
           </RadioButton>
           <RadioButton Style="{StaticResource Nav}" GroupName="Nav" IsChecked="{Binding IsAz, Mode=TwoWay}" AutomationProperties.Name="AutoZoom">
             <StackPanel Orientation="Horizontal">
-              <Border Style="{StaticResource NavBadge}" Background="{DynamicResource ToolAmber}"><Path Style="{StaticResource NavGlyph}" Data="M 3.5,10.5 A 7,7 0 1 0 17.5,10.5 A 7,7 0 1 0 3.5,10.5 Z M 15.5,15.5 L 21,21 M 10.5,7.5 V 13.5 M 7.5,10.5 H 13.5"/></Border>
+              <Image Style="{StaticResource NavIcon}" Source="{DynamicResource Icon.autozoom}"/>
               <TextBlock Text="AutoZoom" Margin="12,0,0,0" VerticalAlignment="Center"/>
             </StackPanel>
           </RadioButton>
           <RadioButton Style="{StaticResource Nav}" GroupName="Nav" IsChecked="{Binding IsSm, Mode=TwoWay}" AutomationProperties.Name="Startup Minimizer">
             <StackPanel Orientation="Horizontal">
-              <Border Style="{StaticResource NavBadge}" Background="{DynamicResource ToolGreen}"><Path Style="{StaticResource NavGlyph}" Data="M 4,4 H 20 A 1.5,1.5 0 0 1 21.5,5.5 V 16 A 1.5,1.5 0 0 1 20,17.5 H 4 A 1.5,1.5 0 0 1 2.5,16 V 5.5 A 1.5,1.5 0 0 1 4,4 Z M 8,13.5 H 16 M 9,21 H 15"/></Border>
+              <Image Style="{StaticResource NavIcon}" Source="{DynamicResource Icon.startupminimizer}"/>
               <TextBlock Text="Startup Minimizer" Margin="12,0,0,0" VerticalAlignment="Center"/>
             </StackPanel>
           </RadioButton>
           <RadioButton Style="{StaticResource Nav}" GroupName="Nav" IsChecked="{Binding IsFocus, Mode=TwoWay}" AutomationProperties.Name="Focus Guard">
             <StackPanel Orientation="Horizontal">
-              <Border Style="{StaticResource NavBadge}" Background="{DynamicResource ToolCyan}"><Path Style="{StaticResource NavGlyph}" Data="M 12,2.5 L 19.5,5.5 V 11 C 19.5,15.6 16.4,19.3 12,21.5 C 7.6,19.3 4.5,15.6 4.5,11 V 5.5 Z M 8.8,11.6 L 11,13.8 L 15.4,9.4"/></Border>
+              <Image Style="{StaticResource NavIcon}" Source="{DynamicResource Icon.focusguard}"/>
               <TextBlock Text="Focus Guard" Margin="12,0,0,0" VerticalAlignment="Center"/>
             </StackPanel>
           </RadioButton>
           <RadioButton Style="{StaticResource Nav}" GroupName="Nav" IsChecked="{Binding IsSound, Mode=TwoWay}" AutomationProperties.Name="Sound Mixer">
             <StackPanel Orientation="Horizontal">
-              <Border Style="{StaticResource NavBadge}" Background="{DynamicResource ToolTeal}"><Path Style="{StaticResource NavGlyph}" Data="M 3.5,9 H 7.5 L 12.5,4.5 V 19.5 L 7.5,15 H 3.5 Z M 15.5,9.5 A 3.5,3.5 0 0 1 15.5,14.5 M 18,6.5 A 7.5,7.5 0 0 1 18,17.5"/></Border>
+              <Image Style="{StaticResource NavIcon}" Source="{DynamicResource Icon.soundmixer}"/>
               <TextBlock Text="Sound Mixer" Margin="12,0,0,0" VerticalAlignment="Center"/>
             </StackPanel>
           </RadioButton>
           <RadioButton Style="{StaticResource Nav}" GroupName="Nav" IsChecked="{Binding IsWinTabs, Mode=TwoWay}" AutomationProperties.Name="Window Tabs">
             <StackPanel Orientation="Horizontal">
-              <Border Style="{StaticResource NavBadge}" Background="{DynamicResource ToolIndigo}"><Path Style="{StaticResource NavGlyph}" Data="M 3,9 V 6.5 A 1.5,1.5 0 0 1 4.5,5 H 9.5 A 1.5,1.5 0 0 1 11,6.5 V 9 M 11,9 V 6.5 A 1.5,1.5 0 0 1 12.5,5 H 17.5 A 1.5,1.5 0 0 1 19,6.5 V 9 M 3,9 H 21 V 18.5 A 1.5,1.5 0 0 1 19.5,20 H 4.5 A 1.5,1.5 0 0 1 3,18.5 Z"/></Border>
+              <Image Style="{StaticResource NavIcon}" Source="{DynamicResource Icon.windowtabs}"/>
               <TextBlock Text="Window Tabs" Margin="12,0,0,0" VerticalAlignment="Center"/>
             </StackPanel>
           </RadioButton>
           <RadioButton Style="{StaticResource Nav}" GroupName="Nav" IsChecked="{Binding IsGame, Mode=TwoWay}" AutomationProperties.Name="Game Mode">
             <StackPanel Orientation="Horizontal">
-              <Border Style="{StaticResource NavBadge}" Background="{DynamicResource ToolLime}"><Path Style="{StaticResource NavGlyph}" Data="M 13.5,2.5 L 5,13.5 H 11.5 L 10.5,21.5 L 19,10.5 H 12.5 Z"/></Border>
+              <Image Style="{StaticResource NavIcon}" Source="{DynamicResource Icon.gamemode}"/>
               <TextBlock Text="Game Mode" Margin="12,0,0,0" VerticalAlignment="Center"/>
             </StackPanel>
           </RadioButton>
           <TextBlock Text="Toolkit" Style="{StaticResource Section}"/>
           <RadioButton Style="{StaticResource Nav}" GroupName="Nav" IsChecked="{Binding IsProfiles, Mode=TwoWay}" AutomationProperties.Name="Profiles">
             <StackPanel Orientation="Horizontal">
-              <Border Style="{StaticResource NavBadge}" Background="{DynamicResource ToolPurple}"><Path Style="{StaticResource NavGlyph}" Data="M 12,3 L 21,7.5 L 12,12 L 3,7.5 Z M 3,12 L 12,16.5 L 21,12 M 3,16.5 L 12,21 L 21,16.5"/></Border>
+              <Image Style="{StaticResource NavIcon}" Source="{DynamicResource Icon.profiles}"/>
               <TextBlock Text="Profiles" Margin="12,0,0,0" VerticalAlignment="Center"/>
             </StackPanel>
           </RadioButton>
           <RadioButton Style="{StaticResource Nav}" GroupName="Nav" IsChecked="{Binding IsLook, Mode=TwoWay}" AutomationProperties.Name="Appearance">
             <StackPanel Orientation="Horizontal">
-              <Border Style="{StaticResource NavBadge}" Background="{DynamicResource ToolPink}"><Path Style="{StaticResource NavGlyph}" Data="M 12,3 A 9,9 0 1 0 12,21 C 13.2,21 13.8,20.1 13.8,19.2 C 13.8,17.9 12.8,17.6 12.8,16.5 C 12.8,15.6 13.5,15 14.4,15 H 16 A 5,5 0 0 0 21,10 C 21,6.1 17,3 12,3 Z M 7,11 A 0.6,0.6 0 1 0 8.2,11 A 0.6,0.6 0 1 0 7,11 Z M 10,7 A 0.6,0.6 0 1 0 11.2,7 A 0.6,0.6 0 1 0 10,7 Z M 14.4,7.5 A 0.6,0.6 0 1 0 15.6,7.5 A 0.6,0.6 0 1 0 14.4,7.5 Z"/></Border>
+              <Image Style="{StaticResource NavIcon}" Source="{DynamicResource Icon.appearance}"/>
               <TextBlock Text="Appearance" Margin="12,0,0,0" VerticalAlignment="Center"/>
             </StackPanel>
           </RadioButton>
           <RadioButton Style="{StaticResource Nav}" GroupName="Nav" IsChecked="{Binding IsAbout, Mode=TwoWay}" AutomationProperties.Name="Updates and about">
             <StackPanel Orientation="Horizontal">
-              <Border Style="{StaticResource NavBadge}" Background="{DynamicResource ToolGray}"><Path Style="{StaticResource NavGlyph}" Data="M 3,12 A 9,9 0 1 0 21,12 A 9,9 0 1 0 3,12 Z M 12,11 V 16.5 M 12,7.6 V 7.9"/></Border>
+              <Image Style="{StaticResource NavIcon}" Source="{DynamicResource Icon.about}"/>
               <TextBlock Text="Updates and about" Margin="12,0,0,0" VerticalAlignment="Center"/>
             </StackPanel>
           </RadioButton>
@@ -241,9 +241,7 @@
                   <DockPanel>
                     <DockPanel DockPanel.Dock="Top">
                       <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" IsChecked="{Binding IsOn, Mode=TwoWay}" Visibility="{Binding Installed, Converter={StaticResource Vis}}" AutomationProperties.Name="{Binding Name}"/>
-                      <Border Style="{StaticResource BigBadge}" Background="{Binding Tile}">
-                        <Path Style="{StaticResource BigGlyph}" Data="{Binding Glyph}"/>
-                      </Border>
+                      <Image Style="{StaticResource BigIcon}" Source="{Binding Icon}"/>
                       <StackPanel Margin="14,0,10,0" VerticalAlignment="Center">
                         <TextBlock Text="{Binding Name}" Style="{StaticResource CardTitle}" FontSize="16"/>
                         <StackPanel Orientation="Horizontal" Margin="0,3,0,0">
@@ -629,7 +627,7 @@
         <Border Visibility="{Binding IsMtj, Converter={StaticResource Vis}}">
         <StackPanel DataContext="{Binding Mtj}">
           <DockPanel>
-            <Border DockPanel.Dock="Left" Style="{StaticResource BigBadge}" Background="{DynamicResource ToolCoral}" Margin="0,0,14,0"><Path Style="{StaticResource BigGlyph}" Data="M 5,5 H 19 A 2.5,2.5 0 0 1 21.5,7.5 V 16.5 A 2.5,2.5 0 0 1 19,19 H 5 A 2.5,2.5 0 0 1 2.5,16.5 V 7.5 A 2.5,2.5 0 0 1 5,5 Z M 10,9.5 V 14.5 L 14.5,12 Z"/></Border>
+            <Image DockPanel.Dock="Left" Style="{StaticResource BigIcon}" Source="{DynamicResource Icon.mediatabjump}" Margin="0,0,14,0"/>
             <TextBlock Text="Media Tab Jump" Style="{StaticResource H1}" VerticalAlignment="Center"/>
           </DockPanel>
           <TextBlock Text="Click the now-playing card in the volume flyout to jump to the tab that's playing it." Style="{StaticResource Lede}" Margin="0,6,0,20"/>
@@ -756,7 +754,7 @@
         <Border Visibility="{Binding IsAz, Converter={StaticResource Vis}}">
         <StackPanel DataContext="{Binding Az}">
           <DockPanel>
-            <Border DockPanel.Dock="Left" Style="{StaticResource BigBadge}" Background="{DynamicResource ToolAmber}" Margin="0,0,14,0"><Path Style="{StaticResource BigGlyph}" Data="M 3.5,10.5 A 7,7 0 1 0 17.5,10.5 A 7,7 0 1 0 3.5,10.5 Z M 15.5,15.5 L 21,21 M 10.5,7.5 V 13.5 M 7.5,10.5 H 13.5"/></Border>
+            <Image DockPanel.Dock="Left" Style="{StaticResource BigIcon}" Source="{DynamicResource Icon.autozoom}" Margin="0,0,14,0"/>
             <TextBlock Text="AutoZoom" Style="{StaticResource H1}" VerticalAlignment="Center"/>
           </DockPanel>
           <TextBlock Text="Pick how big each app is when its window is maximized, and when it isn't. AutoZoom presses the app's own zoom keys for you as you maximize and restore it." Style="{StaticResource Lede}" Margin="0,6,0,20"/>
@@ -828,7 +826,7 @@
         <Border Visibility="{Binding IsSm, Converter={StaticResource Vis}}">
         <StackPanel DataContext="{Binding Sm}">
           <DockPanel>
-            <Border DockPanel.Dock="Left" Style="{StaticResource BigBadge}" Background="{DynamicResource ToolGreen}" Margin="0,0,14,0"><Path Style="{StaticResource BigGlyph}" Data="M 4,4 H 20 A 1.5,1.5 0 0 1 21.5,5.5 V 16 A 1.5,1.5 0 0 1 20,17.5 H 4 A 1.5,1.5 0 0 1 2.5,16 V 5.5 A 1.5,1.5 0 0 1 4,4 Z M 8,13.5 H 16 M 9,21 H 15"/></Border>
+            <Image DockPanel.Dock="Left" Style="{StaticResource BigIcon}" Source="{DynamicResource Icon.startupminimizer}" Margin="0,0,14,0"/>
             <TextBlock Text="Startup Minimizer" Style="{StaticResource H1}" VerticalAlignment="Center"/>
           </DockPanel>
           <TextBlock Text="Sign in to a calm desktop. Pick which apps open minimized, and which wait a moment so your PC is ready to use straight away." Style="{StaticResource Lede}" Margin="0,6,0,20"/>
@@ -930,7 +928,7 @@
         <Border Visibility="{Binding IsProfiles, Converter={StaticResource Vis}}">
         <StackPanel DataContext="{Binding Profiles}">
           <DockPanel>
-            <Border DockPanel.Dock="Left" Style="{StaticResource BigBadge}" Background="{DynamicResource ToolPurple}" Margin="0,0,14,0"><Path Style="{StaticResource BigGlyph}" Data="M 12,3 L 21,7.5 L 12,12 L 3,7.5 Z M 3,12 L 12,16.5 L 21,12 M 3,16.5 L 12,21 L 21,16.5"/></Border>
+            <Image DockPanel.Dock="Left" Style="{StaticResource BigIcon}" Source="{DynamicResource Icon.profiles}" Margin="0,0,14,0"/>
             <TextBlock Text="Profiles" Style="{StaticResource H1}" VerticalAlignment="Center"/>
           </DockPanel>
           <TextBlock Text="Save how your tools are set up, then switch everything at once from the tray menu. One for the desk, one for the couch, one for work." Style="{StaticResource Lede}" Margin="0,6,0,20"/>
@@ -1031,7 +1029,7 @@
         <Border Visibility="{Binding IsSound, Converter={StaticResource Vis}}">
         <StackPanel DataContext="{Binding Sound}">
           <DockPanel>
-            <Border DockPanel.Dock="Left" Style="{StaticResource BigBadge}" Background="{DynamicResource ToolTeal}" Margin="0,0,14,0"><Path Style="{StaticResource BigGlyph}" Data="M 3.5,9 H 7.5 L 12.5,4.5 V 19.5 L 7.5,15 H 3.5 Z M 15.5,9.5 A 3.5,3.5 0 0 1 15.5,14.5 M 18,6.5 A 7.5,7.5 0 0 1 18,17.5"/></Border>
+            <Image DockPanel.Dock="Left" Style="{StaticResource BigIcon}" Source="{DynamicResource Icon.soundmixer}" Margin="0,0,14,0"/>
             <TextBlock Text="Sound Mixer" Style="{StaticResource H1}" VerticalAlignment="Center"/>
           </DockPanel>
           <TextBlock Text="A volume for every app, right in the tray. Send any app to other speakers or headphones, switch where all sound plays in one click, and mute your microphone in every app with one shortcut." Style="{StaticResource Lede}" Margin="0,6,0,20"/>
@@ -1370,7 +1368,7 @@
         <Border Visibility="{Binding IsFocus, Converter={StaticResource Vis}}">
         <StackPanel DataContext="{Binding Focus}">
           <DockPanel>
-            <Border DockPanel.Dock="Left" Style="{StaticResource BigBadge}" Background="{DynamicResource ToolCyan}" Margin="0,0,14,0"><Path Style="{StaticResource BigGlyph}" Data="M 12,2.5 L 19.5,5.5 V 11 C 19.5,15.6 16.4,19.3 12,21.5 C 7.6,19.3 4.5,15.6 4.5,11 V 5.5 Z M 8.8,11.6 L 11,13.8 L 15.4,9.4"/></Border>
+            <Image DockPanel.Dock="Left" Style="{StaticResource BigIcon}" Source="{DynamicResource Icon.focusguard}" Margin="0,0,14,0"/>
             <TextBlock Text="Focus Guard" Style="{StaticResource H1}" VerticalAlignment="Center"/>
           </DockPanel>
           <TextBlock Text="Windows that open by themselves while you type wait behind yours, instead of jumping in front and catching your keystrokes." Style="{StaticResource Lede}" Margin="0,6,0,20"/>
@@ -1517,7 +1515,7 @@
         <Border Visibility="{Binding IsWinTabs, Converter={StaticResource Vis}}">
         <StackPanel DataContext="{Binding WinTabs}">
           <DockPanel>
-            <Border DockPanel.Dock="Left" Style="{StaticResource BigBadge}" Background="{DynamicResource ToolIndigo}" Margin="0,0,14,0"><Path Style="{StaticResource BigGlyph}" Data="M 3,9 V 6.5 A 1.5,1.5 0 0 1 4.5,5 H 9.5 A 1.5,1.5 0 0 1 11,6.5 V 9 M 11,9 V 6.5 A 1.5,1.5 0 0 1 12.5,5 H 17.5 A 1.5,1.5 0 0 1 19,6.5 V 9 M 3,9 H 21 V 18.5 A 1.5,1.5 0 0 1 19.5,20 H 4.5 A 1.5,1.5 0 0 1 3,18.5 Z"/></Border>
+            <Image DockPanel.Dock="Left" Style="{StaticResource BigIcon}" Source="{DynamicResource Icon.windowtabs}" Margin="0,0,14,0"/>
             <Border DockPanel.Dock="Right" CornerRadius="11" Background="{DynamicResource Soft}" Padding="10,3" VerticalAlignment="Center">
               <TextBlock Text="Beta" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Ink2}"/>
             </Border>
@@ -1724,7 +1722,7 @@
           </StackPanel.Resources>
 
           <DockPanel>
-            <Border DockPanel.Dock="Left" Style="{StaticResource BigBadge}" Background="{DynamicResource ToolLime}" Margin="0,0,14,0"><Path Style="{StaticResource BigGlyph}" Data="M 13.5,2.5 L 5,13.5 H 11.5 L 10.5,21.5 L 19,10.5 H 12.5 Z"/></Border>
+            <Image DockPanel.Dock="Left" Style="{StaticResource BigIcon}" Source="{DynamicResource Icon.gamemode}" Margin="0,0,14,0"/>
             <TextBlock Text="Game Mode" Style="{StaticResource H1}" VerticalAlignment="Center"/>
           </DockPanel>
           <TextBlock Text="One press pauses or slows down the apps you pick, so a game or a stream gets their memory and CPU. Press again and everything is back exactly as it was." Style="{StaticResource Lede}" Margin="0,6,0,20"/>
@@ -1898,7 +1896,7 @@
         <Border Visibility="{Binding IsLook, Converter={StaticResource Vis}}">
         <StackPanel DataContext="{Binding Look}">
           <DockPanel>
-            <Border DockPanel.Dock="Left" Style="{StaticResource BigBadge}" Background="{DynamicResource ToolPink}" Margin="0,0,14,0"><Path Style="{StaticResource BigGlyph}" Data="M 12,3 A 9,9 0 1 0 12,21 C 13.2,21 13.8,20.1 13.8,19.2 C 13.8,17.9 12.8,17.6 12.8,16.5 C 12.8,15.6 13.5,15 14.4,15 H 16 A 5,5 0 0 0 21,10 C 21,6.1 17,3 12,3 Z M 7,11 A 0.6,0.6 0 1 0 8.2,11 A 0.6,0.6 0 1 0 7,11 Z M 10,7 A 0.6,0.6 0 1 0 11.2,7 A 0.6,0.6 0 1 0 10,7 Z M 14.4,7.5 A 0.6,0.6 0 1 0 15.6,7.5 A 0.6,0.6 0 1 0 14.4,7.5 Z"/></Border>
+            <Image DockPanel.Dock="Left" Style="{StaticResource BigIcon}" Source="{DynamicResource Icon.appearance}" Margin="0,0,14,0"/>
             <TextBlock Text="Appearance" Style="{StaticResource H1}" VerticalAlignment="Center"/>
           </DockPanel>
           <TextBlock Text="Make the toolkit yours. Changes apply right away to this window, the tray menu and the tray icon." Style="{StaticResource Lede}" Margin="0,6,0,20"/>
@@ -2064,7 +2062,7 @@
         <Border Visibility="{Binding IsAbout, Converter={StaticResource Vis}}">
         <StackPanel DataContext="{Binding About}">
           <DockPanel>
-            <Border DockPanel.Dock="Left" Style="{StaticResource BigBadge}" Background="{DynamicResource ToolGray}" Margin="0,0,14,0"><Path Style="{StaticResource BigGlyph}" Data="M 3,12 A 9,9 0 1 0 21,12 A 9,9 0 1 0 3,12 Z M 12,11 V 16.5 M 12,7.6 V 7.9"/></Border>
+            <Image DockPanel.Dock="Left" Style="{StaticResource BigIcon}" Source="{DynamicResource Icon.about}" Margin="0,0,14,0"/>
             <TextBlock Text="Updates and about" Style="{StaticResource H1}" VerticalAlignment="Center"/>
           </DockPanel>
           <TextBlock Text="Free and open source. Every tool is readable code on GitHub." Style="{StaticResource Lede}" Margin="0,6,0,20"/>

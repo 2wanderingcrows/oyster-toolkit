@@ -150,9 +150,7 @@
           <DataTemplate>
             <ToggleButton Style="{StaticResource Tile}" IsChecked="{Binding IsOn, Mode=TwoWay}" IsEnabled="{Binding Enabled}" AutomationProperties.Name="{Binding Label}">
               <StackPanel>
-                <Border Width="28" Height="28" CornerRadius="8" Background="{Binding Badge}" HorizontalAlignment="Left">
-                  <Path Style="{StaticResource NavGlyph}" Width="15" Height="15" Data="{Binding Glyph}"/>
-                </Border>
+                <Image Width="26" Height="26" Margin="1" HorizontalAlignment="Left" Source="{Binding Icon}"/>
                 <TextBlock Text="{Binding Label}" FontSize="13.5" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" Margin="0,9,0,0"/>
                 <TextBlock Text="{Binding Sub}" FontSize="12" Foreground="{DynamicResource Mut}" Margin="0,1,0,0" TextTrimming="CharacterEllipsis"/>
               </StackPanel>

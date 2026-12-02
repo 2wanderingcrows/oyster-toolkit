@@ -76,6 +76,20 @@
     <Setter Property="VerticalAlignment" Value="Center"/>
   </Style>
   <!-- The same icon, bigger: page headers and tool cards. -->
+  <!-- Tonal icons (Icon.<id> resources, see TonalIcons): no tile behind them. -->
+  <Style x:Key="NavIcon" TargetType="Image">
+    <Setter Property="Width" Value="22"/>
+    <Setter Property="Height" Value="22"/>
+    <Setter Property="Margin" Value="3,0"/>
+    <Setter Property="VerticalAlignment" Value="Center"/>
+    <Setter Property="RenderOptions.BitmapScalingMode" Value="HighQuality"/>
+  </Style>
+  <Style x:Key="BigIcon" TargetType="Image">
+    <Setter Property="Width" Value="38"/>
+    <Setter Property="Height" Value="38"/>
+    <Setter Property="Margin" Value="3"/>
+    <Setter Property="VerticalAlignment" Value="Center"/>
+  </Style>
   <Style x:Key="BigBadge" TargetType="Border">
     <Setter Property="Width" Value="44"/>
     <Setter Property="Height" Value="44"/>
