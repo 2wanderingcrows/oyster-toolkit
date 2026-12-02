@@ -22,6 +22,33 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
+# Started from inside an MSIX-packaged app (Claude desktop, some terminals), AppData is redirected
+# into that app's package folder and Windows never sees the install. Run this script again outside
+# the package (Win32_Process.Create starts it unpackaged) and wait for it.
+if ($env:WUT_UNPACKAGED -ne '1' -and $MyInvocation.MyCommand.Path) {
+    $packaged = $false
+    try {
+        if (-not ('OysterPkg' -as [type])) {
+            Add-Type -TypeDefinition 'using System; using System.Text; using System.Runtime.InteropServices; public static class OysterPkg { [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern int GetCurrentPackageFullName(ref int len, StringBuilder name); public static int Check() { int n = 0; return GetCurrentPackageFullName(ref n, null); } }'
+        }
+        $packaged = ([OysterPkg]::Check() -ne 15700)
+    } catch { }
+    if ($packaged) {
+        try {
+            $winPS = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+            $sets = "`$env:WUT_UNPACKAGED='1'; "
+            foreach ($n in 'WUT_MODE', 'WUT_TOOLS', 'WUT_QUIET') {
+                $v = [Environment]::GetEnvironmentVariable($n)
+                if ($v) { $sets += "`$env:$n='" + $v.Replace("'", "''") + "'; " }
+            }
+            $inner = $sets + "& '" + $MyInvocation.MyCommand.Path.Replace("'", "''") + "'" + $(if ($NoStart) { ' -NoStart' } else { '' })
+            $cmdLine = '"' + $winPS + '" -NoProfile -ExecutionPolicy Bypass -Command "' + $inner.Replace('"', '\"') + '"'
+            $r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = $cmdLine; CurrentDirectory = (Split-Path -Parent $MyInvocation.MyCommand.Path) }
+            if ($r.ReturnValue -eq 0) { Wait-Process -Id $r.ProcessId -ErrorAction SilentlyContinue; return }
+        } catch { }
+    }
+}
+
 $here    = Split-Path -Parent $MyInvocation.MyCommand.Path
 $dataDir = Join-Path $env:LOCALAPPDATA 'OysterToolkit'
 $appDir  = Join-Path $dataDir 'App'
