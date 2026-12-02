@@ -37,6 +37,10 @@ Create `tools/<id>/` (lowercase id, no spaces) with:
     "order": 100
   }
   ```
+  Optional `"startup": [...]` lists the names of the tool's startup entries as the tray app
+  parks them in `%LOCALAPPDATA%\OysterToolkit\turned-off` (`<RunName>.run.txt` for a Run
+  key value, the `.lnk` name for a Startup-folder shortcut). A first install of the toolkit
+  parks those before running the tool's installer, so every tool starts switched off.
   `admin: true` makes the combined installer ask Windows for administrator
   rights before running that tool's installer (automatic updates skip such
   tools). Lower `order` sorts first. `detect` is a file that exists when the

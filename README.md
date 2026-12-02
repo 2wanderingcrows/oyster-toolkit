@@ -164,7 +164,11 @@ Recommended: open PowerShell, paste this and press Enter. You get a text menu to
 irm https://2wanderingcrows.github.io/oyster-toolkit/install.ps1 | iex
 ```
 
-Want just one tool? Use the **Install just this** link under any tool above.
+Your tools arrive switched off, so nothing runs until you say so. Turn on the ones you
+want from the tray app's **All tools** page.
+
+Want just one tool? Use the **Install just this** link under any tool above. It starts
+right away.
 
 Prefer a window? Download [`OysterToolkitSetup.exe`](https://2wanderingcrows.github.io/oyster-toolkit/OysterToolkitSetup.exe),
 pick your tools and press **Install**. It isn't code-signed yet, so Windows Defender

@@ -6,6 +6,7 @@
   "install": "Install.ps1",
   "uninstall": "Uninstall.ps1",
   "detect": "%LOCALAPPDATA%\\WindowTabs\\WindowTabs.exe",
+  "startup": ["WindowTabs.run.txt"],
   "admin": false,
   "order": 150
 }

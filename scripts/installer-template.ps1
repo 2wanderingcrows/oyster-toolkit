@@ -17,6 +17,8 @@
 # and the tray app's automatic updates run it without the menu, using:
 #   WUT_MODE   install | uninstall | update
 #   WUT_TOOLS  tool ids, like leanback,toolkit (install and uninstall)
+# A first install that includes the tray app installs every tool switched off,
+# for you to turn on from the tray app. WUT_START_ON=1 starts them on instead.
 # "update" reinstalls each tool that is installed and has a newer version in
 # this file. It skips tools that need administrator rights.
 #
@@ -60,7 +62,7 @@ if ($env:WUT_UNPACKAGED -ne '1' -and (Test-Packaged)) {
         # $PSCommandPath is empty when piped to iex, so save this script's own text.
         [IO.File]::WriteAllText($tmpPs1, $MyInvocation.MyCommand.ScriptBlock.ToString(), (New-Object Text.UTF8Encoding $true))
         $sets = "`$env:WUT_UNPACKAGED='1'; "
-        foreach ($n in 'WUT_MODE', 'WUT_TOOLS', 'WUT_QUIET') {
+        foreach ($n in 'WUT_MODE', 'WUT_TOOLS', 'WUT_QUIET', 'WUT_START_ON') {
             $v = [Environment]::GetEnvironmentVariable($n)
             if ($v) { $sets += "`$env:$n='" + $v.Replace("'", "''") + "'; " }
         }
@@ -367,6 +369,46 @@ else {
 }
 if ($picks.Count -eq 0) { Say "That didn't match any tool. Nothing changed." 'Yellow'; Mark 'done fail'; return }
 
+# A first install of the toolkit (the tray app together with tools) puts every tool on the PC switched
+# off, so you choose what to turn on from the tray app. A tool's installer leaves it off when its
+# startup entry is waiting in the turned-off folder, so a placeholder goes there before it runs.
+# Updates, tools added once the tray app is there, and the one-tool installers start tools on as before.
+$startOff = @{}   # tool id -> placeholders made for it
+if ($mode -eq 'install' -and -not $isUpdate -and $Tools.Count -gt 1 -and $env:WUT_START_ON -ne '1') {
+    try {
+        $tray = $null
+        foreach ($n in $picks) { if ($Tools[$n - 1].Id -eq 'toolkit') { $tray = $Tools[$n - 1] } }
+        if ($null -ne $tray -and $null -eq (Get-ToolVersion $tray $known)) {
+            $parked = Join-Path $Root 'turned-off'
+            foreach ($n in $picks) {
+                $t = $Tools[$n - 1]
+                if ($t.Id -eq 'toolkit' -or @($t.Startup).Count -eq 0 -or $null -ne (Get-ToolVersion $t $known)) { continue }
+                New-Item -ItemType Directory -Force -Path $parked | Out-Null
+                $made = @()
+                foreach ($name in @($t.Startup)) {
+                    $path = Join-Path $parked $name
+                    if (Test-Path -LiteralPath $path) { continue }
+                    if ($name -like '*.lnk') {
+                        # A real shortcut, which the tool's installer then points at the tool.
+                        $lnk = (New-Object -ComObject WScript.Shell).CreateShortcut($path)
+                        $lnk.TargetPath = Join-Path $env:SystemRoot 'explorer.exe'
+                        $lnk.Save()
+                    }
+                    else { [IO.File]::WriteAllText($path, '') }
+                    $made += $path
+                }
+                $startOff[$t.Id] = $made
+            }
+            if ($startOff.Count -gt 0) {
+                # The tray app reads this to welcome you on All tools, and clears it once you turn something on.
+                [IO.File]::WriteAllLines((Join-Path $Root 'start-off.txt'), [string[]]@($startOff.Keys | Sort-Object))
+                Say 'First install: every tool is installed switched off. Turn on the ones you want from the toolkit.'
+            }
+        }
+    }
+    catch { Say ("  Couldn't prepare the tools to start off: " + $_.Exception.Message) 'Yellow' }
+}
+
 $failed = @()
 $done = @()
 foreach ($n in $picks) {
@@ -405,7 +447,11 @@ foreach ($n in $picks) {
         Say ("  Something went wrong: " + $_.Exception.Message) 'Red'
     }
     if ($ok) { $done += ("{0} {1}" -f $t.Name, $t.Version); Mark "end $($t.Id) ok" }
-    else { $failed += $t.Name; Mark "end $($t.Id) fail" }
+    else {
+        $failed += $t.Name; Mark "end $($t.Id) fail"
+        # Don't leave placeholders for a tool that didn't install.
+        if ($startOff.ContainsKey($t.Id)) { foreach ($p in $startOff[$t.Id]) { Remove-Item -LiteralPath $p -Force -ErrorAction SilentlyContinue } }
+    }
 }
 
 # Keep tools installed without the tray app up to date (or take the updater away when it isn't needed).

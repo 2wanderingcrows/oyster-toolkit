@@ -6,5 +6,6 @@
   "install": "Install.ps1",
   "uninstall": "Uninstall.ps1",
   "detect": "%LOCALAPPDATA%\\GameMode\\GameMode.exe",
+  "startup": ["GameMode.run.txt"],
   "admin": false
 }

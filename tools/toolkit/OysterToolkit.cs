@@ -66,7 +66,7 @@ namespace OysterToolkit
 
     static class Program
     {
-        public const string Version = "1.60";
+        public const string Version = "1.62";
         public const string Site = "https://2wanderingcrows.github.io/oyster-toolkit/";
         public const string Repo = "https://github.com/2wanderingcrows/oyster-toolkit";
         public const string Kofi = "https://ko-fi.com/wanderingcrow";
@@ -614,6 +614,7 @@ namespace OysterToolkit
         public static void SetShortcut(string name, bool on)
         {
             if (Shell.Demo) return;
+            if (on) Welcome.End();
             string live = Path.Combine(Folder, name), parked = Path.Combine(P.Parked, name);
             try
             {
@@ -636,6 +637,7 @@ namespace OysterToolkit
         public static void SetRun(string name, bool on)
         {
             if (Shell.Demo) return;
+            if (on) Welcome.End();
             string parked = Path.Combine(P.Parked, name + ".run.txt");
             try
             {
@@ -676,6 +678,31 @@ namespace OysterToolkit
                 }
             }
             catch (Exception ex) { Log.Write("couldn't change startup entry " + name + ": " + ex.Message); }
+        }
+    }
+
+    // A first install puts every tool on the PC switched off (the installer parks their startup entries)
+    // and lists them in start-off.txt. While that file is there, All tools welcomes you and invites you
+    // to turn on what you want; turning any tool on clears it.
+    static class Welcome
+    {
+        static string FilePath { get { return Path.Combine(P.Data, "start-off.txt"); } }
+
+        public static bool Active { get { return !Shell.Demo && File.Exists(FilePath); } }
+
+        // Whether the first install switched this tool off (Leanback then brings its controller mouse along).
+        public static bool Has(string id)
+        {
+            if (!Active) return false;
+            try { foreach (var l in File.ReadAllLines(FilePath)) if (l.Trim() == id) return true; } catch { }
+            return false;
+        }
+
+        public static void End()
+        {
+            if (Shell.Demo) return;
+            try { if (File.Exists(FilePath)) { File.Delete(FilePath); Log.Write("first tool turned on; welcome done"); } }
+            catch (Exception ex) { Log.Write("couldn't clear start-off.txt: " + ex.Message); }
         }
     }
 
@@ -8069,6 +8096,7 @@ namespace OysterToolkit
         {
             get
             {
+                if (Welcome.Active && !Shell.Paused && !AnyOn()) return "Welcome";
                 int h = DateTime.Now.Hour;
                 return h < 5 ? "Good evening" : h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening";
             }
@@ -8082,10 +8110,17 @@ namespace OysterToolkit
                 int installed = 0, on = 0;
                 foreach (var t in Tools) { if (!t.Installed) continue; installed++; if (t.GetOn()) on++; }
                 if (installed == 0) return "No tools installed yet. Pick one below to get started.";
+                if (on == 0 && Welcome.Active) return "Your tools are installed and switched off, so nothing runs until you say so. Turn on the ones you want below.";
                 if (on == 0) return shell.IsAllOff ? "Every tool is off, and stays off after a restart, until you turn them back on." : "Every tool is off right now.";
                 string n = on == installed ? (on == 1 ? "Your tool is" : "All " + on + " tools are") : on + " of " + installed + " tools are";
                 return n + " on, working quietly in the background.";
             }
+        }
+
+        bool AnyOn()
+        {
+            foreach (var t in Tools) if (t.Installed && t.GetOn()) return true;
+            return false;
         }
 
         public string HeroProfile
@@ -9019,8 +9054,11 @@ namespace OysterToolkit
         public void SetLeanback(bool on)
         {
             if (Paused) Resume();
+            // After a first install the controller mouse is off too; it's part of Leanback, so it comes along.
+            bool mouseToo = on && Welcome.Has("leanback") && State.AmxInstalled && !State.AmxEnabled;
             Startup.SetShortcut(Leanback.Shortcut, on);
             Log.Write("Leanback Mode turned " + (on ? "on" : "off"));
+            if (mouseToo) SetMouse(true);
             if (on) { Leanback.Start(); Thread.Sleep(150); Refresh(); }
             else Procs.Background(Leanback.Exit, Refresh);
             Refresh();

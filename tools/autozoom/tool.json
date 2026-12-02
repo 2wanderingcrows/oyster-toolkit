@@ -6,5 +6,6 @@
   "install": "Install.ps1",
   "uninstall": "Uninstall.ps1",
   "detect": "%LOCALAPPDATA%\\AutoZoom\\AutoZoom.exe",
+  "startup": ["AutoZoom.run.txt"],
   "admin": false
 }

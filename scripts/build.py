@@ -90,6 +90,7 @@ def load_tools():
         meta.setdefault("order", 100)
         meta.setdefault("admin", False)
         meta.setdefault("replaces", {})
+        meta.setdefault("startup", [])
         tools.append(meta)
     if not tools:
         fail("no tools found in tools/")
@@ -112,6 +113,7 @@ def tool_block(t):
         f"        Install = {ps_quote(t['install'])}; Uninstall = {ps_quote(t['uninstall'])}\n"
         f"        Admin = {'$true' if t['admin'] else '$false'}; Detect = {ps_quote(t.get('detect', ''))}\n"
         f"        Replaces = @({replaces})\n"
+        f"        Startup = @({', '.join(ps_quote(n) for n in t['startup'])})\n"
         "        Files = @(\n"
         f"{files}\n"
         "        )\n"
