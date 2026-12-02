@@ -46,18 +46,20 @@
           <ControlTemplate TargetType="Thumb">
             <!-- Like Windows 11: the dot grows when you point at it and shrinks a little while you hold it. -->
             <Grid x:Name="KnobRoot" Width="20" Height="20" Background="Transparent">
-              <Ellipse x:Name="Halo" Width="40" Height="40" Fill="{DynamicResource SliderHalo}" IsHitTestVisible="False"/>
+              <Ellipse x:Name="Halo" Width="40" Height="40" Margin="-10" Fill="{DynamicResource SliderHalo}" IsHitTestVisible="False"/>
               <Ellipse Fill="#FFFFFF" Stroke="{DynamicResource Line}" StrokeThickness="1">
                 <Ellipse.Effect><DropShadowEffect BlurRadius="5" ShadowDepth="1" Opacity="0.28"/></Ellipse.Effect>
               </Ellipse>
               <Ellipse x:Name="Dot" Width="10" Height="10" Fill="{DynamicResource SliderDot}" RenderTransformOrigin="0.5,0.5">
                 <Ellipse.RenderTransform><ScaleTransform x:Name="DotScale" ScaleX="1" ScaleY="1"/></Ellipse.RenderTransform>
               </Ellipse>
-              <!-- The volume number, above the knob like Windows: fades in and rises a little when you point at the slider. -->
-              <Border x:Name="Tip" Opacity="0" IsHitTestVisible="False" VerticalAlignment="Top" HorizontalAlignment="Center" MinWidth="34" Padding="9,4" CornerRadius="8"
+              <!-- The volume number, above the knob like Windows: fades in and rises a little when you point at the slider.
+                   The knob is only 20 px, and WPF clips anything bigger than the space it is given, so the negative
+                   margins give the bubble a 100 x 60 px area that ends at the top of the knob. -->
+              <Border x:Name="Tip" Opacity="0" IsHitTestVisible="False" VerticalAlignment="Bottom" HorizontalAlignment="Center" Margin="-40,-60,-40,20" MinWidth="34" Padding="9,4" CornerRadius="8"
                       Background="{DynamicResource Card}" BorderBrush="{DynamicResource Line}" BorderThickness="1">
                 <Border.Effect><DropShadowEffect BlurRadius="10" ShadowDepth="2" Opacity="0.22"/></Border.Effect>
-                <Border.RenderTransform><TranslateTransform x:Name="TipMove" Y="-26"/></Border.RenderTransform>
+                <Border.RenderTransform><TranslateTransform x:Name="TipMove" Y="0"/></Border.RenderTransform>
                 <TextBlock Text="{Binding VolumeText}" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource Ink}" TextAlignment="Center" Typography.NumeralAlignment="Tabular"/>
               </Border>
             </Grid>
@@ -66,13 +68,13 @@
                 <DataTrigger.EnterActions>
                   <BeginStoryboard><Storyboard>
                     <DoubleAnimation Storyboard.TargetName="Tip" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.14"/>
-                    <DoubleAnimation Storyboard.TargetName="TipMove" Storyboard.TargetProperty="Y" To="-34" Duration="0:0:0.18"><DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction></DoubleAnimation>
+                    <DoubleAnimation Storyboard.TargetName="TipMove" Storyboard.TargetProperty="Y" To="-8" Duration="0:0:0.18"><DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction></DoubleAnimation>
                   </Storyboard></BeginStoryboard>
                 </DataTrigger.EnterActions>
                 <DataTrigger.ExitActions>
                   <BeginStoryboard><Storyboard>
                     <DoubleAnimation Storyboard.TargetName="Tip" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.16"/>
-                    <DoubleAnimation Storyboard.TargetName="TipMove" Storyboard.TargetProperty="Y" To="-26" Duration="0:0:0.18"><DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction></DoubleAnimation>
+                    <DoubleAnimation Storyboard.TargetName="TipMove" Storyboard.TargetProperty="Y" To="0" Duration="0:0:0.18"><DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction></DoubleAnimation>
                   </Storyboard></BeginStoryboard>
                 </DataTrigger.ExitActions>
               </DataTrigger>
