@@ -2940,10 +2940,12 @@ namespace WindowTabs
                         break;
                     case N.EVENT_OBJECT_DESTROY:
                         if (byHwnd.TryGetValue(h, out g)) Remove(g, h, false, false);
+                        tagged.Remove(h);
                         fresh.Remove(h);
                         known.Remove(h);
                         break;
                     case N.EVENT_OBJECT_SHOW:
+                        if (tagged.ContainsKey(h) && !byHwnd.ContainsKey(h)) Untag(h, false);
                         if (byHwnd.ContainsKey(h)) Reconcile();
                         else if (N.GetAncestor(h, N.GA_ROOT) == h && known.Add(h) && (pending.Count > 0 || AnyKeep())) fresh[h] = DateTime.UtcNow;
                         break;
@@ -3015,12 +3017,17 @@ namespace WindowTabs
             t.AppId = id;
         }
 
-        void Untag(IntPtr h)
+        // Gives a window its own taskbar ID back and takes the badge off. A hidden window (one that closed to the
+        // tray) waits until it shows again: changing a hidden window's ID makes Explorer put back a taskbar button
+        // for it, which then sits there with no window behind it (and keeps the group's badge). "now" skips the
+        // wait, for when Window Tabs is stopping and won't be around to do it later.
+        void Untag(IntPtr h, bool now)
         {
             string own;
             if (!tagged.TryGetValue(h, out own)) return;
+            if (!N.IsWindow(h) || N.IsHungAppWindow(h)) { tagged.Remove(h); return; }
+            if (!now && !N.IsWindowVisible(h)) return;
             tagged.Remove(h);
-            if (!N.IsWindow(h) || N.IsHungAppWindow(h)) return;
             Taskbar.Badge(h, 0, Color.Empty);
             Taskbar.SetId(h, own);
         }
@@ -3033,32 +3040,32 @@ namespace WindowTabs
             {
                 // A copy stopped by force can leave group IDs behind: windows not in a group get theirs back.
                 taskbarSwept = true;
+                // Their badges too, or the badge stays on a button that's no longer a group's. Hidden ones wait until they show.
                 foreach (var h in W.TopLevel())
                 {
                     if (byHwnd.ContainsKey(h) || N.IsHungAppWindow(h)) continue;
                     string id = Taskbar.GetId(h);
-                    if (Taskbar.Ours(id)) Taskbar.SetId(h, null);
+                    if (!Taskbar.Ours(id)) continue;
+                    tagged[h] = null;
+                    Untag(h, false);
                 }
             }
             if (tagged.Count > 0)
                 foreach (var h in new List<IntPtr>(tagged.Keys))
-                    if (!S.TaskbarGroups || !byHwnd.ContainsKey(h) || !N.IsWindow(h)) Untag(h);
-            if (!S.TaskbarGroups) { TaskbarOff(); return; }
+                    if (!S.TaskbarGroups || !byHwnd.ContainsKey(h) || !N.IsWindow(h)) Untag(h, false);
+            if (!S.TaskbarGroups) { TaskbarOff(false); return; }
             var now = DateTime.UtcNow;
             var live = new HashSet<string>();
             foreach (var g in Groups)
             {
-                foreach (var t in g.Tabs) Tag(g, t);
+                // Only windows that are showing: a hidden tab gets the group's ID just before it shows (see SwitchTo).
+                foreach (var t in g.Tabs) if (!t.Hidden && N.IsWindowVisible(t.H)) Tag(g, t);
                 var cur = g.Current;
                 if (cur == null || g.AppId == null) continue;
                 live.Add(g.AppId);
                 // The badge belongs to the button of the window in front; it's redrawn now and then in case Explorer restarted.
-                string bk = cur.H.ToInt64() + "|" + g.Tabs.Count + "|" + Look.Accent(S, g.Color).ToArgb();
-                if ((bk != g.BadgeKey || (now - g.BadgeAt).TotalSeconds > 20) && N.IsWindowVisible(cur.H))
-                {
-                    Taskbar.Badge(cur.H, g.Tabs.Count, Look.Accent(S, g.Color));
-                    g.BadgeKey = bk; g.BadgeAt = now;
-                }
+                if ((now - g.BadgeAt).TotalSeconds > 20) g.BadgeKey = null;
+                BadgeNow(g);
                 var mk = new StringBuilder(g.AppId);
                 foreach (var t in g.Tabs) mk.Append('|').Append(t.H.ToInt64()).Append(MenuTitle(t));
                 string key = mk.ToString();
@@ -3071,6 +3078,17 @@ namespace WindowTabs
             if (menus.Count > live.Count || menus.Count > 0)
                 foreach (var id in new List<string>(menus))
                     if (!live.Contains(id)) { Taskbar.DropMenu(id); menus.Remove(id); }
+        }
+
+        // Puts the tab count on the button of the window in front, if it changed.
+        void BadgeNow(Group g)
+        {
+            var cur = g.Current;
+            if (!S.TaskbarGroups || cur == null || cur.AppId == null || !N.IsWindowVisible(cur.H)) return;
+            string bk = cur.H.ToInt64() + "|" + g.Tabs.Count + "|" + Look.Accent(S, g.Color).ToArgb();
+            if (bk == g.BadgeKey) return;
+            Taskbar.Badge(cur.H, g.Tabs.Count, Look.Accent(S, g.Color));
+            g.BadgeKey = bk; g.BadgeAt = DateTime.UtcNow;
         }
 
         static string MenuTitle(Tab t)
@@ -3102,9 +3120,9 @@ namespace WindowTabs
         }
 
         // Every window gets its own taskbar button back, and the group menus go away.
-        void TaskbarOff()
+        void TaskbarOff(bool stopping)
         {
-            foreach (var h in new List<IntPtr>(tagged.Keys)) Untag(h);
+            foreach (var h in new List<IntPtr>(tagged.Keys)) Untag(h, stopping);
             foreach (var g in Groups) { foreach (var t in g.Tabs) t.AppId = null; g.MenuKey = null; g.BadgeKey = null; }
             foreach (var id in menus) Taskbar.DropMenu(id);
             menus.Clear();
@@ -3135,7 +3153,7 @@ namespace WindowTabs
             SaveState(true);
             frozen = true;
             ShowAll(true);
-            Safe(TaskbarOff);
+            Safe(delegate { TaskbarOff(true); });
         }
 
         public void Exit()
@@ -3220,6 +3238,7 @@ namespace WindowTabs
             }
             W.NoAnimation(to.H, from == null ? IntPtr.Zero : from.H);
             Tag(g, to); // before it shows, so it lands on the group's taskbar button
+            if (from != null && !from.Hidden && N.IsWindow(from.H) && N.IsWindowVisible(from.H)) Tag(g, from); // while it still shows
             g.Active = i;
             to.Hidden = false;
             to.Grace = DateTime.UtcNow.AddMilliseconds(700);
@@ -3229,11 +3248,13 @@ namespace WindowTabs
             else N.ShowWindow(to.H, focus ? N.SW_SHOW : N.SW_SHOWNA);
             if (keepSpot) W.FitFrame(to.H, g.Spot);
             if (focus) W.Focus(to.H);
+            BadgeNow(g);
             if (from != null && N.IsWindow(from.H))
             {
                 from.Hidden = true;
                 from.Grace = DateTime.UtcNow.AddMilliseconds(700);
                 W.Hide(from.H);
+                if (from.AppId != null) Taskbar.Badge(from.H, 0, Color.Empty);
             }
             // Tucked-away rows (snapped windows, compact tabs) fold back to the bar quickly after a switch.
             g.RevealUntil = DateTime.UtcNow.AddMilliseconds(g.Strip != null && g.Strip.HoverBar ? 350 : 1600);
@@ -3253,6 +3274,7 @@ namespace WindowTabs
             g.Tabs.RemoveAt(i);
             byHwnd.Remove(h);
             if (t.Icon != null) t.Icon.Dispose();
+            if (alive && t.AppId != null) Taskbar.Badge(h, 0, Color.Empty);
             if (alive && showIt && t.Hidden && g.HavePlace) W.ShowPlaced(h, g.Place, false);
             if (i < g.Active) g.Active--;
             Dirty();
@@ -4283,7 +4305,7 @@ namespace WindowTabs
             {
                 if (N.IsHungAppWindow(h)) continue;
                 string id = Taskbar.GetId(h);
-                if (Taskbar.Ours(id)) Taskbar.SetId(h, null);
+                if (Taskbar.Ours(id)) { Taskbar.Badge(h, 0, Color.Empty); Taskbar.SetId(h, null); }
             }
             if (shown > 0) Program.Log("Showed " + shown + " window(s) left hidden by an earlier copy.");
             return shown;
@@ -4582,8 +4604,10 @@ namespace WindowTabs
                 int shownNow = 0;
                 foreach (var h in new[] { a, b, c }) if (N.IsWindow(h) && N.IsWindowVisible(h)) shownNow++;
                 Check(shownNow == 1, "the remaining window is showing");
+                Check(Taskbar.Ours(Taskbar.GetId(front)), "a window that closed to the tray keeps its taskbar ID while hidden (no stray button)");
                 N.ShowWindow(front, N.SW_SHOWNA);
                 Pump(400);
+                Check(Taskbar.GetId(front) == null, "when it shows again it gets its own taskbar button back");
 
                 // Survive a restart (an update): save, show everything, then a new copy regroups.
                 var live = new List<IntPtr>();
