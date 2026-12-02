@@ -142,7 +142,6 @@
 
     <!-- A round icon button (mute buttons, settings). -->
     <Style x:Key="Round" TargetType="Button">
-      <Setter Property="Cursor" Value="Hand"/>
       <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
       <Setter Property="Width" Value="36"/>
       <Setter Property="Height" Value="36"/>
@@ -164,7 +163,6 @@
 
     <!-- A flat row button (device list, output picker). -->
     <Style x:Key="Flat" TargetType="Button">
-      <Setter Property="Cursor" Value="Hand"/>
       <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
       <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
       <Setter Property="Padding" Value="8,6"/>
@@ -186,7 +184,6 @@
 
     <!-- The small "plays on" pill beside an app's name. -->
     <Style x:Key="Pill" TargetType="Button">
-      <Setter Property="Cursor" Value="Hand"/>
       <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
       <Setter Property="Template">
         <Setter.Value>
@@ -205,7 +202,6 @@
 
     <!-- A switch-like pin: on means "switch to this output when it connects". -->
     <Style x:Key="Pin" TargetType="CheckBox">
-      <Setter Property="Cursor" Value="Hand"/>
       <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
       <Setter Property="Template">
         <Setter.Value>
@@ -229,7 +225,6 @@
 
     <!-- A small on/off switch for the microphone options. The knob slides over. -->
     <Style x:Key="Toggle" TargetType="CheckBox">
-      <Setter Property="Cursor" Value="Hand"/>
       <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
       <Setter Property="VerticalAlignment" Value="Center"/>
       <Setter Property="Template">
@@ -251,7 +246,7 @@
                   <BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="Move" Storyboard.TargetProperty="X" To="0" Duration="0:0:0.16"><DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction></DoubleAnimation></Storyboard></BeginStoryboard>
                 </Trigger.ExitActions>
               </Trigger>
-              <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Track" Property="BorderBrush" Value="{DynamicResource Ink2}"/></Trigger>
+              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Track" Property="Opacity" Value="0.85"/></Trigger><Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Track" Property="BorderBrush" Value="{DynamicResource Ink2}"/></Trigger>
             </ControlTemplate.Triggers>
           </ControlTemplate>
         </Setter.Value>
@@ -260,7 +255,6 @@
 
     <!-- One half of a two-way choice (press to mute, or hold to talk). -->
     <Style x:Key="Seg" TargetType="RadioButton">
-      <Setter Property="Cursor" Value="Hand"/>
       <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
       <Setter Property="Template">
         <Setter.Value>

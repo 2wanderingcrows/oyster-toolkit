@@ -1,7 +1,10 @@
 # Toolkit tray app changelog
 
-## 1.42
+## 1.46
 - Startup Minimizer, AutoZoom, Focus Guard, Game Mode and Window Tabs lists show each app's own icon instead of a coloured letter. Apps whose icon can't be found keep the letter.
+
+## 1.42
+- The pointing-hand cursor is gone; buttons and toggles keep the normal arrow and show a soft shade when you point at them.
 
 ## 1.41
 - The Ko-fi tooltip now says "If you're feeling generous, anything is appreciated!"

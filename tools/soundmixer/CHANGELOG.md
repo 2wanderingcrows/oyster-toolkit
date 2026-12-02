@@ -1,8 +1,11 @@
 # Sound Mixer changelog
 
-## 1.13
+## 1.14
 - The volume number now appears in a small bubble above the slider's knob when you point at a slider or drag it, like Windows, instead of a number beside every slider. The sliders are a little longer as a result.
 - The slider glow is softer and wider, with a gentle halo around the knob.
+
+## 1.13
+- The pointing-hand cursor is gone; buttons and toggles keep the normal arrow and show a soft shade when you point at them.
 
 ## 1.12
 - The Ko-fi tooltip now says "If you're feeling generous, anything is appreciated!"
