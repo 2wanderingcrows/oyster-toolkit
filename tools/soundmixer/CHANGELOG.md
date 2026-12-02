@@ -1,5 +1,8 @@
 # Sound Mixer changelog
 
+## 1.19
+- The volume number above a slider is now shown in full on every slider, including the main Speakers slider under the header. Before, the bubble was cut down to the size of the knob.
+
 ## 1.18
 - The tray icon's right-click menu now looks like the toolkit's: rounded, with an icon beside each item, light or dark to match your theme. It opens in the same place as the toolkit's menu and closes when you click anywhere else.
 
