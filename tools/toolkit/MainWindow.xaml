@@ -2132,5 +2132,34 @@
       </Grid>
       </StackPanel>
     </ScrollViewer>
+    <!-- The occasional thank-you card (Thanks in the code): about a month in, in the corner of the settings window. Hidden until it's due. -->
+    <Grid x:Name="ThanksCard" Grid.Column="1" Width="388" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,28,24" Visibility="Collapsed" Panel.ZIndex="10">
+      <Grid.RenderTransform><TranslateTransform/></Grid.RenderTransform>
+      <Border CornerRadius="16" Background="{DynamicResource BgCard}">
+        <Border.Effect><DropShadowEffect BlurRadius="30" ShadowDepth="6" Direction="270" Opacity="0.2" Color="#000000"/></Border.Effect>
+      </Border>
+      <Border CornerRadius="16" Background="{DynamicResource BgCard}" BorderBrush="{DynamicResource Line}" BorderThickness="1" Padding="20,18,18,16">
+        <StackPanel>
+          <StackPanel Orientation="Horizontal">
+            <Path Width="16" Height="16" Stretch="Uniform" Fill="#E5568A" Stroke="#E5568A" StrokeThickness="1.8" StrokeLineJoin="Round" VerticalAlignment="Center"
+                  Data="M 12,20.5 C 5,15.5 3,12 3,8.8 A 4.3,4.3 0 0 1 12,6.6 A 4.3,4.3 0 0 1 21,8.8 C 21,12 19,15.5 12,20.5 Z"/>
+            <TextBlock Text="Enjoying Oyster Toolkit?" Style="{StaticResource CardTitle}" Margin="9,0,0,0" VerticalAlignment="Center"/>
+          </StackPanel>
+          <TextBlock Style="{StaticResource Hint}" FontSize="13" LineHeight="19" Margin="0,8,0,16"
+                     Text="It&#x2019;s free and always will be. If it&#x2019;s made your PC a little nicer, a star on GitHub helps other people find it, and a coffee on Ko-fi helps keep it going."/>
+          <DockPanel LastChildFill="False">
+            <Button x:Name="ThanksStar" Style="{StaticResource Secondary}" Cursor="Arrow" Height="32" Padding="12,0" AutomationProperties.Name="Star on GitHub">
+              <StackPanel Orientation="Horizontal">
+                <Path Width="14" Height="14" Stretch="Uniform" Fill="#F2B33D" Stroke="#F2B33D" StrokeThickness="1.2" StrokeLineJoin="Round" VerticalAlignment="Center"
+                      Data="M 12,2.8 L 14.8,8.6 L 21.2,9.5 L 16.6,14 L 17.7,20.4 L 12,17.4 L 6.3,20.4 L 7.4,14 L 2.8,9.5 L 9.2,8.6 Z"/>
+                <TextBlock Text="Star on GitHub" FontSize="12.5" FontWeight="SemiBold" Margin="7,0,0,0" VerticalAlignment="Center"/>
+              </StackPanel>
+            </Button>
+            <Button x:Name="ThanksKofi" Style="{StaticResource KofiLink}" Cursor="Arrow" ToolTip="{x:Null}" Margin="8,0,0,0" VerticalAlignment="Center"/>
+            <Button x:Name="ThanksLater" DockPanel.Dock="Right" Style="{StaticResource Link}" Cursor="Arrow" Content="Later" VerticalAlignment="Center" AutomationProperties.Name="Remind me later"/>
+          </DockPanel>
+        </StackPanel>
+      </Border>
+    </Grid>
   </Grid>
 </Window>

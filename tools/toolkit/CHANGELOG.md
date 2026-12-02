@@ -1,5 +1,9 @@
 # Toolkit tray app changelog
 
+## 1.45
+- About a month after you start using the toolkit, opening settings shows a small card in the corner asking for a star on GitHub or a coffee on Ko-fi. Press Later and it waits a few months before asking again (three times at most); press either link and it never comes back.
+- Fixed the "Restart the tray app" notice that could keep showing after updating to 1.41.
+
 ## 1.41
 - The Ko-fi tooltip now says "If you're feeling generous, anything is appreciated!"
 

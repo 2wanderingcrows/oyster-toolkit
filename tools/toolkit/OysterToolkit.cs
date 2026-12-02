@@ -66,7 +66,7 @@ namespace OysterToolkit
 
     static class Program
     {
-        public const string Version = "1.38";
+        public const string Version = "1.45";
         public const string Site = "https://2wanderingcrows.github.io/oyster-toolkit/";
         public const string Repo = "https://github.com/2wanderingcrows/oyster-toolkit";
         public const string Kofi = "https://ko-fi.com/wanderingcrow";
@@ -1717,6 +1717,55 @@ namespace OysterToolkit
     }
 
     // ------------------------------------------------------------------ look (theme + accent)
+
+    // ======================================================================
+    // A thank-you card, once in a long while. About a month after the toolkit was first started, opening
+    // the settings window shows a small card in the corner asking for a GitHub star or a Ko-fi coffee.
+    // "Later" brings it back after a few months, at most three times in all; either link ends it for good.
+    // It never pops up over other apps, only inside the settings window the user just opened.
+    // ======================================================================
+
+    static class Thanks
+    {
+        const int FirstAfterDays = 30, AgainAfterDays = 120, MaxTimes = 3;
+
+        static string Today() { return DateTime.Today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture); }
+
+        static bool Day(string text, out DateTime day)
+        {
+            return DateTime.TryParseExact(text, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out day);
+        }
+
+        // Remembers the day the toolkit first ran (or, for older installs, the day this version first ran).
+        public static void NoteFirstRun()
+        {
+            if (Shell.Demo) return;
+            if (Ini.Get(Ini.Read(P.Settings), "FirstRun", "") == "") Ini.Update(P.Settings, Ini.Pairs("FirstRun", Today()));
+        }
+
+        public static bool Due
+        {
+            get
+            {
+                if (Shell.Demo) return false;
+                var d = Ini.Read(P.Settings);
+                if (Ini.Bool(d, "ThanksDone", false)) return false;
+                if (Ini.Num(d, "ThanksShown", 0) >= MaxTimes) return false;
+                DateTime first, last;
+                if (!Day(Ini.Get(d, "FirstRun", ""), out first) || (DateTime.Today - first).TotalDays < FirstAfterDays) return false;
+                if (Day(Ini.Get(d, "ThanksLast", ""), out last) && (DateTime.Today - last).TotalDays < AgainAfterDays) return false;
+                return true;
+            }
+        }
+
+        public static void Shown()
+        {
+            int times = (int)Ini.Num(Ini.Read(P.Settings), "ThanksShown", 0) + 1;
+            Ini.Update(P.Settings, Ini.Pairs("ThanksShown", times.ToString(CultureInfo.InvariantCulture), "ThanksLast", Today()));
+        }
+
+        public static void Done() { Ini.Update(P.Settings, Ini.Pairs("ThanksDone", "true")); }
+    }
 
     static class Theme
     {
@@ -7964,6 +8013,7 @@ namespace OysterToolkit
         public void Start(bool showSettings)
         {
             Log.Write("started (version " + Program.Version + ")");
+            Thanks.NoteFirstRun();
             RefreshScreens();
             Refresh();
             vm.Lean.LoadSettings();
@@ -8497,6 +8547,7 @@ namespace OysterToolkit
             w.Icon = IconImage();
             w.SourceInitialized += delegate { Theme.Dress(w); };
             Ui.AnimatePages(w, vm);
+            WireThanks(w);
             // Sound Mixer's page: the microphone section folds open and closed.
             var micFold = w.FindName("MicFold") as FrameworkElement;
             var micChevron = w.FindName("MicChevron") as RotateTransform;
@@ -8540,6 +8591,80 @@ namespace OysterToolkit
             main.Show();
             if (main.WindowState == WindowState.Minimized) main.WindowState = WindowState.Normal;
             main.Activate();
+            MaybeThank();
+        }
+
+        // ---- the occasional thank-you card (see Thanks)
+
+        bool thanksUp;
+
+        void WireThanks(Window w)
+        {
+            var star = w.FindName("ThanksStar") as Button;
+            var kofi = w.FindName("ThanksKofi") as Button;
+            var later = w.FindName("ThanksLater") as Button;
+            if (star != null) star.Click += delegate { Thanks.Done(); Procs.Open(Program.Repo); ShowThanks(false); };
+            if (kofi != null) kofi.Click += delegate { Thanks.Done(); Procs.Open(Program.Kofi); ShowThanks(false); };
+            if (later != null) later.Click += delegate { ShowThanks(false); };
+        }
+
+        // Called each time the settings window is opened; shows the card only when it's due, a moment
+        // after the window has settled so it doesn't arrive in the same instant.
+        void MaybeThank()
+        {
+            if (thanksUp || main == null || !Thanks.Due) return;
+            thanksUp = true;
+            Thanks.Shown();
+            var wait = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(900) };
+            wait.Tick += delegate
+            {
+                wait.Stop();
+                if (thanksUp && main != null && main.IsVisible) ShowThanks(true);
+                else thanksUp = false;
+            };
+            wait.Start();
+        }
+
+        // Fades in with a slight rise, and out sinking back, like the rest of the toolkit's popups.
+        void ShowThanks(bool show)
+        {
+            var card = main == null ? null : main.FindName("ThanksCard") as FrameworkElement;
+            if (card == null) return;
+            thanksUp = show;
+            var move = card.RenderTransform as TranslateTransform;
+            if (move == null) { move = new TranslateTransform(); card.RenderTransform = move; }
+            if (!Theme.Animate || !main.IsVisible)
+            {
+                card.BeginAnimation(UIElement.OpacityProperty, null);
+                move.BeginAnimation(TranslateTransform.YProperty, null);
+                card.Opacity = 1;
+                move.Y = 0;
+                card.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+                return;
+            }
+            var ease = new CubicEase();
+            ease.EasingMode = show ? EasingMode.EaseOut : EasingMode.EaseIn;
+            if (show)
+            {
+                card.Opacity = 0;
+                card.Visibility = Visibility.Visible;
+                move.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(14, 0, TimeSpan.FromMilliseconds(280)) { EasingFunction = ease });
+                card.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(220)) { EasingFunction = ease });
+                return;
+            }
+            if (card.Visibility != Visibility.Visible) return;
+            var fade = new DoubleAnimation(0, TimeSpan.FromMilliseconds(160)) { EasingFunction = ease };
+            fade.Completed += delegate
+            {
+                if (thanksUp) return; // shown again meanwhile
+                card.Visibility = Visibility.Collapsed;
+                card.BeginAnimation(UIElement.OpacityProperty, null);
+                move.BeginAnimation(TranslateTransform.YProperty, null);
+                card.Opacity = 1;
+                move.Y = 0;
+            };
+            move.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(10, TimeSpan.FromMilliseconds(160)) { EasingFunction = ease });
+            card.BeginAnimation(UIElement.OpacityProperty, fade);
         }
 
         public Window BuildFlyout()
@@ -8904,12 +9029,17 @@ namespace OysterToolkit
                 shell.Vm.Page = "az";
                 foreach (var tab in shell.Vm.Az.ScreenTabs) if (tab.Key == "LG TV SSCR2") tab.IsSelected = true;
                 Save(main, 1100, Path.Combine(outDir, "settings-az-screen.png"), report);
+                shell.Vm.Page = "about";
+                Save(WithThanks(shell.BuildMain()), 1100, Path.Combine(outDir, "settings-thanks.png"), report);
                 Theme.Mode = "Dark"; Theme.AccentKey = "#7C5CFF"; Theme.Apply();
                 shell.Vm.Page = "lean";
                 Save(Detach(shell.BuildMain()), 1100, Path.Combine(outDir, "settings-lean-dark.png"), report);
                 // A window only follows theme changes while it's in a window, so build fresh ones for each theme.
                 shell.Vm.Page = "home";
                 Save(Detach(shell.BuildMain()), 1100, Path.Combine(outDir, "settings-home-dark.png"), report);
+                shell.Vm.Page = "about";
+                Save(WithThanks(shell.BuildMain()), 1100, Path.Combine(outDir, "settings-thanks-dark.png"), report);
+                shell.Vm.Page = "home";
                 shell.Vm.Page = "look";
                 Save(Detach(shell.BuildMain()), 1100, Path.Combine(outDir, "settings-look-dark.png"), report);
                 var flyDark = Detach(shell.BuildFlyout());
@@ -9015,6 +9145,15 @@ namespace OysterToolkit
         }
 
         // Takes a window's content out so it can be laid out at its full height (windows are limited to the screen).
+        // The settings window with the thank-you card showing.
+        static FrameworkElement WithThanks(Window w)
+        {
+            var card = w.FindName("ThanksCard") as FrameworkElement;
+            if (card == null) throw new Exception("ThanksCard is missing from MainWindow.xaml");
+            card.Visibility = Visibility.Visible;
+            return Detach(w);
+        }
+
         static FrameworkElement Detach(Window w)
         {
             var root = (FrameworkElement)w.Content;
