@@ -16,6 +16,7 @@
 // settings.ini next to this program (the toolkit tray app edits it; you can too; changes apply within a second):
 //   ShowTrayIcon=true             the speaker icon in the tray (turn off to use only shortcuts)
 //   ReplaceWindowsIcon=false      pin the speaker icon on the taskbar and hide Windows' own volume icon
+//   KeepIconInView=true           keep the icon next to the clock, not under the ^ arrow (Windows 11)
 //   ShowMic=true                  the microphone row
 //   RememberVolumes=true          apps get back the volume they had last time
 //   ScrollOnTray=true             scroll on the tray icon to change the volume
@@ -236,9 +237,104 @@ namespace SoundMixer
         }
     }
 
+    // Windows 11 keeps a "show on the taskbar" choice for every tray icon (Settings > Personalization >
+    // Taskbar > Other system tray icons), stored per app under Control Panel\NotifyIconSettings. A new
+    // entry starts hidden under the ^ arrow, and Windows makes new ones now and then (after an update,
+    // when an app moves folders, for a second icon). While "Keep icon next to the clock" is on, the app
+    // turns its own entries back on: a few times right after it starts, then once a minute. Windows 10
+    // has no such setting that apps can change, so there this does nothing.
+    static class TrayPin
+    {
+        const string RootKey = @"Control Panel\NotifyIconSettings";
+        public static readonly bool Supported = Build() >= 22000;
+        static Func<bool> wanted;
+        static Action<string> log;
+        static Action changed;
+        static System.Threading.Timer timer;
+        static int ticks;
+        static string tail;
+
+        // want: whether the setting is on (read on a background thread). onChange: called on that thread
+        // when an entry was switched on, to show the icon again so Windows puts it in its new place.
+        public static void Start(Func<bool> want, Action<string> logger, Action onChange)
+        {
+            if (!Supported || timer != null) return;
+            wanted = want; log = logger; changed = onChange;
+            try
+            {
+                // Windows may write the path with a known-folder id in place of AppData, so match the end.
+                string exe = Process.GetCurrentProcess().MainModule.FileName;
+                tail = "\\" + Path.GetFileName(Path.GetDirectoryName(exe)) + "\\" + Path.GetFileName(exe);
+            }
+            catch { return; }
+            timer = new System.Threading.Timer(delegate { Tick(); }, null, 1500, 3000);
+        }
+
+        // The setting was just turned on: check now and for the next minute.
+        public static void Soon()
+        {
+            if (timer == null) return;
+            ticks = 0;
+            try { timer.Change(200, 3000); } catch { }
+        }
+
+        static void Tick()
+        {
+            ticks++;
+            if (ticks == 20) { try { timer.Change(60000, 60000); } catch { } } // every 3 s for a minute, then once a minute
+            try { if (wanted == null || !wanted()) return; } catch { return; }
+            int n = Now();
+            if (n > 0)
+            {
+                if (log != null) log("Put the tray icon back next to the clock (" + n + " Windows entr" + (n == 1 ? "y" : "ies") + ").");
+                if (changed != null) try { changed(); } catch { }
+            }
+        }
+
+        // Switches on every entry for this app that Windows has off. Returns how many it changed.
+        public static int Now()
+        {
+            if (!Supported || tail == null) return 0;
+            int n = 0;
+            try
+            {
+                using (var root = Registry.CurrentUser.OpenSubKey(RootKey, true))
+                {
+                    if (root == null) return 0;
+                    foreach (var name in root.GetSubKeyNames())
+                        using (var k = root.OpenSubKey(name, true))
+                        {
+                            var path = k == null ? null : k.GetValue("ExecutablePath") as string;
+                            if (path == null || !path.EndsWith(tail, StringComparison.OrdinalIgnoreCase)) continue;
+                            object v = k.GetValue("IsPromoted");
+                            int cur = 0;
+                            try { if (v != null) cur = Convert.ToInt32(v, CultureInfo.InvariantCulture); } catch { }
+                            if (cur == 1) continue;
+                            k.SetValue("IsPromoted", 1, RegistryValueKind.DWord);
+                            n++;
+                        }
+                }
+            }
+            catch (Exception ex) { if (log != null) log("Couldn't keep the tray icon next to the clock: " + ex.Message); }
+            return n;
+        }
+
+        static int Build()
+        {
+            int build = 0;
+            try
+            {
+                using (var k = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion"))
+                    if (k != null) int.TryParse(Convert.ToString(k.GetValue("CurrentBuildNumber"), CultureInfo.InvariantCulture), out build);
+            }
+            catch { }
+            return build;
+        }
+    }
+
     class Settings
     {
-        public bool ShowTray = true, ReplaceWindows = false, ShowMic = true, Remember = true, ScrollOnTray = true, MiddleMutes = true, Osd = true, SliderGlow = false, VolumeSound = true;
+        public bool ShowTray = true, ReplaceWindows = false, ShowMic = true, Remember = true, ScrollOnTray = true, MiddleMutes = true, Osd = true, SliderGlow = false, VolumeSound = true, KeepInView = true;
         public string SliderColors = "Accent";
         public int ScrollStep = 2, HotkeyStep = 5;
         public string AppUp = "Ctrl+Alt+PageUp", AppDown = "Ctrl+Alt+PageDown", AppMute = "Ctrl+Alt+End", NextOutput = "Ctrl+Alt+Insert", OpenMixer = "";
@@ -261,6 +357,7 @@ namespace SoundMixer
             s.MiddleMutes = Ini.Bool(d, "MiddleClickMutes", true);
             s.Osd = Ini.Bool(d, "ShowOsd", true);
             s.VolumeSound = Ini.Bool(d, "VolumeSound", true);
+            s.KeepInView = Ini.Bool(d, "KeepIconInView", true);
             s.SliderColors = Ini.Get(d, "SliderColors", "Accent");
             s.SliderGlow = Ini.Bool(d, "SliderGlow", false);
             s.ScrollStep = Ini.Int(d, "ScrollStep", 2, 1, 20);
@@ -1117,7 +1214,16 @@ namespace SoundMixer
             tray.Visible = cfg.ShowTray;
             SystemIcon.Changed = delegate { if (tray != null) tray.Redraw(); };
             SystemIcon.Apply(cfg.ShowTray && cfg.ReplaceWindows && SystemIcon.Supported);
-            if (cfg.ShowTray) SystemIcon.PinOnce();
+            TrayPin.Start(delegate { var c = cfg; return c.ShowTray && c.KeepInView; }, Program.Log, delegate
+            {
+                // Show the icon again so Windows moves it out from under the ^ arrow.
+                Application.Current.Dispatcher.BeginInvoke(new Action(delegate
+                {
+                    if (tray == null || !cfg.ShowTray) return;
+                    tray.Visible = false;
+                    tray.Visible = true;
+                }));
+            });
 
             slow.Interval = TimeSpan.FromMilliseconds(1000);
             slow.Tick += delegate { SlowTick(); };
@@ -1210,7 +1316,9 @@ namespace SoundMixer
             if (!force && stamp == cfgStamp) return;
             cfgStamp = stamp;
             bool wanted = cfg.ShowTray && cfg.ReplaceWindows && SystemIcon.Supported;
+            bool kept = cfg.ShowTray && cfg.KeepInView;
             cfg = Settings.Load();
+            if (!force && !kept && cfg.ShowTray && cfg.KeepInView) TrayPin.Soon();
             if (Look.SlidersDiffer(cfg.SliderColors, cfg.SliderGlow)) Look.Sliders(cfg.SliderColors, cfg.SliderGlow, !force);
             if (keys != null) keys.Register(cfg);
             if (mic != null) mic.Configure(cfg);
@@ -2521,24 +2629,6 @@ namespace SoundMixer
             return build;
         }
 
-        // On Windows 11, new tray icons start under the ^ arrow. The first time Sound Mixer runs, show its
-        // icon on the taskbar next to the wifi and sound button. Only once, so moving it back sticks.
-        public static void PinOnce()
-        {
-            string done = Path.Combine(Program.Dir, "pinned-icon.txt");
-            if (File.Exists(done)) return;
-            var t = new Thread(delegate()
-            {
-                for (int i = 0; i < 6; i++)
-                {
-                    Thread.Sleep(3000); // Windows makes the icon's entry a moment after it first shows
-                    if (PinOwnIcon()) { try { File.WriteAllText(done, "1"); } catch { } return; }
-                }
-            });
-            t.IsBackground = true;
-            t.Start();
-        }
-
         // The switch was changed: if Windows asked for permission before and you said no, ask again.
         public static void Retry() { try { File.Delete(Declined); } catch { } }
 
@@ -2567,7 +2657,6 @@ namespace SoundMixer
                 }
                 File.WriteAllText(Marker, before == null ? "none" : Convert.ToString(before, CultureInfo.InvariantCulture));
                 Problem = "";
-                PinOwnIcon();
                 Program.Log("Took the place of Windows' volume icon.");
                 if (!IsOne(before)) RestartTaskbar();
             }
@@ -2594,7 +2683,6 @@ namespace SoundMixer
             Problem = err == "declined"
                 ? "Windows needs your OK to hide its volume icon. Turn this off and on again to be asked once more."
                 : "Sound Mixer couldn't hide Windows' volume icon. Its own icon is still pinned on the taskbar.";
-            PinOwnIcon();
         }
 
         static object ReadValue()
@@ -2665,35 +2753,6 @@ namespace SoundMixer
 
         static bool IsOne(object v) { try { return v != null && Convert.ToInt32(v, CultureInfo.InvariantCulture) == 1; } catch { return false; } }
 
-        // Windows 11 keeps a "show on taskbar" choice for each tray icon; turn it on for ours so it sits in
-        // view next to the wifi and sound button instead of under the ^ arrow. (Windows 10 has no such
-        // setting that apps can change; there you drag the icon out once.)
-        static bool PinOwnIcon()
-        {
-            bool found = false;
-            try
-            {
-                // Windows may write the path with a known-folder id in place of the AppData folder, so match the end.
-                string tail = "\\" + Path.GetFileName(Program.Dir) + "\\" + Path.GetFileName(Assembly.GetExecutingAssembly().Location);
-                using (var root = Registry.CurrentUser.OpenSubKey(@"Control Panel\NotifyIconSettings", true))
-                {
-                    if (root == null) return false;
-                    foreach (var name in root.GetSubKeyNames())
-                        using (var k = root.OpenSubKey(name, true))
-                        {
-                            var path = k == null ? null : k.GetValue("ExecutablePath") as string;
-                            if (path != null && path.EndsWith(tail, StringComparison.OrdinalIgnoreCase))
-                            {
-                                k.SetValue("IsPromoted", 1, RegistryValueKind.DWord);
-                                found = true;
-                            }
-                        }
-                }
-            }
-            catch (Exception ex) { Program.Log("Couldn't pin the tray icon: " + ex.Message); }
-            return found;
-        }
-
         // Restarts the taskbar from a small hidden PowerShell, so it finishes even when Sound Mixer is
         // closing. The tray icons of running apps come back by themselves.
         static void RestartTaskbar()
@@ -2708,10 +2767,6 @@ namespace SoundMixer
                 psi.UseShellExecute = false;
                 psi.CreateNoWindow = true;
                 Process.Start(psi);
-                // Windows 11 makes the icon's taskbar entry again once the taskbar is back; pin it once more then.
-                var t = new Thread(delegate() { Thread.Sleep(6000); PinOwnIcon(); });
-                t.IsBackground = true;
-                t.Start();
             }
             catch (Exception ex) { Program.Log("Couldn't restart the taskbar: " + ex.Message); }
         }
