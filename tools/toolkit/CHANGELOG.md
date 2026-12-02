@@ -2,7 +2,10 @@
 
 ## 1.47
 - About a month after you start using the toolkit, opening settings shows a small card in the corner asking for a star on GitHub or a coffee on Ko-fi. Press Later and it waits a few months before asking again (three times at most); press either link and it never comes back.
-- Fixed the "Restart the tray app" notice that could keep showing after the last few updates.
+
+## 1.46
+- The toolkit's tray icon stays next to the clock on Windows 11. Windows sometimes tucks new tray icons under the ^ arrow, for example after an update; the toolkit now puts its icon back beside the wifi and sound button each time. Turn it off with "Keep icon next to the clock" under Updates and about. Windows 10 doesn't let apps do this, so there the switch is hidden.
+- Sound page: the same switch for Sound Mixer's icon.
 
 ## 1.45
 - Right-click the tray icon for Update now (shown when an update is waiting) or Check for updates. It does the same as the button on the Updates and about page.
