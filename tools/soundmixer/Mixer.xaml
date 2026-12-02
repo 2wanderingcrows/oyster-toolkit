@@ -46,14 +46,36 @@
           <ControlTemplate TargetType="Thumb">
             <!-- Like Windows 11: the dot grows when you point at it and shrinks a little while you hold it. -->
             <Grid x:Name="KnobRoot" Width="20" Height="20" Background="Transparent">
+              <Ellipse x:Name="Halo" Width="40" Height="40" Fill="{DynamicResource SliderHalo}" IsHitTestVisible="False"/>
               <Ellipse Fill="#FFFFFF" Stroke="{DynamicResource Line}" StrokeThickness="1">
                 <Ellipse.Effect><DropShadowEffect BlurRadius="5" ShadowDepth="1" Opacity="0.28"/></Ellipse.Effect>
               </Ellipse>
               <Ellipse x:Name="Dot" Width="10" Height="10" Fill="{DynamicResource SliderDot}" RenderTransformOrigin="0.5,0.5">
                 <Ellipse.RenderTransform><ScaleTransform x:Name="DotScale" ScaleX="1" ScaleY="1"/></Ellipse.RenderTransform>
               </Ellipse>
+              <!-- The volume number, above the knob like Windows: fades in and rises a little when you point at the slider. -->
+              <Border x:Name="Tip" Opacity="0" IsHitTestVisible="False" VerticalAlignment="Top" HorizontalAlignment="Center" MinWidth="34" Padding="9,4" CornerRadius="8"
+                      Background="{DynamicResource Card}" BorderBrush="{DynamicResource Line}" BorderThickness="1">
+                <Border.Effect><DropShadowEffect BlurRadius="10" ShadowDepth="2" Opacity="0.22"/></Border.Effect>
+                <Border.RenderTransform><TranslateTransform x:Name="TipMove" Y="-26"/></Border.RenderTransform>
+                <TextBlock Text="{Binding VolumeText}" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource Ink}" TextAlignment="Center" Typography.NumeralAlignment="Tabular"/>
+              </Border>
             </Grid>
             <ControlTemplate.Triggers>
+              <DataTrigger Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType=Slider}}" Value="True">
+                <DataTrigger.EnterActions>
+                  <BeginStoryboard><Storyboard>
+                    <DoubleAnimation Storyboard.TargetName="Tip" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.14"/>
+                    <DoubleAnimation Storyboard.TargetName="TipMove" Storyboard.TargetProperty="Y" To="-34" Duration="0:0:0.18"><DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction></DoubleAnimation>
+                  </Storyboard></BeginStoryboard>
+                </DataTrigger.EnterActions>
+                <DataTrigger.ExitActions>
+                  <BeginStoryboard><Storyboard>
+                    <DoubleAnimation Storyboard.TargetName="Tip" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.16"/>
+                    <DoubleAnimation Storyboard.TargetName="TipMove" Storyboard.TargetProperty="Y" To="-26" Duration="0:0:0.18"><DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction></DoubleAnimation>
+                  </Storyboard></BeginStoryboard>
+                </DataTrigger.ExitActions>
+              </DataTrigger>
               <Trigger Property="IsMouseOver" Value="True">
                 <Trigger.EnterActions>
                   <BeginStoryboard><Storyboard>
@@ -82,7 +104,7 @@
                   </Storyboard></BeginStoryboard>
                 </Trigger.ExitActions>
               </Trigger>
-              <DataTrigger Binding="{Binding Muted}" Value="True"><Setter TargetName="Dot" Property="Fill" Value="{DynamicResource Off}"/></DataTrigger>
+              <DataTrigger Binding="{Binding Muted}" Value="True"><Setter TargetName="Dot" Property="Fill" Value="{DynamicResource Off}"/><Setter TargetName="Halo" Property="Visibility" Value="Collapsed"/></DataTrigger>
             </ControlTemplate.Triggers>
           </ControlTemplate>
         </Setter.Value>
@@ -298,7 +320,7 @@
           <Grid.ColumnDefinitions>
             <ColumnDefinition Width="46"/>
             <ColumnDefinition Width="*"/>
-            <ColumnDefinition Width="40"/>
+            <ColumnDefinition Width="0"/>
           </Grid.ColumnDefinitions>
           <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
@@ -333,7 +355,6 @@
           </DockPanel>
 
           <Slider Grid.Row="1" Grid.Column="1" Style="{StaticResource Vol}" Margin="2,0,8,0" Value="{Binding Volume, Mode=TwoWay}" AutomationProperties.Name="{Binding VolumeTip}"/>
-          <TextBlock Grid.Row="1" Grid.Column="2" Style="{StaticResource Pct}" Text="{Binding VolumeText}"/>
         </Grid>
 
         <!-- Where this app plays: shown when its pill is clicked. -->
@@ -434,13 +455,13 @@
             <Grid.ColumnDefinitions>
               <ColumnDefinition Width="46"/>
               <ColumnDefinition Width="*"/>
-              <ColumnDefinition Width="40"/>
+              <ColumnDefinition Width="0"/>
             </Grid.ColumnDefinitions>
             <Button Style="{StaticResource Round}" Width="40" Height="40" Command="{Binding ToggleMute}" ToolTip="{Binding MuteTip}" AutomationProperties.Name="{Binding MuteTip}">
               <Viewbox Width="21" Height="21"><Path Width="24" Height="24" Stretch="None" Stroke="{Binding GlyphInk}" StrokeThickness="1.8" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Data="{Binding Glyph}"/></Viewbox>
             </Button>
             <Slider Grid.Column="1" Style="{StaticResource Vol}" Margin="2,0,8,0" Value="{Binding Volume, Mode=TwoWay}" AutomationProperties.Name="{Binding VolumeTip}"/>
-            <TextBlock Grid.Column="2" Style="{StaticResource Pct}" Text="{Binding VolumeText}" FontWeight="SemiBold" Foreground="{DynamicResource Ink}"/>
+            
           </Grid>
         </StackPanel>
       </Border>
@@ -466,7 +487,7 @@
             <Grid.ColumnDefinitions>
               <ColumnDefinition Width="46"/>
               <ColumnDefinition Width="*"/>
-              <ColumnDefinition Width="40"/>
+              <ColumnDefinition Width="0"/>
             </Grid.ColumnDefinitions>
             <Grid.RowDefinitions>
               <RowDefinition Height="Auto"/>
@@ -487,7 +508,6 @@
               <TextBlock FontSize="13.5" TextTrimming="CharacterEllipsis" Text="{Binding Name}" VerticalAlignment="Center"/>
             </DockPanel>
             <Slider Grid.Row="1" Grid.Column="1" Style="{StaticResource Vol}" Margin="2,0,8,0" Value="{Binding Volume, Mode=TwoWay}" AutomationProperties.Name="{Binding VolumeTip}"/>
-            <TextBlock Grid.Row="1" Grid.Column="2" Style="{StaticResource Pct}" Text="{Binding VolumeText}"/>
           </Grid>
 
           <!-- The microphone's options: the shortcut that mutes every app, and how it shows. -->

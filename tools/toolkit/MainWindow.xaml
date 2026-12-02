@@ -806,7 +806,10 @@
                           </StackPanel>
                         </StackPanel>
                         <Border Width="36" Height="36" CornerRadius="10" Background="{Binding Tile}" VerticalAlignment="Center">
-                          <TextBlock Text="{Binding Mono}" Foreground="#FFFFFF" FontWeight="Bold" FontSize="14" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                          <Grid>
+                            <TextBlock Text="{Binding Mono}" Foreground="#FFFFFF" FontWeight="Bold" FontSize="14" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="{Binding NoIcon, Converter={StaticResource Vis}}"/>
+                            <Image Source="{Binding AppIcon}" Width="30" Height="30" RenderOptions.BitmapScalingMode="HighQuality"/>
+                          </Grid>
                         </Border>
                         <StackPanel Margin="12,0,0,0" VerticalAlignment="Center">
                           <TextBlock Text="{Binding Name}" Style="{StaticResource Label}" TextTrimming="CharacterEllipsis"/>
@@ -857,7 +860,10 @@
                           </StackPanel>
                         </Border>
                         <Border Width="36" Height="36" CornerRadius="10" Background="{Binding Tile}" VerticalAlignment="Center">
-                          <TextBlock Text="{Binding Mono}" Foreground="#FFFFFF" FontWeight="Bold" FontSize="14" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                          <Grid>
+                            <TextBlock Text="{Binding Mono}" Foreground="#FFFFFF" FontWeight="Bold" FontSize="14" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="{Binding NoIcon, Converter={StaticResource Vis}}"/>
+                            <Image Source="{Binding AppIcon}" Width="30" Height="30" RenderOptions.BitmapScalingMode="HighQuality"/>
+                          </Grid>
                         </Border>
                         <StackPanel Margin="12,0,0,0" VerticalAlignment="Center">
                           <TextBlock Text="{Binding Name}" Style="{StaticResource Label}" TextTrimming="CharacterEllipsis"/>
@@ -889,7 +895,10 @@
                       <DockPanel>
                         <Button DockPanel.Dock="Right" Style="{StaticResource Secondary}" Content="Remove" Command="{Binding Remove}" VerticalAlignment="Center" Margin="16,0,0,0" AutomationProperties.Name="Remove"/>
                         <Border Width="36" Height="36" CornerRadius="10" Background="{Binding Tile}" VerticalAlignment="Center">
-                          <TextBlock Text="{Binding Mono}" Foreground="#FFFFFF" FontWeight="Bold" FontSize="14" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                          <Grid>
+                            <TextBlock Text="{Binding Mono}" Foreground="#FFFFFF" FontWeight="Bold" FontSize="14" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="{Binding NoIcon, Converter={StaticResource Vis}}"/>
+                            <Image Source="{Binding AppIcon}" Width="30" Height="30" RenderOptions.BitmapScalingMode="HighQuality"/>
+                          </Grid>
                         </Border>
                         <StackPanel Margin="12,0,0,0" VerticalAlignment="Center">
                           <TextBlock Text="{Binding Name}" Style="{StaticResource Label}" TextTrimming="CharacterEllipsis"/>
@@ -1230,6 +1239,12 @@
                   <StackPanel Margin="0,0,12,0"><TextBlock Text="Speaker icon in the tray" Style="{StaticResource Label}"/><TextBlock Text="Three little faders next to the clock. Click them for the mixer, scroll on them for volume." Style="{StaticResource Hint}" TextWrapping="Wrap"/></StackPanel>
                 </DockPanel>
               </Border>
+              <Border Style="{StaticResource Row}" IsEnabled="{Binding ShowTray}" Visibility="{Binding CanPinIcon, Converter={StaticResource Vis}}">
+                <DockPanel>
+                  <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" IsChecked="{Binding KeepIconInView, Mode=TwoWay}" AutomationProperties.Name="Keep icon next to the clock"/>
+                  <StackPanel Margin="0,0,12,0"><TextBlock Text="Keep icon next to the clock" Style="{StaticResource Label}"/><TextBlock Text="Windows sometimes tucks new tray icons under the ^ arrow, for example after an update. This puts the faders back beside the wifi and sound button each time." Style="{StaticResource Hint}" TextWrapping="Wrap"/></StackPanel>
+                </DockPanel>
+              </Border>
               <Border Style="{StaticResource Row}" IsEnabled="{Binding ShowTray}" Visibility="{Binding CanReplaceIcon, Converter={StaticResource Vis}}">
                 <DockPanel>
                   <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" IsChecked="{Binding ReplaceIcon, Mode=TwoWay}" AutomationProperties.Name="Use it as the Windows volume icon"/>
@@ -1425,7 +1440,10 @@
                           <Button Style="{StaticResource Secondary}" Content="Never in front" Command="{Binding Never}" Margin="8,0,0,0" AutomationProperties.Name="Never in front"/>
                         </StackPanel>
                         <Border Width="36" Height="36" CornerRadius="10" Background="{Binding Tile}" VerticalAlignment="Center">
-                          <TextBlock Text="{Binding Mono}" Foreground="#FFFFFF" FontWeight="Bold" FontSize="14" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                          <Grid>
+                            <TextBlock Text="{Binding Mono}" Foreground="#FFFFFF" FontWeight="Bold" FontSize="14" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="{Binding NoIcon, Converter={StaticResource Vis}}"/>
+                            <Image Source="{Binding AppIcon}" Width="30" Height="30" RenderOptions.BitmapScalingMode="HighQuality"/>
+                          </Grid>
                         </Border>
                         <StackPanel Margin="12,0,0,0" VerticalAlignment="Center">
                           <TextBlock Text="{Binding Name}" Style="{StaticResource Label}" TextTrimming="CharacterEllipsis"/>
@@ -1460,7 +1478,10 @@
                       <DockPanel>
                         <Button DockPanel.Dock="Right" Style="{StaticResource Secondary}" Content="Remove" Command="{Binding Remove}" VerticalAlignment="Center" Margin="16,0,0,0" AutomationProperties.Name="Remove"/>
                         <Border Width="36" Height="36" CornerRadius="10" Background="{Binding Tile}" VerticalAlignment="Center">
-                          <TextBlock Text="{Binding Mono}" Foreground="#FFFFFF" FontWeight="Bold" FontSize="14" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                          <Grid>
+                            <TextBlock Text="{Binding Mono}" Foreground="#FFFFFF" FontWeight="Bold" FontSize="14" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="{Binding NoIcon, Converter={StaticResource Vis}}"/>
+                            <Image Source="{Binding AppIcon}" Width="30" Height="30" RenderOptions.BitmapScalingMode="HighQuality"/>
+                          </Grid>
                         </Border>
                         <StackPanel Margin="12,0,0,0" VerticalAlignment="Center">
                           <TextBlock Text="{Binding Name}" Style="{StaticResource Label}" TextTrimming="CharacterEllipsis"/>
@@ -1495,7 +1516,10 @@
                       <DockPanel>
                         <Button DockPanel.Dock="Right" Style="{StaticResource Secondary}" Content="Remove" Command="{Binding Remove}" VerticalAlignment="Center" Margin="16,0,0,0" AutomationProperties.Name="Remove"/>
                         <Border Width="36" Height="36" CornerRadius="10" Background="{Binding Tile}" VerticalAlignment="Center">
-                          <TextBlock Text="{Binding Mono}" Foreground="#FFFFFF" FontWeight="Bold" FontSize="14" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                          <Grid>
+                            <TextBlock Text="{Binding Mono}" Foreground="#FFFFFF" FontWeight="Bold" FontSize="14" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="{Binding NoIcon, Converter={StaticResource Vis}}"/>
+                            <Image Source="{Binding AppIcon}" Width="30" Height="30" RenderOptions.BitmapScalingMode="HighQuality"/>
+                          </Grid>
                         </Border>
                         <StackPanel Margin="12,0,0,0" VerticalAlignment="Center">
                           <TextBlock Text="{Binding Name}" Style="{StaticResource Label}" TextTrimming="CharacterEllipsis"/>
@@ -1560,7 +1584,10 @@
                           <Button Style="{StaticResource Secondary}" Content="Delete" Command="{Binding Delete}" Margin="8,0,0,0" AutomationProperties.Name="Delete this saved group"/>
                         </StackPanel>
                         <Border Width="36" Height="36" CornerRadius="10" Background="{Binding Tile}" VerticalAlignment="Center">
-                          <TextBlock Text="{Binding Mono}" Foreground="#FFFFFF" FontWeight="Bold" FontSize="14" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                          <Grid>
+                            <TextBlock Text="{Binding Mono}" Foreground="#FFFFFF" FontWeight="Bold" FontSize="14" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="{Binding NoIcon, Converter={StaticResource Vis}}"/>
+                            <Image Source="{Binding AppIcon}" Width="30" Height="30" RenderOptions.BitmapScalingMode="HighQuality"/>
+                          </Grid>
                         </Border>
                         <StackPanel Margin="12,0,0,0" VerticalAlignment="Center">
                           <TextBlock Text="{Binding Name}" Style="{StaticResource Label}" TextTrimming="CharacterEllipsis"/>
@@ -1739,7 +1766,10 @@
                     </StackPanel>
                   </Border>
                   <Border Width="36" Height="36" CornerRadius="10" Background="{Binding Tile}" VerticalAlignment="Center">
-                    <TextBlock Text="{Binding Mono}" Foreground="#FFFFFF" FontWeight="Bold" FontSize="14" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    <Grid>
+                      <TextBlock Text="{Binding Mono}" Foreground="#FFFFFF" FontWeight="Bold" FontSize="14" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="{Binding NoIcon, Converter={StaticResource Vis}}"/>
+                      <Image Source="{Binding AppIcon}" Width="30" Height="30" RenderOptions.BitmapScalingMode="HighQuality"/>
+                    </Grid>
                   </Border>
                   <StackPanel Margin="12,0,12,0" VerticalAlignment="Center">
                     <TextBlock Text="{Binding NameText}" Style="{StaticResource Label}" TextTrimming="CharacterEllipsis"/>
@@ -2114,6 +2144,12 @@
                 <DockPanel>
                   <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" IsChecked="{Binding StartWithWindows, Mode=TwoWay}" AutomationProperties.Name="Start with Windows"/>
                   <StackPanel Margin="0,0,12,0"><TextBlock Text="Start with Windows" Style="{StaticResource Label}"/><TextBlock Text="Put the toolkit in the tray when you sign in." Style="{StaticResource Hint}"/></StackPanel>
+                </DockPanel>
+              </Border>
+              <Border Style="{StaticResource Row}" Visibility="{Binding CanPinIcon, Converter={StaticResource Vis}}">
+                <DockPanel>
+                  <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" IsChecked="{Binding KeepIconInView, Mode=TwoWay}" AutomationProperties.Name="Keep icon next to the clock"/>
+                  <StackPanel Margin="0,0,12,0"><TextBlock Text="Keep icon next to the clock" Style="{StaticResource Label}"/><TextBlock Text="Windows sometimes tucks new tray icons under the ^ arrow, for example after an update. This puts the toolkit's icon back beside the wifi and sound button each time." Style="{StaticResource Hint}" TextWrapping="Wrap"/></StackPanel>
                 </DockPanel>
               </Border>
               <Border Style="{StaticResource Row}">
