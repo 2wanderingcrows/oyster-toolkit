@@ -1466,6 +1466,7 @@ namespace WindowTabs
         public DateTime RevealUntil;
         public string AppId, MenuKey, BadgeKey; // its taskbar button: ID, and what its menu and badge show now
         public string PreviewKey;  // the window in front and the tab order its taskbar previews were set up for
+        public Rectangle SizedTo; public Rectangle SeenRect; public DateTime SeenAt; // hidden tabs kept at the front tab's size
         public DateTime MenuAt, BadgeAt;
         public bool DragNear;      // a drag is near the top of this group's window (its hover bar is open for a drop)
         public Tab Current { get { return Active >= 0 && Active < Tabs.Count ? Tabs[Active] : null; } }
@@ -4804,6 +4805,30 @@ namespace WindowTabs
 
         public void Refresh(Group g) { UpdateStrip(g); }
 
+        // The tabs behind are kept at exactly the size of the one in front (maximized size too), while they stay
+        // hidden. Otherwise a tab first has to resize when it's shown, and apps like Edge, Outlook and Discord show
+        // a black window for a moment (or a few seconds) while they redraw at the new size. Done once the front
+        // window has kept the same size for a moment, so nothing happens during a drag.
+        public bool PresizeHidden = true; // (self-test turns it off to compare)
+        void Presize(Group g)
+        {
+            var cur = g.Current;
+            if (!PresizeHidden || cur == null || cur.Hidden || !N.IsWindowVisible(cur.H) || N.IsIconic(cur.H) || cur.H == movingGroup || cur.H == moving) return;
+            var r = W.Bounds(cur.H);
+            if (r.Width < 50 || r.Height < 50) return;
+            var now = DateTime.UtcNow;
+            if (r != g.SeenRect) { g.SeenRect = r; g.SeenAt = now; return; }
+            if (r == g.SizedTo || (now - g.SeenAt).TotalMilliseconds < 400) return;
+            g.SizedTo = r;
+            foreach (var t in g.Tabs)
+            {
+                if (t == cur || !t.Hidden || !N.IsWindow(t.H) || N.IsWindowVisible(t.H) || N.IsHungAppWindow(t.H)) continue;
+                if (N.IsZoomed(t.H) == N.IsZoomed(cur.H) && W.Bounds(t.H) == r) continue;
+                // no SWP_SHOWWINDOW: it stays hidden, just at the new size
+                N.SetWindowPos(t.H, IntPtr.Zero, r.Left, r.Top, r.Width, r.Height, N.SWP_NOZORDER | N.SWP_NOACTIVATE | 0x0200 | 0x4000); // NOOWNERZORDER, ASYNCWINDOWPOS
+            }
+        }
+
         // Shows every hidden tab (on exit, sign-out, or when something went wrong).
         public void ShowAll(bool focusFront)
         {
@@ -4842,6 +4867,7 @@ namespace WindowTabs
                     }
                 }
                 UpdateStrip(g);
+                Presize(g);
             }
             CheckFresh();
             CheckPending();
@@ -6666,6 +6692,8 @@ namespace WindowTabs
                 }
                 else Program.Log("test: this desktop didn't snap, snap checks skipped");
 
+                EdgeSwitchTimes(dir, m, exe, procs);
+
                 m.SaveState(false);
                 m.Dispose(); // like being stopped by force: the hidden tab stays hidden
                 m = null;
@@ -6677,6 +6705,82 @@ namespace WindowTabs
             }
             catch (Exception ex) { Check(false, "unexpected error: " + ex); }
             return Finish(dir, procs, m);
+        }
+
+        // How long a real browser window (Edge) stays black after its tab is shown in a maximized group, with and
+        // without keeping hidden tabs at the front tab's size. Logged for the build; checked only loosely.
+        static void EdgeSwitchTimes(string dir, Manager m, string exe, List<Process> procs)
+        {
+            Process pe = null, pf = null;
+            string prof = Path.Combine(dir, "edge-profile");
+            try
+            {
+                foreach (var g0 in m.Groups.ToArray()) m.Ungroup(g0);
+                Pump(300);
+                pf = Process.Start(exe, "--testwindow \"WT Test Foxtrot\" 140 140");
+                IntPtr fox = WaitWindow("WT Test Foxtrot");
+                var before = new HashSet<IntPtr>(W.TopLevel());
+                var psi = new ProcessStartInfo("msedge.exe", "--no-first-run --no-default-browser-check --disable-features=msEdgeSidebarV2 --user-data-dir=\"" + prof + "\" --new-window \"data:text/html,<title>WT Edge</title><body style='background:%23dd3333;margin:0'></body>\"");
+                psi.UseShellExecute = true;
+                try { pe = Process.Start(psi); } catch (Exception ex) { Program.Log("test: Edge didn't start: " + ex.Message); return; }
+                IntPtr edge = IntPtr.Zero;
+                for (int k = 0; k < 200 && edge == IntPtr.Zero; k++)
+                {
+                    Pump(100);
+                    foreach (var h in W.TopLevel())
+                        if (!before.Contains(h) && N.IsWindowVisible(h) && W.Title(h).StartsWith("WT Edge") && W.Tabbable(h, true, null)) { edge = h; break; }
+                }
+                if (fox == IntPtr.Zero || edge == IntPtr.Zero) { Program.Log("test: no Edge window (" + (edge != IntPtr.Zero) + ") or Foxtrot (" + (fox != IntPtr.Zero) + "), timing skipped"); return; }
+                N.SetWindowPos(edge, IntPtr.Zero, 140, 140, 640, 420, N.SWP_NOZORDER | N.SWP_NOACTIVATE);
+                Pump(1500);
+                var g = m.Join(edge, fox);
+                if (g == null) { Program.Log("test: couldn't group Edge"); return; }
+                Pump(2000);
+                Func<IntPtr, int> showEdge = delegate(IntPtr f)
+                {
+                    int ei = g.IndexOf(edge);
+                    var sw = Stopwatch.StartNew();
+                    m.Activate(g, ei, true);
+                    var fr = W.Frame(edge);
+                    var at = new Point(fr.Left + fr.Width / 2, fr.Top + fr.Height / 2);
+                    using (var px = new Bitmap(1, 1))
+                    using (var gp = Graphics.FromImage(px))
+                        while (sw.ElapsedMilliseconds < 8000)
+                        {
+                            Application.DoEvents();
+                            gp.CopyFromScreen(at, Point.Empty, new Size(1, 1));
+                            var c = px.GetPixel(0, 0);
+                            if (c.R > 180 && c.G < 110 && c.B < 110) return (int)sw.ElapsedMilliseconds;
+                            Thread.Sleep(15);
+                        }
+                    return -1;
+                };
+                Action toFox = delegate { m.Activate(g, g.IndexOf(fox), true); Pump(4000); };
+                m.PresizeHidden = false;
+                toFox(); N.ShowWindow(fox, 3); Pump(1500);
+                int t1 = showEdge(fox); Pump(800);
+                toFox(); N.ShowWindow(fox, 9); Pump(1500);
+                int t2 = showEdge(fox); Pump(800);
+                m.PresizeHidden = true;
+                toFox(); N.ShowWindow(fox, 3); Pump(1500);
+                int t3 = showEdge(fox); Pump(800);
+                toFox(); N.ShowWindow(fox, 9); Pump(1500);
+                int t4 = showEdge(fox); Pump(800);
+                toFox();
+                int t5 = showEdge(fox);
+                Program.Log("test: Edge shown after its group was maximized: " + t1 + " ms, restored: " + t2 + " ms (hidden tabs not resized); with hidden tabs kept at size: " + t3 + " ms, " + t4 + " ms; same size: " + t5 + " ms");
+                Check(t3 >= 0 && t4 >= 0, "Edge shows its page after a tab switch in a maximized group");
+                Check(t3 < 0 || t3 <= 600 && t4 <= 600, "Edge draws within a moment after a switch, once hidden tabs are kept at the group's size");
+                m.Ungroup(g);
+                Pump(300);
+            }
+            catch (Exception ex) { Program.Log("test: Edge timing: " + ex.Message); }
+            finally
+            {
+                try { foreach (var p in Process.GetProcessesByName("msedge")) { try { if (p.MainModule.FileName.Length > 0 && p.StartTime > DateTime.Now.AddMinutes(-10)) p.Kill(); } catch { } } } catch { }
+                try { if (pf != null) { pf.Kill(); pf.WaitForExit(3000); } } catch { }
+                Pump(500);
+            }
         }
 
         static int Finish(string dir, List<Process> procs, Manager m)
