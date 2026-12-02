@@ -1,10 +1,8 @@
 # Toolkit tray app changelog
 
-## 1.52
+## 1.53
 - Fixed the right-click menu: the icons now sit in their own column to the left, and the text no longer overlaps them.
 - The right-click menu now closes when you click anywhere else.
-
-
 
 ## 1.52
 - The slider "Glow" option is gone from the Sound Mixer page in settings.
