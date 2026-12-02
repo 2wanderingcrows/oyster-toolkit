@@ -1,6 +1,11 @@
 # Sound Mixer changelog
 
 
+
+## 1.17
+- The volume number bubble above a slider is no longer cut off at the top of the app list.
+- Removed the slider glow option; sliders are always drawn without it.
+
 ## 1.16
 - The microphone button in the mixer is now a green tile with a microphone while the mic is on, and a red tile with a slashed microphone while it is muted, with a soft fade between them. The tooltip says which state it is in.
 

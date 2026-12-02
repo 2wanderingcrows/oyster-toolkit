@@ -31,7 +31,6 @@
 //   ShowOsd=true                  show a small panel when a shortcut changes something
 //   VolumeSound=true              play Windows' volume sound when you change the main volume, like Windows does
 //   SliderColors=Accent           slider colours: Accent, Ocean, Sunset, Aurora, Forest, Graphite or #RRGGBB
-//   SliderGlow=false              a soft glow around the sliders' filled part
 //   PreferredOutputs=             pinned outputs, best first (device ids joined with |)
 //   MicHotkey=Ctrl+Alt+M          mute or unmute every microphone (empty = no shortcut)
 //   MicMode=Toggle|HoldToTalk     press to mute and unmute, or stay muted except while you hold the shortcut
@@ -359,7 +358,6 @@ namespace SoundMixer
             s.VolumeSound = Ini.Bool(d, "VolumeSound", true);
             s.KeepInView = Ini.Bool(d, "KeepIconInView", true);
             s.SliderColors = Ini.Get(d, "SliderColors", "Accent");
-            s.SliderGlow = Ini.Bool(d, "SliderGlow", false);
             s.ScrollStep = Ini.Int(d, "ScrollStep", 2, 1, 20);
             s.HotkeyStep = Ini.Int(d, "HotkeyStep", 5, 1, 25);
             s.AppUp = Ini.Get(d, "AppVolumeUp", s.AppUp);

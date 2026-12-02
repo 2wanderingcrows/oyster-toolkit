@@ -1142,7 +1142,7 @@
                 <Grid Height="34" Margin="4,0,4,0" AutomationProperties.Name="Preview">
                   <Border Height="6" CornerRadius="3" Background="{DynamicResource Line}" VerticalAlignment="Center"/>
                   <Grid Height="6" Width="230" HorizontalAlignment="Left" VerticalAlignment="Center">
-                    <Grid.Effect><DropShadowEffect BlurRadius="9" ShadowDepth="0" Color="{Binding PreviewGlowColor}" Opacity="{Binding PreviewGlowOpacity}"/></Grid.Effect>
+                    
                     <Border CornerRadius="3" Background="{Binding PreviewFill}"/>
                     <Border CornerRadius="3" Background="{Binding PreviewLevel}" Width="150" HorizontalAlignment="Left"/>
                   </Grid>
@@ -1208,12 +1208,6 @@
                     </ItemsControl.ItemTemplate>
                   </ItemsControl>
                 </StackPanel>
-              </Border>
-              <Border Style="{StaticResource Row}">
-                <DockPanel>
-                  <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" IsChecked="{Binding SliderGlow, Mode=TwoWay}" AutomationProperties.Name="Glow"/>
-                  <StackPanel Margin="0,0,12,0"><TextBlock Text="Glow" Style="{StaticResource Label}"/><TextBlock Text="A soft light around the filled part of each slider." Style="{StaticResource Hint}"/></StackPanel>
-                </DockPanel>
               </Border>
             </StackPanel>
           </Border>
