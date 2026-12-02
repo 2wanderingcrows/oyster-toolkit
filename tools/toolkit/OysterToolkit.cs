@@ -4847,7 +4847,6 @@ namespace OysterToolkit
         }
 
         public string SliderColors { get { return Ini.Get(cfg, "SliderColors", "Accent"); } }
-        public bool SliderGlow { get { return Ini.Bool(cfg, "SliderGlow", false); } set { Put("SliderGlow", value ? "true" : "false"); } }
 
         // The preview on the page: the filled part, the live level over it, and the knob's dot.
         Brush PreviewBrush(double soft)
@@ -4861,8 +4860,6 @@ namespace OysterToolkit
         }
         public Brush PreviewFill { get { return PreviewBrush(Theme.Dark ? 0.38 : 0.42); } }
         public Brush PreviewLevel { get { return PreviewBrush(0); } }
-        public Color PreviewGlowColor { get { Color a, b; SliderPair(SliderColors, out a, out b); return a; } }
-        public double PreviewGlowOpacity { get { return SliderGlow ? 0.8 : 0; } }
 
         void AddKey(string key, string label, string hint, string def) { Keys.Add(MakeKey(key, label, hint, def)); }
 
