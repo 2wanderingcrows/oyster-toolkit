@@ -1777,33 +1777,42 @@ namespace WindowTabs
 
         // One frosted glass tab: a soft shadow beneath, a milky fill that lets a little through,
         // a sheen over the top half and a thin light along the top edge.
+        // A frosted glass pill: mostly solid (so titles stay easy to read) with a milky frost, a bright sheen across
+        // the top, a crisp light edge and a soft shade along the bottom, so it reads as a thick piece of glass.
         void GlassPill(Graphics g, RectangleF r, bool dark, double gl, bool hot)
         {
             float rad = R(8);
             for (int k = 1; k <= 3; k++)
             {
                 var sr = r; sr.Inflate(k * 0.8f, k * 0.6f); sr.Offset(0, k * 0.7f + 0.5f);
-                using (var p = Look.Round(sr, rad + k)) using (var b = new SolidBrush(Color.FromArgb(dark ? 22 : 12, 0, 0, 0))) g.FillPath(b, p);
+                using (var p = Look.Round(sr, rad + k)) using (var b = new SolidBrush(Color.FromArgb(dark ? 24 : 14, 0, 0, 0))) g.FillPath(b, p);
             }
             using (var p = Look.Round(r, rad))
             {
-                int a = (int)Math.Round(250 - 70 * gl) + (hot ? 12 : 0);
-                Color fill = dark ? Color.FromArgb(Math.Min(255, a), hot ? 52 : 40, hot ? 54 : 42, hot ? 62 : 48) : Color.FromArgb(Math.Min(255, a), 252, 252, 254);
+                int a = (int)Math.Round(252 - 42 * gl) + (hot ? 10 : 0);
+                Color fill = dark ? Color.FromArgb(Math.Min(255, a), hot ? 56 : 44, hot ? 58 : 46, hot ? 66 : 53) : Color.FromArgb(Math.Min(255, a), 250, 250, 253);
                 using (var b = new SolidBrush(fill)) g.FillPath(b, p);
-                using (var b = new LinearGradientBrush(new RectangleF(r.X, r.Y - 1, r.Width, r.Height * 0.55f + 2),
-                    Color.FromArgb((int)((dark ? 30 : 110) * gl), 255, 255, 255), Color.FromArgb(0, 255, 255, 255), LinearGradientMode.Vertical))
-                {
-                    var clip = g.Clip;
-                    g.SetClip(p);
-                    g.FillRectangle(b, new RectangleF(r.X, r.Y, r.Width, r.Height * 0.55f));
-                    g.Clip = clip;
-                }
-                using (var pen = new Pen(dark ? Color.FromArgb(54, 255, 255, 255) : Color.FromArgb(34, 0, 0, 0), 1f)) g.DrawPath(pen, p);
+                var clip = g.Clip;
+                g.SetClip(p);
+                // frost: a milky wash that's strongest at the top
+                using (var b = new LinearGradientBrush(new RectangleF(r.X, r.Y - 1, r.Width, r.Height + 2),
+                    Color.FromArgb((int)((dark ? 26 : 70) * gl), 255, 255, 255), Color.FromArgb((int)((dark ? 6 : 18) * gl), 255, 255, 255), LinearGradientMode.Vertical))
+                    g.FillRectangle(b, r);
+                // sheen across the top half
+                using (var b = new LinearGradientBrush(new RectangleF(r.X, r.Y - 1, r.Width, r.Height * 0.5f + 2),
+                    Color.FromArgb((int)((dark ? 44 : 140) * gl), 255, 255, 255), Color.FromArgb(0, 255, 255, 255), LinearGradientMode.Vertical))
+                    g.FillRectangle(b, new RectangleF(r.X, r.Y, r.Width, r.Height * 0.5f));
+                // a soft shade along the bottom edge, for thickness
+                using (var b = new LinearGradientBrush(new RectangleF(r.X, r.Bottom - r.Height * 0.35f - 1, r.Width, r.Height * 0.35f + 2),
+                    Color.FromArgb(0, 0, 0, 0), Color.FromArgb((int)((dark ? 40 : 16) * gl), 0, 0, 0), LinearGradientMode.Vertical))
+                    g.FillRectangle(b, new RectangleF(r.X, r.Bottom - r.Height * 0.35f, r.Width, r.Height * 0.35f));
+                g.Clip = clip;
+                using (var pen = new Pen(dark ? Color.FromArgb(62, 255, 255, 255) : Color.FromArgb(38, 0, 0, 0), 1f)) g.DrawPath(pen, p);
             }
             var rim = r; rim.Inflate(-1f, -1f);
             using (var rp = Look.Round(rim, rad - 1))
             using (var b = new LinearGradientBrush(new RectangleF(rim.X, rim.Y - 1, rim.Width, rim.Height / 2f + 2),
-                Color.FromArgb((int)((dark ? 50 : 210) * gl), 255, 255, 255), Color.FromArgb(0, 255, 255, 255), LinearGradientMode.Vertical))
+                Color.FromArgb((int)((dark ? 80 : 235) * gl), 255, 255, 255), Color.FromArgb(0, 255, 255, 255), LinearGradientMode.Vertical))
             using (var pen = new Pen(b, 1f))
                 g.DrawPath(pen, rp);
         }
