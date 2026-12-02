@@ -6295,12 +6295,14 @@ namespace WindowTabs
                             N.mouse_event(0x2, 0, 0, 0, IntPtr.Zero); Pump(60); N.mouse_event(0x4, 0, 0, 0, IntPtr.Zero);
                             Pump(1500);
                             Program.Log("test: clicked a preview, front is now " + W.Title(g.Current.H) + ", foreground " + W.Title(N.GetForegroundWindow()));
-                            reset();
-                            bool open2 = SweepTaskbar(dir, "taskbar-3b.png", delegate { foreach (var t in g.Tabs) { var px = m.ProxyOf(t.H); if (px != null && px.Asked) return true; } return false; }, true);
-                            Pump(1200);
+                            // back to the same button, and a picture of its previews
+                            var bar0 = Screen.PrimaryScreen.Bounds; var work0 = Screen.PrimaryScreen.WorkingArea;
+                            MoveTo(new Point(q.X + 40, work0.Bottom + (bar0.Bottom - work0.Bottom) / 2)); Pump(300);
+                            MoveTo(new Point(q.X, work0.Bottom + (bar0.Bottom - work0.Bottom) / 2));
+                            Pump(1800);
+                            Shot(dir, "taskbar-3b.png", new Rectangle(bar0.Left, work0.Bottom - 300, bar0.Width, bar0.Bottom - work0.Bottom + 300));
                             string after = asked();
                             Program.Log("test: after the click: " + after);
-                            int n = 0; foreach (var t in g.Tabs) { var px = m.ProxyOf(t.H); if (px != null && px.Asked) n++; }
                             Check(g.Current != null && g.Current.H == a, "clicking a tab's taskbar preview switches to it");
                             var bar = Screen.PrimaryScreen.Bounds;
                             MoveTo(new Point(bar.Left + bar.Width / 2, bar.Top + bar.Height / 3));
