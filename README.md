@@ -1,19 +1,23 @@
+<img src="site/assets/logo.svg" width="64" height="64" alt="">
+
 # Oyster Toolkit
 
 Small, free tools that open up more of Windows and give you back a little time
-every day. Install the ones you want, skip the rest.
+every day. Install the ones you want, skip the rest. The world is your oyster!
 
 Formerly Windows Unlocked Toolkit. Installed copies switch to the new name on
 their next update and keep your settings.
 
 **[Website](https://2wanderingcrows.github.io/oyster-toolkit/)** ·
-**[Download the setup](https://2wanderingcrows.github.io/oyster-toolkit/OysterToolkitSetup.exe)** ·
+**[Install](#install)** ·
 [Releases](https://github.com/2wanderingcrows/oyster-toolkit/releases)
 
 ## Tools
 
+You don't need the whole toolkit. Every tool has an **Install just this** link, so pick only the ones you want.
+
 <details>
-<summary><b>Leanback Mode</b>: use your PC from the couch with a game controller.</summary>
+<summary><img src="site/assets/icons/leanback.svg" width="20" height="20" alt=""> <b>Leanback Mode</b>: use your PC from the couch with a game controller.</summary>
 
 Pick up a controller and Windows rearranges itself for the couch. Put it down and your desktop is back.
 
@@ -34,7 +38,7 @@ Pick up a controller and Windows rearranges itself for the couch. Put it down an
 </details>
 
 <details>
-<summary><b>Media Tab Jump</b>: click the player in the volume flyout to jump to the tab that is playing.</summary>
+<summary><img src="site/assets/icons/mediatabjump.svg" width="20" height="20" alt=""> <b>Media Tab Jump</b>: click the player in the volume flyout to jump to the tab that is playing.</summary>
 
 Something's playing in one of thirty tabs. Click the player in the volume flyout and land right on it.
 
@@ -50,7 +54,7 @@ Something's playing in one of thirty tabs. Click the player in the volume flyout
 </details>
 
 <details>
-<summary><b>AutoZoom</b>: set a zoom level per app for maximized and smaller windows.</summary>
+<summary><img src="site/assets/icons/autozoom.svg" width="20" height="20" alt=""> <b>AutoZoom</b>: set a zoom level per app for maximized and smaller windows.</summary>
 
 Set how zoomed in each app is when maximized and when not. AutoZoom switches as you resize.
 
@@ -65,7 +69,7 @@ Set how zoomed in each app is when maximized and when not. AutoZoom switches as 
 </details>
 
 <details>
-<summary><b>Startup Minimizer</b>: sign in to a calm desktop.</summary>
+<summary><img src="site/assets/icons/startupminimizer.svg" width="20" height="20" alt=""> <b>Startup Minimizer</b>: sign in to a calm desktop.</summary>
 
 Sign in and a dozen apps throw their windows at you. Pick which ones open minimized, and which wait a minute.
 
@@ -79,7 +83,7 @@ Sign in and a dozen apps throw their windows at you. Pick which ones open minimi
 </details>
 
 <details>
-<summary><b>Focus Guard</b>: windows stop jumping in front while you type.</summary>
+<summary><img src="site/assets/icons/focusguard.svg" width="20" height="20" alt=""> <b>Focus Guard</b>: windows stop jumping in front while you type.</summary>
 
 You're halfway through a sentence and some app grabs the focus, and your words land in the wrong window. Focus Guard keeps you where you are.
 
@@ -93,7 +97,7 @@ You're halfway through a sentence and some app grabs the focus, and your words l
 </details>
 
 <details>
-<summary><b>Sound Mixer</b>: a volume for every app, right in the tray.</summary>
+<summary><img src="site/assets/icons/soundmixer.svg" width="20" height="20" alt=""> <b>Sound Mixer</b>: a volume for every app, plus a global mic on/off toggle.</summary>
 
 Music too loud, call too quiet, game on the wrong speakers. Set each app's volume and output in one click from the tray.
 
@@ -109,7 +113,7 @@ Music too loud, call too quiet, game on the wrong speakers. Set each app's volum
 </details>
 
 <details>
-<summary><b>Window Tabs</b> (beta): drag windows together into tabs.</summary>
+<summary><img src="site/assets/icons/windowtabs.svg" width="20" height="20" alt=""> <b>Window Tabs</b> (beta): drag windows together into tabs.</summary>
 
 Chat, music and notes in three windows you keep hunting for. Drag them together and they become tabs, like in a browser.
 
@@ -123,7 +127,7 @@ Chat, music and notes in three windows you keep hunting for. Drag them together 
 </details>
 
 <details>
-<summary><b>Game Mode</b>: free up your PC for a game or a stream in one press.</summary>
+<summary><img src="site/assets/icons/gamemode.svg" width="20" height="20" alt=""> <b>Game Mode</b>: free up your PC for a game or a stream in one press.</summary>
 
 Browsers, chat and sync apps sit on memory and CPU while you play. Press one shortcut and they pause or slow down; press it again and they're back exactly as they were.
 
@@ -138,7 +142,7 @@ Browsers, chat and sync apps sit on memory and CPU while you play. Press one sho
 </details>
 
 <details>
-<summary><b>Tray app</b>: one tray icon with switches and settings for every tool.</summary>
+<summary><img src="site/assets/icons/oyster.svg" width="20" height="20" alt=""> <b>Tray app</b>: one tray icon with switches and settings for every tool.</summary>
 
 Every tool behind one tray icon, with quick switches and a settings page for each.
 
@@ -154,17 +158,18 @@ Every tool behind one tray icon, with quick switches and a settings page for eac
 
 ## Install
 
-1. Download [`OysterToolkitSetup.exe`](https://2wanderingcrows.github.io/oyster-toolkit/OysterToolkitSetup.exe).
-2. Open it, pick your tools and press **Install**. No admin rights needed.
+Recommended: open PowerShell, paste this and press Enter. You get a text menu to pick your tools. No admin rights needed.
+
+```powershell
+irm https://2wanderingcrows.github.io/oyster-toolkit/install.ps1 | iex
+```
 
 Want just one tool? Use the **Install just this** link under any tool above.
 
-Windows may ask before opening new apps that aren't signed yet. If it does,
-choose **More info**, then **Run anyway**.
-
-This project uses SignPath Foundation for code signing: free code signing provided by
-[SignPath.io](https://signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).
-See the [code signing policy](CODE_SIGNING_POLICY.md) for how the setup app is built and signed.
+Prefer a window? Download [`OysterToolkitSetup.exe`](https://2wanderingcrows.github.io/oyster-toolkit/OysterToolkitSetup.exe),
+pick your tools and press **Install**. It isn't code-signed yet, so Windows Defender
+or SmartScreen may flag it. If it does, choose **More info**, then **Run anyway**,
+or use the PowerShell command instead.
 
 Updates install themselves in the background and keep your settings. You can
 turn that off in the tray app under **Updates and about**.
@@ -172,13 +177,7 @@ turn that off in the tray app under **Updates and about**.
 <details>
 <summary>Other ways to install</summary>
 
-From PowerShell:
-
-```powershell
-irm https://2wanderingcrows.github.io/oyster-toolkit/install.ps1 | iex
-```
-
-Or download [`OysterToolkit.cmd`](https://2wanderingcrows.github.io/oyster-toolkit/OysterToolkit.cmd).
+Download [`OysterToolkit.cmd`](https://2wanderingcrows.github.io/oyster-toolkit/OysterToolkit.cmd).
 Each tool's folder under [`tools/`](tools) also has its own `Install.cmd`.
 </details>
 
@@ -236,6 +235,11 @@ with the last few lines.
 [The Haugen Project](https://thehaugenproject.com/): a history atlas, a live
 California and Oregon outage board, quizzes and browser games, with no ads or
 tracking.
+
+## Support
+
+If you've enjoyed anything I've put out, a donation would be greatly appreciated. Thanks!!
+[Support on Ko-fi](https://ko-fi.com/wanderingcrow)
 
 ## License
 

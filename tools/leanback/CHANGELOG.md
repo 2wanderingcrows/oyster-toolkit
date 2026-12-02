@@ -1,5 +1,11 @@
 # Leanback Mode changelog
 
+## 1.13
+- New tray icon: a game controller in blue while Leanback mode is on, grey while you're on the desktop.
+
+## 1.12
+- Added Support on Ko-fi to the tray menu.
+
 ## 1.11
 - Part of Oyster Toolkit now, the new name for Windows Unlocked Toolkit. Your settings, and whether it's turned on or off, carry over.
 

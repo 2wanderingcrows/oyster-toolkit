@@ -1,10 +1,31 @@
 # Toolkit tray app changelog
 
-## 1.30
+## 1.38
 - Window Tabs page: a "One taskbar button per group" switch (on by default).
 - Window Tabs page: Tab style (Full or Icons only).
 - Window Tabs page: a Compact tabs switch tucks the tabs into a small bar on the window's top edge.
 - Window Tabs page: a Glass slider sets how see-through the tab row is.
+
+## 1.36
+- The settings sidebar, page titles, tool cards and tray panel use the new Tonal icons, the same style as the tray icons, in place of the coloured tiles.
+
+## 1.35
+- The Support on Ko-fi link is now a soft pink pill with a heart, so it is easier to spot and clearly clickable. It brightens gently when you hover it.
+- A small Ko-fi cup button next to the settings gear in the tray panel. It turns pink when you hover it.
+- The settings sidebar now says "Always free and open source" right under the version number, in slightly smaller text.
+
+## 1.33
+- New icon: an open oyster with a pearl, in the tray, on the taskbar and in the Start menu. It replaces the coloured tile, and turns grey while the toolkit is paused.
+- All the tools now share one icon style: flat shapes in a few shades of each tool's colour.
+
+## 1.32
+- A small Support on Ko-fi link in the tray panel, the settings sidebar and the Updates and about page. Hover it for a note. It is only a link; nothing changes if you ignore it.
+
+## 1.31
+- Sound page: new switch to play a sound when the main volume changes.
+
+## 1.30
+- New Sliders section on the Sound page: choose Sound Mixer slider colours (gradients or one colour) and a glow, with a live preview.
 
 ## 1.29
 - Windows Unlocked Toolkit is now Oyster Toolkit: a new name, a new oyster-and-pearl icon, and a new website address.

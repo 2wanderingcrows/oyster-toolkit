@@ -35,6 +35,23 @@
             </ControlTemplate>
           </Button.Template>
         </Button>
+        <Button DockPanel.Dock="Right" Command="{Binding OpenKofi}" Width="36" Height="36" Cursor="Hand" ToolTip="If you&#x2019;ve enjoyed anything I&#x2019;ve put out, a donation would be greatly appreciated. Thanks!!" AutomationProperties.Name="Support on Ko-fi" Focusable="True">
+          <Button.Template>
+            <ControlTemplate TargetType="Button">
+              <Border x:Name="Bg" CornerRadius="8" Background="Transparent">
+                <Path Width="18" Height="18" Stretch="Uniform" StrokeThickness="1.7" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Data="M 4,9.5 H 16.5 V 14.2 A 4.8,4.8 0 0 1 11.7,19 H 8.8 A 4.8,4.8 0 0 1 4,14.2 Z M 16.5,10.8 H 18 A 2.6,2.6 0 0 1 18,16 H 16.2 M 8,3.5 C 8,5 9.2,4.8 9.2,6.3 M 12,3.5 C 12,5 13.2,4.8 13.2,6.3">
+                <Path.Style><Style TargetType="Path"><Setter Property="Stroke" Value="{DynamicResource Ink2}"/><Style.Triggers>
+                  <DataTrigger Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType=Button}}" Value="True"><Setter Property="Stroke" Value="#E5568A"/></DataTrigger>
+                </Style.Triggers></Style></Path.Style>
+              </Path>
+              </Border>
+              <ControlTemplate.Triggers>
+                <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Bg" Property="Background" Value="{DynamicResource Soft}"/></Trigger>
+                <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Bg" Property="Background" Value="{DynamicResource Soft}"/></Trigger>
+              </ControlTemplate.Triggers>
+            </ControlTemplate>
+          </Button.Template>
+        </Button>
         <Border Width="28" Height="28" CornerRadius="8" Background="{DynamicResource AccentGrad}" VerticalAlignment="Center">
           <Path Width="17" Height="17" Stretch="Uniform" Data="M 11,31 C 12,17 33,7 52,13 Z M 11,37 L 54,39 C 51,53 20,56 11,37 Z M 30.6,29.5 A 6.4,6.4 0 1 1 43.4,29.5 A 6.4,6.4 0 1 1 30.6,29.5 Z" Fill="#FFFFFF" Stroke="#FFFFFF" StrokeThickness="0.8" StrokeLineJoin="Round"/>
         </Border>
@@ -133,9 +150,7 @@
           <DataTemplate>
             <ToggleButton Style="{StaticResource Tile}" IsChecked="{Binding IsOn, Mode=TwoWay}" IsEnabled="{Binding Enabled}" AutomationProperties.Name="{Binding Label}">
               <StackPanel>
-                <Border Width="28" Height="28" CornerRadius="8" Background="{Binding Badge}" HorizontalAlignment="Left">
-                  <Path Style="{StaticResource NavGlyph}" Width="15" Height="15" Data="{Binding Glyph}"/>
-                </Border>
+                <Image Width="26" Height="26" Margin="1" HorizontalAlignment="Left" Source="{Binding Icon}"/>
                 <TextBlock Text="{Binding Label}" FontSize="13.5" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" Margin="0,9,0,0"/>
                 <TextBlock Text="{Binding Sub}" FontSize="12" Foreground="{DynamicResource Mut}" Margin="0,1,0,0" TextTrimming="CharacterEllipsis"/>
               </StackPanel>
@@ -218,6 +233,7 @@
               <TextBlock Text="Quit toolkit" Margin="12,0,0,0" VerticalAlignment="Center"/>
             </StackPanel>
           </Button>
+          <Button Style="{StaticResource KofiLink}" Command="{Binding OpenKofi}" HorizontalAlignment="Center" Margin="0,4,0,0"/>
         </StackPanel>
       </Border>
     </StackPanel>

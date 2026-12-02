@@ -1,5 +1,22 @@
 # Sound Mixer changelog
 
+## 1.10
+- A small Ko-fi cup button next to the settings gear in the mixer. It turns pink when you hover it.
+
+## 1.9
+- The tray icon is easier to see on a big screen: solid, thicker sliders and bigger two-tone knobs.
+
+## 1.8
+- Added Support on Ko-fi to the tray menu.
+
+## 1.7
+- Changing the main volume plays the same sound Windows does, once you let go of the slider or stop scrolling on the icon. Turn it off in the tray app (Sound page, The mixer).
+
+## 1.6
+- The sliders are a little darker, so the filled part stands out.
+- Slider colours: pick a gradient (Ocean, Sunset, Aurora, Forest, Graphite), a single colour, or your Windows accent colour, with an optional soft glow. Colours change with a smooth fade.
+- The separate microphone icon in the tray is turned off once with this update, since the mixer has its own mute button. You can turn it back on in the Microphone settings.
+
 ## 1.5
 - Part of Oyster Toolkit now, the new name for Windows Unlocked Toolkit. Your settings, and whether it's turned on or off, carry over.
 

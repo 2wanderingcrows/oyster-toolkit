@@ -59,6 +59,7 @@ try {
             'NextOutput=Ctrl+Alt+Insert',
             'OpenMixer=',
             'ShowOsd=true',
+            'VolumeSound=true',
             'PreferredOutputs=',
             '# The microphone: one shortcut mutes every microphone in every app. MicMode: Toggle or HoldToTalk.',
             'MicHotkey=Ctrl+Alt+M',
@@ -130,6 +131,18 @@ try {
             [System.IO.File]::WriteAllLines($versions, [string[]]$kept)
         }
         Say '     Removed the old Mic Mute.'
+    }
+
+    # 1.6: the microphone has a mute button in the mixer now, so its separate tray icon goes off once.
+    # Turning it back on in the toolkit sticks, because this runs only once per PC.
+    $micTrayDone = Join-Path $target 'mic-tray-off.done'
+    if (-not (Test-Path -LiteralPath $micTrayDone)) {
+        $lines = [System.IO.File]::ReadAllLines($settings)
+        for ($n = 0; $n -lt $lines.Length; $n++) {
+            if ($lines[$n].Trim().StartsWith('MicTrayIcon=')) { $lines[$n] = 'MicTrayIcon=false' }
+        }
+        [System.IO.File]::WriteAllLines($settings, $lines)
+        [System.IO.File]::WriteAllText($micTrayDone, '')
     }
 
     Say '2/4  Building it with the compiler built into Windows...'

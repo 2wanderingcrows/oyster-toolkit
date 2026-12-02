@@ -66,9 +66,10 @@ namespace OysterToolkit
 
     static class Program
     {
-        public const string Version = "1.30";
+        public const string Version = "1.38";
         public const string Site = "https://2wanderingcrows.github.io/oyster-toolkit/";
         public const string Repo = "https://github.com/2wanderingcrows/oyster-toolkit";
+        public const string Kofi = "https://ko-fi.com/wanderingcrow";
         public const string ShowEventName = "Local\\OysterToolkit_Show";
         public const string ExitEventName = "Local\\OysterToolkit_Exit";
         public const string ProfileEventName = "Local\\OysterToolkit_Profile";
@@ -1931,6 +1932,7 @@ namespace OysterToolkit
             r["AccentText"] = Brush(Dark ? Mix(Accent, Colors.White, 0.35) : Luma(Accent) > 0.55 ? Mix(Accent, Colors.Black, 0.35) : Accent);
             r["AccentGrad"] = Gradient(Shift(Accent, -14, 0.06), Shift(Accent, 22, -0.08));
             r["HeroGrad"] = HeroGradient();
+            TonalIcons.Register(r);
             r["Good"] = Brush(Dark ? "#3DD68C" : "#16A37B");
             r["Warn"] = Brush(Dark ? "#F5B045" : "#C2410C");
             foreach (var t in ToolColors) r[t[0]] = Tool(t[0]);
@@ -2105,6 +2107,8 @@ namespace OysterToolkit
     {
         public event PropertyChangedEventHandler PropertyChanged;
 
+        public ICommand OpenKofi { get { return new Cmd(delegate { Procs.Open(Program.Kofi); }); } }
+
         protected void Raise([CallerMemberName] string name = null)
         {
             var h = PropertyChanged;
@@ -2226,6 +2230,84 @@ namespace OysterToolkit
         }
     }
 
+    // The toolkit's Tonal icons (OysterGlyphs, at the end of this file) as WPF images for the sidebar, page
+    // titles, tool cards and tray panel. Registered as resources "Icon.<id>"; Sound Mixer's faders follow
+    // light and dark.
+    static class TonalIcons
+    {
+        public static readonly string[] Ids = { "alltools", "leanback", "mediatabjump", "autozoom", "startupminimizer", "focusguard",
+            "soundmixer", "windowtabs", "gamemode", "profiles", "appearance", "about", "mic", "mouse", "glow", "oyster" };
+
+        static readonly Dictionary<string, string> byGlyph = new Dictionary<string, string>
+        {
+            { Glyphs.Home, "alltools" }, { Glyphs.Lean, "leanback" }, { Glyphs.Mouse, "mouse" }, { Glyphs.Mtj, "mediatabjump" },
+            { Glyphs.Glow, "glow" }, { Glyphs.Az, "autozoom" }, { Glyphs.Sm, "startupminimizer" }, { Glyphs.Mic, "mic" },
+            { Glyphs.Focus, "focusguard" }, { Glyphs.Sound, "soundmixer" }, { Glyphs.Tabs, "windowtabs" }, { Glyphs.Game, "gamemode" },
+            { Glyphs.Profiles, "profiles" }
+        };
+
+        // Puts every icon into the app's resources; call again when light or dark changes.
+        public static void Register(ResourceDictionary res)
+        {
+            foreach (var id in Ids) res["Icon." + id] = Build(id, Theme.Dark);
+        }
+
+        // The icon for one of the outline glyphs in Glyphs, or null.
+        public static ImageSource ForGlyph(string data)
+        {
+            string id;
+            if (data == null || !byGlyph.TryGetValue(data, out id)) return null;
+            var app = Application.Current;
+            return (app == null ? null : app.TryFindResource("Icon." + id) as ImageSource) ?? Build(id, Theme.Dark);
+        }
+
+        static Brush Solid(SD.Color c) { var b = new SolidColorBrush(Color.FromRgb(c.R, c.G, c.B)); b.Freeze(); return b; }
+
+        public static ImageSource Build(string id, bool dark)
+        {
+            var group = new DrawingGroup();
+            // A clear 24 x 24 square, so every icon keeps the same size and position.
+            group.Children.Add(new GeometryDrawing(Brushes.Transparent, null, new RectangleGeometry(new Rect(0, 0, 24, 24))));
+            var t = OysterGlyphs.Tones(id);
+            if (id == "soundmixer")
+            {
+                var ink = new SolidColorBrush(dark ? Colors.White : Color.FromRgb(0x1B, 0x1B, 0x21));
+                var track = new Pen(ink, 2.6) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
+                double[] xs = { 5, 12, 19 }, ys = { 9.2, 13.8, 11.2 };
+                for (int i = 0; i < 3; i++)
+                    group.Children.Add(new GeometryDrawing(null, track, new LineGeometry(new Point(xs[i], 3.6), new Point(xs[i], 20.4))));
+                for (int i = 0; i < 3; i++)
+                {
+                    group.Children.Add(new GeometryDrawing(Solid(dark ? t[1] : t[2]), null, new EllipseGeometry(new Point(xs[i], ys[i]), 3.9, 3.9)));
+                    group.Children.Add(new GeometryDrawing(Solid(dark ? t[0] : t[1]), null, new EllipseGeometry(new Point(xs[i], ys[i]), 1.7, 1.7)));
+                }
+            }
+            else
+                foreach (var part in OysterGlyphs.PartsOf(id))
+                {
+                    char role = part[0];
+                    string data = part.Substring(2);
+                    var c = role == 'w' ? SD.Color.White : role == 'a' ? t[3] : role == 'l' ? t[0] : role == 'm' ? t[1] : t[2];
+                    var n = new List<double>();
+                    foreach (Match m in Regex.Matches(data, @"-?(\d+\.?\d*|\.\d+)")) n.Add(double.Parse(m.Value, CultureInfo.InvariantCulture));
+                    if (data[0] == 'O')
+                        group.Children.Add(new GeometryDrawing(Solid(c), null, new EllipseGeometry(new Point(n[0], n[1]), n[2], n[2])));
+                    else if (data[0] == 'P')
+                    {
+                        var fig = new PathFigure { StartPoint = new Point(n[0], n[1]), IsClosed = false, IsFilled = false };
+                        for (int i = 2; i + 1 < n.Count - 1; i += 2) fig.Segments.Add(new LineSegment(new Point(n[i], n[i + 1]), true));
+                        var pen = new Pen(Solid(c), n[n.Count - 1]) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round, LineJoin = PenLineJoin.Round };
+                        group.Children.Add(new GeometryDrawing(null, pen, new PathGeometry(new[] { fig })));
+                    }
+                    else
+                        group.Children.Add(new GeometryDrawing(Solid(c), null, Geometry.Parse(data)));
+                }
+            var img = new DrawingImage(group);
+            img.Freeze();
+            return img;
+        }
+    }
+
     class ToolCard : Obs
     {
         public string Id, NameText, MonoText, BlurbText, BadgeText;
@@ -2237,6 +2319,7 @@ namespace OysterToolkit
         public string Mono { get { return MonoText; } }
         public Brush Tile { get { return TileBrush; } }
         public Geometry Glyph { get { return Glyphs.Get(GlyphData); } }
+        public ImageSource Icon { get { return TonalIcons.ForGlyph(GlyphData); } }
         public string Blurb { get { return BlurbText; } }
         public bool Installed { get { return GetInstalled != null && GetInstalled(); } }
         public bool NotInstalled { get { return !Installed; } }
@@ -4325,6 +4408,8 @@ namespace OysterToolkit
         public ObservableCollection<SoundKey> Keys { get; private set; }
         public ObservableCollection<SoundOut> Outputs { get; private set; }
         public ICommand OpenMixer { get; private set; }
+        public ObservableCollection<Choice> SliderPresets { get; private set; }
+        public ObservableCollection<Choice> SliderSolids { get; private set; }
 
         public SoundVm(Shell shell)
         {
@@ -4341,7 +4426,70 @@ namespace OysterToolkit
             MicKey = MakeKey("MicHotkey", "Shortcut", "Mutes and unmutes every microphone, in every app. In Leanback Mode you can put it on a controller button too.", "Ctrl+Alt+M");
             ToggleMic = new Cmd(delegate { MicOpen = !MicOpen; });
             MuteMic = new Cmd(delegate { shell.SetMicMuted(!S.MicMuted); });
+            SliderPresets = new ObservableCollection<Choice>();
+            SliderSolids = new ObservableCollection<Choice>();
+            foreach (var p in SliderPresetList)
+                SliderPresets.Add(new Choice(p[0], p[1], SliderSwatch(p[0]), delegate(Choice c) { Put("SliderColors", c.Key); }));
+            foreach (var hex in SliderSolidList)
+                SliderSolids.Add(new Choice(hex, hex, Theme.Brush(hex), delegate(Choice c) { Put("SliderColors", c.Key); }));
+            Theme.Changed += delegate { SliderPresets[0].Swatch = SliderSwatch("Accent"); SliderPresets[0].RaiseAll(); Changed(); };
         }
+
+        // ---- slider colours (the same list Sound Mixer knows)
+
+        static readonly string[][] SliderPresetList =
+        {
+            new[] { "Accent", "Accent" }, new[] { "Ocean", "Ocean" }, new[] { "Sunset", "Sunset" },
+            new[] { "Aurora", "Aurora" }, new[] { "Forest", "Forest" }, new[] { "Graphite", "Graphite" }
+        };
+        static readonly string[] SliderSolidList = { "#3B82F6", "#14B8A6", "#22C55E", "#F59E0B", "#EF4444", "#EC4899", "#A855F7", "#64748B" };
+
+        static void SliderPair(string style, out Color a, out Color b)
+        {
+            switch (style)
+            {
+                case "Ocean": a = Theme.Parse("#2F8FE8", Theme.Accent); b = Theme.Parse("#20B8A0", Theme.Accent); return;
+                case "Sunset": a = Theme.Parse("#F2793A", Theme.Accent); b = Theme.Parse("#E0457A", Theme.Accent); return;
+                case "Aurora": a = Theme.Parse("#6E7CF5", Theme.Accent); b = Theme.Parse("#C95FD0", Theme.Accent); return;
+                case "Forest": a = Theme.Parse("#2E9E62", Theme.Accent); b = Theme.Parse("#8CC63F", Theme.Accent); return;
+                case "Graphite": a = b = Theme.Parse("#5B6472", Theme.Accent); return;
+            }
+            a = b = style != null && style.StartsWith("#") ? Theme.Parse(style, Theme.Accent) : Theme.Accent;
+        }
+
+        static Brush SliderSwatch(string style)
+        {
+            Color a, b;
+            SliderPair(style, out a, out b);
+            var g = new LinearGradientBrush(a, b, new Point(0, 0), new Point(1, 1));
+            g.Freeze();
+            return g;
+        }
+
+        void MarkSliders()
+        {
+            if (SliderPresets == null) return;
+            foreach (var c in SliderPresets) c.Mark(c.Key == SliderColors);
+            foreach (var c in SliderSolids) c.Mark(string.Equals(c.Key, SliderColors, StringComparison.OrdinalIgnoreCase));
+        }
+
+        public string SliderColors { get { return Ini.Get(cfg, "SliderColors", "Accent"); } }
+        public bool SliderGlow { get { return Ini.Bool(cfg, "SliderGlow", false); } set { Put("SliderGlow", value ? "true" : "false"); } }
+
+        // The preview on the page: the filled part, the live level over it, and the knob's dot.
+        Brush PreviewBrush(double soft)
+        {
+            Color a, b;
+            SliderPair(SliderColors, out a, out b);
+            Color bg = Theme.Dark ? Color.FromRgb(0x23, 0x23, 0x29) : Color.FromRgb(0xFB, 0xFB, 0xFD);
+            var g = new LinearGradientBrush(Theme.Mix(a, bg, soft), Theme.Mix(b, bg, soft), new Point(0, 0.5), new Point(1, 0.5));
+            g.Freeze();
+            return g;
+        }
+        public Brush PreviewFill { get { return PreviewBrush(Theme.Dark ? 0.38 : 0.42); } }
+        public Brush PreviewLevel { get { return PreviewBrush(0); } }
+        public Color PreviewGlowColor { get { Color a, b; SliderPair(SliderColors, out a, out b); return a; } }
+        public double PreviewGlowOpacity { get { return SliderGlow ? 0.8 : 0; } }
 
         void AddKey(string key, string label, string hint, string def) { Keys.Add(MakeKey(key, label, hint, def)); }
 
@@ -4360,6 +4508,7 @@ namespace OysterToolkit
             cfg = Ini.Read(P.SmxSettings);
             foreach (var kv in pending) cfg[kv.Key] = kv.Value;
             lastOutputs = null;
+            MarkSliders();
             StatusChanged();
         }
 
@@ -4391,6 +4540,7 @@ namespace OysterToolkit
         void Changed()
         {
             RaiseAll();
+            MarkSliders();
             foreach (var k in Keys) k.RaiseAll();
             MicKey.RaiseAll();
             foreach (var o in Outputs) o.RaiseAll();
@@ -4513,6 +4663,7 @@ namespace OysterToolkit
         public bool ScrollOnTray { get { return Ini.Bool(cfg, "ScrollOnTray", true); } set { Put("ScrollOnTray", value ? "true" : "false"); } }
         public bool MiddleMutes { get { return Ini.Bool(cfg, "MiddleClickMutes", true); } set { Put("MiddleClickMutes", value ? "true" : "false"); } }
         public bool Osd { get { return Ini.Bool(cfg, "ShowOsd", true); } set { Put("ShowOsd", value ? "true" : "false"); } }
+        public bool VolumeSound { get { return Ini.Bool(cfg, "VolumeSound", true); } set { Put("VolumeSound", value ? "true" : "false"); } }
         public double Step
         {
             get { return Math.Max(1, Math.Min(20, Ini.Num(cfg, "HotkeyStep", 5))); }
@@ -7509,7 +7660,7 @@ namespace OysterToolkit
         }
         public bool HasHeroProfile { get { return HeroProfile.Length > 0; } }
 
-        public string FooterText { get { return Shell.Paused ? "Paused until " + Shell.PausedUntil.ToString("t", CultureInfo.CurrentCulture) : "Free and open source"; } }
+        public string FooterText { get { return Shell.Paused ? "Paused until " + Shell.PausedUntil.ToString("t", CultureInfo.CurrentCulture) : ""; } }
 
         // Saves edits still waiting on a short delay (sliders), so a profile sees them.
         public void FlushAll()
@@ -7539,6 +7690,7 @@ namespace OysterToolkit
         public string GlyphData, ColorKey;
         public Geometry Glyph { get { return Glyphs.Get(GlyphData); } }
         public Brush Badge { get { return Theme.Tool(ColorKey); } }
+        public ImageSource Icon { get { return TonalIcons.ForGlyph(GlyphData); } }
         public Func<string> GetSub;
         public Func<bool> GetOn, GetEnabled;
         public Action<bool> SetOn;
@@ -8593,86 +8745,17 @@ namespace OysterToolkit
 
         [DllImport("user32.dll")] static extern bool DestroyIcon(IntPtr handle);
 
-        // The app's own icon (taskbar, title bar, Start menu): an open oyster with its pearl on the toolkit's
-        // deep-sea tile, the same mark as the website and the setup app. The tray icon follows Appearance instead.
+        // The app's own icon (taskbar, title bar, Start menu): the oyster from the toolkit's icon set
+        // (OysterGlyphs, at the end of this file), the same mark as the website and the setup app.
         public static SD.Bitmap DrawAppIcon(int size)
         {
-            var bmp = new SD.Bitmap(size, size, SD.Imaging.PixelFormat.Format32bppArgb);
-            using (var g = SD.Graphics.FromImage(bmp))
-            {
-                g.SmoothingMode = SD.Drawing2D.SmoothingMode.AntiAlias;
-                g.Clear(SD.Color.Transparent);
-                float s = size / 64f;
-                using (var path = Rounded(1 * s, 1 * s, 62 * s, 62 * s, 15 * s))
-                using (var fill = new SD.Drawing2D.LinearGradientBrush(new SD.PointF(0, 0), new SD.PointF(size, size), SD.Color.FromArgb(0x24, 0x59, 0xE0), SD.Color.FromArgb(0x13, 0xA3, 0xB4)))
-                    g.FillPath(fill, path);
-                DrawOyster(g, s, SD.Color.White, true);
-            }
-            return bmp;
-        }
-
-        // The oyster mark on a 64-unit grid scaled by s: the open top shell, the bottom shell, and the pearl
-        // between them. sheen gives the pearl a soft highlight (too small to see in the tray).
-        public static void DrawOyster(SD.Graphics g, float s, SD.Color ink, bool sheen)
-        {
-            using (var b = new SD.SolidBrush(ink))
-            using (var pen = new SD.Pen(ink, 2 * s))
-            using (var lid = new SD.Drawing2D.GraphicsPath())
-            using (var bowl = new SD.Drawing2D.GraphicsPath())
-            {
-                pen.LineJoin = SD.Drawing2D.LineJoin.Round;
-                lid.AddBezier(11 * s, 31 * s, 12 * s, 17 * s, 33 * s, 7 * s, 52 * s, 13 * s);
-                lid.AddLine(52 * s, 13 * s, 11 * s, 31 * s);
-                lid.CloseFigure();
-                bowl.AddLine(11 * s, 37 * s, 54 * s, 39 * s);
-                bowl.AddBezier(54 * s, 39 * s, 51 * s, 53 * s, 20 * s, 56 * s, 11 * s, 37 * s);
-                bowl.CloseFigure();
-                g.FillPath(b, lid); g.DrawPath(pen, lid);
-                g.FillPath(b, bowl); g.DrawPath(pen, bowl);
-                float r = 6.4f * s;
-                if (!sheen) { g.FillEllipse(b, 37 * s - r, 29.5f * s - r, 2 * r, 2 * r); return; }
-                using (var pearl = new SD.Drawing2D.GraphicsPath())
-                {
-                    pearl.AddEllipse(37 * s - r, 29.5f * s - r, 2 * r, 2 * r);
-                    using (var shine = new SD.Drawing2D.PathGradientBrush(pearl))
-                    {
-                        shine.CenterPoint = new SD.PointF(35 * s, 27.5f * s);
-                        shine.CenterColor = SD.Color.White;
-                        shine.SurroundColors = new[] { SD.Color.FromArgb(0xD3, 0xDE, 0xEE) };
-                        g.FillPath(shine, pearl);
-                    }
-                }
-            }
+            return OysterGlyphs.Draw("oyster", size, null, false);
         }
 
         // A .ico with every size Windows asks for (PNG entries).
         public static int WriteAppIcon(string path)
         {
-            var sizes = new[] { 16, 20, 24, 32, 40, 48, 64, 256 };
-            var images = new List<byte[]>();
-            foreach (int size in sizes)
-                using (var bmp = DrawAppIcon(size))
-                using (var ms = new MemoryStream())
-                {
-                    bmp.Save(ms, SD.Imaging.ImageFormat.Png);
-                    images.Add(ms.ToArray());
-                }
-            using (var f = File.Create(path))
-            using (var w = new BinaryWriter(f))
-            {
-                w.Write((short)0); w.Write((short)1); w.Write((short)sizes.Length);
-                int offset = 6 + 16 * sizes.Length;
-                for (int i = 0; i < sizes.Length; i++)
-                {
-                    w.Write((byte)(sizes[i] >= 256 ? 0 : sizes[i]));
-                    w.Write((byte)(sizes[i] >= 256 ? 0 : sizes[i]));
-                    w.Write((byte)0); w.Write((byte)0);
-                    w.Write((short)1); w.Write((short)32);
-                    w.Write(images[i].Length); w.Write(offset);
-                    offset += images[i].Length;
-                }
-                foreach (var img in images) w.Write(img);
-            }
+            OysterGlyphs.WriteIco(path, DrawAppIcon);
             return 0;
         }
 
@@ -8707,7 +8790,7 @@ namespace OysterToolkit
             return p;
         }
 
-        // Oyster: accent tile with the oyster mark.  Dot: accent circle.
+        // Oyster: the oyster in its own colours (grey while paused).  Dot: accent circle.
         // Mode: a TV (filled, accent) in Leanback mode, a monitor outline in desktop mode.
         public static SD.Bitmap DrawIcon(int size, string style, Color accent, bool tv, bool darkTaskbar)
         {
@@ -8718,7 +8801,6 @@ namespace OysterToolkit
                 g.Clear(SD.Color.Transparent);
                 float s = size / 16f;
                 var fill = Gdi(accent);
-                var ink = Theme.Luma(accent) > 0.62 ? SD.Color.FromArgb(27, 27, 33) : SD.Color.White;
                 var line = darkTaskbar ? SD.Color.White : SD.Color.FromArgb(32, 32, 38);
                 if (style == "Dot")
                 {
@@ -8738,9 +8820,8 @@ namespace OysterToolkit
                 }
                 else
                 {
-                    using (var path = Rounded(0.5f * s, 0.5f * s, 15 * s, 15 * s, 3.6f * s))
-                    using (var b = new SD.SolidBrush(fill)) g.FillPath(b, path);
-                    DrawOyster(g, size / 64f, ink, false);
+                    g.PixelOffsetMode = SD.Drawing2D.PixelOffsetMode.HighQuality;
+                    OysterGlyphs.Paint(g, "oyster", size / 24f, Paused ? OysterGlyphs.Tones(SD.Color.FromArgb(0x8A, 0x8A, 0x96)) : OysterGlyphs.Tones("oyster"));
                 }
             }
             return bmp;
@@ -8854,6 +8935,18 @@ namespace OysterToolkit
 
                 foreach (var style in new[] { "Oyster", "Dot", "Mode" })
                     using (var bmp = Shell.DrawIcon(64, style, Theme.Accent, true, true)) bmp.Save(Path.Combine(outDir, "icon-" + style.ToLowerInvariant() + ".png"));
+                // The whole icon set at tray sizes, on light and dark taskbars, to check the drawing.
+                foreach (var id in new[] { "oyster", "leanback", "mediatabjump", "autozoom", "startupminimizer", "focusguard", "soundmixer", "windowtabs", "gamemode" })
+                    foreach (int px in new[] { 16, 24, 64 })
+                        foreach (bool dark in new[] { false, true })
+                            using (var bmp = OysterGlyphs.Draw(id, px, null, dark))
+                            using (var sheet = new SD.Bitmap(px + 8, px + 8))
+                            using (var g = SD.Graphics.FromImage(sheet))
+                            {
+                                g.Clear(dark ? SD.Color.FromArgb(0x20, 0x20, 0x20) : SD.Color.FromArgb(0xF3, 0xF3, 0xF3));
+                                g.DrawImageUnscaled(bmp, 4, 4);
+                                sheet.Save(Path.Combine(outDir, "glyph-" + id + "-" + px + (dark ? "-dark" : "") + ".png"));
+                            }
             }
             catch (Exception ex)
             {
@@ -9008,3 +9101,196 @@ namespace OysterToolkit
         }
     }
 }
+
+// <oyster-glyphs> generated by scripts/icons.py; edit there, not here
+// The Oyster Toolkit icon set ("Tonal"): flat glyphs on a 24-unit grid, each tool in three shades of its own
+// colour (deep, mid, light) with no tile behind it. The same shapes are in site/assets/icons/*.svg.
+static class OysterGlyphs
+{
+    // id -> { int[] tones (light, mid, deep, accent as 0xRRGGBB), string[] parts ("role|data") }
+    static readonly System.Collections.Generic.Dictionary<string, object[]> Table = new System.Collections.Generic.Dictionary<string, object[]>
+    {
+            { "oyster", new object[] { new int[] { 0x86D9EA, 0x1FA2C4, 0x2459E0, 0xFFE2BD }, new string[] { "d|M2 13.2C2 12.7 2.4 12.4 2.9 12.4H21.1C21.6 12.4 22 12.7 22 13.2C21.4 18 17.2 21 12 21C6.8 21 2.6 18 2 13.2Z", "m|M2.4 10.8C2.2 6.4 6 2.6 11.2 2.1C15 1.7 18.4 2.8 19.6 4.4C19.9 4.9 19.7 5.5 19.1 5.7L3.6 11.6C3 11.8 2.4 11.4 2.4 10.8Z", "a|O 14.2 9.6 3.3", "w|O 13.2 8.6 1" } } },
+            { "leanback", new object[] { new int[] { 0xA9C2FF, 0x4F86FF, 0x3B3FD8, 0xA9C2FF }, new string[] { "m|M7 6.5H17C20.1 6.5 22.1 9.1 22.4 12.6L22.8 16.8C23 19.2 20.2 20.4 18.6 18.7L16.3 16.2H7.7L5.4 18.7C3.8 20.4 1 19.2 1.2 16.8L1.6 12.6C1.9 9.1 3.9 6.5 7 6.5Z", "l|M5.9 9.4H8.1V11.3H10V13.5H8.1V15.4H5.9V13.5H4V11.3H5.9Z", "d|O 16.4 10.6 1.5", "d|O 18.9 13.4 1.5" } } },
+            { "mediatabjump", new object[] { new int[] { 0xFFD0B8, 0xFF7A59, 0xE23B6E, 0xFFD0B8 }, new string[] { "d|M3.4 7L4.5 4.2C4.7 3.7 5.2 3.4 5.7 3.4H11.3C11.8 3.4 12.3 3.7 12.5 4.2L13.6 7Z", "m|M2 8.8C2 7.7 2.9 6.8 4 6.8H20C21.1 6.8 22 7.7 22 8.8V18.4C22 19.5 21.1 20.4 20 20.4H4C2.9 20.4 2 19.5 2 18.4Z", "l|M10 10.3C10 9.6 10.7 9.2 11.3 9.6L15.9 12.6C16.4 12.9 16.4 13.7 15.9 14L11.3 17C10.7 17.4 10 17 10 16.3Z" } } },
+            { "autozoom", new object[] { new int[] { 0xFFE7A3, 0xFFB938, 0xE8710C, 0xFFE7A3 }, new string[] { "d|M15.2 13.4L21.6 19.8C22.4 20.6 22.4 21.8 21.6 22.6C20.8 23.4 19.6 23.4 18.8 22.6L12.4 16.2Z", "m|O 9.8 9.8 8.2", "l|O 9.8 9.8 5.6", "d|M8.8 6.8H10.8V8.8H12.8V10.8H10.8V12.8H8.8V10.8H6.8V8.8H8.8Z" } } },
+            { "startupminimizer", new object[] { new int[] { 0xA6F0D0, 0x2FC98E, 0x0C8C7C, 0xA6F0D0 }, new string[] { "m|M2 5C2 3.9 2.9 3 4 3H20C21.1 3 22 3.9 22 5V14.6C22 15.7 21.1 16.6 20 16.6H4C2.9 16.6 2 15.7 2 14.6Z", "d|M2 5C2 3.9 2.9 3 4 3H20C21.1 3 22 3.9 22 5V6.8H2Z", "l|M8.4 9.4H15.6C16.3 9.4 16.7 10.2 16.2 10.7L12.6 14C12.3 14.3 11.7 14.3 11.4 14L7.8 10.7C7.3 10.2 7.7 9.4 8.4 9.4Z", "d|M5.5 18.6H18.5C19.3 18.6 19.9 19.2 19.9 20C19.9 20.8 19.3 21.4 18.5 21.4H5.5C4.7 21.4 4.1 20.8 4.1 20C4.1 19.2 4.7 18.6 5.5 18.6Z" } } },
+            { "focusguard", new object[] { new int[] { 0xB5F0FB, 0x22C3E6, 0x2B6FE0, 0xB5F0FB }, new string[] { "d|M12 1.8L4.2 4.8C3.6 5 3.2 5.6 3.2 6.2V11.2C3.2 16.2 6.8 20.2 12 22.4Z", "m|M12 1.8L19.8 4.8C20.4 5 20.8 5.6 20.8 6.2V11.2C20.8 16.2 17.2 20.2 12 22.4Z", "l|P 8.2 12.2 11 15 16 9.6 2.4" } } },
+            { "soundmixer", new object[] { new int[] { 0x8FF2E2, 0x2DD4BF, 0x0E8A9E, 0x8FF2E2 }, new string[] {  } } },
+            { "windowtabs", new object[] { new int[] { 0xCDD2FF, 0x7C8CFF, 0x4747D6, 0xCDD2FF }, new string[] { "l|M12.4 7.6V5.4C12.4 4.6 13 4 13.8 4H19.6C20.4 4 21 4.6 21 5.4V7.6Z", "d|M3 8.2V5.4C3 4.6 3.6 4 4.4 4H10.2C11 4 11.6 4.6 11.6 5.4V8.2Z", "m|M3 8H21V18.6C21 19.7 20.1 20.6 19 20.6H5C3.9 20.6 3 19.7 3 18.6Z", "l|M3 8H11.6V9.8H3Z" } } },
+            { "gamemode", new object[] { new int[] { 0xDDF59A, 0xA3D93B, 0x3E9B2A, 0xDDF59A }, new string[] { "d|M14.2 1.6L4.1 13.2C3.7 13.7 4 14.4 4.7 14.4H10.9L13.2 10.2Z", "m|M10.9 14.4L9.6 22.4L19.9 10.8C20.3 10.3 20 9.6 19.3 9.6H13.2L14.2 1.6L13.2 10.2Z" } } },
+            { "alltools", new object[] { new int[] { 0x86D9EA, 0x1FA2C4, 0x2459E0, 0x86D9EA }, new string[] { "d|M5.2 3H8.8C10.015 3 11 3.985 11 5.2V8.8C11 10.015 10.015 11 8.8 11H5.2C3.985 11 3 10.015 3 8.8V5.2C3 3.985 3.985 3 5.2 3Z", "m|M15.2 3H18.8C20.015 3 21 3.985 21 5.2V8.8C21 10.015 20.015 11 18.8 11H15.2C13.985 11 13 10.015 13 8.8V5.2C13 3.985 13.985 3 15.2 3Z", "m|M5.2 13H8.8C10.015 13 11 13.985 11 15.2V18.8C11 20.015 10.015 21 8.8 21H5.2C3.985 21 3 20.015 3 18.8V15.2C3 13.985 3.985 13 5.2 13Z", "l|M15.2 13H18.8C20.015 13 21 13.985 21 15.2V18.8C21 20.015 20.015 21 18.8 21H15.2C13.985 21 13 20.015 13 18.8V15.2C13 13.985 13.985 13 15.2 13Z" } } },
+            { "profiles", new object[] { new int[] { 0xD8C4FF, 0xB07CFF, 0x7342E0, 0xD8C4FF }, new string[] { "d|M3.2 15.6L12 20.4L20.8 15.6L17.6 13.8L12 16.9L6.4 13.8Z", "m|M3.2 11.6L12 16.4L20.8 11.6L17.6 9.8L12 12.9L6.4 9.8Z", "l|M12 3L20.8 7.8L12 12.6L3.2 7.8Z" } } },
+            { "appearance", new object[] { new int[] { 0xFFD0EA, 0xFF7AC6, 0xD63A9A, 0xFFD0EA }, new string[] { "m|M12 2.5C6.5 2.5 2.5 6.6 2.5 11.8C2.5 17.3 6.8 21.5 12 21.5C13.4 21.5 14.2 20.6 14.2 19.5C14.2 18.2 13.1 17.8 13.1 16.6C13.1 15.6 13.9 14.9 15 14.9H16.8C19.6 14.9 21.5 12.9 21.5 10.3C21.5 5.8 17.3 2.5 12 2.5Z", "w|O 7.4 11.2 1.6", "d|O 10.2 6.9 1.6", "l|O 15.2 7 1.6" } } },
+            { "about", new object[] { new int[] { 0xDCE1EA, 0x98A2B5, 0x5D6679, 0xDCE1EA }, new string[] { "m|O 12 12 9.5", "w|O 12 7.6 1.4", "w|M12 10.2H12C12.663 10.2 13.2 10.737 13.2 11.4V16.6C13.2 17.263 12.663 17.8 12 17.8H12C11.337 17.8 10.8 17.263 10.8 16.6V11.4C10.8 10.737 11.337 10.2 12 10.2Z" } } },
+            { "mic", new object[] { new int[] { 0xFFC4CA, 0xFF5E6C, 0xC9264F, 0xFFC4CA }, new string[] { "d|M5 10.6H7C7 13.9 9.2 16.2 12 16.2C14.8 16.2 17 13.9 17 10.6H19C19 14.6 16.3 17.6 13 18.1V20H16C16.6 20 17 20.4 17 21C17 21.6 16.6 22 16 22H8C7.4 22 7 21.6 7 21C7 20.4 7.4 20 8 20H11V18.1C7.7 17.6 5 14.6 5 10.6Z", "m|M12 2H12C13.988 2 15.6 3.612 15.6 5.6V10.4C15.6 12.388 13.988 14 12 14H12C10.012 14 8.4 12.388 8.4 10.4V5.6C8.4 3.612 10.012 2 12 2Z", "l|M11.1 4.2H11.1C11.597 4.2 12 4.603 12 5.1V8.3C12 8.797 11.597 9.2 11.1 9.2H11.1C10.603 9.2 10.2 8.797 10.2 8.3V5.1C10.2 4.603 10.603 4.2 11.1 4.2Z" } } },
+            { "mouse", new object[] { new int[] { 0xCFD6FF, 0x8B9BFF, 0x4F5BD5, 0xCFD6FF }, new string[] { "m|M12 2H12C15.59 2 18.5 4.91 18.5 8.5V15.5C18.5 19.09 15.59 22 12 22H12C8.41 22 5.5 19.09 5.5 15.5V8.5C5.5 4.91 8.41 2 12 2Z", "d|M12 2C8.4 2 5.5 4.9 5.5 8.5V10H12Z", "l|M12 5.2H12C12.552 5.2 13 5.648 13 6.2V8.8C13 9.352 12.552 9.8 12 9.8H12C11.448 9.8 11 9.352 11 8.8V6.2C11 5.648 11.448 5.2 12 5.2Z" } } },
+            { "glow", new object[] { new int[] { 0xFFD0EA, 0xFF7AC6, 0xD63A9A, 0xFFD0EA }, new string[] { "m|M12 2.5L13.9 8.6C14.2 9.5 14.5 9.8 15.4 10.1L21.5 12L15.4 13.9C14.5 14.2 14.2 14.5 13.9 15.4L12 21.5L10.1 15.4C9.8 14.5 9.5 14.2 8.6 13.9L2.5 12L8.6 10.1C9.5 9.8 9.8 9.5 10.1 8.6Z", "l|O 12 12 2.4", "d|O 19 5 1.6" } } },
+    };
+
+    public static bool Has(string id) { return Table.ContainsKey(id); }
+
+    // The parts of a glyph, each "role|data": role d deep, m mid, l light, a accent, w white; data is
+    // absolute M L H V C Z path data, "O cx cy r" for a circle or "P x y x y ... width" for a round line.
+    public static string[] PartsOf(string id) { return (string[])Table[id][1]; }
+
+    public static System.Drawing.Color Rgb(int v) { return System.Drawing.Color.FromArgb(255, (v >> 16) & 255, (v >> 8) & 255, v & 255); }
+
+    // Light, mid, deep and accent for a tool.
+    public static System.Drawing.Color[] Tones(string id)
+    {
+        var t = (int[])Table[id][0];
+        return new[] { Rgb(t[0]), Rgb(t[1]), Rgb(t[2]), Rgb(t[3]) };
+    }
+
+    // Light, mid and deep shades of any colour (a Game Mode mode's colour, or grey for "off").
+    public static System.Drawing.Color[] Tones(System.Drawing.Color c)
+    {
+        return new[] { Mix(c, System.Drawing.Color.White, 0.55f), c, Mix(c, System.Drawing.Color.Black, 0.3f), Mix(c, System.Drawing.Color.White, 0.8f) };
+    }
+
+    static System.Drawing.Color Mix(System.Drawing.Color a, System.Drawing.Color b, float f)
+    {
+        return System.Drawing.Color.FromArgb(255, (int)(a.R + (b.R - a.R) * f), (int)(a.G + (b.G - a.G) * f), (int)(a.B + (b.B - a.B) * f));
+    }
+
+    // A tool's icon as a square bitmap. tones: null for the tool's own colours.
+    public static System.Drawing.Bitmap Draw(string id, int size, System.Drawing.Color[] tones, bool darkTaskbar)
+    {
+        var bmp = new System.Drawing.Bitmap(size, size, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+        using (var g = System.Drawing.Graphics.FromImage(bmp))
+        {
+            g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+            g.PixelOffsetMode = System.Drawing.Drawing2D.PixelOffsetMode.HighQuality;
+            g.Clear(System.Drawing.Color.Transparent);
+            if (id == "soundmixer") PaintMixer(g, size / 24f, 0.6f, false, darkTaskbar);
+            else Paint(g, id, size / 24f, tones ?? Tones(id));
+        }
+        return bmp;
+    }
+
+    public static void Paint(System.Drawing.Graphics g, string id, float s, System.Drawing.Color[] tones)
+    {
+        foreach (string part in (string[])Table[id][1])
+        {
+            char role = part[0];
+            string data = part.Substring(2);
+            var c = role == 'w' ? System.Drawing.Color.White : role == 'a' ? tones[3] : role == 'l' ? tones[0] : role == 'm' ? tones[1] : tones[2];
+            var n = Numbers(data);
+            if (data[0] == 'O')
+                using (var b = new System.Drawing.SolidBrush(c)) g.FillEllipse(b, (n[0] - n[2]) * s, (n[1] - n[2]) * s, 2 * n[2] * s, 2 * n[2] * s);
+            else if (data[0] == 'P')
+                using (var pen = new System.Drawing.Pen(c, n[n.Count - 1] * s))
+                {
+                    pen.StartCap = pen.EndCap = System.Drawing.Drawing2D.LineCap.Round;
+                    pen.LineJoin = System.Drawing.Drawing2D.LineJoin.Round;
+                    var pts = new System.Drawing.PointF[(n.Count - 1) / 2];
+                    for (int i = 0; i < pts.Length; i++) pts[i] = new System.Drawing.PointF(n[2 * i] * s, n[2 * i + 1] * s);
+                    g.DrawLines(pen, pts);
+                }
+            else
+                using (var path = Path(data, s))
+                using (var b = new System.Drawing.SolidBrush(c)) g.FillPath(b, path);
+        }
+    }
+
+    // Sound Mixer: three faders whose knobs follow the volume, staggered like a real mixer. Solid, thick
+    // tracks in the taskbar's ink and big two-tone knobs, so it reads from across the room.
+    public static void PaintMixer(System.Drawing.Graphics g, float s, float vol, bool muted, bool darkTaskbar)
+    {
+        var t = Tones("soundmixer");
+        var ink = darkTaskbar ? System.Drawing.Color.White : System.Drawing.Color.FromArgb(0x1B, 0x1B, 0x21);
+        var outer = muted ? System.Drawing.Color.FromArgb(darkTaskbar ? 150 : 130, ink) : darkTaskbar ? t[1] : t[2];
+        var inner = muted ? (darkTaskbar ? System.Drawing.Color.FromArgb(0x20, 0x20, 0x20) : System.Drawing.Color.White) : darkTaskbar ? t[0] : t[1];
+        float[] xs = { 5f, 12f, 19f };
+        float[] offsets = { 0.18f, -0.12f, 0.06f };
+        float top = 5.6f, bottom = 18.4f;
+        using (var track = new System.Drawing.Pen(System.Drawing.Color.FromArgb(muted ? 120 : 255, ink), 2.6f * s))
+        using (var ob = new System.Drawing.SolidBrush(outer))
+        using (var ib = new System.Drawing.SolidBrush(inner))
+        {
+            track.StartCap = track.EndCap = System.Drawing.Drawing2D.LineCap.Round;
+            for (int i = 0; i < 3; i++) g.DrawLine(track, xs[i] * s, 3.6f * s, xs[i] * s, 20.4f * s);
+            for (int i = 0; i < 3; i++)
+            {
+                float level = muted ? 0 : System.Math.Max(0, System.Math.Min(1, vol + offsets[i] * (vol > 0.005f ? 1 : 0)));
+                float y = bottom - level * (bottom - top);
+                g.FillEllipse(ob, (xs[i] - 3.9f) * s, (y - 3.9f) * s, 7.8f * s, 7.8f * s);
+                g.FillEllipse(ib, (xs[i] - 1.7f) * s, (y - 1.7f) * s, 3.4f * s, 3.4f * s);
+            }
+        }
+        if (muted)
+            using (var slash = new System.Drawing.Pen(ink, 2.4f * s))
+            {
+                slash.StartCap = slash.EndCap = System.Drawing.Drawing2D.LineCap.Round;
+                g.DrawLine(slash, 3f * s, 3f * s, 21f * s, 21f * s);
+            }
+    }
+
+    static System.Collections.Generic.List<float> Numbers(string data)
+    {
+        var list = new System.Collections.Generic.List<float>();
+        foreach (var m in System.Text.RegularExpressions.Regex.Matches(data, @"-?(\d+\.?\d*|\.\d+)"))
+            list.Add(float.Parse(((System.Text.RegularExpressions.Match)m).Value, System.Globalization.CultureInfo.InvariantCulture));
+        return list;
+    }
+
+    // Absolute M L H V C Z path data, scaled by s.
+    static System.Drawing.Drawing2D.GraphicsPath Path(string data, float s)
+    {
+        var p = new System.Drawing.Drawing2D.GraphicsPath();
+        float x = 0, y = 0, sx = 0, sy = 0;
+        foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(data, @"[MLHVCZ][^MLHVCZ]*"))
+        {
+            char cmd = m.Value[0];
+            var n = Numbers(m.Value.Substring(1));
+            switch (cmd)
+            {
+                case 'M': p.StartFigure(); x = sx = n[0]; y = sy = n[1]; for (int i = 2; i + 1 < n.Count; i += 2) { p.AddLine(x * s, y * s, n[i] * s, n[i + 1] * s); x = n[i]; y = n[i + 1]; } break;
+                case 'L': for (int i = 0; i + 1 < n.Count; i += 2) { p.AddLine(x * s, y * s, n[i] * s, n[i + 1] * s); x = n[i]; y = n[i + 1]; } break;
+                case 'H': foreach (float v in n) { p.AddLine(x * s, y * s, v * s, y * s); x = v; } break;
+                case 'V': foreach (float v in n) { p.AddLine(x * s, y * s, x * s, v * s); y = v; } break;
+                case 'C':
+                    for (int i = 0; i + 5 < n.Count; i += 6)
+                    {
+                        p.AddBezier(x * s, y * s, n[i] * s, n[i + 1] * s, n[i + 2] * s, n[i + 3] * s, n[i + 4] * s, n[i + 5] * s);
+                        x = n[i + 4]; y = n[i + 5];
+                    }
+                    break;
+                case 'Z': p.CloseFigure(); x = sx; y = sy; break;
+            }
+        }
+        return p;
+    }
+
+    // A .ico holding a PNG image for every size Windows asks for.
+    public static void WriteIco(string file, System.Func<int, System.Drawing.Bitmap> draw)
+    {
+        int[] sizes = { 16, 20, 24, 32, 40, 48, 64, 256 };
+        var images = new System.Collections.Generic.List<byte[]>();
+        foreach (int size in sizes)
+            using (var bmp = draw(size))
+            using (var ms = new System.IO.MemoryStream())
+            {
+                bmp.Save(ms, System.Drawing.Imaging.ImageFormat.Png);
+                images.Add(ms.ToArray());
+            }
+        using (var f = System.IO.File.Create(file))
+        using (var w = new System.IO.BinaryWriter(f))
+        {
+            w.Write((short)0); w.Write((short)1); w.Write((short)sizes.Length);
+            int offset = 6 + 16 * sizes.Length;
+            for (int i = 0; i < sizes.Length; i++)
+            {
+                w.Write((byte)(sizes[i] >= 256 ? 0 : sizes[i]));
+                w.Write((byte)(sizes[i] >= 256 ? 0 : sizes[i]));
+                w.Write((byte)0); w.Write((byte)0);
+                w.Write((short)1); w.Write((short)32);
+                w.Write(images[i].Length); w.Write(offset);
+                offset += images[i].Length;
+            }
+            foreach (var img in images) w.Write(img);
+        }
+    }
+}
+// </oyster-glyphs>
