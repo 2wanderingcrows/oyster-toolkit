@@ -1,5 +1,20 @@
 # Window Tabs changelog
 
+## 1.7
+- One taskbar button per group: a group's windows share one button that stays put while you switch tabs, with a small, quiet badge showing how many tabs it has. Right-click it to jump to any tab, ungroup, or save the group. Taking a window out of a group gives it its own button back. Turn it off with "One taskbar button per group" in the toolkit.
+- Add a window to a snapped group by dragging it over the group's bar and letting go. The bar opens and lights up as the window comes near, and the new tab takes the snapped spot.
+- A group now takes new windows only on its row of tabs, not its title bar, so dragging a window across a group no longer groups it by accident. Single windows still group by their title bar.
+- While you drag a window onto a group, its tabs come in front of the window you're dragging so you can see where you're dropping.
+- Fixed an error when the right-click menu closed while it was still fading.
+- Icons-only tabs: a new Tab style option in the toolkit makes each tab a small square with just the app's icon, like a pinned browser tab. Point at one to see its title. Works snapped or not.
+- The tab row now stays on top of its window when you click into it (it used to slip behind snapped and maximized windows).
+- Pick several tabs at once: Ctrl+click adds or removes a tab, Shift+click picks a range. Drag any picked tab off the row and they all come out together as a new group; drop them on another group to merge them in.
+- Snapped windows keep their tabs. Halves, thirds, quarters and maximized windows have no room above them, so the tabs tuck into a small bar resting on the window's top edge, styled like Windows' own Snap bar, with a dot per tab. It stays there; point at it and the tabs slide down, move away and they tuck back up. After you switch tabs they fold back to the bar quickly.
+- Switching tabs in a snapped group keeps the snapped size and spot.
+- New "Compact tabs" switch in the toolkit uses that small bar on every window, snapped or not.
+- Point at a tab whose title is cut off and a small label shows the full title, like browser tabs.
+- Glass tabs: each tab is its own frosted glass pill with a soft shadow and a light sheen along the top, with nothing behind or between them. Set how see-through they are with the Glass slider in the toolkit, or turn it off for the solid row.
+
 ## 1.6
 - Part of Oyster Toolkit now, the new name for Windows Unlocked Toolkit. Your settings, and whether it's turned on or off, carry over.
 

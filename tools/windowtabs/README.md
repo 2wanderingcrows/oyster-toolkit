@@ -28,16 +28,22 @@ USE
 ---
 Make tabs: drag a window by its title bar onto the title bar of another window.
 After a moment the title bar lights up and says "Let go to add as a tab". Let
-go, and the two windows are now tabs. Drop more windows on the same title bar,
-or on the row of tabs, to add them.
+go, and the two windows are now tabs. To add more windows to a group, drop them
+on its row of tabs. (A group's own title bar doesn't take drops, so you can drag
+windows across it freely.)
 
 Changed your mind? Move the window off the title bar before letting go. The
 highlight disappears as soon as you leave, and nothing is grouped.
 While the highlight is showing, Window Tabs hides the Snap Layouts bar that
 Windows 11 drops from the top of the screen. Your Snap settings stay as they are.
 
-Merge two groups: drag a group by its window's title bar onto another window's
-title bar or row of tabs, and every tab joins that group.
+Merge two groups: drag a group by its window's title bar onto another group's
+row of tabs (or onto a single window's title bar), and every tab joins it.
+
+Taskbar: a group has one taskbar button, showing the tab in front, with a small
+badge for the number of tabs. It stays in the same spot while you switch tabs.
+Right-click it to jump to any tab, ungroup, or save the group. Turn this off
+with "One taskbar button per group" in the toolkit.
 
 Switch tabs:
 - Click a tab.
@@ -46,12 +52,30 @@ Switch tabs:
 
 Rearrange: drag a tab left or right. The other tabs slide out of the way.
 
+Pick several tabs: Ctrl+click tabs to pick them (Shift+click picks a range).
+Drag one of them off the row and they all come out together as their own group.
+Drop them on another group's row of tabs, or a single window's title bar, to add
+them there.
+
 Take a window out: drag its tab down (or up) off the row, and it follows your
-pointer as its own window. Drop it on another window's title bar to move it to
+pointer as its own window. Drop it on another group's row of tabs to move it to
 that group instead. Or right-click the tab and choose Take out of the group.
 
 Close a tab: click the x on the tab, or middle-click the tab. This closes that
 app's window, the same as its own close button.
+
+Snapped windows: a window snapped to a half, third or quarter of the screen has
+no room above it, so its tabs tuck into a small bar on its top edge. Point at the
+bar and the tabs slide down; move away and they tuck back up. To add a window,
+drag it over the bar: the tabs open and light up, and letting go adds it in the
+snapped spot. Turn on Compact
+tabs in the toolkit to use that bar on every window.
+
+Full titles: point at a tab whose title is cut off and the full title appears
+under it.
+
+Icons only: set Tab style to Icons only in the toolkit and each tab becomes a
+small square with the app's icon, like a pinned browser tab.
 
 Maximized windows: when a window fills the screen there is no room above it, so
 the tabs stay out of the way. Point at the very top edge of the screen above the
@@ -80,7 +104,9 @@ PRIVACY
 Window Tabs watches which windows open, move and close, and reads their titles
 and icons to draw the tabs. Saved groups store each app's program path and the
 window title it had when you saved it, in groups.ini on your PC. It doesn't
-read what's inside windows, doesn't change other apps, and never goes online.
+read what's inside windows and never goes online. The only thing it changes on
+other apps' windows is which taskbar button they belong to while they're in a
+group; they get their own back when they leave it, or when Window Tabs stops.
 
 
 HOW IT WORKS AND TROUBLESHOOTING

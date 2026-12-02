@@ -115,6 +115,7 @@ namespace SoundMixer
             {
                 var app = new Application();
                 app.ShutdownMode = ShutdownMode.OnExplicitShutdown;
+                SmoothScroll.Install(delegate { return Look.Motion && SystemParameters.ClientAreaAnimation; });
                 var mixer = new Mixer(first == "--open");
                 app.Run();
                 GC.KeepAlive(mixer);
@@ -2291,7 +2292,7 @@ namespace SoundMixer
             menu.Items.Add("Windows volume mixer", null, delegate { MixerVm.Open("ms-settings:apps-volume", "sndvol.exe"); });
             menu.Items.Add(new WF.ToolStripSeparator());
             var kofi = menu.Items.Add("Support on Ko-fi", null, delegate { MixerVm.Open("https://ko-fi.com/wanderingcrow", null); });
-            kofi.ToolTipText = "If you\u2019ve enjoyed anything I\u2019ve put out, a donation would be greatly appreciated. Thanks!!";
+            kofi.ToolTipText = "If you\u2019re feeling generous, anything is appreciated!";
             menu.Items.Add("Quit Sound Mixer", null, delegate { SystemIcon.Apply(false); owner.Quit(); });
             icon.ContextMenuStrip = menu;
             icon.MouseUp += delegate(object s, WF.MouseEventArgs e)
@@ -3197,6 +3198,151 @@ namespace SoundMixer
             enc.Frames.Add(BitmapFrame.Create(rtb));
             using (var f = File.Create(file)) enc.Save(f);
             report.AppendLine("rendered " + Path.GetFileName(file) + " " + width + "x" + height);
+        }
+    }
+
+    // ======================================================================
+    // Smooth scrolling. The same helper is in every toolkit app with a scrolling page or list. A mouse
+    // wheel notch glides the page to its new spot instead of jumping there, and quick notches build up
+    // speed and coast to a stop; touchpad scrolling gets the same gentle smoothing with less lag. It
+    // covers every scroll area in the app at once (pages, lists, drop-down menus). Without motion, it
+    // scrolls the way Windows normally does.
+    // ======================================================================
+
+    static class SmoothScroll
+    {
+        const double Line = 16;        // what WPF scrolls for one "line" of the Windows wheel setting
+        const double WheelMs = 90;     // how long a wheel glide takes to cover most of the way
+        const double PadMs = 40;       // touchpads already move smoothly, so they only need a softer edge
+
+        class Glide
+        {
+            public double Target, Set, Ms;
+        }
+        static readonly System.Collections.Generic.Dictionary<System.Windows.Controls.ScrollViewer, Glide> glides =
+            new System.Collections.Generic.Dictionary<System.Windows.Controls.ScrollViewer, Glide>();
+        static System.Func<bool> allowed;
+        static System.TimeSpan last;
+        static bool ticking;
+
+        // Call once, after the Application exists. 'animate' says whether motion is on right now.
+        public static void Install(System.Func<bool> animate)
+        {
+            if (allowed != null) return;
+            allowed = animate;
+            System.Windows.EventManager.RegisterClassHandler(typeof(System.Windows.Controls.ScrollViewer),
+                System.Windows.UIElement.MouseWheelEvent, new System.Windows.Input.MouseWheelEventHandler(OnWheel));
+        }
+
+        static bool On { get { try { return allowed != null && allowed(); } catch { return false; } } }
+
+        static void OnWheel(object sender, System.Windows.Input.MouseWheelEventArgs e)
+        {
+            if (e.Handled || e.Delta == 0) return;
+            var sv = sender as System.Windows.Controls.ScrollViewer;
+            if (sv == null) return;
+            // Item-by-item lists, sideways-only areas and anything with nothing to scroll keep the normal behaviour.
+            if (sv.CanContentScroll || sv.ScrollableHeight <= 0 || !On) { Stop(sv); return; }
+
+            Glide g;
+            bool moving = glides.TryGetValue(sv, out g);
+            double from = moving ? g.Target : sv.VerticalOffset;
+            int lines = System.Windows.SystemParameters.WheelScrollLines;
+            double step = lines < 0 ? sv.ViewportHeight : lines * Line;
+            double to = System.Math.Max(0, System.Math.Min(sv.ScrollableHeight, from - e.Delta / 120.0 * step));
+            if (System.Math.Abs(to - from) < 0.5 && !moving)
+            {
+                // Already at the end: let a scroll area around this one take the wheel instead.
+                var outer = Outer(sv);
+                if (outer != null) { e.Handled = true; Wheel(outer, e.Delta); }
+                return;
+            }
+            e.Handled = true;
+            if (!moving)
+            {
+                g = new Glide();
+                g.Set = sv.VerticalOffset;
+                glides[sv] = g;
+            }
+            g.Target = to;
+            // A touchpad sends many small steps; a wheel sends whole notches of 120.
+            g.Ms = e.Delta % 120 != 0 ? PadMs : WheelMs;
+            if (!ticking)
+            {
+                ticking = true;
+                last = System.TimeSpan.Zero;
+                System.Windows.Media.CompositionTarget.Rendering += Tick;
+            }
+        }
+
+        // Passes a wheel turn to the next scroll area out.
+        static void Wheel(System.Windows.Controls.ScrollViewer sv, int delta)
+        {
+            var e = new System.Windows.Input.MouseWheelEventArgs(System.Windows.Input.Mouse.PrimaryDevice, System.Environment.TickCount, delta);
+            e.RoutedEvent = System.Windows.UIElement.MouseWheelEvent;
+            OnWheel(sv, e);
+            if (e.Handled) return;
+            if (sv.ScrollableHeight > 0)
+            {
+                // Motion is off or it scrolls item by item: the usual three lines.
+                for (int i = 0; i < 3; i++) { if (delta > 0) sv.LineUp(); else sv.LineDown(); }
+            }
+            else
+            {
+                var outer = Outer(sv);
+                if (outer != null) Wheel(outer, delta);
+            }
+        }
+
+        static System.Windows.Controls.ScrollViewer Outer(System.Windows.DependencyObject d)
+        {
+            d = Parent(d);
+            while (d != null && !(d is System.Windows.Controls.ScrollViewer)) d = Parent(d);
+            return d as System.Windows.Controls.ScrollViewer;
+        }
+
+        static System.Windows.DependencyObject Parent(System.Windows.DependencyObject d)
+        {
+            if (d is System.Windows.Media.Visual || d is System.Windows.Media.Media3D.Visual3D)
+            {
+                var p = System.Windows.Media.VisualTreeHelper.GetParent(d);
+                if (p != null) return p;
+            }
+            return System.Windows.LogicalTreeHelper.GetParent(d);
+        }
+
+        public static void Stop(System.Windows.Controls.ScrollViewer sv) { glides.Remove(sv); }
+
+        static void Tick(object sender, System.EventArgs args)
+        {
+            var re = args as System.Windows.Media.RenderingEventArgs;
+            var now = re != null ? re.RenderingTime : System.TimeSpan.FromMilliseconds(System.Environment.TickCount);
+            if (now == last) return; // the same frame reported twice
+            double ms = last == System.TimeSpan.Zero ? 16 : System.Math.Min(50, (now - last).TotalMilliseconds);
+            last = now;
+
+            var done = new System.Collections.Generic.List<System.Windows.Controls.ScrollViewer>();
+            foreach (var pair in glides)
+            {
+                var sv = pair.Key;
+                var g = pair.Value;
+                double max = sv.ScrollableHeight;
+                // Stop if the window went away, motion was turned off, or something else moved the page
+                // (the scroll bar, the keyboard, a jump back to the top).
+                if (!sv.IsVisible || !On || System.Math.Abs(sv.VerticalOffset - System.Math.Min(g.Set, max)) > 1.5) { done.Add(sv); continue; }
+                double target = System.Math.Max(0, System.Math.Min(max, g.Target));
+                // Eases out: covers a share of the remaining distance each frame, so it starts quick and settles softly.
+                double next = g.Set + (target - g.Set) * (1 - System.Math.Exp(-ms / g.Ms * 2.3));
+                if (System.Math.Abs(target - next) < 0.5) { next = target; done.Add(sv); }
+                g.Set = next;
+                sv.ScrollToVerticalOffset(next);
+            }
+            foreach (var sv in done) glides.Remove(sv);
+            if (glides.Count == 0)
+            {
+                System.Windows.Media.CompositionTarget.Rendering -= Tick;
+                ticking = false;
+            }
         }
     }
 }

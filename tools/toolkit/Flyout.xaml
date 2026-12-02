@@ -35,7 +35,7 @@
             </ControlTemplate>
           </Button.Template>
         </Button>
-        <Button DockPanel.Dock="Right" Command="{Binding OpenKofi}" Width="36" Height="36" Cursor="Hand" ToolTip="If you&#x2019;ve enjoyed anything I&#x2019;ve put out, a donation would be greatly appreciated. Thanks!!" AutomationProperties.Name="Support on Ko-fi" Focusable="True">
+        <Button DockPanel.Dock="Right" Command="{Binding OpenKofi}" Width="36" Height="36" Cursor="Hand" ToolTip="If you&#x2019;re feeling generous, anything is appreciated!" AutomationProperties.Name="Support on Ko-fi" Focusable="True">
           <Button.Template>
             <ControlTemplate TargetType="Button">
               <Border x:Name="Bg" CornerRadius="8" Background="Transparent">
