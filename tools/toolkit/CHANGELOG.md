@@ -1,7 +1,7 @@
 # Toolkit tray app changelog
 
 ## 1.50
-- About a month after you start using the toolkit, opening settings shows a small card in the corner asking for a star on GitHub or a coffee on Ko-fi. Press Later and it waits a few months before asking again (three times at most); press either link and it never comes back.
+- About a month after you start using the toolkit, opening settings shows a small card in the corner asking for a star on GitHub or a coffee on Ko-fi. It shows once: whatever you press, it doesn't come back.
 
 ## 1.49
 - A new, much shorter tray panel. Each tool is a round toggle, four across, that glows in the tool's own colour when it's on and turns grey when it's off.

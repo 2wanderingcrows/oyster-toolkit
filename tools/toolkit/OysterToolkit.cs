@@ -1946,15 +1946,15 @@ namespace OysterToolkit
     // ------------------------------------------------------------------ look (theme + accent)
 
     // ======================================================================
-    // A thank-you card, once in a long while. About a month after the toolkit was first started, opening
-    // the settings window shows a small card in the corner asking for a GitHub star or a Ko-fi coffee.
-    // "Later" brings it back after a few months, at most three times in all; either link ends it for good.
+    // A thank-you card, shown once. About a month after the toolkit was first started, opening the
+    // settings window shows a small card in the corner asking for a GitHub star or a Ko-fi coffee.
+    // Whatever the user presses (or if they just close the window), it never comes back.
     // It never pops up over other apps, only inside the settings window the user just opened.
     // ======================================================================
 
     static class Thanks
     {
-        const int FirstAfterDays = 30, AgainAfterDays = 120, MaxTimes = 3;
+        const int FirstAfterDays = 30;
 
         static string Today() { return DateTime.Today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture); }
 
@@ -1977,18 +1977,15 @@ namespace OysterToolkit
                 if (Shell.Demo) return false;
                 var d = Ini.Read(P.Settings);
                 if (Ini.Bool(d, "ThanksDone", false)) return false;
-                if (Ini.Num(d, "ThanksShown", 0) >= MaxTimes) return false;
-                DateTime first, last;
-                if (!Day(Ini.Get(d, "FirstRun", ""), out first) || (DateTime.Today - first).TotalDays < FirstAfterDays) return false;
-                if (Day(Ini.Get(d, "ThanksLast", ""), out last) && (DateTime.Today - last).TotalDays < AgainAfterDays) return false;
-                return true;
+                if (Ini.Num(d, "ThanksShown", 0) >= 1) return false;
+                DateTime first;
+                return Day(Ini.Get(d, "FirstRun", ""), out first) && (DateTime.Today - first).TotalDays >= FirstAfterDays;
             }
         }
 
         public static void Shown()
         {
-            int times = (int)Ini.Num(Ini.Read(P.Settings), "ThanksShown", 0) + 1;
-            Ini.Update(P.Settings, Ini.Pairs("ThanksShown", times.ToString(CultureInfo.InvariantCulture), "ThanksLast", Today()));
+            Ini.Update(P.Settings, Ini.Pairs("ThanksShown", "1", "ThanksLast", Today()));
         }
 
         public static void Done() { Ini.Update(P.Settings, Ini.Pairs("ThanksDone", "true")); }
