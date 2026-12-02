@@ -1,5 +1,9 @@
 # Sound Mixer changelog
 
+## 1.15
+- The volume number now appears in a small bubble above the slider's knob when you point at a slider or drag it, like Windows, instead of a number beside every slider. The sliders are a little longer as a result.
+- The slider glow is softer and wider, with a gentle halo around the knob.
+
 ## 1.14
 - Keeps its icon next to the clock on Windows 11. Windows sometimes tucks new tray icons under the ^ arrow, for example after an update; Sound Mixer now puts its faders back beside the wifi and sound button each time. Turn it off with "Keep icon next to the clock" on the Sound page of the tray app. Windows 10 doesn't let apps do this, so there the switch is hidden.
 
