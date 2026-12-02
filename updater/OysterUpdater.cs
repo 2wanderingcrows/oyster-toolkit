@@ -1,0 +1,999 @@
+// Oyster Toolkit updates
+//
+// Keeps tools you installed on their own (with "Install just this" on the website) up to date, for
+// PCs that don't have the toolkit tray app. The tray app does the same job itself, so when it's
+// installed this program does nothing and the installer removes it.
+//
+// The installer builds it into %LOCALAPPDATA%\OysterToolkit\Updater\OysterUpdater.exe, adds a Start
+// menu entry ("Oyster Toolkit updates") and starts it at sign-in with --background.
+//
+//   OysterUpdater.exe               the small updates window: installed tools, "Update automatically",
+//                                   Check for updates, Update now
+//   OysterUpdater.exe --background  every few hours, download manifest.ini from the website (a few hundred
+//                                   bytes) and compare it with installed.ini. With automatic updates on, it
+//                                   installs a newer version once you've been away from the PC for 10
+//                                   minutes. With them off, it shows one notification per new update.
+//   OysterUpdater.exe --selftest <folder>   draws the window with sample data (CI)
+//   OysterUpdater.exe --make-icon <file>    writes the app icon (the installer uses it)
+//
+// Installing an update downloads install.ps1 from the website and runs it hidden with
+// WUT_MODE=update, exactly as the tray app does: it reinstalls only the tools that changed and keeps
+// their settings. The "Update automatically" choice is AutoUpdate in %LOCALAPPDATA%\OysterToolkit\settings.ini,
+// the same setting the tray app uses, so it carries over if you install the tray app later.
+
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Globalization;
+using System.IO;
+using System.Net;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Threading;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Interop;
+using System.Windows.Markup;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+using Microsoft.Win32;
+using SD = System.Drawing;
+using WF = System.Windows.Forms;
+
+namespace OysterUpdater
+{
+    static class Program
+    {
+        [STAThread]
+        static int Main(string[] args)
+        {
+            string first = args.Length > 0 ? args[0].ToLowerInvariant() : "";
+            try
+            {
+                if (first == "--background") return Background.Run();
+                if (first == "--make-icon") { OysterGlyphs.WriteIco(args.Length > 1 ? args[1] : "updater.ico", delegate(int s) { return OysterGlyphs.Draw("oyster", s, null, false); }); return 0; }
+                if (first == "--selftest") return UpdatesWindow.SelfTest(args.Length > 1 ? args[1] : ".");
+                // The tray app has its own Updates page: open that instead.
+                if (Core.TrayInstalled) { Core.OpenTray(); return 0; }
+                return UpdatesWindow.Run();
+            }
+            catch (Exception ex) { Core.Log("stopped: " + ex); return 1; }
+        }
+    }
+
+    // ------------------------------------------------------------------ shared parts
+
+    class Tool
+    {
+        public string Id, Name, Have, Newest;
+        public bool Pending { get { return Newest != null && Newest.Length > 0 && Have != Newest; } }
+    }
+
+    class CheckResult
+    {
+        public List<Tool> Tools = new List<Tool>();
+        public string Build = "", Installer = "";
+        public List<Tool> Pending { get { return Tools.FindAll(delegate(Tool t) { return t.Pending; }); } }
+        public string PendingText
+        {
+            get { return string.Join(", ", Pending.ConvertAll(delegate(Tool t) { return t.Name + " " + t.Newest; }).ToArray()); }
+        }
+    }
+
+    static class Core
+    {
+        public const string Site = "https://2wanderingcrows.github.io/oyster-toolkit/";
+        public const string Version = "1.0";
+        public static readonly string Data = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "OysterToolkit");
+        public static string Settings { get { return Path.Combine(Data, "settings.ini"); } }
+        public static string VersionFile { get { return Path.Combine(Data, "installed.ini"); } }
+        public static string StatusFile { get { return Path.Combine(Data, "update-status.ini"); } }
+        public static string Dir { get { return Path.Combine(Data, "Updater"); } }
+        public static string Cache { get { return Path.Combine(Dir, "manifest.ini"); } }
+        public static string TrayExe { get { return Path.Combine(Data, @"App\OysterToolkit.exe"); } }
+
+        public static bool TrayInstalled
+        {
+            get { return Ini.Read(VersionFile).ContainsKey("toolkit") || File.Exists(TrayExe); }
+        }
+
+        public static void OpenTray()
+        {
+            try { Process.Start(TrayExe, "--settings --page about"); } catch (Exception ex) { Log("couldn't open the tray app: " + ex.Message); }
+        }
+
+        public static bool Auto
+        {
+            get { return Ini.Bool(Ini.Read(Settings), "AutoUpdate", true); }
+            set { Ini.Set(Settings, "AutoUpdate", value ? "true" : "false"); Log("automatic updates " + (value ? "on" : "off")); }
+        }
+
+        // The tools on this PC, with the newest versions from the website (or the last copy of the list
+        // when offline is true and nothing could be downloaded).
+        public static CheckResult Check(bool offline)
+        {
+            Dictionary<string, string> m;
+            if (offline) m = Ini.Read(Cache);
+            else
+            {
+                string text = Download(Site + "manifest.ini?t=" + DateTime.UtcNow.Ticks);
+                m = Ini.Parse(text);
+                if (!m.ContainsKey("tools")) throw new Exception("the update list from the website was empty");
+                try { Directory.CreateDirectory(Dir); File.WriteAllText(Cache, text, Encoding.ASCII); } catch { }
+            }
+            var r = new CheckResult();
+            r.Build = Ini.Get(m, "build", "");
+            r.Installer = Ini.Get(m, "installer", "");
+            var have = Ini.Read(VersionFile);
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var raw in Ini.Get(m, "tools", "").Split(','))
+            {
+                string id = raw.Trim();
+                if (id.Length == 0 || id == "toolkit") continue;
+                string mine = Ini.Get(have, id, "");
+                if (mine.Length == 0)
+                {
+                    string detect = Ini.Get(m, id + ".detect", "");
+                    if (detect.Length == 0 || !File.Exists(Environment.ExpandEnvironmentVariables(detect))) continue;
+                    mine = "?"; // installed before versions were recorded
+                }
+                seen.Add(id);
+                string newest = Ini.Get(m, id + ".version", "");
+                // Tools that need administrator rights update when you run their installer yourself.
+                if (Ini.Bool(m, id + ".admin", false)) newest = "";
+                r.Tools.Add(new Tool { Id = id, Name = Ini.Get(m, id + ".name", id), Have = mine, Newest = newest });
+            }
+            foreach (var pair in have)
+                if (pair.Key != "toolkit" && !seen.Contains(pair.Key))
+                    r.Tools.Add(new Tool { Id = pair.Key, Name = pair.Key, Have = pair.Value, Newest = "" });
+            r.Tools.Sort(delegate(Tool a, Tool b) { return string.Compare(a.Name, b.Name, StringComparison.CurrentCultureIgnoreCase); });
+            return r;
+        }
+
+        public static bool AnyToolInstalled
+        {
+            get
+            {
+                foreach (var k in Ini.Read(VersionFile).Keys) if (k != "toolkit") return true;
+                return false;
+            }
+        }
+
+        // Download install.ps1 from the toolkit's own website and start it hidden in update mode.
+        public static Process StartUpdate(string installerUrl)
+        {
+            string text = null;
+            if (!string.IsNullOrEmpty(installerUrl) && installerUrl.StartsWith(Site, StringComparison.OrdinalIgnoreCase))
+                try { text = Download(installerUrl + "?t=" + DateTime.UtcNow.Ticks); } catch { }
+            if (text == null) text = Download(Site + "install.ps1?t=" + DateTime.UtcNow.Ticks);
+            if (text.IndexOf("##WUT-POWERSHELL-BELOW##", StringComparison.Ordinal) < 0) throw new Exception("the download wasn't the toolkit installer");
+            string work = Path.Combine(Dir, "work"), script = Path.Combine(work, "install.ps1"), log = Path.Combine(Data, "update-log.txt");
+            Directory.CreateDirectory(work);
+            File.WriteAllText(script, text, Encoding.ASCII);
+            string ps = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), @"WindowsPowerShell\v1.0\powershell.exe");
+            string cmd = "Start-Transcript -LiteralPath '" + log.Replace("'", "''") + "' -Force | Out-Null; " +
+                         "try { & '" + script.Replace("'", "''") + "' } finally { Stop-Transcript | Out-Null }";
+            var psi = new ProcessStartInfo(ps, "-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -Command \"" + cmd + "\"");
+            psi.UseShellExecute = false;
+            psi.CreateNoWindow = true;
+            psi.WorkingDirectory = work;
+            psi.EnvironmentVariables["WUT_MODE"] = "update";
+            Ini.Set(Settings, "LastUpdateAttempt", DateTime.Now.ToString("o", CultureInfo.InvariantCulture));
+            return Process.Start(psi);
+        }
+
+        // What the last update did, from update-status.ini ("" if nothing yet).
+        public static string LastResult
+        {
+            get
+            {
+                var d = Ini.Read(StatusFile);
+                string result = Ini.Get(d, "Result", ""), when = Ini.Get(d, "Checked", "");
+                DateTime t;
+                string at = DateTime.TryParseExact(when, "yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture, DateTimeStyles.None, out t) ? Friendly(t) : when;
+                if (result == "updated") return "Updated " + at + ": " + Ini.Get(d, "Updated", "") + ".";
+                if (result == "failed") return "The update " + at + " didn’t finish for " + Ini.Get(d, "Failed", "") + ". The log is update-log.txt in " + Data + ".";
+                return "";
+            }
+        }
+
+        public static string Friendly(DateTime t)
+        {
+            if (t.Date == DateTime.Today) return "today at " + t.ToString("t", CultureInfo.CurrentCulture);
+            if (t.Date == DateTime.Today.AddDays(-1)) return "yesterday at " + t.ToString("t", CultureInfo.CurrentCulture);
+            return "on " + t.ToString("MMM d", CultureInfo.CurrentCulture) + " at " + t.ToString("t", CultureInfo.CurrentCulture);
+        }
+
+        static string Download(string url)
+        {
+            ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
+            using (var wc = new WebClient())
+            {
+                wc.Headers[HttpRequestHeader.UserAgent] = "OysterToolkitUpdates/" + Version;
+                wc.Headers[HttpRequestHeader.CacheControl] = "no-cache";
+                wc.Encoding = Encoding.UTF8;
+                return wc.DownloadString(url);
+            }
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        struct LASTINPUTINFO { public uint cbSize; public uint dwTime; }
+        [DllImport("user32.dll")] static extern bool GetLastInputInfo(ref LASTINPUTINFO info);
+
+        // Time since the last key press, mouse move or controller input.
+        public static TimeSpan IdleTime()
+        {
+            var info = new LASTINPUTINFO();
+            info.cbSize = (uint)Marshal.SizeOf(info);
+            if (!GetLastInputInfo(ref info)) return TimeSpan.Zero;
+            return TimeSpan.FromMilliseconds(unchecked((uint)Environment.TickCount - info.dwTime));
+        }
+
+        static readonly object logLock = new object();
+        public static void Log(string text)
+        {
+            lock (logLock)
+            {
+                try
+                {
+                    Directory.CreateDirectory(Dir);
+                    string file = Path.Combine(Dir, "log.txt");
+                    if (File.Exists(file) && new FileInfo(file).Length > 256 * 1024) File.Delete(file);
+                    File.AppendAllText(file, DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture) + "  " + text + Environment.NewLine);
+                }
+                catch { }
+            }
+        }
+    }
+
+    static class Ini
+    {
+        public static Dictionary<string, string> Parse(string text)
+        {
+            var d = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var raw in text.Split('\n'))
+            {
+                string line = raw.Trim();
+                if (line.Length == 0 || line[0] == '#' || line[0] == ';' || line[0] == '[') continue;
+                int eq = line.IndexOf('=');
+                if (eq > 0) d[line.Substring(0, eq).Trim()] = line.Substring(eq + 1).Trim();
+            }
+            return d;
+        }
+
+        public static Dictionary<string, string> Read(string path)
+        {
+            try { if (File.Exists(path)) return Parse(File.ReadAllText(path)); } catch { }
+            return new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        }
+
+        public static string Get(Dictionary<string, string> d, string key, string fallback)
+        {
+            string v;
+            return d.TryGetValue(key, out v) ? v : fallback;
+        }
+
+        public static bool Bool(Dictionary<string, string> d, string key, bool fallback)
+        {
+            string v = Get(d, key, "").ToLowerInvariant();
+            if (v == "true" || v == "1" || v == "yes" || v == "on") return true;
+            if (v == "false" || v == "0" || v == "no" || v == "off") return false;
+            return fallback;
+        }
+
+        // Change one key and keep every other line (the tray app shares this file).
+        public static void Set(string path, string key, string value)
+        {
+            for (int attempt = 0; attempt < 6; attempt++)
+            {
+                try
+                {
+                    var lines = File.Exists(path) ? new List<string>(File.ReadAllLines(path)) : new List<string>();
+                    bool done = false;
+                    for (int i = 0; i < lines.Count; i++)
+                    {
+                        string t = lines[i].Trim();
+                        int eq = t.IndexOf('=');
+                        if (eq > 0 && !t.StartsWith("#") && t.Substring(0, eq).Trim().Equals(key, StringComparison.OrdinalIgnoreCase))
+                        {
+                            lines[i] = key + "=" + value;
+                            done = true;
+                        }
+                    }
+                    if (!done) lines.Add(key + "=" + value);
+                    Directory.CreateDirectory(Path.GetDirectoryName(path));
+                    File.WriteAllLines(path, lines.ToArray());
+                    return;
+                }
+                catch (IOException) { Thread.Sleep(100); }
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ in the background
+
+    static class Background
+    {
+        static readonly TimeSpan CheckEvery = TimeSpan.FromHours(3);
+        static readonly TimeSpan IdleNeeded = TimeSpan.FromMinutes(10);
+        static readonly TimeSpan RetryAfter = TimeSpan.FromHours(6);
+
+        public static int Run()
+        {
+            bool mine;
+            using (var only = new Mutex(true, @"Local\OysterToolkitUpdaterBackground", out mine))
+            {
+                if (!mine) return 0;
+                Core.Log("started (" + Core.Version + ")");
+                DateTime next = DateTime.Now.AddMinutes(2), lastAttempt = DateTime.MinValue;
+                DateTime t;
+                if (DateTime.TryParseExact(Ini.Get(Ini.Read(Core.Settings), "LastUpdateAttempt", ""), "o", CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out t)) lastAttempt = t;
+                CheckResult ready = null;
+                while (true)
+                {
+                    Thread.Sleep(TimeSpan.FromSeconds(30));
+                    // The tray app took over, or every tool was removed: nothing left to do.
+                    if (Core.TrayInstalled) { Core.Log("the tray app is installed; it keeps the tools up to date"); return 0; }
+                    if (!Core.AnyToolInstalled) { Core.Log("no tools installed"); return 0; }
+
+                    if (DateTime.Now >= next)
+                    {
+                        try
+                        {
+                            ready = Core.Check(false);
+                            next = DateTime.Now + CheckEvery;
+                            if (ready.Pending.Count == 0) ready = null;
+                            else Core.Log("update available (" + ready.Build + "): " + ready.PendingText);
+                        }
+                        catch (Exception ex) { Core.Log("update check failed: " + ex.Message); next = DateTime.Now.AddMinutes(30); continue; }
+
+                        // Automatic updates off: say so once per new update, and leave it to you.
+                        if (ready != null && !Core.Auto)
+                        {
+                            var s = Ini.Read(Core.Settings);
+                            if (Ini.Get(s, "UpdaterNotified", "") != ready.Build)
+                            {
+                                Ini.Set(Core.Settings, "UpdaterNotified", ready.Build);
+                                Notify.Show("Update available", ready.PendingText + ". Select to see it.");
+                            }
+                        }
+                    }
+
+                    if (ready == null || !Core.Auto) continue;
+                    if (DateTime.Now - lastAttempt < RetryAfter || Core.IdleTime() < IdleNeeded) continue;
+                    lastAttempt = DateTime.Now;
+                    try
+                    {
+                        Core.Log("updating to " + ready.Build + ": " + ready.PendingText);
+                        using (var p = Core.StartUpdate(ready.Installer)) p.WaitForExit();
+                        Core.Log("update finished: " + Core.LastResult);
+                    }
+                    catch (Exception ex) { Core.Log("update failed to start: " + ex.Message); }
+                    ready = null;
+                    next = DateTime.Now.AddMinutes(1); // see what's left
+                }
+            }
+        }
+    }
+
+    // A Windows notification that opens the updates window when selected. It uses its own short-lived
+    // thread, so nothing of the notification area is loaded the rest of the time.
+    static class Notify
+    {
+        public static void Show(string title, string text)
+        {
+            var th = new Thread(delegate()
+            {
+                try
+                {
+                    using (var bmp = OysterGlyphs.Draw("oyster", 32, null, false))
+                    using (var icon = new WF.NotifyIcon())
+                    {
+                        IntPtr h = bmp.GetHicon();
+                        icon.Icon = SD.Icon.FromHandle(h);
+                        icon.Text = "Oyster Toolkit updates";
+                        icon.Visible = true;
+                        var timer = new WF.Timer { Interval = 30000 };
+                        EventHandler open = delegate
+                        {
+                            try { Process.Start(Process.GetCurrentProcess().MainModule.FileName); } catch { }
+                            WF.Application.ExitThread();
+                        };
+                        icon.BalloonTipClicked += open;
+                        icon.Click += open;
+                        icon.BalloonTipClosed += delegate { WF.Application.ExitThread(); };
+                        timer.Tick += delegate { WF.Application.ExitThread(); };
+                        timer.Start();
+                        icon.ShowBalloonTip(10000, title, text, WF.ToolTipIcon.None);
+                        WF.Application.Run();
+                        timer.Dispose();
+                        icon.Visible = false;
+                        DestroyIcon(h);
+                    }
+                }
+                catch (Exception ex) { Core.Log("notification failed: " + ex.Message); }
+            });
+            th.SetApartmentState(ApartmentState.STA);
+            th.IsBackground = true;
+            th.Start();
+        }
+
+        [DllImport("user32.dll")] static extern bool DestroyIcon(IntPtr h);
+    }
+
+    // ------------------------------------------------------------------ the window
+
+    class UpdatesWindow
+    {
+        Window w;
+        CheckBox auto;
+        StackPanel list;
+        TextBlock status;
+        Button check, update;
+        CheckResult result;
+        bool busy;
+        Brush sub, accentText;
+        readonly bool dark;
+
+        UpdatesWindow(bool dark) { this.dark = dark; }
+
+        public static int Run()
+        {
+            bool mine;
+            using (var only = new Mutex(true, @"Local\OysterToolkitUpdaterWindow", out mine))
+            {
+                if (!mine) { Focus(); return 0; }
+                var app = new Application();
+                app.ShutdownMode = ShutdownMode.OnMainWindowClose;
+                var u = new UpdatesWindow(DarkMode());
+                u.Build();
+                u.Fill(SafeOffline());
+                u.w.Loaded += delegate { u.CheckNow(); };
+                app.Run(u.w);
+                return 0;
+            }
+        }
+
+        // CI: draw the window with sample data, light and dark, to PNG files.
+        public static int SelfTest(string folder)
+        {
+            Directory.CreateDirectory(folder);
+            var report = new StringBuilder();
+            int bad = 0;
+            foreach (bool d in new[] { false, true })
+            {
+                try
+                {
+                    var u = new UpdatesWindow(d);
+                    u.Build();
+                    var r = new CheckResult { Build = "sample" };
+                    r.Tools.Add(new Tool { Id = "leanback", Name = "Leanback Mode", Have = "1.14", Newest = "1.16" });
+                    r.Tools.Add(new Tool { Id = "soundmixer", Name = "Sound Mixer", Have = "1.20", Newest = "1.20" });
+                    r.Tools.Add(new Tool { Id = "windowtabs", Name = "Window Tabs", Have = "1.11", Newest = "1.11" });
+                    u.Fill(r);
+                    u.status.Text = "Checked today at 9:41 AM. An update is ready for Leanback Mode 1.16.";
+                    u.w.WindowStartupLocation = WindowStartupLocation.Manual;
+                    u.w.Left = -10000; u.w.ShowActivated = false; u.w.ShowInTaskbar = false;
+                    u.w.Show();
+                    u.w.Dispatcher.Invoke(DispatcherPriority.ApplicationIdle, new Action(delegate { }));
+                    var root = (FrameworkElement)u.w.Content;
+                    var bmp = new RenderTargetBitmap((int)Math.Ceiling(root.ActualWidth * 2), (int)Math.Ceiling(root.ActualHeight * 2), 192, 192, PixelFormats.Pbgra32);
+                    var visual = new DrawingVisual();
+                    using (var dc = visual.RenderOpen())
+                    {
+                        dc.DrawRectangle(u.w.Background, null, new Rect(0, 0, root.ActualWidth, root.ActualHeight));
+                        dc.DrawRectangle(new VisualBrush(root), null, new Rect(0, 0, root.ActualWidth, root.ActualHeight));
+                    }
+                    bmp.Render(visual);
+                    var enc = new PngBitmapEncoder();
+                    enc.Frames.Add(BitmapFrame.Create(bmp));
+                    using (var f = File.Create(Path.Combine(folder, d ? "updater-dark.png" : "updater.png"))) enc.Save(f);
+                    report.AppendLine((d ? "dark" : "light") + ": drawn " + root.ActualWidth + "x" + root.ActualHeight);
+                    u.w.Close();
+                }
+                catch (Exception ex) { bad++; report.AppendLine((d ? "dark" : "light") + ": FAILED " + ex); }
+            }
+            try
+            {
+                var live = Core.Check(false);
+                report.AppendLine("live manifest " + live.Build + ", tools on this PC: " + live.Tools.Count);
+            }
+            catch (Exception ex) { report.AppendLine("live manifest: " + ex.Message); }
+            File.WriteAllText(Path.Combine(folder, "updater-selftest.txt"), report.ToString());
+            return bad;
+        }
+
+        static CheckResult SafeOffline()
+        {
+            try { return Core.Check(true); } catch { return new CheckResult(); }
+        }
+
+        static bool DarkMode()
+        {
+            try
+            {
+                using (var k = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"))
+                {
+                    object v = k == null ? null : k.GetValue("AppsUseLightTheme");
+                    return v is int && (int)v == 0;
+                }
+            }
+            catch { return false; }
+        }
+
+        const string Xaml = @"
+<Window xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml'
+        Title='Oyster Toolkit updates' Width='480' SizeToContent='Height' ResizeMode='CanMinimize' WindowStartupLocation='CenterScreen'
+        Background='$BG' Foreground='$TEXT' FontFamily='Segoe UI Variable Text, Segoe UI' FontSize='14' UseLayoutRounding='True'>
+  <Window.Resources>
+    <Style x:Key='Btn' TargetType='Button'>
+      <Setter Property='Background' Value='$BTN'/>
+      <Setter Property='Foreground' Value='$TEXT'/>
+      <Setter Property='BorderBrush' Value='$BTNLINE'/>
+      <Setter Property='Padding' Value='18,6'/>
+      <Setter Property='MinHeight' Value='34'/>
+      <Setter Property='FocusVisualStyle' Value='{x:Null}'/>
+      <Setter Property='Template'>
+        <Setter.Value>
+          <ControlTemplate TargetType='Button'>
+            <Grid>
+              <Border Background='{TemplateBinding Background}' BorderBrush='{TemplateBinding BorderBrush}' BorderThickness='1' CornerRadius='5'/>
+              <Border x:Name='Shade' Background='$SHADE' CornerRadius='5' Opacity='0'/>
+              <Border x:Name='Ring' BorderBrush='$TEXT' BorderThickness='2' CornerRadius='6' Margin='-3' Opacity='0'/>
+              <ContentPresenter Margin='{TemplateBinding Padding}' HorizontalAlignment='Center' VerticalAlignment='Center'/>
+            </Grid>
+            <ControlTemplate.Triggers>
+              <Trigger Property='IsMouseOver' Value='True'>
+                <Trigger.EnterActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName='Shade' Storyboard.TargetProperty='Opacity' To='1' Duration='0:0:0.12'/></Storyboard></BeginStoryboard></Trigger.EnterActions>
+                <Trigger.ExitActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName='Shade' Storyboard.TargetProperty='Opacity' To='0' Duration='0:0:0.2'/></Storyboard></BeginStoryboard></Trigger.ExitActions>
+              </Trigger>
+              <Trigger Property='IsPressed' Value='True'><Setter Property='Opacity' Value='0.85'/></Trigger>
+              <Trigger Property='IsKeyboardFocused' Value='True'><Setter TargetName='Ring' Property='Opacity' Value='1'/></Trigger>
+              <Trigger Property='IsEnabled' Value='False'><Setter Property='Opacity' Value='0.45'/></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style x:Key='Accent' TargetType='Button' BasedOn='{StaticResource Btn}'>
+      <Setter Property='Background' Value='$ACCENT'/>
+      <Setter Property='BorderBrush' Value='$ACCENT'/>
+      <Setter Property='Foreground' Value='$ONACCENT'/>
+      <Setter Property='FontWeight' Value='SemiBold'/>
+    </Style>
+    <Style x:Key='Switch' TargetType='CheckBox'>
+      <Setter Property='FocusVisualStyle' Value='{x:Null}'/>
+      <Setter Property='Template'>
+        <Setter.Value>
+          <ControlTemplate TargetType='CheckBox'>
+            <Grid Background='Transparent' Width='44' Height='24'>
+              <Border x:Name='Ring' BorderBrush='$TEXT' BorderThickness='2' CornerRadius='14' Margin='-3' Opacity='0'/>
+              <Border x:Name='Track' CornerRadius='10' Width='40' Height='20' BorderThickness='1' BorderBrush='$SUB' Background='Transparent'/>
+              <Border x:Name='Shade' CornerRadius='10' Width='40' Height='20' Background='$SHADE' Opacity='0'/>
+              <Ellipse x:Name='Knob' Width='12' Height='12' Fill='$SUB' HorizontalAlignment='Left' Margin='8,0,0,0'>
+                <Ellipse.RenderTransform><TranslateTransform/></Ellipse.RenderTransform>
+              </Ellipse>
+            </Grid>
+            <ControlTemplate.Triggers>
+              <Trigger Property='IsChecked' Value='True'>
+                <Setter TargetName='Track' Property='Background' Value='$ACCENT'/>
+                <Setter TargetName='Track' Property='BorderBrush' Value='$ACCENT'/>
+                <Setter TargetName='Knob' Property='Fill' Value='$ONACCENT'/>
+                <Trigger.EnterActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName='Knob' Storyboard.TargetProperty='(UIElement.RenderTransform).(TranslateTransform.X)' To='16' Duration='0:0:0.18'><DoubleAnimation.EasingFunction><CubicEase EasingMode='EaseOut'/></DoubleAnimation.EasingFunction></DoubleAnimation></Storyboard></BeginStoryboard></Trigger.EnterActions>
+                <Trigger.ExitActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName='Knob' Storyboard.TargetProperty='(UIElement.RenderTransform).(TranslateTransform.X)' To='0' Duration='0:0:0.18'><DoubleAnimation.EasingFunction><CubicEase EasingMode='EaseOut'/></DoubleAnimation.EasingFunction></DoubleAnimation></Storyboard></BeginStoryboard></Trigger.ExitActions>
+              </Trigger>
+              <Trigger Property='IsMouseOver' Value='True'><Setter TargetName='Shade' Property='Opacity' Value='1'/></Trigger>
+              <Trigger Property='IsKeyboardFocused' Value='True'><Setter TargetName='Ring' Property='Opacity' Value='1'/></Trigger>
+              <Trigger Property='IsEnabled' Value='False'><Setter Property='Opacity' Value='0.45'/></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style x:Key='Card' TargetType='Border'>
+      <Setter Property='Background' Value='$CARD'/>
+      <Setter Property='BorderBrush' Value='$LINE'/>
+      <Setter Property='BorderThickness' Value='1'/>
+      <Setter Property='CornerRadius' Value='8'/>
+      <Setter Property='Padding' Value='18,14'/>
+    </Style>
+  </Window.Resources>
+  <StackPanel Margin='24,22,24,24'>
+    <StackPanel Orientation='Horizontal'>
+      <Image x:Name='Logo' Width='32' Height='32' VerticalAlignment='Center'/>
+      <TextBlock Text='Oyster Toolkit updates' Margin='12,0,0,0' FontSize='20' FontWeight='SemiBold' FontFamily='Segoe UI Variable Display, Segoe UI' VerticalAlignment='Center'/>
+    </StackPanel>
+    <TextBlock Margin='0,10,0,0' Foreground='$SUB' TextWrapping='Wrap'
+               Text='Keeps the tools you installed on their own up to date. Updates keep your settings.'/>
+    <Border Style='{StaticResource Card}' Margin='0,18,0,0'>
+      <Grid>
+        <Grid.ColumnDefinitions><ColumnDefinition Width='*'/><ColumnDefinition Width='Auto'/></Grid.ColumnDefinitions>
+        <StackPanel Margin='0,0,16,0'>
+          <TextBlock Text='Update automatically' FontWeight='SemiBold'/>
+          <TextBlock Margin='0,3,0,0' FontSize='12.5' Foreground='$SUB' TextWrapping='Wrap'
+                     Text='Checks every few hours and installs updates while you are away from the PC.'/>
+        </StackPanel>
+        <CheckBox x:Name='Auto' Grid.Column='1' Style='{StaticResource Switch}' VerticalAlignment='Center' AutomationProperties.Name='Update automatically'/>
+      </Grid>
+    </Border>
+    <Border Style='{StaticResource Card}' Margin='0,8,0,0'>
+      <StackPanel>
+        <TextBlock Text='Installed tools' FontWeight='SemiBold'/>
+        <StackPanel x:Name='List' Margin='0,6,0,0'/>
+      </StackPanel>
+    </Border>
+    <TextBlock x:Name='Status' Margin='2,16,2,0' Foreground='$SUB' TextWrapping='Wrap'/>
+    <WrapPanel HorizontalAlignment='Right' Margin='0,18,0,0'>
+      <Button x:Name='Check' Style='{StaticResource Btn}' Content='Check for updates'/>
+      <Button x:Name='Update' Style='{StaticResource Accent}' Content='Update now' Margin='8,0,0,0' Visibility='Collapsed'/>
+    </WrapPanel>
+  </StackPanel>
+</Window>";
+
+        void Build()
+        {
+            string x = Xaml
+                .Replace("$BG", dark ? "#202020" : "#F3F3F3")
+                .Replace("$CARD", dark ? "#2B2B2B" : "#FBFBFB")
+                .Replace("$LINE", dark ? "#1D1D1D" : "#E5E5E5")
+                .Replace("$TEXT", dark ? "#FFFFFF" : "#1B1B1B")
+                .Replace("$SUB", dark ? "#C8C8C8" : "#5D5D5D")
+                .Replace("$BTNLINE", dark ? "#3A3A3A" : "#D6D6D6")
+                .Replace("$BTN", dark ? "#2D2D2D" : "#FDFDFD")
+                .Replace("$SHADE", dark ? "#14FFFFFF" : "#0C000000")
+                .Replace("$ONACCENT", dark ? "#000000" : "#FFFFFF")
+                .Replace("$ACCENT", dark ? "#60CDFF" : "#005FB8");
+            w = (Window)XamlReader.Parse(x);
+            auto = (CheckBox)w.FindName("Auto");
+            list = (StackPanel)w.FindName("List");
+            status = (TextBlock)w.FindName("Status");
+            check = (Button)w.FindName("Check");
+            update = (Button)w.FindName("Update");
+            sub = (Brush)new BrushConverter().ConvertFromString(dark ? "#C8C8C8" : "#5D5D5D");
+            accentText = (Brush)new BrushConverter().ConvertFromString(dark ? "#60CDFF" : "#005FB8");
+
+            var logo = ToImage(OysterGlyphs.Draw("oyster", 64, null, false));
+            ((Image)w.FindName("Logo")).Source = logo;
+            w.Icon = logo;
+
+            auto.IsChecked = Core.Auto;
+            auto.Checked += delegate { Core.Auto = true; Describe(); };
+            auto.Unchecked += delegate { Core.Auto = false; Describe(); };
+            check.Click += delegate { CheckNow(); };
+            update.Click += delegate { UpdateNow(); };
+            w.SourceInitialized += delegate
+            {
+                // A dark title bar to match (Windows 10 20H1 and later; ignored elsewhere).
+                int on = dark ? 1 : 0;
+                try { DwmSetWindowAttribute(new WindowInteropHelper(w).Handle, 20, ref on, 4); } catch { }
+            };
+        }
+
+        static BitmapSource ToImage(SD.Bitmap bmp)
+        {
+            using (bmp)
+            using (var ms = new MemoryStream())
+            {
+                bmp.Save(ms, SD.Imaging.ImageFormat.Png);
+                ms.Position = 0;
+                var img = new BitmapImage();
+                img.BeginInit();
+                img.CacheOption = BitmapCacheOption.OnLoad;
+                img.StreamSource = ms;
+                img.EndInit();
+                img.Freeze();
+                return img;
+            }
+        }
+
+        void Fill(CheckResult r)
+        {
+            result = r;
+            list.Children.Clear();
+            if (r.Tools.Count == 0)
+            {
+                list.Children.Add(new TextBlock { Text = "No tools found on this PC yet.", Foreground = sub, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 0) });
+            }
+            foreach (var t in r.Tools)
+            {
+                var row = new Grid { Margin = new Thickness(0, 6, 0, 0) };
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                row.Children.Add(new TextBlock { Text = t.Name, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 12, 0) });
+                string have = t.Have == "?" ? "Installed" : "Version " + t.Have;
+                var right = new TextBlock { Text = t.Pending ? have + "  →  " + t.Newest : have, Foreground = t.Pending ? accentText : sub, FontSize = 13, VerticalAlignment = VerticalAlignment.Center };
+                if (t.Pending) right.FontWeight = FontWeights.SemiBold;
+                Grid.SetColumn(right, 1);
+                row.Children.Add(right);
+                list.Children.Add(row);
+            }
+            update.Visibility = r.Pending.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        void Describe()
+        {
+            if (busy || result == null) return;
+            var last = Core.LastResult;
+            string text;
+            if (result.Pending.Count == 0) text = "Everything is up to date.";
+            else if (Core.Auto) text = "An update is ready for " + result.PendingText + ". It installs by itself the next time you are away from the PC, or select Update now.";
+            else text = "An update is ready for " + result.PendingText + ". Automatic updates are off, so it waits for you.";
+            status.Text = (checkedAt.HasValue ? "Checked " + Core.Friendly(checkedAt.Value) + ". " : "") + text + (last.Length > 0 ? " " + last : "");
+        }
+
+        DateTime? checkedAt;
+
+        void Busy(bool on, string text)
+        {
+            busy = on;
+            check.IsEnabled = !on;
+            update.IsEnabled = !on;
+            if (text != null) status.Text = text;
+        }
+
+        void CheckNow()
+        {
+            if (busy) return;
+            Busy(true, "Checking for updates");
+            CheckResult r = null;
+            string err = null;
+            Async(delegate { try { r = Core.Check(false); } catch (Exception ex) { err = ex.Message; } }, delegate
+            {
+                Busy(false, null);
+                if (err != null)
+                {
+                    Core.Log("update check failed: " + err);
+                    status.Text = "Couldn’t reach the toolkit’s website. Check your internet connection and try again. (" + err + ")";
+                    return;
+                }
+                checkedAt = DateTime.Now;
+                Fill(r);
+                Describe();
+            });
+        }
+
+        void UpdateNow()
+        {
+            if (busy || result == null || result.Pending.Count == 0) return;
+            string what = result.PendingText;
+            Busy(true, "Updating " + what + ". This takes about a minute, and the tools restart by themselves.");
+            string err = null;
+            var installer = result.Installer;
+            Core.Log("updating now: " + what);
+            Async(delegate
+            {
+                try { using (var p = Core.StartUpdate(installer)) p.WaitForExit(); }
+                catch (Exception ex) { err = ex.Message; }
+            }, delegate
+            {
+                Busy(false, null);
+                if (err != null)
+                {
+                    Core.Log("update failed to start: " + err);
+                    status.Text = "The update couldn’t start: " + err;
+                    return;
+                }
+                Core.Log("update finished: " + Core.LastResult);
+                CheckNow();
+            });
+        }
+
+        void Async(Action work, Action done)
+        {
+            var d = w.Dispatcher;
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                work();
+                d.BeginInvoke(done);
+            });
+        }
+
+        static void Focus()
+        {
+            IntPtr h = FindWindow(null, "Oyster Toolkit updates");
+            if (h != IntPtr.Zero) { ShowWindow(h, 9); SetForegroundWindow(h); }
+        }
+
+        [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindow(string cls, string title);
+        [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int cmd);
+        [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
+    }
+}
+
+// <oyster-glyphs> generated by scripts/icons.py; edit there, not here
+// The Oyster Toolkit icon set ("Tonal"): flat glyphs on a 24-unit grid, each tool in three shades of its own
+// colour (deep, mid, light) with no tile behind it. The same shapes are in site/assets/icons/*.svg.
+static class OysterGlyphs
+{
+    // id -> { int[] tones (light, mid, deep, accent as 0xRRGGBB), string[] parts ("role|data") }
+    static readonly System.Collections.Generic.Dictionary<string, object[]> Table = new System.Collections.Generic.Dictionary<string, object[]>
+    {
+            { "oyster", new object[] { new int[] { 0x86D9EA, 0x1FA2C4, 0x2459E0, 0xFFE2BD }, new string[] { "d|M2 13.2C2 12.7 2.4 12.4 2.9 12.4H21.1C21.6 12.4 22 12.7 22 13.2C21.4 18 17.2 21 12 21C6.8 21 2.6 18 2 13.2Z", "m|M2.4 10.8C2.2 6.4 6 2.6 11.2 2.1C15 1.7 18.4 2.8 19.6 4.4C19.9 4.9 19.7 5.5 19.1 5.7L3.6 11.6C3 11.8 2.4 11.4 2.4 10.8Z", "a|O 14.2 9.6 3.3", "w|O 13.2 8.6 1" } } },
+            { "leanback", new object[] { new int[] { 0xA9C2FF, 0x4F86FF, 0x3B3FD8, 0xA9C2FF }, new string[] { "m|M7 6.5H17C20.1 6.5 22.1 9.1 22.4 12.6L22.8 16.8C23 19.2 20.2 20.4 18.6 18.7L16.3 16.2H7.7L5.4 18.7C3.8 20.4 1 19.2 1.2 16.8L1.6 12.6C1.9 9.1 3.9 6.5 7 6.5Z", "l|M5.9 9.4H8.1V11.3H10V13.5H8.1V15.4H5.9V13.5H4V11.3H5.9Z", "d|O 16.4 10.6 1.5", "d|O 18.9 13.4 1.5" } } },
+            { "mediatabjump", new object[] { new int[] { 0xFFD0B8, 0xFF7A59, 0xE23B6E, 0xFFD0B8 }, new string[] { "d|M3.4 7L4.5 4.2C4.7 3.7 5.2 3.4 5.7 3.4H11.3C11.8 3.4 12.3 3.7 12.5 4.2L13.6 7Z", "m|M2 8.8C2 7.7 2.9 6.8 4 6.8H20C21.1 6.8 22 7.7 22 8.8V18.4C22 19.5 21.1 20.4 20 20.4H4C2.9 20.4 2 19.5 2 18.4Z", "l|M10 10.3C10 9.6 10.7 9.2 11.3 9.6L15.9 12.6C16.4 12.9 16.4 13.7 15.9 14L11.3 17C10.7 17.4 10 17 10 16.3Z" } } },
+            { "autozoom", new object[] { new int[] { 0xFFE7A3, 0xFFB938, 0xE8710C, 0xFFE7A3 }, new string[] { "d|M15.2 13.4L21.6 19.8C22.4 20.6 22.4 21.8 21.6 22.6C20.8 23.4 19.6 23.4 18.8 22.6L12.4 16.2Z", "m|O 9.8 9.8 8.2", "l|O 9.8 9.8 5.6", "d|M8.8 6.8H10.8V8.8H12.8V10.8H10.8V12.8H8.8V10.8H6.8V8.8H8.8Z" } } },
+            { "startupminimizer", new object[] { new int[] { 0xA6F0D0, 0x2FC98E, 0x0C8C7C, 0xA6F0D0 }, new string[] { "m|M2 5C2 3.9 2.9 3 4 3H20C21.1 3 22 3.9 22 5V14.6C22 15.7 21.1 16.6 20 16.6H4C2.9 16.6 2 15.7 2 14.6Z", "d|M2 5C2 3.9 2.9 3 4 3H20C21.1 3 22 3.9 22 5V6.8H2Z", "l|M8.4 9.4H15.6C16.3 9.4 16.7 10.2 16.2 10.7L12.6 14C12.3 14.3 11.7 14.3 11.4 14L7.8 10.7C7.3 10.2 7.7 9.4 8.4 9.4Z", "d|M5.5 18.6H18.5C19.3 18.6 19.9 19.2 19.9 20C19.9 20.8 19.3 21.4 18.5 21.4H5.5C4.7 21.4 4.1 20.8 4.1 20C4.1 19.2 4.7 18.6 5.5 18.6Z" } } },
+            { "focusguard", new object[] { new int[] { 0xB5F0FB, 0x22C3E6, 0x2B6FE0, 0xB5F0FB }, new string[] { "d|M12 1.8L4.2 4.8C3.6 5 3.2 5.6 3.2 6.2V11.2C3.2 16.2 6.8 20.2 12 22.4Z", "m|M12 1.8L19.8 4.8C20.4 5 20.8 5.6 20.8 6.2V11.2C20.8 16.2 17.2 20.2 12 22.4Z", "l|P 8.2 12.2 11 15 16 9.6 2.4" } } },
+            { "soundmixer", new object[] { new int[] { 0x8FF2E2, 0x2DD4BF, 0x0E8A9E, 0x8FF2E2 }, new string[] {  } } },
+            { "windowtabs", new object[] { new int[] { 0xCDD2FF, 0x7C8CFF, 0x4747D6, 0xCDD2FF }, new string[] { "l|M12.4 7.6V5.4C12.4 4.6 13 4 13.8 4H19.6C20.4 4 21 4.6 21 5.4V7.6Z", "d|M3 8.2V5.4C3 4.6 3.6 4 4.4 4H10.2C11 4 11.6 4.6 11.6 5.4V8.2Z", "m|M3 8H21V18.6C21 19.7 20.1 20.6 19 20.6H5C3.9 20.6 3 19.7 3 18.6Z", "l|M3 8H11.6V9.8H3Z" } } },
+            { "gamemode", new object[] { new int[] { 0xDDF59A, 0xA3D93B, 0x3E9B2A, 0xDDF59A }, new string[] { "d|M14.2 1.6L4.1 13.2C3.7 13.7 4 14.4 4.7 14.4H10.9L13.2 10.2Z", "m|M10.9 14.4L9.6 22.4L19.9 10.8C20.3 10.3 20 9.6 19.3 9.6H13.2L14.2 1.6L13.2 10.2Z" } } },
+            { "alltools", new object[] { new int[] { 0x86D9EA, 0x1FA2C4, 0x2459E0, 0x86D9EA }, new string[] { "d|M5.2 3H8.8C10.015 3 11 3.985 11 5.2V8.8C11 10.015 10.015 11 8.8 11H5.2C3.985 11 3 10.015 3 8.8V5.2C3 3.985 3.985 3 5.2 3Z", "m|M15.2 3H18.8C20.015 3 21 3.985 21 5.2V8.8C21 10.015 20.015 11 18.8 11H15.2C13.985 11 13 10.015 13 8.8V5.2C13 3.985 13.985 3 15.2 3Z", "m|M5.2 13H8.8C10.015 13 11 13.985 11 15.2V18.8C11 20.015 10.015 21 8.8 21H5.2C3.985 21 3 20.015 3 18.8V15.2C3 13.985 3.985 13 5.2 13Z", "l|M15.2 13H18.8C20.015 13 21 13.985 21 15.2V18.8C21 20.015 20.015 21 18.8 21H15.2C13.985 21 13 20.015 13 18.8V15.2C13 13.985 13.985 13 15.2 13Z" } } },
+            { "profiles", new object[] { new int[] { 0xD8C4FF, 0xB07CFF, 0x7342E0, 0xD8C4FF }, new string[] { "d|M3.2 15.6L12 20.4L20.8 15.6L17.6 13.8L12 16.9L6.4 13.8Z", "m|M3.2 11.6L12 16.4L20.8 11.6L17.6 9.8L12 12.9L6.4 9.8Z", "l|M12 3L20.8 7.8L12 12.6L3.2 7.8Z" } } },
+            { "appearance", new object[] { new int[] { 0xFFD0EA, 0xFF7AC6, 0xD63A9A, 0xFFD0EA }, new string[] { "m|M12 2.5C6.5 2.5 2.5 6.6 2.5 11.8C2.5 17.3 6.8 21.5 12 21.5C13.4 21.5 14.2 20.6 14.2 19.5C14.2 18.2 13.1 17.8 13.1 16.6C13.1 15.6 13.9 14.9 15 14.9H16.8C19.6 14.9 21.5 12.9 21.5 10.3C21.5 5.8 17.3 2.5 12 2.5Z", "w|O 7.4 11.2 1.6", "d|O 10.2 6.9 1.6", "l|O 15.2 7 1.6" } } },
+            { "about", new object[] { new int[] { 0xDCE1EA, 0x98A2B5, 0x5D6679, 0xDCE1EA }, new string[] { "m|O 12 12 9.5", "w|O 12 7.6 1.4", "w|M12 10.2H12C12.663 10.2 13.2 10.737 13.2 11.4V16.6C13.2 17.263 12.663 17.8 12 17.8H12C11.337 17.8 10.8 17.263 10.8 16.6V11.4C10.8 10.737 11.337 10.2 12 10.2Z" } } },
+            { "mic", new object[] { new int[] { 0xFFC4CA, 0xFF5E6C, 0xC9264F, 0xFFC4CA }, new string[] { "d|M5 10.6H7C7 13.9 9.2 16.2 12 16.2C14.8 16.2 17 13.9 17 10.6H19C19 14.6 16.3 17.6 13 18.1V20H16C16.6 20 17 20.4 17 21C17 21.6 16.6 22 16 22H8C7.4 22 7 21.6 7 21C7 20.4 7.4 20 8 20H11V18.1C7.7 17.6 5 14.6 5 10.6Z", "m|M12 2H12C13.988 2 15.6 3.612 15.6 5.6V10.4C15.6 12.388 13.988 14 12 14H12C10.012 14 8.4 12.388 8.4 10.4V5.6C8.4 3.612 10.012 2 12 2Z", "l|M11.1 4.2H11.1C11.597 4.2 12 4.603 12 5.1V8.3C12 8.797 11.597 9.2 11.1 9.2H11.1C10.603 9.2 10.2 8.797 10.2 8.3V5.1C10.2 4.603 10.603 4.2 11.1 4.2Z" } } },
+            { "micon", new object[] { new int[] { 0xB6F2C4, 0x34C759, 0x1E8E3E, 0xB6F2C4 }, new string[] { "d|M5 10.6H7C7 13.9 9.2 16.2 12 16.2C14.8 16.2 17 13.9 17 10.6H19C19 14.6 16.3 17.6 13 18.1V20H16C16.6 20 17 20.4 17 21C17 21.6 16.6 22 16 22H8C7.4 22 7 21.6 7 21C7 20.4 7.4 20 8 20H11V18.1C7.7 17.6 5 14.6 5 10.6Z", "m|M12 2H12C13.988 2 15.6 3.612 15.6 5.6V10.4C15.6 12.388 13.988 14 12 14H12C10.012 14 8.4 12.388 8.4 10.4V5.6C8.4 3.612 10.012 2 12 2Z", "l|M11.1 4.2H11.1C11.597 4.2 12 4.603 12 5.1V8.3C12 8.797 11.597 9.2 11.1 9.2H11.1C10.603 9.2 10.2 8.797 10.2 8.3V5.1C10.2 4.603 10.603 4.2 11.1 4.2Z" } } },
+            { "micoff", new object[] { new int[] { 0xFFC4CA, 0xFF5E6C, 0xC9264F, 0xFFC4CA }, new string[] { "d|M5 10.6H7C7 13.9 9.2 16.2 12 16.2C14.8 16.2 17 13.9 17 10.6H19C19 14.6 16.3 17.6 13 18.1V20H16C16.6 20 17 20.4 17 21C17 21.6 16.6 22 16 22H8C7.4 22 7 21.6 7 21C7 20.4 7.4 20 8 20H11V18.1C7.7 17.6 5 14.6 5 10.6Z", "m|M12 2H12C13.988 2 15.6 3.612 15.6 5.6V10.4C15.6 12.388 13.988 14 12 14H12C10.012 14 8.4 12.388 8.4 10.4V5.6C8.4 3.612 10.012 2 12 2Z", "l|M11.1 4.2H11.1C11.597 4.2 12 4.603 12 5.1V8.3C12 8.797 11.597 9.2 11.1 9.2H11.1C10.603 9.2 10.2 8.797 10.2 8.3V5.1C10.2 4.603 10.603 4.2 11.1 4.2Z", "w|P 3.8 3.4 20.2 20.6 4.8", "d|P 3.8 3.4 20.2 20.6 2.4" } } },
+            { "desktop", new object[] { new int[] { 0xFFC4E4, 0xF0489E, 0xB0226B, 0xFFC4E4 }, new string[] { "m|M4.9 3.5H19.1C20.426 3.5 21.5 4.574 21.5 5.9V14.3C21.5 15.626 20.426 16.7 19.1 16.7H4.9C3.574 16.7 2.5 15.626 2.5 14.3V5.9C2.5 4.574 3.574 3.5 4.9 3.5Z", "l|M5.9 5.8H18.1C18.708 5.8 19.2 6.292 19.2 6.9V13.3C19.2 13.908 18.708 14.4 18.1 14.4H5.9C5.292 14.4 4.8 13.908 4.8 13.3V6.9C4.8 6.292 5.292 5.8 5.9 5.8Z", "d|M11 16.2H13C13.331 16.2 13.6 16.469 13.6 16.8V19.2C13.6 19.531 13.331 19.8 13 19.8H11C10.669 19.8 10.4 19.531 10.4 19.2V16.8C10.4 16.469 10.669 16.2 11 16.2Z", "d|M8.1 19.2H15.9C16.508 19.2 17 19.692 17 20.3V20.3C17 20.908 16.508 21.4 15.9 21.4H8.1C7.492 21.4 7 20.908 7 20.3V20.3C7 19.692 7.492 19.2 8.1 19.2Z" } } },
+            { "mouse", new object[] { new int[] { 0xCFD6FF, 0x8B9BFF, 0x4F5BD5, 0xCFD6FF }, new string[] { "m|M12 2H12C15.59 2 18.5 4.91 18.5 8.5V15.5C18.5 19.09 15.59 22 12 22H12C8.41 22 5.5 19.09 5.5 15.5V8.5C5.5 4.91 8.41 2 12 2Z", "d|M12 2C8.4 2 5.5 4.9 5.5 8.5V10H12Z", "l|M12 5.2H12C12.552 5.2 13 5.648 13 6.2V8.8C13 9.352 12.552 9.8 12 9.8H12C11.448 9.8 11 9.352 11 8.8V6.2C11 5.648 11.448 5.2 12 5.2Z" } } },
+            { "glow", new object[] { new int[] { 0xFFD0EA, 0xFF7AC6, 0xD63A9A, 0xFFD0EA }, new string[] { "m|M12 2.5L13.9 8.6C14.2 9.5 14.5 9.8 15.4 10.1L21.5 12L15.4 13.9C14.5 14.2 14.2 14.5 13.9 15.4L12 21.5L10.1 15.4C9.8 14.5 9.5 14.2 8.6 13.9L2.5 12L8.6 10.1C9.5 9.8 9.8 9.5 10.1 8.6Z", "l|O 12 12 2.4", "d|O 19 5 1.6" } } },
+    };
+
+    public static bool Has(string id) { return Table.ContainsKey(id); }
+
+    // The parts of a glyph, each "role|data": role d deep, m mid, l light, a accent, w white; data is
+    // absolute M L H V C Z path data, "O cx cy r" for a circle or "P x y x y ... width" for a round line.
+    public static string[] PartsOf(string id) { return (string[])Table[id][1]; }
+
+    public static System.Drawing.Color Rgb(int v) { return System.Drawing.Color.FromArgb(255, (v >> 16) & 255, (v >> 8) & 255, v & 255); }
+
+    // Light, mid, deep and accent for a tool.
+    public static System.Drawing.Color[] Tones(string id)
+    {
+        var t = (int[])Table[id][0];
+        return new[] { Rgb(t[0]), Rgb(t[1]), Rgb(t[2]), Rgb(t[3]) };
+    }
+
+    // Light, mid and deep shades of any colour (a Game Mode mode's colour, or grey for "off").
+    public static System.Drawing.Color[] Tones(System.Drawing.Color c)
+    {
+        return new[] { Mix(c, System.Drawing.Color.White, 0.55f), c, Mix(c, System.Drawing.Color.Black, 0.3f), Mix(c, System.Drawing.Color.White, 0.8f) };
+    }
+
+    static System.Drawing.Color Mix(System.Drawing.Color a, System.Drawing.Color b, float f)
+    {
+        return System.Drawing.Color.FromArgb(255, (int)(a.R + (b.R - a.R) * f), (int)(a.G + (b.G - a.G) * f), (int)(a.B + (b.B - a.B) * f));
+    }
+
+    // A tool's icon as a square bitmap. tones: null for the tool's own colours.
+    public static System.Drawing.Bitmap Draw(string id, int size, System.Drawing.Color[] tones, bool darkTaskbar)
+    {
+        var bmp = new System.Drawing.Bitmap(size, size, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+        using (var g = System.Drawing.Graphics.FromImage(bmp))
+        {
+            g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+            g.PixelOffsetMode = System.Drawing.Drawing2D.PixelOffsetMode.HighQuality;
+            g.Clear(System.Drawing.Color.Transparent);
+            if (id == "soundmixer") PaintMixer(g, size / 24f, 0.6f, false, darkTaskbar);
+            else Paint(g, id, size / 24f, tones ?? Tones(id));
+        }
+        return bmp;
+    }
+
+    public static void Paint(System.Drawing.Graphics g, string id, float s, System.Drawing.Color[] tones)
+    {
+        foreach (string part in (string[])Table[id][1])
+        {
+            char role = part[0];
+            string data = part.Substring(2);
+            var c = role == 'w' ? System.Drawing.Color.White : role == 'a' ? tones[3] : role == 'l' ? tones[0] : role == 'm' ? tones[1] : tones[2];
+            var n = Numbers(data);
+            if (data[0] == 'O')
+                using (var b = new System.Drawing.SolidBrush(c)) g.FillEllipse(b, (n[0] - n[2]) * s, (n[1] - n[2]) * s, 2 * n[2] * s, 2 * n[2] * s);
+            else if (data[0] == 'P')
+                using (var pen = new System.Drawing.Pen(c, n[n.Count - 1] * s))
+                {
+                    pen.StartCap = pen.EndCap = System.Drawing.Drawing2D.LineCap.Round;
+                    pen.LineJoin = System.Drawing.Drawing2D.LineJoin.Round;
+                    var pts = new System.Drawing.PointF[(n.Count - 1) / 2];
+                    for (int i = 0; i < pts.Length; i++) pts[i] = new System.Drawing.PointF(n[2 * i] * s, n[2 * i + 1] * s);
+                    g.DrawLines(pen, pts);
+                }
+            else
+                using (var path = Path(data, s))
+                using (var b = new System.Drawing.SolidBrush(c)) g.FillPath(b, path);
+        }
+    }
+
+    // Sound Mixer: three faders whose knobs follow the volume, staggered like a real mixer. Solid, thick
+    // tracks in the taskbar's ink and big two-tone knobs, so it reads from across the room.
+    public static void PaintMixer(System.Drawing.Graphics g, float s, float vol, bool muted, bool darkTaskbar)
+    {
+        var t = Tones("soundmixer");
+        var ink = darkTaskbar ? System.Drawing.Color.White : System.Drawing.Color.FromArgb(0x1B, 0x1B, 0x21);
+        var outer = muted ? System.Drawing.Color.FromArgb(darkTaskbar ? 150 : 130, ink) : darkTaskbar ? t[1] : t[2];
+        var inner = muted ? (darkTaskbar ? System.Drawing.Color.FromArgb(0x20, 0x20, 0x20) : System.Drawing.Color.White) : darkTaskbar ? t[0] : t[1];
+        float[] xs = { 5f, 12f, 19f };
+        float[] offsets = { 0.18f, -0.12f, 0.06f };
+        float top = 5.6f, bottom = 18.4f;
+        using (var track = new System.Drawing.Pen(System.Drawing.Color.FromArgb(muted ? 120 : 255, ink), 2.6f * s))
+        using (var ob = new System.Drawing.SolidBrush(outer))
+        using (var ib = new System.Drawing.SolidBrush(inner))
+        {
+            track.StartCap = track.EndCap = System.Drawing.Drawing2D.LineCap.Round;
+            for (int i = 0; i < 3; i++) g.DrawLine(track, xs[i] * s, 3.6f * s, xs[i] * s, 20.4f * s);
+            for (int i = 0; i < 3; i++)
+            {
+                float level = muted ? 0 : System.Math.Max(0, System.Math.Min(1, vol + offsets[i] * (vol > 0.005f ? 1 : 0)));
+                float y = bottom - level * (bottom - top);
+                g.FillEllipse(ob, (xs[i] - 3.9f) * s, (y - 3.9f) * s, 7.8f * s, 7.8f * s);
+                g.FillEllipse(ib, (xs[i] - 1.7f) * s, (y - 1.7f) * s, 3.4f * s, 3.4f * s);
+            }
+        }
+        if (muted)
+            using (var slash = new System.Drawing.Pen(ink, 2.4f * s))
+            {
+                slash.StartCap = slash.EndCap = System.Drawing.Drawing2D.LineCap.Round;
+                g.DrawLine(slash, 3f * s, 3f * s, 21f * s, 21f * s);
+            }
+    }
+
+    static System.Collections.Generic.List<float> Numbers(string data)
+    {
+        var list = new System.Collections.Generic.List<float>();
+        foreach (var m in System.Text.RegularExpressions.Regex.Matches(data, @"-?(\d+\.?\d*|\.\d+)"))
+            list.Add(float.Parse(((System.Text.RegularExpressions.Match)m).Value, System.Globalization.CultureInfo.InvariantCulture));
+        return list;
+    }
+
+    // Absolute M L H V C Z path data, scaled by s.
+    static System.Drawing.Drawing2D.GraphicsPath Path(string data, float s)
+    {
+        var p = new System.Drawing.Drawing2D.GraphicsPath();
+        float x = 0, y = 0, sx = 0, sy = 0;
+        foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(data, @"[MLHVCZ][^MLHVCZ]*"))
+        {
+            char cmd = m.Value[0];
+            var n = Numbers(m.Value.Substring(1));
+            switch (cmd)
+            {
+                case 'M': p.StartFigure(); x = sx = n[0]; y = sy = n[1]; for (int i = 2; i + 1 < n.Count; i += 2) { p.AddLine(x * s, y * s, n[i] * s, n[i + 1] * s); x = n[i]; y = n[i + 1]; } break;
+                case 'L': for (int i = 0; i + 1 < n.Count; i += 2) { p.AddLine(x * s, y * s, n[i] * s, n[i + 1] * s); x = n[i]; y = n[i + 1]; } break;
+                case 'H': foreach (float v in n) { p.AddLine(x * s, y * s, v * s, y * s); x = v; } break;
+                case 'V': foreach (float v in n) { p.AddLine(x * s, y * s, x * s, v * s); y = v; } break;
+                case 'C':
+                    for (int i = 0; i + 5 < n.Count; i += 6)
+                    {
+                        p.AddBezier(x * s, y * s, n[i] * s, n[i + 1] * s, n[i + 2] * s, n[i + 3] * s, n[i + 4] * s, n[i + 5] * s);
+                        x = n[i + 4]; y = n[i + 5];
+                    }
+                    break;
+                case 'Z': p.CloseFigure(); x = sx; y = sy; break;
+            }
+        }
+        return p;
+    }
+
+    // A .ico holding a PNG image for every size Windows asks for.
+    public static void WriteIco(string file, System.Func<int, System.Drawing.Bitmap> draw)
+    {
+        int[] sizes = { 16, 20, 24, 32, 40, 48, 64, 256 };
+        var images = new System.Collections.Generic.List<byte[]>();
+        foreach (int size in sizes)
+            using (var bmp = draw(size))
+            using (var ms = new System.IO.MemoryStream())
+            {
+                bmp.Save(ms, System.Drawing.Imaging.ImageFormat.Png);
+                images.Add(ms.ToArray());
+            }
+        using (var f = System.IO.File.Create(file))
+        using (var w = new System.IO.BinaryWriter(f))
+        {
+            w.Write((short)0); w.Write((short)1); w.Write((short)sizes.Length);
+            int offset = 6 + 16 * sizes.Length;
+            for (int i = 0; i < sizes.Length; i++)
+            {
+                w.Write((byte)(sizes[i] >= 256 ? 0 : sizes[i]));
+                w.Write((byte)(sizes[i] >= 256 ? 0 : sizes[i]));
+                w.Write((byte)0); w.Write((byte)0);
+                w.Write((short)1); w.Write((short)32);
+                w.Write(images[i].Length); w.Write(offset);
+                offset += images[i].Length;
+            }
+            foreach (var img in images) w.Write(img);
+        }
+    }
+}
+// </oyster-glyphs>

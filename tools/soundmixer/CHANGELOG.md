@@ -1,5 +1,9 @@
 # Sound Mixer changelog
 
+## 1.20
+- New "Check for updates" in the tray icon's right-click menu. It opens the toolkit's Updates page, or, if you installed Sound Mixer on its own, the new Oyster Toolkit updates window.
+- Installed on its own, Sound Mixer now updates itself automatically, like the rest of the toolkit. You can turn that off, check now, or update now in Oyster Toolkit updates (Start menu).
+
 ## 1.19
 - The volume number above a slider is now shown in full on every slider, including the main Speakers slider under the header. Before, the bubble was cut down to the size of the knob.
 

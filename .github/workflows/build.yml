@@ -188,6 +188,73 @@ jobs:
           if (-not (Test-Path $out)) { Write-Host "::error::--list-audio wrote nothing (exit $($p.ExitCode))"; exit 1 }
           Get-Content $out
 
+      - name: Compile the standalone updater and draw its window
+        shell: powershell
+        run: |
+          $fw = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319'
+          $exe = Join-Path $env:RUNNER_TEMP 'bin\OysterUpdater.exe'
+          $cscArgs = @('/nologo', '/target:winexe', "/lib:$(Join-Path $fw 'WPF')", '/r:System.Windows.Forms.dll', '/r:System.Drawing.dll',
+                       '/r:PresentationFramework.dll', '/r:PresentationCore.dll', '/r:WindowsBase.dll', '/r:System.Xaml.dll', '/r:System.Xml.dll',
+                       "/out:$exe", (Resolve-Path 'updater\OysterUpdater.cs').Path)
+          $log = & (Join-Path $fw 'csc.exe') @cscArgs 2>&1
+          $log | Write-Host
+          if ($LASTEXITCODE -ne 0) { Write-Host "::error::the updater didn't build"; exit 1 }
+          $shots = Join-Path $env:RUNNER_TEMP 'screenshots\updater'
+          $p = Start-Process -FilePath $exe -ArgumentList '--selftest', "`"$shots`"" -Wait -PassThru
+          Get-Content (Join-Path $shots 'updater-selftest.txt') -ErrorAction SilentlyContinue
+          foreach ($f in 'updater.png', 'updater-dark.png') {
+            $png = Join-Path $shots $f
+            if (Test-Path $png) { Write-Host "PNG-BEGIN $f"; [Convert]::ToBase64String([IO.File]::ReadAllBytes($png)) -split '(.{4000})' | Where-Object { $_ } | ForEach-Object { Write-Host "PNG: $_" }; Write-Host "PNG-END $f" }
+          }
+          if ($p.ExitCode -ne 0) { Write-Host "::error::updater self-test failed (exit $($p.ExitCode))"; exit 1 }
+
+      - name: Install one tool on its own and check the updater comes and goes with it
+        timeout-minutes: 10
+        shell: powershell
+        run: |
+          python scripts/build.py
+          $root = Join-Path $env:LOCALAPPDATA 'OysterToolkit'
+          $upd = Join-Path $root 'Updater\OysterUpdater.exe'
+          $lnk = Join-Path ([Environment]::GetFolderPath('Programs')) 'Oyster Toolkit updates.lnk'
+          $run = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+          $script:bad = 0
+          function Run-Installer([string]$Mode, [string]$Tools) {
+            $env:WUT_MODE = $Mode; $env:WUT_TOOLS = $Tools
+            & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Resolve-Path 'dist\install.ps1').Path 2>&1 | ForEach-Object { Write-Host "  $_" }
+          }
+          function Check([string]$What, [bool]$Ok) { if ($Ok) { Write-Host "OK  $What" } else { Write-Host "::error::$What"; $script:bad++ } }
+          function Bg { @(Get-CimInstance Win32_Process -Filter "Name='OysterUpdater.exe'" | Where-Object { "$($_.CommandLine)" -match '--background' }).Count }
+
+          Run-Installer 'install' 'focusguard'
+          Check 'the updater was built' (Test-Path $upd)
+          Check 'it starts at sign-in' ($null -ne (Get-ItemProperty -Path $run -Name 'OysterToolkitUpdates' -ErrorAction SilentlyContinue))
+          Check 'it is in the Start menu' (Test-Path $lnk)
+          Start-Sleep -Seconds 2
+          Check 'it is running in the background' ((Bg) -eq 1)
+
+          # An older version on the PC: update mode brings it up to date and keeps the updater.
+          $ini = Join-Path $root 'installed.ini'
+          (Get-Content $ini) -replace '^focusguard=.*', 'focusguard=0.1' | Set-Content $ini
+          Run-Installer 'update' ''
+          Check 'update mode reinstalled the tool' (@(Get-Content $ini | Where-Object { $_ -match '^focusguard=' -and $_ -ne 'focusguard=0.1' }).Count -eq 1)
+          Check 'the updater is still there after an update' (Test-Path $upd)
+
+          # The tray app takes over: the updater goes away.
+          Run-Installer 'install' 'toolkit'
+          Check 'installing the tray app removed the updater' (-not (Test-Path $upd))
+          Check 'and its startup entry' ($null -eq (Get-ItemProperty -Path $run -Name 'OysterToolkitUpdates' -ErrorAction SilentlyContinue))
+          Check 'and stopped it' ((Bg) -eq 0)
+
+          # Remove the tray app but keep the tool: the updater comes back.
+          Run-Installer 'uninstall' 'toolkit'
+          Check 'removing the tray app brought the updater back' (Test-Path $upd)
+
+          # Remove the last tool: the updater goes too.
+          Run-Installer 'uninstall' 'focusguard'
+          Check 'removing the last tool removed the updater' (-not (Test-Path $upd))
+          Check 'and its Start menu entry' (-not (Test-Path $lnk))
+          if ($script:bad) { exit 1 }
+
       - name: Keep the screenshots with this run
         if: always()
         uses: actions/upload-artifact@v4

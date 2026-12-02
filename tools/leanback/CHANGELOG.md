@@ -1,5 +1,9 @@
 # Leanback Mode changelog
 
+## 1.16
+- New "Check for updates" in the tray icon's right-click menu. It opens the toolkit's Updates page, or, if you installed Leanback Mode on its own, the new Oyster Toolkit updates window.
+- Installed on its own, Leanback Mode now updates itself automatically, like the rest of the toolkit. You can turn that off, check now, or update now in Oyster Toolkit updates (Start menu).
+
 ## 1.15
 - The controller mouse now pauses for emulators (Yuzu, Ryujinx, Dolphin, RetroArch, PCSX2 and many more), for anything Playnite, LaunchBox, EmulationStation or Steam starts, and for anything running exclusive full screen. Before, a game opened from Playnite could get mouse clicks from the controller on top of its own controls.
 - New "always pause for" list (`PauseForApps`): add any program name or window title. It starts with popular emulators.
