@@ -1,5 +1,8 @@
 # Toolkit tray app changelog
 
+## 1.42
+- The pointing-hand cursor is gone; buttons and toggles keep the normal arrow and show a soft shade when you point at them.
+
 ## 1.41
 - The Ko-fi tooltip now says "If you're feeling generous, anything is appreciated!"
 
