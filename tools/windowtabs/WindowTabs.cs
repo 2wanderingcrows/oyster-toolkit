@@ -1777,33 +1777,42 @@ namespace WindowTabs
 
         // One frosted glass tab: a soft shadow beneath, a milky fill that lets a little through,
         // a sheen over the top half and a thin light along the top edge.
+        // A frosted glass pill: mostly solid (so titles stay easy to read) with a milky frost, a bright sheen across
+        // the top, a crisp light edge and a soft shade along the bottom, so it reads as a thick piece of glass.
         void GlassPill(Graphics g, RectangleF r, bool dark, double gl, bool hot)
         {
             float rad = R(8);
             for (int k = 1; k <= 3; k++)
             {
                 var sr = r; sr.Inflate(k * 0.8f, k * 0.6f); sr.Offset(0, k * 0.7f + 0.5f);
-                using (var p = Look.Round(sr, rad + k)) using (var b = new SolidBrush(Color.FromArgb(dark ? 22 : 12, 0, 0, 0))) g.FillPath(b, p);
+                using (var p = Look.Round(sr, rad + k)) using (var b = new SolidBrush(Color.FromArgb(dark ? 24 : 14, 0, 0, 0))) g.FillPath(b, p);
             }
             using (var p = Look.Round(r, rad))
             {
-                int a = (int)Math.Round(250 - 70 * gl) + (hot ? 12 : 0);
-                Color fill = dark ? Color.FromArgb(Math.Min(255, a), hot ? 52 : 40, hot ? 54 : 42, hot ? 62 : 48) : Color.FromArgb(Math.Min(255, a), 252, 252, 254);
+                int a = (int)Math.Round(252 - 42 * gl) + (hot ? 10 : 0);
+                Color fill = dark ? Color.FromArgb(Math.Min(255, a), hot ? 56 : 44, hot ? 58 : 46, hot ? 66 : 53) : Color.FromArgb(Math.Min(255, a), 250, 250, 253);
                 using (var b = new SolidBrush(fill)) g.FillPath(b, p);
-                using (var b = new LinearGradientBrush(new RectangleF(r.X, r.Y - 1, r.Width, r.Height * 0.55f + 2),
-                    Color.FromArgb((int)((dark ? 30 : 110) * gl), 255, 255, 255), Color.FromArgb(0, 255, 255, 255), LinearGradientMode.Vertical))
-                {
-                    var clip = g.Clip;
-                    g.SetClip(p);
-                    g.FillRectangle(b, new RectangleF(r.X, r.Y, r.Width, r.Height * 0.55f));
-                    g.Clip = clip;
-                }
-                using (var pen = new Pen(dark ? Color.FromArgb(54, 255, 255, 255) : Color.FromArgb(34, 0, 0, 0), 1f)) g.DrawPath(pen, p);
+                var clip = g.Clip;
+                g.SetClip(p);
+                // frost: a milky wash that's strongest at the top
+                using (var b = new LinearGradientBrush(new RectangleF(r.X, r.Y - 1, r.Width, r.Height + 2),
+                    Color.FromArgb((int)((dark ? 26 : 70) * gl), 255, 255, 255), Color.FromArgb((int)((dark ? 6 : 18) * gl), 255, 255, 255), LinearGradientMode.Vertical))
+                    g.FillRectangle(b, r);
+                // sheen across the top half
+                using (var b = new LinearGradientBrush(new RectangleF(r.X, r.Y - 1, r.Width, r.Height * 0.5f + 2),
+                    Color.FromArgb((int)((dark ? 44 : 140) * gl), 255, 255, 255), Color.FromArgb(0, 255, 255, 255), LinearGradientMode.Vertical))
+                    g.FillRectangle(b, new RectangleF(r.X, r.Y, r.Width, r.Height * 0.5f));
+                // a soft shade along the bottom edge, for thickness
+                using (var b = new LinearGradientBrush(new RectangleF(r.X, r.Bottom - r.Height * 0.35f - 1, r.Width, r.Height * 0.35f + 2),
+                    Color.FromArgb(0, 0, 0, 0), Color.FromArgb((int)((dark ? 40 : 16) * gl), 0, 0, 0), LinearGradientMode.Vertical))
+                    g.FillRectangle(b, new RectangleF(r.X, r.Bottom - r.Height * 0.35f, r.Width, r.Height * 0.35f));
+                g.Clip = clip;
+                using (var pen = new Pen(dark ? Color.FromArgb(62, 255, 255, 255) : Color.FromArgb(38, 0, 0, 0), 1f)) g.DrawPath(pen, p);
             }
             var rim = r; rim.Inflate(-1f, -1f);
             using (var rp = Look.Round(rim, rad - 1))
             using (var b = new LinearGradientBrush(new RectangleF(rim.X, rim.Y - 1, rim.Width, rim.Height / 2f + 2),
-                Color.FromArgb((int)((dark ? 50 : 210) * gl), 255, 255, 255), Color.FromArgb(0, 255, 255, 255), LinearGradientMode.Vertical))
+                Color.FromArgb((int)((dark ? 80 : 235) * gl), 255, 255, 255), Color.FromArgb(0, 255, 255, 255), LinearGradientMode.Vertical))
             using (var pen = new Pen(b, 1f))
                 g.DrawPath(pen, rp);
         }
@@ -1823,6 +1832,29 @@ namespace WindowTabs
             if (t == dragTab) return dragX;
             float x;
             return slideX.TryGetValue(t, out x) ? x : SlotX(i);
+        }
+
+        // Where each tab is drawn now (by window), so after one leaves the others can slide over from there.
+        public Dictionary<IntPtr, float> Positions()
+        {
+            var d = new Dictionary<IntPtr, float>();
+            for (int i = 0; i < G.Tabs.Count; i++) d[G.Tabs[i].H] = DrawX(i);
+            return d;
+        }
+
+        public void SlideFrom(Dictionary<IntPtr, float> old)
+        {
+            if (old == null || !Fx.On || !IsUp) return;
+            bool any = false;
+            for (int i = 0; i < G.Tabs.Count; i++)
+            {
+                float x;
+                var t = G.Tabs[i];
+                if (t == dragTab || !old.TryGetValue(t.H, out x)) continue;
+                if (Math.Abs(x - SlotX(i)) < 0.5f) continue;
+                slideX[t] = x; any = true;
+            }
+            if (any) { StartSlide(); Frame(); }
         }
 
         void StartSlide()
@@ -4447,30 +4479,78 @@ namespace WindowTabs
             var wp = g.Place;
             var cur = g.Current;
             if (cur != null && !cur.Hidden && N.IsWindow(cur.H)) wp = W.Placement(cur.H);
+            var oldX = g.Strip != null && g.Strip.IsUp ? g.Strip.Positions() : null;
+            bool wasShowing = N.IsWindowVisible(h) && !N.IsIconic(h);
+            // No minimize/restore animation for the window coming out or the tab that shows in its place.
+            int ai = g.IndexOf(h);
+            IntPtr next = IntPtr.Zero;
+            if (ai == g.Active && g.Tabs.Count > 1) next = g.Tabs[ai + 1 < g.Tabs.Count ? ai + 1 : ai - 1].H;
+            W.NoAnimation(h, next);
+            // Above everything first, so the tab that shows in its place never covers it, not even for a frame.
+            Lift(h, false);
+            var others = new List<IntPtr>();
+            foreach (var t in g.Tabs) if (t.H != h) others.Add(t.H);
             Remove(g, h, true, false);
+            BehindIt(g, others);
+            if (oldX != null && Groups.Contains(g) && g.Strip != null) g.Strip.SlideFrom(oldX); // the other tabs slide closed
             wp.showCmd = N.SW_SHOWNORMAL;
             wp.flags = 0;
-            W.ShowPlaced(h, wp, true);
+            // The window that was showing stays exactly where it is and peels away toward the pointer. A hidden tab
+            // appears in the group's spot and does the same, so nothing flashes or jumps.
+            if (!wasShowing || N.IsZoomed(h)) W.ShowPlaced(h, wp, true);
             var b = W.Bounds(h);
             double s = W.Scale(h);
             grab = new Point(Math.Min(b.Width / 2, (int)(160 * s)), (int)(20 * s));
-            N.SetWindowPos(h, N.HWND_TOP, cursor.X - grab.X, cursor.Y - grab.Y, 0, 0, N.SWP_NOSIZE | N.SWP_SHOWWINDOW);
-            Lift(h);
+            W.Focus(h);
+            StartPeel(h, b.Location);
             detached = h;
             candidate = IntPtr.Zero;
             dragTimer.Start();
+        }
+
+        // The group (or the window left when it ended) goes right behind the window being pulled out, which is above
+        // everything for now: the group stays where it was, just below.
+        void BehindIt(Group g, List<IntPtr> others)
+        {
+            IntPtr rem = IntPtr.Zero;
+            if (Groups.Contains(g) && g.Current != null) rem = g.Current.H;
+            else foreach (var o in others) if (N.IsWindow(o) && N.IsWindowVisible(o)) { rem = o; break; }
+            if (rem == IntPtr.Zero || (W.ExStyle(rem) & N.WS_EX_TOPMOST) != 0) return;
+            N.SetWindowPos(rem, N.HWND_TOP, 0, 0, 0, 0, N.SWP_NOMOVE | N.SWP_NOSIZE | N.SWP_NOACTIVATE);
+            if (Groups.Contains(g)) UpdateStrip(g);
+        }
+
+        // The pulled-out window glides from where it was to the pointer over a short moment, then follows it exactly.
+        Point peelFrom; DateTime peelAt; IntPtr peelWin;
+        const double PeelMs = 170;
+
+        void StartPeel(IntPtr h, Point from)
+        {
+            peelWin = h; peelFrom = from; peelAt = DateTime.UtcNow;
+            if (!Fx.On) peelWin = IntPtr.Zero;
+        }
+
+        Point PeelPos(IntPtr h, Point target)
+        {
+            if (h != peelWin) return target;
+            double t = (DateTime.UtcNow - peelAt).TotalMilliseconds / PeelMs;
+            if (t >= 1) { peelWin = IntPtr.Zero; return target; }
+            double e = Fx.Ease(t);
+            return new Point((int)Math.Round(peelFrom.X + (target.X - peelFrom.X) * e), (int)Math.Round(peelFrom.Y + (target.Y - peelFrom.Y) * e));
         }
 
         // A tab being pulled out stays above every other window while it follows the pointer: the group it came from
         // takes the front for a moment as its next tab shows, and would otherwise cover it. Only while dragging; when
         // it's let go it goes back to a normal window, in front.
         IntPtr lifted;
-        void Lift(IntPtr h)
+        void Lift(IntPtr h, bool focus)
         {
-            if ((W.ExStyle(h) & N.WS_EX_TOPMOST) != 0) return; // already always on top by itself: leave it be
-            N.SetWindowPos(h, N.HWND_TOPMOST, 0, 0, 0, 0, N.SWP_NOMOVE | N.SWP_NOSIZE | N.SWP_NOACTIVATE);
-            lifted = h;
-            W.Focus(h);
+            if ((W.ExStyle(h) & N.WS_EX_TOPMOST) == 0) // already always on top by itself: leave it be
+            {
+                N.SetWindowPos(h, N.HWND_TOPMOST, 0, 0, 0, 0, N.SWP_NOMOVE | N.SWP_NOSIZE | N.SWP_NOACTIVATE);
+                lifted = h;
+            }
+            if (focus) W.Focus(h);
         }
 
         void Lower(IntPtr h)
@@ -4493,16 +4573,24 @@ namespace WindowTabs
             if (cur != null && !cur.Hidden && N.IsWindow(cur.H)) wp = W.Placement(cur.H);
             var order = new List<IntPtr>();
             foreach (var t in g.Tabs) if (picked.Contains(t.H)) order.Add(t.H); // keep their order
+            var oldX = g.Strip != null && g.Strip.IsUp ? g.Strip.Positions() : null;
+            bool wasShowing = N.IsWindowVisible(grabbed) && !N.IsIconic(grabbed);
+            foreach (var h in order) W.NoAnimation(h, IntPtr.Zero);
+            Lift(grabbed, false);
+            var others = new List<IntPtr>();
+            foreach (var t in g.Tabs) if (!order.Contains(t.H)) others.Add(t.H);
             foreach (var h in order) Remove(g, h, true, false);
+            BehindIt(g, others);
+            if (oldX != null && Groups.Contains(g) && g.Strip != null) g.Strip.SlideFrom(oldX);
             foreach (var h in order) if (h != grabbed && N.IsWindow(h) && N.IsWindowVisible(h)) W.Hide(h);
             wp.showCmd = N.SW_SHOWNORMAL;
             wp.flags = 0;
-            W.ShowPlaced(grabbed, wp, true);
+            if (!wasShowing || N.IsZoomed(grabbed)) W.ShowPlaced(grabbed, wp, true);
             var b = W.Bounds(grabbed);
             double sc = W.Scale(grabbed);
             grab = new Point(Math.Min(b.Width / 2, (int)(160 * sc)), (int)(20 * sc));
-            N.SetWindowPos(grabbed, N.HWND_TOP, cursor.X - grab.X, cursor.Y - grab.Y, 0, 0, N.SWP_NOSIZE | N.SWP_SHOWWINDOW);
-            Lift(grabbed);
+            W.Focus(grabbed);
+            StartPeel(grabbed, b.Location);
             var ng = new Group();
             foreach (var h in order)
             {
@@ -4537,6 +4625,12 @@ namespace WindowTabs
                 IntPtr h = detached;
                 detached = IntPtr.Zero;
                 dragTimer.Stop();
+                if (h == peelWin)
+                {
+                    // let go before the glide finished: finish it right where the pointer is
+                    peelWin = IntPtr.Zero;
+                    N.SetWindowPos(h, IntPtr.Zero, p.X - grab.X, p.Y - grab.Y, 0, 0, N.SWP_NOSIZE | N.SWP_NOZORDER | N.SWP_NOACTIVATE);
+                }
                 Lower(h);
                 bool drop = hint.IsUp && candidate != IntPtr.Zero && N.IsWindow(candidate);
                 IntPtr target = candidate;
@@ -4546,7 +4640,10 @@ namespace WindowTabs
                 if (drop) Drop(h, target); else W.Focus(h);
                 return;
             }
-            N.SetWindowPos(detached, IntPtr.Zero, p.X - grab.X, p.Y - grab.Y, 0, 0, N.SWP_NOSIZE | N.SWP_NOZORDER | N.SWP_NOACTIVATE);
+            var at = PeelPos(detached, new Point(p.X - grab.X, p.Y - grab.Y));
+            var now = W.Bounds(detached);
+            if (now.X != at.X || now.Y != at.Y)
+                N.SetWindowPos(detached, IntPtr.Zero, at.X, at.Y, 0, 0, N.SWP_NOSIZE | N.SWP_NOZORDER | N.SWP_NOACTIVATE | N.SWP_NOOWNERZORDER);
             Track(detached);
         }
 
@@ -5492,6 +5589,7 @@ namespace WindowTabs
                 Drag(new Point(fb.Left + 120, fb.Top + 14), new[] { new Point(fa.Left + 220, fa.Top + 14), off }, 500,
                     delegate { N.POINT q; N.GetCursorPos(out q); if (Math.Abs(q.X - off.X) <= 2 && Math.Abs(q.Y - off.Y) <= 2) upAway = m.HintUp; });
                 Pump(600);
+                Program.Log("test: changing your mind: dragged " + W.Title(live[1]) + " " + fb + " over " + W.Title(live[0]) + " " + fa + ", highlights " + hintsBefore + " -> " + m.HintsShown + ", up when away " + upAway + ", top window at the drop point " + W.Title(N.GetAncestor(WindowAt(new Point(fa.Left + 220, fa.Top + 14)), N.GA_ROOT)));
                 Check(m.HintsShown > hintsBefore && !upAway, "the highlight goes away as soon as the window leaves the title bar");
                 Check(m.Groups.Count == 0, "letting go away from a title bar doesn't make tabs");
 
