@@ -66,7 +66,7 @@ namespace OysterToolkit
 
     static class Program
     {
-        public const string Version = "1.50";
+        public const string Version = "1.52";
         public const string Site = "https://2wanderingcrows.github.io/oyster-toolkit/";
         public const string Repo = "https://github.com/2wanderingcrows/oyster-toolkit";
         public const string Kofi = "https://ko-fi.com/wanderingcrow";
@@ -1820,13 +1820,13 @@ namespace OysterToolkit
         [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
         static SD.Font iconFont;
 
-        public static void Style(WF.ToolStripDropDown m)
+        public static void Style(WF.ToolStripDropDown m, bool glyphs)
         {
             m.Renderer = new ModernMenuRenderer();
             m.Font = new SD.Font("Segoe UI", 9.5f);
             m.Padding = new WF.Padding(4);
             var dm = m as WF.ToolStripDropDownMenu;
-            if (dm != null) { dm.ShowImageMargin = false; dm.ShowCheckMargin = false; }
+            if (dm != null) { dm.ShowImageMargin = glyphs; dm.ShowCheckMargin = false; } // the image column is the icon gutter; text starts after it
             m.DropShadowEnabled = true;
             m.HandleCreated += delegate
             {
@@ -1846,7 +1846,8 @@ namespace OysterToolkit
                 var mi = it as WF.ToolStripMenuItem;
                 if (mi != null)
                 {
-                    it.Padding = it.Tag is string ? new WF.Padding(34, 7, 22, 7) : new WF.Padding(10, 7, 26, 7); // room for the glyph, and the check or arrow
+                    it.Padding = new WF.Padding(0, 6, 16, 6);
+                    if (it.Tag is string && it.Image == null) { it.ImageScaling = WF.ToolStripItemImageScaling.None; it.Image = new SD.Bitmap(22, 16); } // blank placeholder: reserves the icon gutter
                     if (mi.DropDown != m) { mi.DropDown.BackColor = Bg; }
                 }
             }
@@ -1903,14 +1904,6 @@ namespace OysterToolkit
             if (it.Selected && it.Enabled)
                 using (var path = Round(r, 5))
                 using (var b = new SD.SolidBrush(Hot)) g.FillPath(b, path);
-            string glyph = it.Tag as string;
-            if (!string.IsNullOrEmpty(glyph))
-            {
-                var c = it.Enabled ? Fg : Dim;
-                using (var b = new SD.SolidBrush(c))
-                using (var sf = new SD.StringFormat { Alignment = SD.StringAlignment.Center, LineAlignment = SD.StringAlignment.Center })
-                    g.DrawString(glyph, Glyphs(), b, new SD.RectangleF(8, 0, 26, it.Height), sf);
-            }
             if (it.AccessibleDescription == "dot")
                 using (var b = new SD.SolidBrush(SD.Color.FromArgb(Theme.Accent.R, Theme.Accent.G, Theme.Accent.B)))
                     g.FillEllipse(b, it.Width - 22, it.Height / 2 - 4, 8, 8);
@@ -1933,7 +1926,16 @@ namespace OysterToolkit
 
         protected override void OnRenderArrow(WF.ToolStripArrowRenderEventArgs e) { }
         protected override void OnRenderItemCheck(WF.ToolStripItemImageRenderEventArgs e) { }
-        protected override void OnRenderItemImage(WF.ToolStripItemImageRenderEventArgs e) { }
+        // The icon: a Segoe Fluent glyph centred in the gutter where the item's image would be.
+        protected override void OnRenderItemImage(WF.ToolStripItemImageRenderEventArgs e)
+        {
+            string glyph = e.Item.Tag as string;
+            if (string.IsNullOrEmpty(glyph)) return;
+            e.Graphics.TextRenderingHint = SD.Text.TextRenderingHint.AntiAlias;
+            using (var b = new SD.SolidBrush(e.Item.Enabled ? Fg : Dim))
+            using (var sf = new SD.StringFormat { Alignment = SD.StringAlignment.Center, LineAlignment = SD.StringAlignment.Center })
+                e.Graphics.DrawString(glyph, Glyphs(), b, new SD.RectangleF(e.ImageRectangle.X - 2, 0, e.ImageRectangle.Width + 4, e.Item.Height), sf);
+        }
         protected override void OnRenderImageMargin(WF.ToolStripRenderEventArgs e) { }
 
         protected override void OnRenderSeparator(WF.ToolStripSeparatorRenderEventArgs e)
@@ -8736,9 +8738,9 @@ namespace OysterToolkit
                 gameItem.DropDownItems.Add("Edit modes\u2026", null, delegate { ShowSettings("game"); });
             };
 
-            ModernMenuRenderer.Style(trayMenu);
-            ModernMenuRenderer.Style(profileItem.DropDown);
-            ModernMenuRenderer.Style(gameItem.DropDown);
+            ModernMenuRenderer.Style(trayMenu, true);
+            ModernMenuRenderer.Style(profileItem.DropDown, false);
+            ModernMenuRenderer.Style(gameItem.DropDown, false);
             Fx.Menu(trayMenu);
             Fx.Menu(profileItem.DropDown);
             Fx.Menu(gameItem.DropDown);
@@ -8749,7 +8751,7 @@ namespace OysterToolkit
             tray.MouseUp += delegate(object s, WF.MouseEventArgs e)
             {
                 if (e.Button == WF.MouseButtons.Left) ToggleFlyout();
-                else if (e.Button == WF.MouseButtons.Right) { HideFlyout(); trayMenu.Show(WF.Cursor.Position); }
+                else if (e.Button == WF.MouseButtons.Right) { HideFlyout(); ShowTrayMenu(); }
             };
             UpdateIcon();
             tray.Visible = true;
@@ -8796,6 +8798,20 @@ namespace OysterToolkit
 
             if (showSettings) ShowSettings(Program.StartPage);
             if (Program.StartProfile != null) vm.Profiles.SwitchTo(Program.StartProfile);
+        }
+
+        // A tray menu only closes when you click elsewhere if some window of ours is in front first.
+        [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
+        WF.Form menuOwner;
+        void ShowTrayMenu()
+        {
+            if (menuOwner == null)
+            {
+                menuOwner = new WF.Form { ShowInTaskbar = false, FormBorderStyle = WF.FormBorderStyle.None, StartPosition = WF.FormStartPosition.Manual, Location = new SD.Point(-32000, -32000), Size = new SD.Size(1, 1), Opacity = 0 };
+                var h = menuOwner.Handle; // create the window without showing it
+            }
+            SetForegroundWindow(menuOwner.Handle);
+            trayMenu.Show(WF.Cursor.Position);
         }
 
         void Listen(string name, Action action)

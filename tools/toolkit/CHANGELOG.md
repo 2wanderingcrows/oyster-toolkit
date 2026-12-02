@@ -1,5 +1,9 @@
 # Toolkit tray app changelog
 
+## 1.52
+- Fixed the right-click menu: the icons now sit in their own column to the left, and the text no longer overlaps them.
+- The right-click menu now closes when you click anywhere else.
+
 
 ## 1.51
 - The Microphone toggle in the tray panel now shows its state at a glance: a green tile labelled "Mic on" while your microphone works, and a red tile with a slashed microphone labelled "Muted" while it is off. It fades between the two. Click it to switch.
