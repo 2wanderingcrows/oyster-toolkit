@@ -7831,9 +7831,10 @@ namespace OysterToolkit
     // One round toggle in the tray panel, or the "N more" circle at the end of them.
     class Tile : Obs
     {
-        public string Id, Label;
+        public string Id { get; set; }
+        public string Label { get; set; }
         public string GlyphData, ColorKey;
-        public bool IsMore;
+        public bool IsMore { get; set; }
         public Geometry Glyph { get { return Glyphs.Get(GlyphData); } }
         public Brush Badge { get { return Theme.Tool(ColorKey); } }
         public ImageSource Icon { get { return IsMore ? null : TonalIcons.ForGlyph(GlyphData); } }
