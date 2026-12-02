@@ -431,7 +431,7 @@ namespace SoundMixer
             var dot = new SolidColorBrush(a);
             if (motion && dotBrush.Color != a) dot.BeginAnimation(SolidColorBrush.ColorProperty, Fade(dotBrush.Color, a));
             dotBrush = dot;
-            var g = new System.Windows.Media.Effects.DropShadowEffect { BlurRadius = 9, ShadowDepth = 0, Color = a, Opacity = glowOn ? 0.8 : 0 };
+            var g = new System.Windows.Media.Effects.DropShadowEffect { BlurRadius = 16, ShadowDepth = 0, Color = a, Opacity = glowOn ? 0.5 : 0 };
             if (motion)
             {
                 g.BeginAnimation(System.Windows.Media.Effects.DropShadowEffect.ColorProperty, Fade(glow.Color, a));
@@ -441,6 +441,11 @@ namespace SoundMixer
             glow = g;
             var r = Application.Current.Resources;
             r["SliderFill"] = fillBrush; r["SliderLevel"] = levelBrush; r["SliderDot"] = dotBrush; r["SliderGlow"] = glow;
+            // A soft round halo behind the knob, drawn as a gradient (no effect) so it stays smooth while you drag.
+            var halo = new RadialGradientBrush();
+            halo.GradientStops.Add(new GradientStop(Color.FromArgb(glowOn ? (byte)110 : (byte)0, a.R, a.G, a.B), 0.35));
+            halo.GradientStops.Add(new GradientStop(Color.FromArgb(0, a.R, a.G, a.B), 1));
+            r["SliderHalo"] = halo;
         }
 
         static ColorAnimation Fade(Color from, Color to)
