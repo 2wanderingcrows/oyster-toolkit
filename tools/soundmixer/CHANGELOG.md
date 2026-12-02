@@ -1,5 +1,8 @@
 # Sound Mixer changelog
 
+## 1.13
+- The pointing-hand cursor is gone; buttons and toggles keep the normal arrow and show a soft shade when you point at them.
+
 ## 1.12
 - The Ko-fi tooltip now says "If you're feeling generous, anything is appreciated!"
 

@@ -27,7 +27,6 @@
     <!-- A plain text button (links like "Remove tools") -->
     <Style x:Key="Link" TargetType="Button">
       <Setter Property="Foreground" Value="{DynamicResource Accent}"/>
-      <Setter Property="Cursor" Value="Hand"/>
       <Setter Property="FontSize" Value="13.5"/>
       <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
       <Setter Property="Template">
@@ -56,7 +55,7 @@
     <!-- One tool you can pick: the whole card is the switch -->
     <DataTemplate x:Key="PickCard">
       <ToggleButton IsChecked="{Binding Selected, Mode=TwoWay}" Visibility="{Binding Listed, Converter={StaticResource Vis}}"
-                    Cursor="Hand" Margin="0,0,0,10" FocusVisualStyle="{x:Null}" AutomationProperties.Name="{Binding Name}">
+                    Margin="0,0,0,10" FocusVisualStyle="{x:Null}" AutomationProperties.Name="{Binding Name}">
         <ToggleButton.Template>
           <ControlTemplate TargetType="ToggleButton">
             <Border x:Name="Bg" CornerRadius="14" BorderThickness="1" BorderBrush="{DynamicResource Line}" Background="{DynamicResource BgCard}" Padding="16,14">
