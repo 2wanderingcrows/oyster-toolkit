@@ -7,6 +7,62 @@
         UseLayoutRounding="True" TextOptions.TextFormattingMode="Display">
   <Window.Resources>
     <BooleanToVisibilityConverter x:Key="Vis"/>
+    <!-- The Oyster shell colours, for the Leanback card while you lean back. -->
+    <LinearGradientBrush x:Key="ShellGrad" StartPoint="0,0" EndPoint="1,1">
+      <GradientStop Color="#2459E0" Offset="0"/>
+      <GradientStop Color="#1F86D6" Offset="0.55"/>
+      <GradientStop Color="#1FA2C4" Offset="1"/>
+    </LinearGradientBrush>
+    <Style x:Key="TvFade" TargetType="FrameworkElement">
+      <Setter Property="Opacity" Value="0"/>
+      <Setter Property="IsHitTestVisible" Value="False"/>
+      <Style.Triggers>
+        <DataTrigger Binding="{Binding LeanTv}" Value="True">
+          <DataTrigger.EnterActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.35"><DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction></DoubleAnimation></Storyboard></BeginStoryboard></DataTrigger.EnterActions>
+          <DataTrigger.ExitActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.35"><DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction></DoubleAnimation></Storyboard></BeginStoryboard></DataTrigger.ExitActions>
+        </DataTrigger>
+      </Style.Triggers>
+    </Style>
+    <Style x:Key="TvInk" TargetType="TextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+      <Style.Triggers><DataTrigger Binding="{Binding LeanTv}" Value="True"><Setter Property="Foreground" Value="#FFFFFF"/></DataTrigger></Style.Triggers>
+    </Style>
+    <Style x:Key="TvMut" TargetType="TextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource Mut}"/>
+      <Style.Triggers><DataTrigger Binding="{Binding LeanTv}" Value="True"><Setter Property="Foreground" Value="#DDFFFFFF"/></DataTrigger></Style.Triggers>
+    </Style>
+    <!-- Footer chip: Turn off all, Pause. -->
+    <Style x:Key="Chip" TargetType="Button">
+      <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+      <Setter Property="FontSize" Value="12.5"/>
+      <Setter Property="FontWeight" Value="SemiBold"/>
+      <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Grid Height="34">
+              <Border x:Name="Bg" CornerRadius="17" Background="{DynamicResource Soft}"/>
+              <Border x:Name="OnTint" CornerRadius="17" Background="{DynamicResource AccentSoft}" BorderBrush="{DynamicResource Accent}" BorderThickness="1" Opacity="0"/>
+              <Border x:Name="Hover" CornerRadius="17" Background="{DynamicResource Ink}" Opacity="0"/>
+              <Border x:Name="Ring" CornerRadius="19" BorderBrush="{DynamicResource Ink}" BorderThickness="2" Margin="-3" Opacity="0"/>
+              <ContentPresenter Margin="6,0,13,0" VerticalAlignment="Center"/>
+            </Grid>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Trigger.EnterActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="Hover" Storyboard.TargetProperty="Opacity" To="0.07" Duration="0:0:0.15"/></Storyboard></BeginStoryboard></Trigger.EnterActions>
+                <Trigger.ExitActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="Hover" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.2"/></Storyboard></BeginStoryboard></Trigger.ExitActions>
+              </Trigger>
+              <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Ring" Property="Opacity" Value="0.9"/></Trigger>
+              <!-- Tinted while everything is off or paused, so the way back is easy to find. -->
+              <DataTrigger Binding="{Binding Tag, RelativeSource={RelativeSource Self}}" Value="True">
+                <DataTrigger.EnterActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="OnTint" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.3"><DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction></DoubleAnimation></Storyboard></BeginStoryboard></DataTrigger.EnterActions>
+                <DataTrigger.ExitActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="OnTint" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.3"><DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction></DoubleAnimation></Storyboard></BeginStoryboard></DataTrigger.ExitActions>
+              </DataTrigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
   </Window.Resources>
 
   <!-- Margin leaves room for the shadow. -->
@@ -115,126 +171,222 @@
         </ItemsControl.ItemTemplate>
       </ItemsControl>
 
-      <!-- Leanback hero -->
-      <Border Margin="12,2,12,0" CornerRadius="14" Padding="16" Background="{Binding HeroBrush}" Visibility="{Binding LeanInstalled, Converter={StaticResource Vis}}">
-        <StackPanel>
-          <DockPanel>
-            <Path DockPanel.Dock="Left" Width="22" Height="22" Stretch="Uniform" Stroke="#FFFFFF" StrokeThickness="1.6" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" VerticalAlignment="Center"
-                  Data="M 6.5,8 H 17.5 A 4,4 0 0 1 21.4,12.9 L 20.4,17.2 A 2.3,2.3 0 0 1 16.4,18.1 L 14.8,16 H 9.2 L 7.6,18.1 A 2.3,2.3 0 0 1 3.6,17.2 L 2.6,12.9 A 4,4 0 0 1 6.5,8 Z M 7.5,11 V 14 M 6,12.5 H 9"/>
-            <StackPanel Margin="10,0,0,0">
-              <TextBlock Text="{Binding HeroTitle}" Foreground="#FFFFFF" FontSize="15" FontWeight="SemiBold"/>
-              <TextBlock Text="{Binding HeroSub}" Foreground="#D9FFFFFF" FontSize="13" TextTrimming="CharacterEllipsis"/>
-            </StackPanel>
-          </DockPanel>
-          <Button Command="{Binding ToggleTv}" Margin="0,12,0,0" Height="40" AutomationProperties.Name="{Binding HeroCta}">
-            <Button.Template>
-              <ControlTemplate TargetType="Button">
-                <Border x:Name="Bg" CornerRadius="10" Background="#2EFFFFFF">
-                  <TextBlock Text="{Binding HeroCta}" Foreground="#FFFFFF" FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                </Border>
-                <ControlTemplate.Triggers>
-                  <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Bg" Property="Background" Value="#47FFFFFF"/></Trigger>
-                  <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Bg" Property="Background" Value="#47FFFFFF"/></Trigger>
-                  <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Bg" Property="Opacity" Value="0.5"/></Trigger>
-                </ControlTemplate.Triggers>
-              </ControlTemplate>
-            </Button.Template>
-          </Button>
-        </StackPanel>
-      </Border>
+      <!-- Home: Leanback card, round toggles, footer chips. The "more tools" sheet slides over it. -->
+      <Grid>
+        <StackPanel x:Name="Home">
 
-      <!-- Quick toggles -->
-      <ItemsControl ItemsSource="{Binding Tiles}" Margin="8,8,8,4" Focusable="False">
-        <ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid Columns="2"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
-        <ItemsControl.ItemTemplate>
-          <DataTemplate>
-            <ToggleButton Style="{StaticResource Tile}" IsChecked="{Binding IsOn, Mode=TwoWay}" IsEnabled="{Binding Enabled}" AutomationProperties.Name="{Binding Label}">
-              <StackPanel>
-                <Image Width="26" Height="26" Margin="1" HorizontalAlignment="Left" Source="{Binding Icon}"/>
-                <TextBlock Text="{Binding Label}" FontSize="13.5" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" Margin="0,9,0,0"/>
-                <TextBlock Text="{Binding Sub}" FontSize="12" Foreground="{DynamicResource Mut}" Margin="0,1,0,0" TextTrimming="CharacterEllipsis"/>
-              </StackPanel>
-            </ToggleButton>
-          </DataTemplate>
-        </ItemsControl.ItemTemplate>
-      </ItemsControl>
-
-      <!-- Footer actions -->
-      <Border BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0" Padding="6">
-        <StackPanel>
-          <StackPanel.Resources>
-            <Style x:Key="MenuRow" TargetType="Button">
-              <Setter Property="Height" Value="42"/>
-              <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
-              <Setter Property="Template">
-                <Setter.Value>
+          <!-- Leanback: one slim card. It turns shell blue while you lean back. -->
+          <Grid Margin="12,2,12,6" Visibility="{Binding LeanInstalled, Converter={StaticResource Vis}}">
+            <Border CornerRadius="14" Background="{DynamicResource BgCard}" BorderBrush="{DynamicResource Line}" BorderThickness="1"/>
+            <Border CornerRadius="14" Background="{StaticResource ShellGrad}" Style="{StaticResource TvFade}"/>
+            <DockPanel Margin="10,9,9,9">
+              <Button DockPanel.Dock="Right" Command="{Binding ToggleTv}" VerticalAlignment="Center" FocusVisualStyle="{x:Null}" AutomationProperties.Name="{Binding LeanCta}">
+                <Button.Template>
                   <ControlTemplate TargetType="Button">
-                    <Border x:Name="Bg" CornerRadius="8" Background="Transparent" Padding="12,0">
-                      <ContentPresenter VerticalAlignment="Center"/>
+                    <Grid Height="32" MinWidth="72">
+                      <Border x:Name="Bg" CornerRadius="16" Background="{DynamicResource Accent}"/>
+                      <Border x:Name="TvBg" CornerRadius="16" Background="#3DFFFFFF" Opacity="0"/>
+                      <Border x:Name="Hover" CornerRadius="16" Background="#FFFFFF" Opacity="0"/>
+                      <Border x:Name="Ring" CornerRadius="16" BorderBrush="{DynamicResource Ink}" BorderThickness="2" Margin="-3" Opacity="0"/>
+                      <TextBlock x:Name="T" Text="{Binding LeanCta}" Margin="14,0" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource AccentInk}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Grid>
+                    <ControlTemplate.Triggers>
+                      <DataTrigger Binding="{Binding LeanTv}" Value="True">
+                        <Setter TargetName="Bg" Property="Opacity" Value="0"/>
+                        <Setter TargetName="TvBg" Property="Opacity" Value="1"/>
+                        <Setter TargetName="T" Property="Foreground" Value="#FFFFFF"/>
+                      </DataTrigger>
+                      <Trigger Property="IsMouseOver" Value="True">
+                        <Trigger.EnterActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="Hover" Storyboard.TargetProperty="Opacity" To="0.14" Duration="0:0:0.15"/></Storyboard></BeginStoryboard></Trigger.EnterActions>
+                        <Trigger.ExitActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="Hover" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.2"/></Storyboard></BeginStoryboard></Trigger.ExitActions>
+                      </Trigger>
+                      <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Ring" Property="Opacity" Value="1"/></Trigger>
+                    </ControlTemplate.Triggers>
+                  </ControlTemplate>
+                </Button.Template>
+              </Button>
+              <Grid Width="38" Height="38" VerticalAlignment="Center">
+                <Ellipse Fill="{Binding LeanBadge}"/>
+                <Ellipse Fill="#F2FFFFFF" Style="{StaticResource TvFade}"/>
+                <Image Source="{DynamicResource Icon.leanback}" Width="22" Height="22"/>
+              </Grid>
+              <StackPanel Margin="11,0,8,0" VerticalAlignment="Center">
+                <TextBlock Text="{Binding CardTitle}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" Style="{StaticResource TvInk}"/>
+                <TextBlock Text="{Binding CardSub}" FontSize="12" TextTrimming="CharacterEllipsis" Margin="0,1,0,0" Style="{StaticResource TvMut}"/>
+              </StackPanel>
+            </DockPanel>
+          </Grid>
+
+          <!-- Round toggles, four across. Drag one to move it; the order is saved. -->
+          <ItemsControl x:Name="TileGrid" ItemsSource="{Binding PanelTiles}" Margin="8,2,8,8" Focusable="False" Background="Transparent">
+            <ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid Columns="4"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate>
+                <Button Command="{Binding Press}" IsEnabled="{Binding Clickable}" FocusVisualStyle="{x:Null}" Margin="0,4"
+                        ToolTip="{Binding Tip}" ToolTipService.InitialShowDelay="600" AutomationProperties.Name="{Binding Aria}">
+                  <Button.Template>
+                    <ControlTemplate TargetType="Button">
+                      <StackPanel x:Name="Root" Background="Transparent" RenderTransformOrigin="0.5,0.3">
+                        <StackPanel.RenderTransform><ScaleTransform x:Name="Lift" ScaleX="1" ScaleY="1"/></StackPanel.RenderTransform>
+                        <Grid Width="52" Height="52" HorizontalAlignment="Center" RenderTransformOrigin="0.5,0.5">
+                          <Grid.RenderTransform><ScaleTransform x:Name="Squish" ScaleX="1" ScaleY="1"/></Grid.RenderTransform>
+                          <Ellipse x:Name="Base" Fill="{DynamicResource Soft}" StrokeThickness="1.5"/>
+                          <Ellipse x:Name="OnFill" Fill="{Binding HueSoft}" Stroke="{Binding HueRing}" StrokeThickness="1.5" Opacity="0"/>
+                          <Ellipse x:Name="Hover" Fill="{DynamicResource Ink}" Opacity="0"/>
+                          <Ellipse x:Name="Ring" Stroke="{DynamicResource Ink}" StrokeThickness="2" Margin="-3" Opacity="0"/>
+                          <Image x:Name="Grey" Source="{Binding GreyIcon}" Width="26" Height="26" Opacity="0.7"/>
+                          <Image x:Name="Colour" Source="{Binding Icon}" Width="26" Height="26" Opacity="0"/>
+                          <ItemsControl ItemsSource="{Binding MoreIcons}" Focusable="False" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="{Binding IsMore, Converter={StaticResource Vis}}">
+                            <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate><DataTemplate><Image Source="{Binding}" Width="15" Height="15" Margin="-1,0" Opacity="0.8"/></DataTemplate></ItemsControl.ItemTemplate>
+                          </ItemsControl>
+                        </Grid>
+                        <TextBlock Text="{Binding Label}" FontSize="11.5" LineHeight="14" TextAlignment="Center" TextWrapping="Wrap" MaxHeight="29" TextTrimming="CharacterEllipsis"
+                                   Margin="2,6,2,0" Foreground="{DynamicResource Ink2}"/>
+                      </StackPanel>
+                      <ControlTemplate.Triggers>
+                        <DataTrigger Binding="{Binding IsOn}" Value="True">
+                          <DataTrigger.EnterActions><BeginStoryboard><Storyboard>
+                            <DoubleAnimation Storyboard.TargetName="OnFill" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.24"><DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction></DoubleAnimation>
+                            <DoubleAnimation Storyboard.TargetName="Colour" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.24"><DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction></DoubleAnimation>
+                            <DoubleAnimation Storyboard.TargetName="Grey" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.24"/>
+                          </Storyboard></BeginStoryboard></DataTrigger.EnterActions>
+                          <DataTrigger.ExitActions><BeginStoryboard><Storyboard>
+                            <DoubleAnimation Storyboard.TargetName="OnFill" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.24"><DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction></DoubleAnimation>
+                            <DoubleAnimation Storyboard.TargetName="Colour" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.24"/>
+                            <DoubleAnimation Storyboard.TargetName="Grey" Storyboard.TargetProperty="Opacity" To="0.7" Duration="0:0:0.24"/>
+                          </Storyboard></BeginStoryboard></DataTrigger.ExitActions>
+                        </DataTrigger>
+                        <DataTrigger Binding="{Binding IsMore}" Value="True">
+                          <Setter TargetName="Base" Property="Fill" Value="Transparent"/>
+                          <Setter TargetName="Base" Property="Stroke" Value="{DynamicResource Line}"/>
+                        </DataTrigger>
+                        <DataTrigger Binding="{Binding IsDragging}" Value="True">
+                          <DataTrigger.EnterActions><BeginStoryboard><Storyboard>
+                            <DoubleAnimation Storyboard.TargetName="Lift" Storyboard.TargetProperty="ScaleX" To="1.1" Duration="0:0:0.16"><DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction></DoubleAnimation>
+                            <DoubleAnimation Storyboard.TargetName="Lift" Storyboard.TargetProperty="ScaleY" To="1.1" Duration="0:0:0.16"><DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction></DoubleAnimation>
+                            <DoubleAnimation Storyboard.TargetName="Root" Storyboard.TargetProperty="Opacity" To="0.85" Duration="0:0:0.16"/>
+                          </Storyboard></BeginStoryboard></DataTrigger.EnterActions>
+                          <DataTrigger.ExitActions><BeginStoryboard><Storyboard>
+                            <DoubleAnimation Storyboard.TargetName="Lift" Storyboard.TargetProperty="ScaleX" To="1" Duration="0:0:0.2"><DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction></DoubleAnimation>
+                            <DoubleAnimation Storyboard.TargetName="Lift" Storyboard.TargetProperty="ScaleY" To="1" Duration="0:0:0.2"><DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction></DoubleAnimation>
+                            <DoubleAnimation Storyboard.TargetName="Root" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.2"/>
+                          </Storyboard></BeginStoryboard></DataTrigger.ExitActions>
+                        </DataTrigger>
+                        <Trigger Property="IsMouseOver" Value="True">
+                          <Trigger.EnterActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="Hover" Storyboard.TargetProperty="Opacity" To="0.06" Duration="0:0:0.15"/></Storyboard></BeginStoryboard></Trigger.EnterActions>
+                          <Trigger.ExitActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="Hover" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.2"/></Storyboard></BeginStoryboard></Trigger.ExitActions>
+                        </Trigger>
+                        <Trigger Property="IsPressed" Value="True">
+                          <Trigger.EnterActions><BeginStoryboard><Storyboard>
+                            <DoubleAnimation Storyboard.TargetName="Squish" Storyboard.TargetProperty="ScaleX" To="0.93" Duration="0:0:0.1"/>
+                            <DoubleAnimation Storyboard.TargetName="Squish" Storyboard.TargetProperty="ScaleY" To="0.93" Duration="0:0:0.1"/>
+                          </Storyboard></BeginStoryboard></Trigger.EnterActions>
+                          <Trigger.ExitActions><BeginStoryboard><Storyboard>
+                            <DoubleAnimation Storyboard.TargetName="Squish" Storyboard.TargetProperty="ScaleX" To="1" Duration="0:0:0.18"><DoubleAnimation.EasingFunction><BackEase EasingMode="EaseOut" Amplitude="0.4"/></DoubleAnimation.EasingFunction></DoubleAnimation>
+                            <DoubleAnimation Storyboard.TargetName="Squish" Storyboard.TargetProperty="ScaleY" To="1" Duration="0:0:0.18"><DoubleAnimation.EasingFunction><BackEase EasingMode="EaseOut" Amplitude="0.4"/></DoubleAnimation.EasingFunction></DoubleAnimation>
+                          </Storyboard></BeginStoryboard></Trigger.ExitActions>
+                        </Trigger>
+                        <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Ring" Property="Opacity" Value="0.9"/></Trigger>
+                        <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Root" Property="Opacity" Value="0.5"/></Trigger>
+                      </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                  </Button.Template>
+                </Button>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+
+          <!-- Footer: two chips. Open settings is the gear; Quit is in the right-click menu. -->
+          <Border BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0" Padding="10,9,10,11">
+            <StackPanel Orientation="Horizontal">
+              <Button Style="{StaticResource Chip}" Command="{Binding AllOffCommand}" Tag="{Binding AllOff}" AutomationProperties.Name="{Binding AllOffText}" ToolTip="{Binding AllOffHint}">
+                <StackPanel Orientation="Horizontal">
+                  <Border Width="22" Height="22" CornerRadius="11" Background="#E5484D">
+                    <Path Width="11" Height="11" Stretch="Uniform" Data="M 12,3 V 11 M 7,6.3 A 7.5,7.5 0 1 0 17,6.3" Stroke="#FFFFFF" StrokeThickness="2.4" StrokeStartLineCap="Round" StrokeEndLineCap="Round" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                  </Border>
+                  <TextBlock Text="{Binding AllOffShort}" Margin="7,0,0,0" VerticalAlignment="Center"/>
+                </StackPanel>
+              </Button>
+              <Button Style="{StaticResource Chip}" Command="{Binding Pause}" Tag="{Binding Paused}" Margin="6,0,0,0" AutomationProperties.Name="{Binding PauseText}" ToolTip="{Binding PauseText}">
+                <StackPanel Orientation="Horizontal">
+                  <Grid Width="22" Height="22">
+                    <Path Width="10" Height="11" Stretch="Uniform" Data="M 9,5 V 19 M 15,5 V 19" Stroke="{DynamicResource Ink2}" StrokeThickness="2.2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="{Binding ShowPause, Converter={StaticResource Vis}}"/>
+                    <Path Width="10" Height="11" Stretch="Uniform" Data="M 7,4.5 L 19,12 L 7,19.5 Z" Fill="{DynamicResource Ink2}" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="{Binding Paused, Converter={StaticResource Vis}}"/>
+                  </Grid>
+                  <TextBlock Text="{Binding PauseShort}" Margin="5,0,0,0" VerticalAlignment="Center"/>
+                </StackPanel>
+              </Button>
+            </StackPanel>
+          </Border>
+        </StackPanel>
+
+        <!-- Tools that aren't installed yet: opens from the "more" circle and covers the home view. -->
+        <Border x:Name="MoreSheet" Background="{DynamicResource BgPage}" CornerRadius="0,0,15,15" Visibility="Collapsed" Height="{Binding ActualHeight, ElementName=Home}">
+          <Border.RenderTransform><TranslateTransform x:Name="MoreSlide" X="0"/></Border.RenderTransform>
+          <DockPanel>
+            <DockPanel DockPanel.Dock="Top" Margin="8,0,12,2">
+              <Button Command="{Binding HideMore}" Width="34" Height="34" ToolTip="Back" AutomationProperties.Name="Back" FocusVisualStyle="{x:Null}">
+                <Button.Template>
+                  <ControlTemplate TargetType="Button">
+                    <Border x:Name="Bg" CornerRadius="9" Background="Transparent">
+                      <Path Width="14" Height="14" Stretch="Uniform" Data="M 15,5 L 8,12 L 15,19" Stroke="{DynamicResource Ink2}" StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
                     </Border>
                     <ControlTemplate.Triggers>
                       <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Bg" Property="Background" Value="{DynamicResource Soft}"/></Trigger>
                       <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Bg" Property="Background" Value="{DynamicResource Soft}"/></Trigger>
                     </ControlTemplate.Triggers>
                   </ControlTemplate>
-                </Setter.Value>
-              </Setter>
-            </Style>
-          </StackPanel.Resources>
-          <!-- Turn off all tools: tinted so it is easy to find; the tint fades in when everything is off. -->
-          <Button Command="{Binding AllOffCommand}" Height="52" Margin="0,0,0,4" AutomationProperties.Name="{Binding AllOffText}" FocusVisualStyle="{x:Null}">
-            <Button.Template>
-              <ControlTemplate TargetType="Button">
-                <Border x:Name="Bg" CornerRadius="10" Background="{DynamicResource Soft}" Padding="12,0">
-                  <Grid>
-                    <Border x:Name="OnTint" CornerRadius="10" Background="{DynamicResource AccentSoft}" Opacity="0" Margin="-12,0"/>
-                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                      <Border Width="30" Height="30" CornerRadius="15" Background="#E5484D" VerticalAlignment="Center">
-                        <Path Width="15" Height="15" Stretch="Uniform" Data="M 12,3 V 11 M 7,6.3 A 7.5,7.5 0 1 0 17,6.3" Stroke="#FFFFFF" StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                      </Border>
-                      <StackPanel Margin="12,0,0,0" VerticalAlignment="Center">
-                        <TextBlock Text="{Binding AllOffText}" FontWeight="SemiBold" Foreground="{DynamicResource Ink}"/>
-                        <TextBlock Text="{Binding AllOffHint}" FontSize="12" Foreground="{DynamicResource Mut}" Margin="0,1,0,0"/>
-                      </StackPanel>
-                    </StackPanel>
-                    <Border x:Name="Hover" CornerRadius="10" Background="{DynamicResource Ink}" Opacity="0" IsHitTestVisible="False" Margin="-12,0"/>
-                  </Grid>
-                </Border>
-                <ControlTemplate.Triggers>
-                  <Trigger Property="IsMouseOver" Value="True">
-                    <Trigger.EnterActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="Hover" Storyboard.TargetProperty="Opacity" To="0.07" Duration="0:0:0.15"/></Storyboard></BeginStoryboard></Trigger.EnterActions>
-                    <Trigger.ExitActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="Hover" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.2"/></Storyboard></BeginStoryboard></Trigger.ExitActions>
-                  </Trigger>
-                  <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Hover" Property="Opacity" Value="0.1"/></Trigger>
-                  <DataTrigger Binding="{Binding AllOff}" Value="True">
-                    <DataTrigger.EnterActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="OnTint" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.3"><DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction></DoubleAnimation></Storyboard></BeginStoryboard></DataTrigger.EnterActions>
-                    <DataTrigger.ExitActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="OnTint" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.3"><DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction></DoubleAnimation></Storyboard></BeginStoryboard></DataTrigger.ExitActions>
-                  </DataTrigger>
-                </ControlTemplate.Triggers>
-              </ControlTemplate>
-            </Button.Template>
-          </Button>
-          <Button Style="{StaticResource MenuRow}" Command="{Binding Pause}">
-            <StackPanel Orientation="Horizontal">
-              <Path Width="16" Height="16" Stretch="Uniform" Data="M 9,5 V 19 M 15,5 V 19" Stroke="{DynamicResource Ink2}" StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
-              <TextBlock Text="{Binding PauseText}" Margin="12,0,0,0" VerticalAlignment="Center"/>
-            </StackPanel>
-          </Button>
-          <Button Style="{StaticResource MenuRow}" Command="{Binding OpenSettings}">
-            <StackPanel Orientation="Horizontal">
-              <Path Width="16" Height="16" Stretch="Uniform" Data="M 5.5,4 H 18.5 A 2.5,2.5 0 0 1 21,6.5 V 17.5 A 2.5,2.5 0 0 1 18.5,20 H 5.5 A 2.5,2.5 0 0 1 3,17.5 V 6.5 A 2.5,2.5 0 0 1 5.5,4 Z M 3,9 H 21" Stroke="{DynamicResource Ink2}" StrokeThickness="1.8" StrokeLineJoin="Round"/>
-              <TextBlock Text="Open settings" Margin="12,0,0,0" VerticalAlignment="Center"/>
-            </StackPanel>
-          </Button>
-          <Button Style="{StaticResource MenuRow}" Command="{Binding Quit}">
-            <StackPanel Orientation="Horizontal">
-              <Path Width="16" Height="16" Stretch="Uniform" Data="M 12,3 V 11 M 7,6.3 A 7.5,7.5 0 1 0 17,6.3" Stroke="{DynamicResource Ink2}" StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
-              <TextBlock Text="Quit toolkit" Margin="12,0,0,0" VerticalAlignment="Center"/>
-            </StackPanel>
-          </Button>
-          <Button Style="{StaticResource KofiLink}" Command="{Binding OpenKofi}" HorizontalAlignment="Center" Margin="0,4,0,0"/>
-        </StackPanel>
-      </Border>
+                </Button.Template>
+              </Button>
+              <TextBlock Text="More tools" FontWeight="SemiBold" VerticalAlignment="Center" Margin="6,0,0,0"/>
+            </DockPanel>
+            <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False">
+              <ItemsControl ItemsSource="{Binding MoreTools}" Margin="8,2,8,10" Focusable="False">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate>
+                    <DockPanel Margin="0,0,0,2">
+                      <Button DockPanel.Dock="Right" Command="{Binding Install}" IsEnabled="{Binding CanInstall}" VerticalAlignment="Center" Margin="6,0,4,0" FocusVisualStyle="{x:Null}" AutomationProperties.Name="{Binding InstallName}">
+                        <Button.Template>
+                          <ControlTemplate TargetType="Button">
+                            <Border x:Name="Bg" CornerRadius="14" Height="28" Padding="12,0" Background="{DynamicResource AccentSoft}" BorderBrush="Transparent" BorderThickness="1.5">
+                              <TextBlock Text="{Binding InstallText}" FontSize="12.5" FontWeight="SemiBold" Foreground="{DynamicResource AccentText}" VerticalAlignment="Center"/>
+                            </Border>
+                            <ControlTemplate.Triggers>
+                              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Bg" Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger>
+                              <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Bg" Property="BorderBrush" Value="{DynamicResource Ink}"/></Trigger>
+                              <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Bg" Property="Opacity" Value="0.55"/></Trigger>
+                            </ControlTemplate.Triggers>
+                          </ControlTemplate>
+                        </Button.Template>
+                      </Button>
+                      <Button Command="{Binding Open}" FocusVisualStyle="{x:Null}" ToolTip="Open its settings page" AutomationProperties.Name="{Binding Name}">
+                        <Button.Template>
+                          <ControlTemplate TargetType="Button">
+                            <Border x:Name="Bg" CornerRadius="10" Background="Transparent" Padding="8,7">
+                              <DockPanel>
+                                <Image DockPanel.Dock="Left" Source="{Binding Icon}" Width="26" Height="26" VerticalAlignment="Top" Margin="0,1,10,0"/>
+                                <StackPanel>
+                                  <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="13.5"/>
+                                  <TextBlock Text="{Binding Blurb}" FontSize="12" Foreground="{DynamicResource Mut}" TextWrapping="Wrap" Margin="0,1,0,0"/>
+                                </StackPanel>
+                              </DockPanel>
+                            </Border>
+                            <ControlTemplate.Triggers>
+                              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Bg" Property="Background" Value="{DynamicResource Soft}"/></Trigger>
+                              <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Bg" Property="Background" Value="{DynamicResource Soft}"/></Trigger>
+                            </ControlTemplate.Triggers>
+                          </ControlTemplate>
+                        </Button.Template>
+                      </Button>
+                    </DockPanel>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </ScrollViewer>
+          </DockPanel>
+        </Border>
+      </Grid>
     </StackPanel>
   </Border>
 </Window>
