@@ -144,6 +144,7 @@
 
     <!-- A round icon button (mute buttons, settings). -->
     <Style x:Key="Round" TargetType="Button">
+      <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
       <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
       <Setter Property="Width" Value="36"/>
       <Setter Property="Height" Value="36"/>
@@ -165,6 +166,7 @@
 
     <!-- The microphone's mute button: a green tile with the mic while it is on, a red tile with a slashed mic while it is muted. -->
     <Style x:Key="MicTile" TargetType="Button">
+      <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
       <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
       <Setter Property="Width" Value="40"/>
       <Setter Property="Height" Value="40"/>
@@ -212,6 +214,7 @@
 
     <!-- A flat row button (device list, output picker). -->
     <Style x:Key="Flat" TargetType="Button">
+      <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
       <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
       <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
       <Setter Property="Padding" Value="8,6"/>
@@ -233,6 +236,7 @@
 
     <!-- The small "plays on" pill beside an app's name. -->
     <Style x:Key="Pill" TargetType="Button">
+      <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
       <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
       <Setter Property="Template">
         <Setter.Value>
@@ -251,6 +255,7 @@
 
     <!-- A switch-like pin: on means "switch to this output when it connects". -->
     <Style x:Key="Pin" TargetType="CheckBox">
+      <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
       <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
       <Setter Property="Template">
         <Setter.Value>
@@ -274,6 +279,7 @@
 
     <!-- A small on/off switch for the microphone options. The knob slides over. -->
     <Style x:Key="Toggle" TargetType="CheckBox">
+      <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
       <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
       <Setter Property="VerticalAlignment" Value="Center"/>
       <Setter Property="Template">
@@ -419,7 +425,10 @@
                       <Path DockPanel.Dock="Right" Width="13" Height="13" Stretch="Uniform" Stroke="{DynamicResource Accent}" StrokeThickness="2.2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
                             Data="M 5,12.5 L 10,17 L 19,7" Visibility="{Binding Selected, Converter={StaticResource Vis}}" VerticalAlignment="Center"/>
                       <Path Width="16" Height="16" Stretch="Uniform" Stroke="{DynamicResource Ink2}" StrokeThickness="1.6" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Data="{Binding Glyph}" VerticalAlignment="Center"/>
-                      <TextBlock Text="{Binding Name}" FontSize="13" Margin="10,0,8,0" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                      <StackPanel Margin="10,0,8,0" VerticalAlignment="Center">
+                        <TextBlock Text="{Binding Name}" FontSize="13" TextWrapping="Wrap"/>
+                        <TextBlock Text="{Binding Detail}" FontSize="11.5" Foreground="{DynamicResource Mut}" TextWrapping="Wrap" Visibility="{Binding HasDetail, Converter={StaticResource Vis}}"/>
+                      </StackPanel>
                     </DockPanel>
                   </Button>
                 </DataTemplate>
@@ -487,8 +496,8 @@
                                 Data="M 5,12.5 L 10,17 L 19,7" Visibility="{Binding IsDefault, Converter={StaticResource Vis}}" VerticalAlignment="Center"/>
                           <Path Width="17" Height="17" Stretch="Uniform" Stroke="{DynamicResource Ink2}" StrokeThickness="1.6" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Data="{Binding KindGlyph}" VerticalAlignment="Center"/>
                           <StackPanel Margin="11,0,8,0" VerticalAlignment="Center">
-                            <TextBlock Text="{Binding Name}" FontSize="13.5" TextTrimming="CharacterEllipsis"/>
-                            <TextBlock Text="{Binding Detail}" FontSize="11.5" Foreground="{DynamicResource Mut}" TextTrimming="CharacterEllipsis"/>
+                            <TextBlock Text="{Binding Name}" FontSize="13.5" TextWrapping="Wrap"/>
+                            <TextBlock Text="{Binding Detail}" FontSize="11.5" Foreground="{DynamicResource Mut}" TextWrapping="Wrap"/>
                           </StackPanel>
                         </DockPanel>
                       </Button>

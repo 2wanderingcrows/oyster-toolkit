@@ -945,9 +945,11 @@ namespace SoundMixer
     class RouteVm
     {
         public string Name { get; set; }
+        public string Detail { get; set; }   // the adapter, shown under the name when two outputs share a name
         public string Id { get; set; }
         public bool Selected { get; set; }
         public Geometry Glyph { get; set; }
+        public bool HasDetail { get { return !string.IsNullOrEmpty(Detail); } }
         public ICommand Pick { get; set; }
     }
 
@@ -1005,15 +1007,20 @@ namespace SoundMixer
         {
             var list = new List<RouteVm>();
             string def = "";
-            foreach (var d in devices) if (d.IsDefault) def = d.Name;
-            list.Add(new RouteVm { Name = "Default" + (def.Length > 0 ? " (" + def + ")" : ""), Id = "", Selected = routeId.Length == 0, Glyph = Glyphs.Follow, Pick = new Cmd(delegate { Pick(""); }) });
+            // Several outputs are often all called "Speakers"; those get their adapter on a second line.
+            var count = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            foreach (var d in devices) { int n; count.TryGetValue(d.Name ?? "", out n); count[d.Name ?? ""] = n + 1; }
+            Func<DeviceVm, string> detail = d => count[d.Name ?? ""] > 1 && !string.IsNullOrEmpty(d.Detail) && d.Detail != d.Name ? d.Detail : "";
+            string defDetail = "";
+            foreach (var d in devices) if (d.IsDefault) { def = d.Name; defDetail = detail(d); }
+            list.Add(new RouteVm { Name = "Default" + (def.Length > 0 ? " (" + def + ")" : ""), Detail = defDetail, Id = "", Selected = routeId.Length == 0, Glyph = Glyphs.Follow, Pick = new Cmd(delegate { Pick(""); }) });
             foreach (var d in devices)
             {
                 string id = d.Id;
-                list.Add(new RouteVm { Name = d.Name, Id = id, Selected = routeId == id, Glyph = d.KindGlyph, Pick = new Cmd(delegate { Pick(id); }) });
+                list.Add(new RouteVm { Name = d.Name, Detail = detail(d), Id = id, Selected = routeId == id, Glyph = d.KindGlyph, Pick = new Cmd(delegate { Pick(id); }) });
             }
             bool same = list.Count == Routes.Count;
-            for (int i = 0; same && i < list.Count; i++) same = list[i].Id == Routes[i].Id && list[i].Selected == Routes[i].Selected && list[i].Name == Routes[i].Name;
+            for (int i = 0; same && i < list.Count; i++) same = list[i].Id == Routes[i].Id && list[i].Selected == Routes[i].Selected && list[i].Name == Routes[i].Name && list[i].Detail == Routes[i].Detail;
             if (same) return;
             Routes.Clear();
             foreach (var r in list) Routes.Add(r);
