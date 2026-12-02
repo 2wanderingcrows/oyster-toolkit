@@ -1,5 +1,9 @@
 # Window Tabs changelog
 
+## 1.16
+- Sharper tabs: edges and outlines line up with the screen's pixels, so they're crisp like Windows' own buttons instead of soft or fuzzy. The shadow under each tab is tighter.
+- Crisper titles, in Windows 11's own UI typeface at a whole pixel size and drawn on whole pixels, so they no longer look smudged. The + and the active tab's edge are sharper too.
+
 ## 1.15
 - A + button at the end of the tabs, like a browser. Click it to pick an app, or start typing to find one, and its window opens as a new tab at the end of the group. Apps you opened this way lately are at the top of the list. Right-click a tab for New tab too, and turn the + off with "New tab button" in the toolkit.
 - Pointing at a group's taskbar button now shows a preview of every tab, not just the one in front.

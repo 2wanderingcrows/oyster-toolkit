@@ -1831,10 +1831,13 @@ namespace WindowTabs
             else if (hot)
                 using (var p = Look.Round(r, R(8)))
                 using (var b = new SolidBrush(dark ? Color.FromArgb(26, 255, 255, 255) : Color.FromArgb(16, 0, 0, 0))) g.FillPath(b, p);
-            float cx = r.X + r.Width / 2f, cy = r.Y + r.Height / 2f, a = R(5);
-            using (var pen = new Pen(Color.FromArgb(hot ? 240 : 200, fg.R, fg.G, fg.B), (float)(1.5 * s)))
+            // a stroke a whole number of pixels wide, centred so it covers whole pixels: crisp, not smudged
+            int w = (int)Math.Max(1, Math.Round(1.5 * s, MidpointRounding.AwayFromZero));
+            float cx = (float)Math.Round(r.X + r.Width / 2f), cy = (float)Math.Round(r.Y + r.Height / 2f), a = R(5);
+            if (w % 2 == 1) { cx += 0.5f; cy += 0.5f; }
+            using (var pen = new Pen(Color.FromArgb(hot ? 245 : 215, fg.R, fg.G, fg.B), w))
             {
-                pen.StartCap = pen.EndCap = LineCap.Round;
+                pen.StartCap = pen.EndCap = LineCap.Flat;
                 g.DrawLine(pen, cx - a, cy, cx + a, cy);
                 g.DrawLine(pen, cx, cy - a, cx, cy + a);
             }
@@ -1911,11 +1914,17 @@ namespace WindowTabs
         void GlassPill(Graphics g, RectangleF r, bool dark, double gl, float hot)
         {
             float rad = R(8);
-            for (int k = 1; k <= 3; k++)
+            // on whole pixels, so its edges are crisp
+            r = new RectangleF((float)Math.Round(r.X), (float)Math.Round(r.Y), (float)Math.Round(r.Width), (float)Math.Round(r.Height));
+            // a tight shadow just under it, like Windows' own buttons, rather than a wide haze around it
+            for (int k = 1; k <= 2; k++)
             {
-                var sr = r; sr.Inflate(k * 0.8f, k * 0.6f); sr.Offset(0, k * 0.7f + 0.5f);
-                using (var p = Look.Round(sr, rad + k)) using (var b = new SolidBrush(Color.FromArgb(dark ? 24 : 14, 0, 0, 0))) g.FillPath(b, p);
+                var sr = r; sr.Inflate(k * 0.5f, k * 0.25f); sr.Offset(0, k);
+                using (var p = Look.Round(sr, rad + k * 0.5f)) using (var b = new SolidBrush(Color.FromArgb(dark ? (k == 1 ? 46 : 22) : (k == 1 ? 22 : 10), 0, 0, 0))) g.FillPath(b, p);
             }
+            // the outline sits on the outermost row of pixels (half a pixel in), so it is one sharp pixel wide
+            var edge = r; edge.Inflate(-0.5f, -0.5f);
+            using (var ep = Look.Round(edge, rad - 0.5f))
             using (var p = Look.Round(r, rad))
             {
                 int a = (int)Math.Round(252 - 42 * gl + 12 * hot);
@@ -1940,12 +1949,12 @@ namespace WindowTabs
                     Color.FromArgb(0, 0, 0, 0), Color.FromArgb((int)((dark ? 40 : 16) * gl), 0, 0, 0), LinearGradientMode.Vertical))
                     g.FillRectangle(b, new RectangleF(r.X, r.Bottom - r.Height * 0.35f, r.Width, r.Height * 0.35f));
                 g.Clip = clip;
-                using (var pen = new Pen(dark ? Color.FromArgb(L(62, 110), 255, 255, 255) : Color.FromArgb(L(38, 30), 0, 0, 0), 1f)) g.DrawPath(pen, p);
+                using (var pen = new Pen(dark ? Color.FromArgb(L(62, 110), 255, 255, 255) : Color.FromArgb(L(38, 30), 0, 0, 0), 1f)) g.DrawPath(pen, ep);
                 if (hot > 0.01f)
-                    using (var pen = new Pen(Color.FromArgb((int)(90 * hot), lastAccent), 1f)) g.DrawPath(pen, p);
+                    using (var pen = new Pen(Color.FromArgb((int)(90 * hot), lastAccent), 1f)) g.DrawPath(pen, ep);
             }
-            var rim = r; rim.Inflate(-1f, -1f);
-            using (var rp = Look.Round(rim, rad - 1))
+            var rim = r; rim.Inflate(-1.5f, -1.5f);
+            using (var rp = Look.Round(rim, rad - 1.5f))
             using (var b = new LinearGradientBrush(new RectangleF(rim.X, rim.Y - 1, rim.Width, rim.Height / 2f + 2),
                 Color.FromArgb((int)((dark ? 80 : 235) * gl), 255, 255, 255), Color.FromArgb(0, 255, 255, 255), LinearGradientMode.Vertical))
             using (var pen = new Pen(b, 1f))
@@ -2135,13 +2144,30 @@ namespace WindowTabs
 
         PointF CloseCenter(RectangleF r) { return new PointF(r.Right - R(14), r.Y + r.Height / 2f); }
 
+        static string faceReg, faceBold; static bool facesFound;
+        static string Face(bool semibold)
+        {
+            if (!facesFound)
+            {
+                facesFound = true;
+                var have = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                try { foreach (var f in FontFamily.Families) have.Add(f.Name); } catch { }
+                faceReg = have.Contains("Segoe UI Variable Text") ? "Segoe UI Variable Text" : "Segoe UI";
+                faceBold = have.Contains("Segoe UI Variable Text Semibold") ? "Segoe UI Variable Text Semibold" : have.Contains("Segoe UI Semibold") ? "Segoe UI Semibold" : null;
+            }
+            return semibold ? faceBold : faceReg;
+        }
+
         void Fonts()
         {
             if (fontReg != null && fontScale == s) return;
             if (fontReg != null) { fontReg.Dispose(); fontBold.Dispose(); }
-            fontReg = new Font("Segoe UI", (float)(12.5 * s), FontStyle.Regular, GraphicsUnit.Pixel);
-            try { fontBold = new Font("Segoe UI Semibold", (float)(12.5 * s), FontStyle.Regular, GraphicsUnit.Pixel); }
-            catch { fontBold = new Font("Segoe UI", (float)(12.5 * s), FontStyle.Bold, GraphicsUnit.Pixel); }
+            // A whole number of pixels, so the letters line up with the screen's pixels instead of smearing across
+            // them, in Windows 11's own UI typeface when it's there.
+            float px = (float)Math.Max(11, Math.Round(13 * s, MidpointRounding.AwayFromZero));
+            fontReg = new Font(Face(false), px, FontStyle.Regular, GraphicsUnit.Pixel);
+            string bold = Face(true);
+            fontBold = bold != null ? new Font(bold, px, FontStyle.Regular, GraphicsUnit.Pixel) : new Font(Face(false), px, FontStyle.Bold, GraphicsUnit.Pixel);
             fontScale = s;
         }
 
@@ -2229,7 +2255,7 @@ namespace WindowTabs
                 {
                     var t = G.Tabs[i];
                     var r = TabRect(i);
-                    r.X = DrawX(i);
+                    r.X = (float)Math.Round(DrawX(i)); // whole pixels, even while sliding, so edges and text stay sharp
                     bool active = i == G.Active, hov = i == hover && !animating;
                     if (t == dragTab && !active)
                     {
@@ -2256,6 +2282,10 @@ namespace WindowTabs
                                 g.Clip = clip;
                             }
                         }
+                        // a crisp one-pixel edge, a shade deeper than the fill
+                        var ae = r; ae.Inflate(-0.5f, -0.5f);
+                        using (var ap = Look.Round(ae, R(8) - 0.5f))
+                        using (var pen = new Pen(Color.FromArgb(120, (int)(accent.R * 0.7), (int)(accent.G * 0.7), (int)(accent.B * 0.7)), 1f)) g.DrawPath(pen, ap);
                         fg = Look.Light(accent) ? Color.FromArgb(235, 20, 20, 24) : Color.White;
                     }
                     else if (IsPicked(i))
@@ -2291,7 +2321,7 @@ namespace WindowTabs
 
                     if (iconsOnly) continue; // no title or close button: hover shows the title, middle-click closes
                     bool showClose = active || hov;
-                    var textRect = new RectangleF(r.X + R(31), r.Y, r.Width - R(31) - (showClose ? R(26) : R(10)), r.Height);
+                    var textRect = new RectangleF((float)Math.Round(r.X + R(31)), (float)Math.Round(r.Y), (float)Math.Round(r.Width - R(31) - (showClose ? R(26) : R(10))), (float)Math.Round(r.Height));
                     {
                         // Crisp, semibold titles: near-white on dark tabs (a faint shadow keeps them clear over busy
                         // glass), near-black on light ones. A title too long for the tab fades out at its end, like a
@@ -2307,6 +2337,9 @@ namespace WindowTabs
                             float fade = Math.Min(R(22), textRect.Width / 3f);
                             var clip = g.Clip;
                             g.SetClip(textRect, CombineMode.Intersect);
+                            // text is snapped to whole pixels (the half-pixel offset used for shapes would blur it)
+                            var pom = g.PixelOffsetMode;
+                            g.PixelOffsetMode = PixelOffsetMode.None;
                             Func<Color, Brush> paint = col =>
                             {
                                 if (fits || fade < 2) return new SolidBrush(col);
@@ -2323,11 +2356,12 @@ namespace WindowTabs
                             {
                                 // a faint shadow one pixel down
                                 var st = g.Save();
-                                g.TranslateTransform(0, (float)Math.Max(1, s * 0.8));
+                                g.TranslateTransform(0, (float)Math.Max(1, Math.Round(s)));
                                 using (var sb = paint(Color.FromArgb(active ? 70 : 110, 0, 0, 0))) g.DrawString(title, font, sb, textRect, sf);
                                 g.Restore(st);
                             }
                             using (var b = paint(tc)) g.DrawString(title, font, b, textRect, sf);
+                            g.PixelOffsetMode = pom;
                             g.Clip = clip;
                         }
                     }
@@ -6217,6 +6251,18 @@ namespace WindowTabs
                                         gs.DrawImage(dk, 0, 0); gs.DrawImage(lt, 0, dk.Height);
                                     }
                                     sheet.Save(Path.Combine(dir, "tabs.png"), ImageFormat.Png);
+                                    // a close-up, pixel for pixel, to check edges and text are sharp
+                                    int zw = Math.Min(sheet.Width, 260), zh = sheet.Height;
+                                    using (var zoom = new Bitmap(zw * 3, zh * 3))
+                                    {
+                                        using (var gz = Graphics.FromImage(zoom))
+                                        {
+                                            gz.InterpolationMode = InterpolationMode.NearestNeighbor;
+                                            gz.PixelOffsetMode = PixelOffsetMode.Half;
+                                            gz.DrawImage(sheet, new Rectangle(0, 0, zw * 3, zh * 3), new Rectangle(0, 0, zw, zh), GraphicsUnit.Pixel);
+                                        }
+                                        zoom.Save(Path.Combine(dir, "tabs-zoom.png"), ImageFormat.Png);
+                                    }
                                 }
                             }
                             catch (Exception ex) { Program.Log("test: tabs picture: " + ex.Message); }
