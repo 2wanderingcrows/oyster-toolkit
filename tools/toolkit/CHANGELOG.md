@@ -1,5 +1,9 @@
 # Toolkit tray app changelog
 
+## 1.57
+- The tray panel tile for Desktop mode is now a clear magenta, so it looks switched on in both modes (blue for Leanback, magenta for Desktop).
+- The extra Support on Ko-fi button is gone from the Updates and about page. The one in the sidebar and the cup in the tray panel stay.
+
 ## 1.56
 - Clicking the Leanback tile in the tray panel now switches between Leanback and desktop mode. Its hint says which way a click goes.
 
