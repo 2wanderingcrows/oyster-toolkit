@@ -161,6 +161,53 @@
       </Setter>
     </Style>
 
+    <!-- The microphone's mute button: a green tile with the mic while it is on, a red tile with a slashed mic while it is muted. -->
+    <Style x:Key="MicTile" TargetType="Button">
+      <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+      <Setter Property="Width" Value="40"/>
+      <Setter Property="Height" Value="40"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Grid>
+              <Border x:Name="Bg" CornerRadius="12" Background="{DynamicResource Soft}" BorderThickness="1.5" BorderBrush="Transparent"/>
+              <Border x:Name="OnFill" CornerRadius="12" Background="{DynamicResource Live}" Opacity="0.2"/>
+              <Border x:Name="OffFill" CornerRadius="12" Background="{DynamicResource Danger}" Opacity="0"/>
+              <Border x:Name="Hover" CornerRadius="12" Background="{DynamicResource Ink}" Opacity="0"/>
+              <Viewbox Width="21" Height="21">
+                <Grid Width="24" Height="24">
+                  <Path x:Name="OnGlyph" Stretch="None" Stroke="{DynamicResource Live}" StrokeThickness="1.9" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Data="{Binding GlyphOn}"/>
+                  <Path x:Name="OffGlyph" Stretch="None" Stroke="{DynamicResource Danger}" StrokeThickness="1.9" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Data="{Binding GlyphOff}" Opacity="0"/>
+                </Grid>
+              </Viewbox>
+            </Grid>
+            <ControlTemplate.Triggers>
+              <DataTrigger Binding="{Binding Muted}" Value="True">
+                <DataTrigger.EnterActions><BeginStoryboard><Storyboard>
+                  <DoubleAnimation Storyboard.TargetName="OnFill" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.24"/>
+                  <DoubleAnimation Storyboard.TargetName="OffFill" Storyboard.TargetProperty="Opacity" To="0.2" Duration="0:0:0.24"/>
+                  <DoubleAnimation Storyboard.TargetName="OnGlyph" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.24"/>
+                  <DoubleAnimation Storyboard.TargetName="OffGlyph" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.24"/>
+                </Storyboard></BeginStoryboard></DataTrigger.EnterActions>
+                <DataTrigger.ExitActions><BeginStoryboard><Storyboard>
+                  <DoubleAnimation Storyboard.TargetName="OnFill" Storyboard.TargetProperty="Opacity" To="0.2" Duration="0:0:0.24"/>
+                  <DoubleAnimation Storyboard.TargetName="OffFill" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.24"/>
+                  <DoubleAnimation Storyboard.TargetName="OnGlyph" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.24"/>
+                  <DoubleAnimation Storyboard.TargetName="OffGlyph" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.24"/>
+                </Storyboard></BeginStoryboard></DataTrigger.ExitActions>
+              </DataTrigger>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Trigger.EnterActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="Hover" Storyboard.TargetProperty="Opacity" To="0.07" Duration="0:0:0.15"/></Storyboard></BeginStoryboard></Trigger.EnterActions>
+                <Trigger.ExitActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="Hover" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.2"/></Storyboard></BeginStoryboard></Trigger.ExitActions>
+              </Trigger>
+              <Trigger Property="IsPressed" Value="True"><Setter TargetName="Hover" Property="Opacity" Value="0.14"/></Trigger>
+              <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Bg" Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
     <!-- A flat row button (device list, output picker). -->
     <Style x:Key="Flat" TargetType="Button">
       <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
@@ -493,9 +540,7 @@
               <RowDefinition Height="Auto"/>
               <RowDefinition Height="Auto"/>
             </Grid.RowDefinitions>
-            <Button Grid.RowSpan="2" Style="{StaticResource Round}" Width="40" Height="40" Command="{Binding ToggleMute}" ToolTip="{Binding MuteTip}" AutomationProperties.Name="{Binding MuteTip}">
-              <Viewbox Width="20" Height="20"><Path Width="24" Height="24" Stretch="None" Stroke="{Binding GlyphInk}" StrokeThickness="1.8" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Data="{Binding Glyph}"/></Viewbox>
-            </Button>
+            <Button Grid.RowSpan="2" Style="{StaticResource MicTile}" Command="{Binding ToggleMute}" ToolTip="{Binding MuteTip}" AutomationProperties.Name="{Binding MuteTip}"/>
             <DockPanel Grid.Column="1" Grid.ColumnSpan="2" Margin="6,4,0,0" LastChildFill="True">
               <Button DockPanel.Dock="Right" Style="{StaticResource Pill}" Command="{Binding ToggleOptions}" ToolTip="{Binding OptionsTip}" AutomationProperties.Name="{Binding OptionsTip}">
                 <StackPanel Orientation="Horizontal">

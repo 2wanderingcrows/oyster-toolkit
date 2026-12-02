@@ -1,5 +1,9 @@
 # Sound Mixer changelog
 
+
+## 1.16
+- The microphone button in the mixer is now a green tile with a microphone while the mic is on, and a red tile with a slashed microphone while it is muted, with a soft fade between them. The tooltip says which state it is in.
+
 ## 1.15
 - The volume number now appears in a small bubble above the slider's knob when you point at a slider or drag it, like Windows, instead of a number beside every slider. The sliders are a little longer as a result.
 - The slider glow is softer and wider, with a gentle halo around the knob.
