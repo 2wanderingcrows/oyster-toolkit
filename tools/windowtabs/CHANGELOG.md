@@ -2,6 +2,7 @@
 
 ## 1.17
 - The tabs behind the one in front now stay at the group's exact size while they wait, maximized included. Before, a tab was resized only when you switched to it. After you maximized a group, apps like Outlook, Discord and Edge could show a black window for a moment while they redrew at the new size.
+- The scroll bar in the + app list is thicker and easier to grab. It widens under the pointer, and you can drag it or click above or below it to jump a page.
 
 ## 1.16
 - Sharper tabs: edges and outlines line up with the screen's pixels, so they're crisp like Windows' own buttons instead of soft or fuzzy. The shadow under each tab is tighter.

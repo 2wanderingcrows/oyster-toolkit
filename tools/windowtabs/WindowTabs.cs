@@ -3696,8 +3696,11 @@ namespace WindowTabs
             anim.Tick += delegate
             {
                 float d = scrollTo - scroll;
-                if (Math.Abs(d) < 0.5f) { scroll = scrollTo; anim.Stop(); }
-                else scroll += d * 0.28f;
+                bool moving = false;
+                if (Math.Abs(d) < 0.5f) scroll = scrollTo; else { scroll += d * 0.28f; moving = true; }
+                float bt = barHot || barDrag ? 1 : 0, bd = bt - barW;
+                if (Math.Abs(bd) < 0.03f) barW = bt; else { barW += bd * 0.3f; moving = true; }
+                if (!moving) anim.Stop();
                 Invalidate();
             };
             AppCatalog.Warm();
@@ -3853,18 +3856,59 @@ namespace WindowTabs
             base.WndProc(ref m);
         }
 
+        // ---- the scroll bar: slim at rest, wider under the pointer, and easy to grab (its zone is wider than it looks)
+        float barW; bool barHot, barDrag, downOnBar; float dragOff;
+        int BarZone { get { return S(16); } }
+        bool InBar(Point p) { var la = ListArea; return MaxScroll > 0 && p.X >= la.Right - BarZone && p.X <= ClientSize.Width && p.Y >= la.Top && p.Y <= la.Bottom; }
+        RectangleF Thumb()
+        {
+            var la = ListArea;
+            float th = Math.Max(S(28), la.Height * (float)la.Height / Math.Max(1, Total));
+            float ty = la.Top + (la.Height - th) * (MaxScroll > 0 ? scroll / MaxScroll : 0);
+            float w = S(6) + S(4) * barW;
+            return new RectangleF(la.Right - S(3) - w, ty, w, th);
+        }
+        void Animate() { if (!Fx.On) { barW = barHot || barDrag ? 1 : 0; Invalidate(); return; } if (!anim.Enabled) anim.Start(); }
+
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            base.OnMouseDown(e);
+            downOnBar = e.Button == MouseButtons.Left && InBar(e.Location);
+            if (!downOnBar) return;
+            var t = Thumb();
+            if (e.Y >= t.Top && e.Y <= t.Bottom) { barDrag = true; dragOff = e.Y - t.Top; Capture = true; Animate(); }
+            else ScrollTo(scrollTo + (e.Y < t.Top ? -1 : 1) * ListArea.Height * 0.9f); // a page up or down
+        }
+
         protected override void OnMouseMove(MouseEventArgs e)
         {
             base.OnMouseMove(e);
-            int h = RowAt(e.Location);
+            if (barDrag)
+            {
+                var la = ListArea; var t = Thumb();
+                float room = Math.Max(1, la.Height - t.Height);
+                scroll = scrollTo = Math.Max(0, Math.Min(MaxScroll, (e.Y - dragOff - la.Top) / room * MaxScroll));
+                Invalidate();
+                return;
+            }
+            bool hot = InBar(e.Location);
+            if (hot != barHot) { barHot = hot; Animate(); }
+            int h = hot ? -1 : RowAt(e.Location);
             if (h != hover) { hover = h; Invalidate(); }
         }
 
-        protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); if (hover != -1) { hover = -1; Invalidate(); } }
+        protected override void OnMouseLeave(EventArgs e)
+        {
+            base.OnMouseLeave(e);
+            if (barHot && !barDrag) { barHot = false; Animate(); }
+            if (hover != -1) { hover = -1; Invalidate(); }
+        }
 
         protected override void OnMouseUp(MouseEventArgs e)
         {
             base.OnMouseUp(e);
+            if (barDrag) { barDrag = false; Capture = false; barHot = InBar(e.Location); Animate(); return; }
+            if (downOnBar) { downOnBar = false; return; }
             if (e.Button == MouseButtons.Left) Choose(RowAt(e.Location));
         }
 
@@ -3935,7 +3979,7 @@ namespace WindowTabs
                         using (var b = new SolidBrush(dim)) g.DrawString(row.Header, small, b, new RectangleF(la.Left + S(10), y + S(4), la.Width - S(20), h - S(4)), sf);
                     else
                     {
-                        var r = new Rectangle(la.Left, y, la.Width - S(6), h);
+                        var r = new Rectangle(la.Left, y, la.Width - (MaxScroll > 0 ? BarZone : S(6)), h);
                         if (i == hover || i == sel && hover < 0)
                             using (var p = Look.Round(new RectangleF(r.Left, r.Top + S(1), r.Width, r.Height - S(2)), S(4)))
                             using (var b = new SolidBrush(hot)) g.FillPath(b, p);
@@ -3958,10 +4002,13 @@ namespace WindowTabs
             // a slim scroll bar, when there's more than fits
             if (MaxScroll > 0)
             {
-                float th = Math.Max(S(24), la.Height * (float)la.Height / Total);
-                float ty = la.Top + (la.Height - th) * (scroll / MaxScroll);
-                using (var p = Look.Round(new RectangleF(la.Right - S(3), ty, S(3), th), S(1.5)))
-                using (var b = new SolidBrush(dark ? Color.FromArgb(90, 255, 255, 255) : Color.FromArgb(80, 0, 0, 0))) g.FillPath(b, p);
+                var t = Thumb();
+                // a faint track appears behind it while the pointer is on it
+                if (barW > 0.02f)
+                    using (var p = Look.Round(new RectangleF(t.X, la.Top, t.Width, la.Height), t.Width / 2f))
+                    using (var b = new SolidBrush(dark ? Color.FromArgb((int)(28 * barW), 255, 255, 255) : Color.FromArgb((int)(22 * barW), 0, 0, 0))) g.FillPath(b, p);
+                using (var p = Look.Round(t, t.Width / 2f))
+                using (var b = new SolidBrush(dark ? Color.FromArgb((int)(110 + 60 * barW), 255, 255, 255) : Color.FromArgb((int)(95 + 55 * barW), 0, 0, 0))) g.FillPath(b, p);
             }
             wrap.Dispose(); sf.Dispose();
         }
