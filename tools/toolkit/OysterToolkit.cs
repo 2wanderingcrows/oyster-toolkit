@@ -1730,8 +1730,8 @@ namespace OysterToolkit
             m.Renderer = new ModernMenuRenderer();
             m.Font = new SD.Font("Segoe UI", 9.5f);
             m.Padding = new WF.Padding(4);
-            m.ShowImageMargin = false;
-            m.ShowCheckMargin = false;
+            var dm = m as WF.ToolStripDropDownMenu;
+            if (dm != null) { dm.ShowImageMargin = false; dm.ShowCheckMargin = false; }
             m.DropShadowEnabled = true;
             m.HandleCreated += delegate
             {
