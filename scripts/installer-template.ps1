@@ -30,6 +30,45 @@ $VersionFile  = Join-Path $Root 'installed.ini'
 $StatusFile   = Join-Path $Root 'update-status.ini'
 $WinPS        = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
 
+# Installs started from inside an MSIX-packaged app (Claude desktop, some terminals) get AppData
+# redirected into the app's own package folder, so Windows never sees the tools. In that case run
+# the installer again outside the package (Win32_Process.Create starts it unpackaged) and wait.
+function Test-Packaged {
+    try {
+        if (-not ('OysterPkg' -as [type])) {
+            Add-Type -TypeDefinition 'using System; using System.Text; using System.Runtime.InteropServices; public static class OysterPkg { [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern int GetCurrentPackageFullName(ref int len, StringBuilder name); public static int Check() { int n = 0; return GetCurrentPackageFullName(ref n, null); } }'
+        }
+        return ([OysterPkg]::Check() -ne 15700) # 15700 = APPMODEL_ERROR_NO_PACKAGE
+    } catch { return $false }
+}
+if ($env:WUT_UNPACKAGED -ne '1' -and (Test-Packaged)) {
+    $tmpDir = $env:PUBLIC; if (-not $tmpDir -or -not (Test-Path -LiteralPath $tmpDir)) { $tmpDir = $env:TEMP }
+    $stamp  = [guid]::NewGuid().ToString('N').Substring(0, 8)
+    $tmpPs1 = Join-Path $tmpDir "oyster-setup-$stamp.ps1"
+    $tmpLog = Join-Path $tmpDir "oyster-setup-$stamp.log"
+    try {
+        # $PSCommandPath is empty when piped to iex, so save this script's own text.
+        [IO.File]::WriteAllText($tmpPs1, $MyInvocation.MyCommand.ScriptBlock.ToString(), (New-Object Text.UTF8Encoding $true))
+        $sets = "`$env:WUT_UNPACKAGED='1'; "
+        foreach ($n in 'WUT_MODE', 'WUT_TOOLS', 'WUT_QUIET') {
+            $v = [Environment]::GetEnvironmentVariable($n)
+            if ($v) { $sets += "`$env:$n='" + $v.Replace("'", "''") + "'; " }
+        }
+        $inner = $sets + "& '" + $tmpPs1.Replace("'", "''") + "' *> '" + $tmpLog.Replace("'", "''") + "'"
+        $cmdLine = '"' + $WinPS + '" -NoProfile -ExecutionPolicy Bypass -Command "' + $inner.Replace('"', '\"') + '"'
+        $r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = $cmdLine; CurrentDirectory = $tmpDir }
+        if ($r.ReturnValue -eq 0) {
+            Write-Host 'Running the installer outside the app you started it from, so Windows can see the tools...'
+            Wait-Process -Id $r.ProcessId -ErrorAction SilentlyContinue
+            if (Test-Path -LiteralPath $tmpLog) { Get-Content -LiteralPath $tmpLog | Out-Host }
+            Remove-Item -LiteralPath $tmpPs1, $tmpLog -Force -ErrorAction SilentlyContinue
+            return
+        }
+    } catch { }
+    Remove-Item -LiteralPath $tmpPs1, $tmpLog -Force -ErrorAction SilentlyContinue
+    # Couldn't leave the package: carry on here as before.
+}
+
 $Tools = @(
 __TOOLS__
 )

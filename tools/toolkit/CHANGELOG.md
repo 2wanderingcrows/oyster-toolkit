@@ -1,5 +1,8 @@
 # Toolkit tray app changelog
 
+## 1.43
+- Installing from inside Claude desktop or another packaged app now works. Windows hid those installs from the rest of the PC (tools showed as "Not installed" and the Start menu icon was generic), so the installer now runs itself again outside the app.
+
 ## 1.41
 - The Ko-fi tooltip now says "If you're feeling generous, anything is appreciated!"
 
