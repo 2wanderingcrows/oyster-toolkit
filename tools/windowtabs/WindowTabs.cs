@@ -5562,6 +5562,7 @@ namespace WindowTabs
                 Drag(new Point(fb.Left + 120, fb.Top + 14), new[] { new Point(fa.Left + 220, fa.Top + 14), off }, 500,
                     delegate { N.POINT q; N.GetCursorPos(out q); if (Math.Abs(q.X - off.X) <= 2 && Math.Abs(q.Y - off.Y) <= 2) upAway = m.HintUp; });
                 Pump(600);
+                Program.Log("test: changing your mind: dragged " + W.Title(live[1]) + " " + fb + " over " + W.Title(live[0]) + " " + fa + ", highlights " + hintsBefore + " -> " + m.HintsShown + ", up when away " + upAway + ", top window at the drop point " + W.Title(N.GetAncestor(WindowAt(new Point(fa.Left + 220, fa.Top + 14)), N.GA_ROOT)));
                 Check(m.HintsShown > hintsBefore && !upAway, "the highlight goes away as soon as the window leaves the title bar");
                 Check(m.Groups.Count == 0, "letting go away from a title bar doesn't make tabs");
 
