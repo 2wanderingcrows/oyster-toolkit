@@ -1396,6 +1396,7 @@ namespace WindowTabs
         public Bitmap Shot;      // how it looked the last time it showed (for the taskbar previews), or null
         public Point ShotAt;     // where its visible frame sits inside its window rectangle (for peeking)
         public DateTime Grace;   // ignore visibility changes until then (we just changed it)
+        public DateTime GoneAt;  // when the tab in front was first seen hidden by its app
     }
 
     class Group
@@ -3354,6 +3355,10 @@ namespace WindowTabs
                         if (byHwnd.TryGetValue(h, out g)) { int i = g.IndexOf(h); if (i >= 0) g.Tabs[i].Title = W.Title(h); UpdateStrip(g); }
                         break;
                     case N.EVENT_SYSTEM_FOREGROUND:
+                        if (fgNow != h && byHwnd.ContainsKey(fgNow)) { lastFrontTab = fgNow; lastFrontLeft = DateTime.UtcNow; }
+                        fgNow = h;
+                        foreach (var x in Groups.ToArray()) UpdateStrip(x);
+                        break;
                     case N.EVENT_SYSTEM_MINIMIZESTART:
                     case N.EVENT_SYSTEM_MINIMIZEEND:
                         foreach (var x in Groups.ToArray()) UpdateStrip(x);
@@ -3376,11 +3381,23 @@ namespace WindowTabs
                         else if (N.GetAncestor(h, N.GA_ROOT) == h && known.Add(h) && (pending.Count > 0 || AnyKeep())) fresh[h] = DateTime.UtcNow;
                         break;
                     case N.EVENT_OBJECT_HIDE:
-                        if (byHwnd.ContainsKey(h)) Reconcile();
+                        // Not handled at once: a window that is closing hides just before it goes away, and that
+                        // shouldn't count as "closed to the tray". The next tick looks again (see Reconcile).
                         break;
                 }
             }
             catch (Exception ex) { Program.Log("Event " + ev.ToString("X") + ": " + ex.Message); }
+        }
+
+        IntPtr fgNow, lastFrontTab; DateTime lastFrontLeft; // the tab you were last using, and when you left it
+
+        // True if h is the window you're using, or was until a moment ago (a closing window gives up the front
+        // just before it hides).
+        bool WasFront(IntPtr h)
+        {
+            if (h == IntPtr.Zero) return false;
+            if (N.GetForegroundWindow() == h) return true;
+            return lastFrontTab == h && (DateTime.UtcNow - lastFrontLeft).TotalMilliseconds < 1500;
         }
 
         bool AnyKeep() { foreach (var sg in SavedList) if (sg.Keep) return true; return false; }
@@ -3854,7 +3871,7 @@ namespace WindowTabs
             var t = g.Tabs[i];
             bool wasActive = i == g.Active;
             if (wasActive && alive && N.IsWindowVisible(h) && !N.IsIconic(h)) { g.Place = W.Placement(h); g.HavePlace = true; }
-            bool wasFront = wasActive && N.GetForegroundWindow() == h;
+            bool wasFront = wasActive && WasFront(h);
             g.Tabs.RemoveAt(i);
             byHwnd.Remove(h);
             if (t.Icon != null) t.Icon.Dispose();
@@ -3886,7 +3903,12 @@ namespace WindowTabs
                 byHwnd.Remove(t.H);
                 if (t.Hidden && N.IsWindow(t.H))
                 {
-                    if (g.HavePlace) W.ShowPlaced(t.H, g.Place, false); else N.ShowWindow(t.H, N.SW_SHOWNA);
+                    // Shown in the group's exact spot (snapped sizes too), with no restore animation, so it doesn't
+                    // look like it jumped or minimized.
+                    W.NoAnimation(t.H, IntPtr.Zero);
+                    bool keepSpot = g.HavePlace && !g.Spot.IsEmpty && g.Place.showCmd != N.SW_SHOWMAXIMIZED;
+                    if (g.HavePlace) W.ShowPlaced(t.H, keepSpot ? W.PlacementAt(t.H, g.Place, g.Spot) : g.Place, false); else N.ShowWindow(t.H, N.SW_SHOWNA);
+                    if (keepSpot) W.FitFrame(t.H, g.Spot);
                 }
                 if (t.Icon != null) t.Icon.Dispose();
                 if (t.Shot != null) { t.Shot.Dispose(); t.Shot = null; }
@@ -4042,9 +4064,14 @@ namespace WindowTabs
                     }
                     else if (!t.Hidden && !vis)
                     {
-                        // The tab in front hid itself, like an app that closes to the tray.
+                        // The tab in front hid itself, like an app that closes to the tray. Wait a moment first: a window
+                        // that is closing hides just before it goes away.
+                        if (t.GoneAt == DateTime.MinValue) { t.GoneAt = now; continue; }
+                        if ((now - t.GoneAt).TotalMilliseconds < 250) continue;
+                        t.GoneAt = DateTime.MinValue;
                         Remove(g, t.H, true, false);
                     }
+                    else t.GoneAt = DateTime.MinValue;
                 }
             }
         }
@@ -4058,6 +4085,12 @@ namespace WindowTabs
             Rectangle f = vis ? W.Frame(t.H) : Rectangle.Empty;
             if (vis && W.Fullscreen(t.H, f)) vis = false;
             if (!vis) { g.Strip.HideStrip(); return; }
+            if (!t.Hidden && DateTime.UtcNow >= t.Grace)
+            {
+                // Where the group is now, so whichever tab shows next (or is left when the group ends) takes this exact spot.
+                g.Place = W.Placement(t.H); g.HavePlace = true;
+                g.Spot = N.IsZoomed(t.H) ? Rectangle.Empty : f;
+            }
             double sc = W.Scale(t.H);
             var mon = W.Monitor(t.H);
             Rectangle work = mon.rcWork.ToRect();
@@ -5243,13 +5276,26 @@ namespace WindowTabs
                 Check(g.Tabs.Count == 2 && VisibleCount(g) == 1, "when an app in a tab closes, its tab goes away");
 
                 // The window in front hides itself (like closing to the tray): the other tab comes forward.
+                // It was moved first, and was the window you were using: the other one takes its exact spot and comes to the front.
                 var front = g.Current.H;
+                var fbx = W.Bounds(front);
+                N.SetWindowPos(front, IntPtr.Zero, fbx.Left + 50, fbx.Top + 30, 0, 0, N.SWP_NOSIZE | N.SWP_NOZORDER | N.SWP_NOACTIVATE);
+                Pump(300);
+                W.Focus(front);
+                Pump(300);
+                var spot = W.Frame(front);
                 N.ShowWindow(front, N.SW_HIDE);
                 Pump(1200);
                 Check(m.Groups.Count == 0 && !N.IsWindowVisible(front), "when the tab in front closes to the tray, the group ends and the last window shows");
-                int shownNow = 0;
-                foreach (var h in new[] { a, b, c }) if (N.IsWindow(h) && N.IsWindowVisible(h)) shownNow++;
+                int shownNow = 0; IntPtr left = IntPtr.Zero;
+                foreach (var h in new[] { a, b, c }) if (N.IsWindow(h) && N.IsWindowVisible(h)) { shownNow++; left = h; }
                 Check(shownNow == 1, "the remaining window is showing");
+                if (left != IntPtr.Zero)
+                {
+                    Program.Log("test: after closing one of two: left " + W.Frame(left) + " (was " + spot + "), minimized " + N.IsIconic(left) + ", foreground " + W.Title(N.GetForegroundWindow()));
+                    Check(!N.IsIconic(left) && Near(W.Frame(left), spot, 4), "closing one of two tabs leaves the other exactly where the group was, not minimized");
+                    Check(N.GetForegroundWindow() == left, "and it's the window in front");
+                }
                 Check(Taskbar.Ours(Taskbar.GetId(front)), "a window that closed to the tray keeps its taskbar ID while hidden (no stray button)");
                 N.ShowWindow(front, N.SW_SHOWNA);
                 Pump(400);

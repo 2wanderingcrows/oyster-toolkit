@@ -1,5 +1,9 @@
 # Window Tabs changelog
 
+## 1.12
+- Closing a tab in a group of two leaves the other window right where the group was, at the same size, in front and ready to use. It no longer drops behind other windows, looks minimized, or jumps back to where the group was when you last switched tabs.
+- The same goes for any group: after you close the tab in front, the next tab opens exactly where the group is now and comes to the front.
+
 ## 1.11
 - Tabs no longer get pushed sideways and bunched up when a window goes past the edge of the screen. The tabs stay lined up with the window, and the ones that would be cut off tuck under a small "+N" pill at that edge of the screen. Click the pill for a list of those tabs and pick one to switch to it. Drag the window back and the tabs slide out from under the pill as it fades away.
 - The pill takes on the group's colour when the tab in front is one of the tucked-away ones.
