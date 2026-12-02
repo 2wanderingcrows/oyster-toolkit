@@ -3748,6 +3748,7 @@ namespace WindowTabs
         // Remembers the groups (so a copy started in the next few minutes brings them back), then shows every tab.
         public void Stop()
         {
+            if (lifted != IntPtr.Zero) Lower(lifted);
             SaveState(true);
             frozen = true;
             ShowAll(true);
@@ -4454,9 +4455,31 @@ namespace WindowTabs
             double s = W.Scale(h);
             grab = new Point(Math.Min(b.Width / 2, (int)(160 * s)), (int)(20 * s));
             N.SetWindowPos(h, N.HWND_TOP, cursor.X - grab.X, cursor.Y - grab.Y, 0, 0, N.SWP_NOSIZE | N.SWP_SHOWWINDOW);
+            Lift(h);
             detached = h;
             candidate = IntPtr.Zero;
             dragTimer.Start();
+        }
+
+        // A tab being pulled out stays above every other window while it follows the pointer: the group it came from
+        // takes the front for a moment as its next tab shows, and would otherwise cover it. Only while dragging; when
+        // it's let go it goes back to a normal window, in front.
+        IntPtr lifted;
+        void Lift(IntPtr h)
+        {
+            if ((W.ExStyle(h) & N.WS_EX_TOPMOST) != 0) return; // already always on top by itself: leave it be
+            N.SetWindowPos(h, N.HWND_TOPMOST, 0, 0, 0, 0, N.SWP_NOMOVE | N.SWP_NOSIZE | N.SWP_NOACTIVATE);
+            lifted = h;
+            W.Focus(h);
+        }
+
+        void Lower(IntPtr h)
+        {
+            if (lifted != h || h == IntPtr.Zero) return;
+            lifted = IntPtr.Zero;
+            if (!N.IsWindow(h)) return;
+            N.SetWindowPos(h, N.HWND_NOTOPMOST, 0, 0, 0, 0, N.SWP_NOMOVE | N.SWP_NOSIZE | N.SWP_NOACTIVATE);
+            N.SetWindowPos(h, N.HWND_TOP, 0, 0, 0, 0, N.SWP_NOMOVE | N.SWP_NOSIZE);
         }
 
         // Pulls several selected tabs out together: they become a new group that follows the pointer,
@@ -4479,6 +4502,7 @@ namespace WindowTabs
             double sc = W.Scale(grabbed);
             grab = new Point(Math.Min(b.Width / 2, (int)(160 * sc)), (int)(20 * sc));
             N.SetWindowPos(grabbed, N.HWND_TOP, cursor.X - grab.X, cursor.Y - grab.Y, 0, 0, N.SWP_NOSIZE | N.SWP_SHOWWINDOW);
+            Lift(grabbed);
             var ng = new Group();
             foreach (var h in order)
             {
@@ -4507,12 +4531,13 @@ namespace WindowTabs
             int button = N.GetSystemMetrics(N.SM_SWAPBUTTON) != 0 ? N.VK_RBUTTON : N.VK_LBUTTON;
             N.POINT p;
             N.GetCursorPos(out p);
-            if (!N.IsWindow(detached)) { detached = IntPtr.Zero; dragTimer.Stop(); hint.HideHint(); return; }
+            if (!N.IsWindow(detached)) { detached = IntPtr.Zero; lifted = IntPtr.Zero; dragTimer.Stop(); hint.HideHint(); return; }
             if ((N.GetAsyncKeyState(button) & 0x8000) == 0)
             {
                 IntPtr h = detached;
                 detached = IntPtr.Zero;
                 dragTimer.Stop();
+                Lower(h);
                 bool drop = hint.IsUp && candidate != IntPtr.Zero && N.IsWindow(candidate);
                 IntPtr target = candidate;
                 if (drop) hint.HideNow(); else hint.HideHint();
@@ -5441,9 +5466,18 @@ namespace WindowTabs
                     Drag(tabPoint, new Point(tabPoint.X + cap.Width / 2, tabPoint.Y), 300, null);
                     Pump(600);
                     Check(m.Groups.Count == 1 && m.Groups[0].Tabs.Count == 2 && m.Groups[0].Tabs[1] == firstTab, "dragging a tab sideways moves it, like browser tabs");
+                    IntPtr pulled = m.Groups[0].Tabs[0].H, stays = m.Groups[0].Tabs[1].H;
                     Drag(tabPoint, new Point(tabPoint.X + 80, tabPoint.Y + 260), 0, null);
                     Pump(600);
                     Check(m.Groups.Count == 0 && N.IsWindowVisible(live[0]) && N.IsWindowVisible(live[1]), "pulling a tab down off the row takes it out");
+                    {
+                        int ip = -1, isv = -1, k = 0;
+                        foreach (var zw in W.TopLevel()) { if (zw == pulled) ip = k; if (zw == stays) isv = k; k++; }
+                        Program.Log("test: pulled-out window at " + ip + " in the stack, the group's at " + isv + ", foreground " + W.Title(N.GetForegroundWindow()));
+                        Check(ip >= 0 && isv >= 0 && ip < isv, "a tab pulled out lands on top of the window it came from");
+                        Check(N.GetForegroundWindow() == pulled, "and it's the window in front");
+                        Check((W.ExStyle(pulled) & N.WS_EX_TOPMOST) == 0, "and it isn't left always on top");
+                    }
                 }
                 else Check(false, "the tab row shows after a mouse drop");
                 m.Command("ungroupall");
