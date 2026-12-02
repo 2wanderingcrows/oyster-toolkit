@@ -75,6 +75,17 @@ def load_tools():
                 fail(f"{meta_path}: {key} script '{meta[key]}' doesn't exist")
         files = sorted(p for p in folder.rglob("*") if p.is_file() and p.name != "tool.json")
         meta["files"] = [(p.relative_to(folder).as_posix().replace("/", "\\"), p.read_bytes()) for p in files]
+        if meta["id"] == "toolkit":
+            # The tray app compares its own version with the installed one to decide whether it needs
+            # a restart, so the packed copy always carries tool.json's version, never a stale constant.
+            stamped = []
+            for name, data in meta["files"]:
+                if name == "OysterToolkit.cs":
+                    data, n = re.subn(rb'(public const string Version = ")[0-9.]+(")', rb'\g<1>' + str(meta["version"]).encode() + rb'\g<2>', data, count=1)
+                    if n != 1:
+                        fail("couldn't find Program.Version in tools/toolkit/OysterToolkit.cs")
+                stamped.append((name, data))
+            meta["files"] = stamped
         meta.setdefault("order", 100)
         meta.setdefault("admin", False)
         meta.setdefault("replaces", {})

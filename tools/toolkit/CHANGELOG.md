@@ -1,5 +1,8 @@
 # Toolkit tray app changelog
 
+## 1.54
+- Fixed "Restart to finish updating" staying on screen after you restart the tray app. The app now always knows its own version, so the notice goes away once the new version is running.
+
 ## 1.53
 - Fixed the right-click menu: the icons now sit in their own column to the left, and the text no longer overlaps them.
 - The right-click menu now closes when you click anywhere else.
