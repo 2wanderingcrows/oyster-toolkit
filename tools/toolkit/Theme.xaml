@@ -188,7 +188,7 @@
     <Setter Property="FontSize" Value="12.5"/>
     <Setter Property="FontWeight" Value="SemiBold"/>
     <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
-    <Setter Property="ToolTip" Value="If you&#x2019;ve enjoyed anything I&#x2019;ve put out, a donation would be greatly appreciated. Thanks!!"/>
+    <Setter Property="ToolTip" Value="If you&#x2019;re feeling generous, anything is appreciated!"/>
     <Setter Property="ToolTipService.InitialShowDelay" Value="350"/>
     <Setter Property="ToolTipService.ShowDuration" Value="12000"/>
     <Setter Property="AutomationProperties.Name" Value="Support on Ko-fi"/>

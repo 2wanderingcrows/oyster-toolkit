@@ -1,5 +1,8 @@
 # Leanback Mode changelog
 
+## 1.14
+- The Ko-fi tooltip now says "If you're feeling generous, anything is appreciated!"
+
 ## 1.13
 - New tray icon: a game controller in blue while Leanback mode is on, grey while you're on the desktop.
 

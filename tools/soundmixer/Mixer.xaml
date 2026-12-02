@@ -385,7 +385,7 @@
               <Path Width="17" Height="17" Stretch="Uniform" Stroke="{DynamicResource Ink2}" StrokeThickness="1.6" StrokeLineJoin="Round"
                     Data="M 12,9 A 3,3 0 1 0 12,15 A 3,3 0 1 0 12,9 Z M 10.3,2.5 H 13.7 L 14.2,5.1 L 16.4,6.4 L 18.9,5.5 L 20.6,8.4 L 18.6,10.2 V 13.8 L 20.6,15.6 L 18.9,18.5 L 16.4,17.6 L 14.2,18.9 L 13.7,21.5 H 10.3 L 9.8,18.9 L 7.6,17.6 L 5.1,18.5 L 3.4,15.6 L 5.4,13.8 V 10.2 L 3.4,8.4 L 5.1,5.5 L 7.6,6.4 L 9.8,5.1 Z"/>
             </Button>
-            <Button DockPanel.Dock="Right" Style="{StaticResource Round}" Command="{Binding DataContext.OpenKofi, ElementName=Panel}" ToolTip="If you&#x2019;ve enjoyed anything I&#x2019;ve put out, a donation would be greatly appreciated. Thanks!!" AutomationProperties.Name="Support on Ko-fi">
+            <Button DockPanel.Dock="Right" Style="{StaticResource Round}" Command="{Binding DataContext.OpenKofi, ElementName=Panel}" ToolTip="If you&#x2019;re feeling generous, anything is appreciated!" AutomationProperties.Name="Support on Ko-fi">
               <Path Width="17" Height="17" Stretch="Uniform" StrokeThickness="1.7" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Data="M 4,9.5 H 16.5 V 14.2 A 4.8,4.8 0 0 1 11.7,19 H 8.8 A 4.8,4.8 0 0 1 4,14.2 Z M 16.5,10.8 H 18 A 2.6,2.6 0 0 1 18,16 H 16.2 M 8,3.5 C 8,5 9.2,4.8 9.2,6.3 M 12,3.5 C 12,5 13.2,4.8 13.2,6.3">
                 <Path.Style><Style TargetType="Path"><Setter Property="Stroke" Value="{DynamicResource Ink2}"/><Style.Triggers>
                   <DataTrigger Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType=Button}}" Value="True"><Setter Property="Stroke" Value="#E5568A"/></DataTrigger>

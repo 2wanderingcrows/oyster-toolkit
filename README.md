@@ -238,7 +238,7 @@ tracking.
 
 ## Support
 
-If you've enjoyed anything I've put out, a donation would be greatly appreciated. Thanks!!
+If you're feeling generous, anything is appreciated!
 [Support on Ko-fi](https://ko-fi.com/wanderingcrow)
 
 ## License
