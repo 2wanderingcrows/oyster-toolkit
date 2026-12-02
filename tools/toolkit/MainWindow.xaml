@@ -1239,6 +1239,12 @@
                   <StackPanel Margin="0,0,12,0"><TextBlock Text="Speaker icon in the tray" Style="{StaticResource Label}"/><TextBlock Text="Three little faders next to the clock. Click them for the mixer, scroll on them for volume." Style="{StaticResource Hint}" TextWrapping="Wrap"/></StackPanel>
                 </DockPanel>
               </Border>
+              <Border Style="{StaticResource Row}" IsEnabled="{Binding ShowTray}" Visibility="{Binding CanPinIcon, Converter={StaticResource Vis}}">
+                <DockPanel>
+                  <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" IsChecked="{Binding KeepIconInView, Mode=TwoWay}" AutomationProperties.Name="Keep icon next to the clock"/>
+                  <StackPanel Margin="0,0,12,0"><TextBlock Text="Keep icon next to the clock" Style="{StaticResource Label}"/><TextBlock Text="Windows sometimes tucks new tray icons under the ^ arrow, for example after an update. This puts the faders back beside the wifi and sound button each time." Style="{StaticResource Hint}" TextWrapping="Wrap"/></StackPanel>
+                </DockPanel>
+              </Border>
               <Border Style="{StaticResource Row}" IsEnabled="{Binding ShowTray}" Visibility="{Binding CanReplaceIcon, Converter={StaticResource Vis}}">
                 <DockPanel>
                   <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" IsChecked="{Binding ReplaceIcon, Mode=TwoWay}" AutomationProperties.Name="Use it as the Windows volume icon"/>
@@ -2138,6 +2144,12 @@
                 <DockPanel>
                   <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" IsChecked="{Binding StartWithWindows, Mode=TwoWay}" AutomationProperties.Name="Start with Windows"/>
                   <StackPanel Margin="0,0,12,0"><TextBlock Text="Start with Windows" Style="{StaticResource Label}"/><TextBlock Text="Put the toolkit in the tray when you sign in." Style="{StaticResource Hint}"/></StackPanel>
+                </DockPanel>
+              </Border>
+              <Border Style="{StaticResource Row}" Visibility="{Binding CanPinIcon, Converter={StaticResource Vis}}">
+                <DockPanel>
+                  <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" IsChecked="{Binding KeepIconInView, Mode=TwoWay}" AutomationProperties.Name="Keep icon next to the clock"/>
+                  <StackPanel Margin="0,0,12,0"><TextBlock Text="Keep icon next to the clock" Style="{StaticResource Label}"/><TextBlock Text="Windows sometimes tucks new tray icons under the ^ arrow, for example after an update. This puts the toolkit's icon back beside the wifi and sound button each time." Style="{StaticResource Hint}" TextWrapping="Wrap"/></StackPanel>
                 </DockPanel>
               </Border>
               <Border Style="{StaticResource Row}">
