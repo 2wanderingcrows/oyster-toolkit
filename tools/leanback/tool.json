@@ -6,6 +6,7 @@
   "install": "Install.ps1",
   "uninstall": "Uninstall.ps1",
   "detect": "%LOCALAPPDATA%\\LeanbackMode\\LeanbackMode.exe",
+  "startup": ["Leanback Mode.lnk", "AntiMicroX (controller mouse).lnk"],
   "admin": false,
   "order": 10
 }

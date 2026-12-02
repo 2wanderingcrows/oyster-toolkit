@@ -514,6 +514,8 @@ namespace OysterToolkitSetup
                 if (!doneOk) return "Open the details below to see what happened. Running setup again usually fixes it; if not, report a problem and paste the details.";
                 if (remove) return "Those tools are gone, and the settings they changed are back to how they were.";
                 var tray = Tray;
+                if (tray != null && tray.IsOk && File.Exists(Path.Combine(Program.Root, "start-off.txt")))
+                    return "Every tool is installed and switched off, so nothing runs until you say so. Open the toolkit and turn on the ones you want.";
                 if (tray != null && tray.IsOk) return "Look for the toolkit\u2019s icon in the tray, next to the clock (it may be under the \u02C4 arrow). Click it for quick switches, or open its settings.";
                 return "Everything is running in the background.";
             }

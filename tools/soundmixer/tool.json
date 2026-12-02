@@ -7,5 +7,6 @@
   "uninstall": "Uninstall.ps1",
   "detect": "%LOCALAPPDATA%\\SoundMixer\\SoundMixer.exe",
   "replaces": { "micmute": "%LOCALAPPDATA%\\MicMute\\MicMute.exe" },
+  "startup": ["SoundMixer.run.txt"],
   "admin": false
 }
