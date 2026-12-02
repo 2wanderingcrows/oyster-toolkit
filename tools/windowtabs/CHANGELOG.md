@@ -1,5 +1,9 @@
 # Window Tabs changelog
 
+## 1.18
+- The tab row always sits right above its own window and is never kept "always on top". A window in front of the group, including one you're dragging around, now covers its tabs the same way it covers the window. Before, the tabs could float over a window you were moving.
+- Dropping a window onto a tab row still works the same: the highlight and "Let go to add as a tab" show above everything while you drag.
+
 ## 1.17
 - The tabs behind the one in front now stay at the group's exact size while they wait, maximized included. Before, a tab was resized only when you switched to it. After you maximized a group, apps like Outlook, Discord and Edge could show a black window for a moment while they redrew at the new size.
 - After you switch tabs (from a taskbar preview, the tab row or a shortcut), the taskbar previews are set up afresh in tab order, and once more a moment later. This fixes a case where one tab showed twice and another was missing.

@@ -99,7 +99,7 @@ namespace WindowTabs
         public const int WS_CAPTION = 0x00C00000, WS_THICKFRAME = 0x00040000, WS_CHILD = 0x40000000;
         public const int WS_EX_TOOLWINDOW = 0x80, WS_EX_NOACTIVATE = 0x08000000, WS_EX_TRANSPARENT = 0x20,
                          WS_EX_LAYERED = 0x80000, WS_EX_TOPMOST = 0x8;
-        public const uint GW_OWNER = 4, GW_HWNDPREV = 3, GA_ROOT = 2;
+        public const uint GW_OWNER = 4, GW_HWNDPREV = 3, GA_ROOT = 2, GA_ROOTOWNER = 3;
         public const int SW_HIDE = 0, SW_SHOWNORMAL = 1, SW_SHOWMINIMIZED = 2, SW_SHOWMAXIMIZED = 3, SW_SHOWNOACTIVATE = 4,
                          SW_SHOW = 5, SW_MINIMIZE = 6, SW_SHOWMINNOACTIVE = 7, SW_SHOWNA = 8, SW_RESTORE = 9;
         public const int WPF_ASYNCWINDOWPLACEMENT = 4, WPF_RESTORETOMAXIMIZED = 2;
@@ -5016,7 +5016,7 @@ namespace WindowTabs
                 else if (!show && nearTopWindow == t.H) nearTopWindow = IntPtr.Zero;
             }
             g.Strip.Place(f, sc, work, inside, show, hoverBar, Look.Dark(S), Look.Accent(S, g.Color));
-            if (g.Strip.IsUp) PlaceZ(g.Strip, t.H, t.H == movingGroup, g.DragNear && t.H != moving);
+            if (g.Strip.IsUp) PlaceZ(g.Strip, t.H);
         }
 
         // True while another window or tab is being dragged and the pointer is near the top of group g's window (frame f).
@@ -5042,8 +5042,9 @@ namespace WindowTabs
             }
         }
 
-        // True when the tab row is somewhere above the window in the stack.
-        static bool IsAbove(IntPtr strip, IntPtr win)
+        // True when nothing you can see sits between the tab row and its window: only hidden windows, or the
+        // window's own popups, which Windows always keeps above it.
+        static bool JustAbove(IntPtr strip, IntPtr win)
         {
             IntPtr h = win;
             for (int i = 0; i < 400; i++)
@@ -5051,41 +5052,31 @@ namespace WindowTabs
                 h = N.GetWindow(h, N.GW_HWNDPREV);
                 if (h == IntPtr.Zero) return false;
                 if (h == strip) return true;
+                if (!N.IsWindowVisible(h) || N.GetAncestor(h, N.GA_ROOTOWNER) == win) continue;
+                if (W.Cloaked(h)) continue;
+                return false;
             }
             return false;
         }
 
-        // Keeps the tabs just above their window in the stack of windows.
-        static void PlaceZ(Strip st, IntPtr active, bool dragging) { PlaceZ(st, active, dragging, false); }
-
-        // lift: a window is being dragged onto this row, so it goes over the dragged window to be seen.
-        static void PlaceZ(Strip st, IntPtr active, bool dragging, bool lift)
+        // Keeps the tabs directly above their own window in the stack of windows, never "always on top": any window
+        // in front of the group (one you are dragging around, or one you just clicked) covers its tabs too, the same
+        // way it covers the window. Only a window that is itself always on top takes its tabs up there with it.
+        static void PlaceZ(Strip st, IntPtr active)
         {
-            // While its window is the one in front, the row is kept "always on top": Windows won't let a background app
-            // lift its own window over the app you just clicked, and inside the title bar (snapped, maximized) it would
-            // end up hidden behind it. As soon as another window comes to the front it goes back to normal.
-            bool front = lift || N.GetForegroundWindow() == active;
+            const uint fl = N.SWP_NOMOVE | N.SWP_NOSIZE | N.SWP_NOACTIVATE | N.SWP_NOOWNERZORDER;
+            bool winTop = (W.ExStyle(active) & N.WS_EX_TOPMOST) != 0;
             bool isTop = (W.ExStyle(st.Handle) & N.WS_EX_TOPMOST) != 0;
-            if (front)
-            {
-                if (!isTop) N.SetWindowPos(st.Handle, N.HWND_TOPMOST, 0, 0, 0, 0, N.SWP_NOMOVE | N.SWP_NOSIZE | N.SWP_NOACTIVATE | N.SWP_NOOWNERZORDER);
-                return;
-            }
-            if (isTop && (W.ExStyle(active) & N.WS_EX_TOPMOST) == 0)
-            {
-                // drop back to just above its own window
-                N.SetWindowPos(st.Handle, N.HWND_NOTOPMOST, 0, 0, 0, 0, N.SWP_NOMOVE | N.SWP_NOSIZE | N.SWP_NOACTIVATE | N.SWP_NOOWNERZORDER);
-                IntPtr above = N.GetWindow(active, N.GW_HWNDPREV);
-                if (above != IntPtr.Zero && above != st.Handle) N.SetWindowPos(st.Handle, above, 0, 0, 0, 0, N.SWP_NOMOVE | N.SWP_NOSIZE | N.SWP_NOACTIVATE | N.SWP_NOOWNERZORDER);
-                return;
-            }
+            if (isTop && !winTop) N.SetWindowPos(st.Handle, N.HWND_NOTOPMOST, 0, 0, 0, 0, fl);
+            else if (!isTop && winTop) N.SetWindowPos(st.Handle, N.HWND_TOPMOST, 0, 0, 0, 0, fl);
+            if (JustAbove(st.Handle, active)) return; // already in place: touching it again would only cause flicker
             IntPtr prev = N.GetWindow(active, N.GW_HWNDPREV);
-            if (prev == st.Handle || IsAbove(st.Handle, active)) return; // already in place: touching it would only cause flicker
+            if (prev == st.Handle) return;
             IntPtr after;
-            if ((W.ExStyle(active) & N.WS_EX_TOPMOST) != 0) after = N.HWND_TOPMOST;
-            else if (dragging || N.GetForegroundWindow() == active || prev == IntPtr.Zero) after = N.HWND_TOP;
-            else after = prev;
-            N.SetWindowPos(st.Handle, after, 0, 0, 0, 0, N.SWP_NOMOVE | N.SWP_NOSIZE | N.SWP_NOACTIVATE | N.SWP_NOOWNERZORDER);
+            if (prev == IntPtr.Zero) after = winTop ? N.HWND_TOPMOST : N.HWND_TOP;
+            else if (!winTop && (W.ExStyle(prev) & N.WS_EX_TOPMOST) != 0) after = N.HWND_TOP; // the window is the top one below the always-on-top band
+            else after = prev; // slots in right under whatever is above the window
+            N.SetWindowPos(st.Handle, after, 0, 0, 0, 0, fl);
         }
 
         // ---------------------------------------------------------- dragging a window onto another
@@ -5150,7 +5141,7 @@ namespace WindowTabs
             }
             // Only do anything when the window actually moved or the tab row lost its place; otherwise the screen stays untouched.
             var f = W.Frame(movingGroup);
-            if (f == followFrame && g.Strip != null && g.Strip.IsUp && IsAbove(g.Strip.Handle, movingGroup)) return;
+            if (f == followFrame && g.Strip != null && g.Strip.IsUp && JustAbove(g.Strip.Handle, movingGroup)) return;
             followFrame = f;
             UpdateStrip(g);
         }
@@ -6666,7 +6657,16 @@ namespace WindowTabs
                         if (mg.Strip != null && mg.Strip.IsUp)
                         {
                             var rc = mg.Strip.Capsule;
-                            Drag(new Point(ef.Left + 120, ef.Top + 14), new Point(rc.Left + rc.Width / 2, rc.Top + rc.Height / 2), 700, null);
+                            int olap = 0, over = 0;
+                            Drag(new Point(ef.Left + 120, ef.Top + 14), new Point(rc.Left + rc.Width / 2, rc.Top + rc.Height / 2), 700, delegate
+                            {
+                                if (mg.Strip == null || !mg.Strip.IsUp || m.GroupOf(echo) != null) return;
+                                if (!W.Frame(echo).IntersectsWith(mg.Strip.Capsule)) return;
+                                olap++;
+                                if (IsAboveFor(mg.Strip.Handle, echo)) over++;
+                            });
+                            Program.Log("test: dragging a window across the tab row: " + over + " of " + olap + " steps had the tabs on top of it");
+                            Check(olap > 0 && over <= 1, "a window dragged across the tab row covers it, tabs don't float over it");
                             Pump(800);
                             Check(m.GroupOf(echo) == mg && mg.Tabs.Count == 3 && mg.Current != null && mg.Current.H == echo, "dropping it on the tab row adds it");
                         }
