@@ -1,8 +1,12 @@
 # Toolkit tray app changelog
 
-## 1.44
+## 1.46
 - The toolkit's tray icon stays next to the clock on Windows 11. Windows sometimes tucks new tray icons under the ^ arrow, for example after an update; the toolkit now puts its icon back beside the wifi and sound button each time. Turn it off with "Keep icon next to the clock" under Updates and about. Windows 10 doesn't let apps do this, so there the switch is hidden.
 - Sound page: the same switch for Sound Mixer's icon.
+
+## 1.45
+- Right-click the tray icon for Update now (shown when an update is waiting) or Check for updates. It does the same as the button on the Updates and about page.
+- The right-click menu is tidier and looks like Windows 11: rounded corners, roomy rows with an icon, a soft rounded highlight, and light or dark to match your theme. Open Oyster Toolkit is on top in bold (double-click the tray icon does the same), then Leanback mode with a check mark, Profile and Game Mode, then pause and turn off, then one update item that reads Check for updates, Checking, Up to date, or Update now with a dot, then quit. While paused it says when it ends and offers Resume.
 
 ## 1.43
 - Installing from inside Claude desktop or another packaged app now works. Windows hid those installs from the rest of the PC (tools showed as "Not installed" and the Start menu icon was generic), so the installer now runs itself again outside the app.
