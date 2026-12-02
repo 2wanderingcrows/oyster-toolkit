@@ -1,5 +1,8 @@
 # Toolkit tray app changelog
 
+## 1.59
+- Window Tabs page: a new "Tab count size" choice (Small, Medium or Large) for the badge on a group's taskbar button.
+
 ## 1.57
 - The tray panel tile for Desktop mode is now a clear magenta, so it looks switched on in both modes (blue for Leanback, magenta for Desktop).
 - The Controller mouse round toggle is gone from the tray panel. Its on/off stays on the Leanback Mode page.
