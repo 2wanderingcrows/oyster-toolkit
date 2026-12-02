@@ -66,7 +66,7 @@ namespace OysterToolkit
 
     static class Program
     {
-        public const string Version = "1.55";
+        public const string Version = "1.56";
         public const string Site = "https://2wanderingcrows.github.io/oyster-toolkit/";
         public const string Repo = "https://github.com/2wanderingcrows/oyster-toolkit";
         public const string Kofi = "https://ko-fi.com/wanderingcrow";
@@ -8285,11 +8285,12 @@ namespace OysterToolkit
             var leanTile = MakeTile("leanback", "Leanback Mode", Glyphs.Lean, "ToolBlue",
                 delegate { return S.LeanInstalled; },
                 delegate { return S.LeanEnabled; },
-                delegate { return S.LeanRunning ? "Follows controller" : "Starting\u2026"; },
+                delegate { return !S.LeanRunning ? "Starting\u2026" : S.Tv ? "Click for desktop" : "Click to lean back"; },
                 shell.SetLeanback);
             leanTile.AlertId = "desktop";
             Func<bool> inDesktop = delegate { return S.LeanInstalled && S.LeanEnabled && S.LeanRunning && !Shell.Paused && !S.Tv; };
             leanTile.GetAlert = inDesktop;
+            leanTile.OnPress = shell.ToggleTv; // a click switches between Leanback and desktop (it starts Leanback Mode first if it is off)
             leanTile.GetLabel = delegate { return !(S.LeanInstalled && S.LeanEnabled && S.LeanRunning && !Shell.Paused) ? "Leanback Mode" : S.Tv ? "Leanback" : "Desktop mode"; };
             Tiles.Add(leanTile);
             Tiles.Add(MakeTile("mouse", "Controller mouse", Glyphs.Mouse, "ToolIndigo",
