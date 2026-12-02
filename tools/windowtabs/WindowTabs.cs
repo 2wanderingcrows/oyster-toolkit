@@ -26,8 +26,9 @@
 //     TabStyle=Full|Icons     Icons: each tab shows only its app's icon (full title on hover)
 //     CompactTabs=false       true: tabs always tuck into a small bar on the window's top edge, and
 //                             slide down when you point at it (snapped windows always work this way)
-//     TaskbarGroups=true      a group has one taskbar button with a tab-count badge; right-click it
-//                             for its tabs, Ungroup and Save group
+//     TaskbarGroups=true      a group has one taskbar button with a tab-count badge; point at it to
+//                             see a preview of every tab, right-click it for its tabs, Ungroup and Save group
+//     BadgeSize=Medium        Small|Medium|Large: how big the tab count on that button is
 //     Exclude=<process name>  never tab this app (one line per app)
 //   groups.ini     saved groups ([Name], Color=, Keep=true|false, Tab=<exe path>|<window title>)
 //   state.ini      the groups open right now, so they survive an update (written by this program)
@@ -497,6 +498,7 @@ namespace WindowTabs
         public bool TaskbarGroups = true; // one taskbar button per group, with a tab count and a menu
         public bool Compact = false; // always tuck the tabs into a small bar on the window's top edge
         public bool IconTabs = false; // TabStyle=Icons: each tab is just its app's icon, like a pinned browser tab
+        public int BadgeSize = 1; // the tab count on the taskbar: 0 small, 1 medium, 2 large
         public string NextTab = "Win+Alt+PageDown", PrevTab = "Win+Alt+PageUp";
         public string Theme = "Auto", Accent = "Auto", TopTabs = "Hover";
         public HashSet<string> Exclude = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -520,6 +522,8 @@ namespace WindowTabs
                     case "dropdelayms": { int dd = Math.Max(0, Math.Min(3000, Int(v, 0))); s.DropDelayMs = dd == 350 ? 0 : dd; break; } // 350 was the old default
                     case "compacttabs": s.Compact = Bool(v, false); break;
                     case "taskbargroups": s.TaskbarGroups = Bool(v, true); break;
+                    case "badgesize":
+                        { string b = v.Trim().ToLowerInvariant(); s.BadgeSize = b == "small" ? 0 : b == "large" ? 2 : 1; break; }
                     case "tabstyle": s.IconTabs = v.Trim().Equals("Icons", StringComparison.OrdinalIgnoreCase); break;
                     case "glass": s.Glass = Math.Max(0, Math.Min(100, Int(v, 60))); break;
                     case "maxtabwidth": s.MaxTabWidth = Math.Max(100, Math.Min(400, Int(v, 220))); break;
@@ -973,7 +977,34 @@ namespace WindowTabs
             return list;
         }
 
+        public static ITaskbarList3 ListForTabs() { return List(); }
+
         // Puts a small badge with the number of tabs on the window's taskbar button (count 0 clears it).
+        public static int BadgeSize = 1; // 0 small, 1 medium, 2 large (from settings)
+
+        // Whether the taskbar is dark (Windows' "default app mode" for the system, not for apps). Checked now and then.
+        static bool darkBar; static DateTime darkAt;
+        public static bool? ForceDark; // self-test pictures
+        public static bool DarkTaskbar()
+        {
+            if (ForceDark.HasValue) return ForceDark.Value;
+            if ((DateTime.UtcNow - darkAt).TotalSeconds < 3) return darkBar;
+            darkAt = DateTime.UtcNow;
+            try
+            {
+                using (var k = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"))
+                {
+                    object v = k == null ? null : k.GetValue("SystemUsesLightTheme");
+                    darkBar = v is int ? (int)v == 0 : true;
+                }
+            }
+            catch { darkBar = true; }
+            return darkBar;
+        }
+
+        // What the badge would look like now, so it's only redrawn when that changes.
+        public static string BadgeLook() { return BadgeSize + (DarkTaskbar() ? "d" : "l"); }
+
         public static void Badge(IntPtr h, int count, Color accent)
         {
             var l = List();
@@ -993,6 +1024,7 @@ namespace WindowTabs
                         g.SmoothingMode = SmoothingMode.AntiAlias;
                         g.PixelOffsetMode = PixelOffsetMode.HighQuality;
                         g.Clear(Color.Transparent);
+                        g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
                         DrawBadge(g, px, count, accent);
                     }
                     icon = bmp.GetHicon();
@@ -1001,6 +1033,26 @@ namespace WindowTabs
             }
             catch { }
             finally { if (icon != IntPtr.Zero) DestroyIcon(icon); }
+        }
+
+        // A picture of the badge on a stand-in app icon, as on the taskbar (self-test).
+        public static Bitmap Sample(int px, int count)
+        {
+            int icon = px * 2, pad = px / 2;
+            var b = new Bitmap(icon + pad * 2, icon + pad * 2, PixelFormat.Format32bppArgb);
+            using (var g = Graphics.FromImage(b))
+            {
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+                g.Clear(DarkTaskbar() ? Color.FromArgb(32, 32, 32) : Color.FromArgb(238, 238, 238));
+                using (var br = new SolidBrush(Color.FromArgb(40, 90, 160))) g.FillEllipse(br, pad, pad, icon, icon);
+                using (var br = new SolidBrush(Color.FromArgb(230, 120, 40))) g.FillEllipse(br, pad + icon / 4, pad + icon / 4, icon / 2, icon / 2);
+                var st = g.Save();
+                g.TranslateTransform(pad + icon - px + px / 8f, pad + icon - px + px / 8f);
+                DrawBadge(g, px, count, Color.Empty);
+                g.Restore(st);
+            }
+            return b;
         }
 
         // Graphite: a soft dark grey disc with a white number and a faint light rim, sitting in the badge's corner.
@@ -1036,19 +1088,25 @@ namespace WindowTabs
                 }
                 return;
             }
-            bool frosted = BadgeStyle == "Frosted";
-            float d = 12.5f * u, o = px - d - 0.5f * u;
-            using (var b = new SolidBrush(Color.FromArgb(frosted ? 55 : 70, 0, 0, 0))) g.FillEllipse(b, o - 0.5f * u, o + (frosted ? 0.3f * u : 0), d + u, d + u);
-            using (var b = new SolidBrush(frosted ? Color.FromArgb(245, 250, 250, 252) : Color.FromArgb(235, 58, 58, 62))) g.FillEllipse(b, o, o, d, d);
-            using (var pen = new Pen(frosted ? Color.FromArgb(40, 0, 0, 0) : Color.FromArgb(60, 255, 255, 255), (frosted ? 0.6f : 0.8f) * u))
-                g.DrawEllipse(pen, o + (frosted ? 0 : 0.4f * u), o + (frosted ? 0 : 0.4f * u), d - (frosted ? 0 : 0.8f * u), d - (frosted ? 0 : 0.8f * u));
+            // Graphite. Windows gives a badge one small-icon square in the corner of the button, so "bigger" means
+            // filling more of that square. On a dark taskbar the disc turns light with a dark number, so it stands out
+            // against the bar and against dark app icons; on a light taskbar it stays dark with a white number.
+            bool light = BadgeStyle == "Frosted" || DarkTaskbar();
+            float d = (BadgeSize <= 0 ? 12.5f : BadgeSize == 1 ? 14.5f : 15.6f) * u;
+            float o = px - d - (px - d) / 2f * (BadgeSize >= 2 ? 1f : 0.25f);
+            if (o < 0) o = 0;
+            // A soft shadow ring that keeps the disc apart from the app icon under it.
+            using (var b = new SolidBrush(Color.FromArgb(light ? 120 : 90, 0, 0, 0))) g.FillEllipse(b, o - 0.4f * u, o - 0.1f * u, d + 0.8f * u, d + 0.8f * u);
+            using (var b = new SolidBrush(light ? Color.FromArgb(255, 248, 248, 250) : Color.FromArgb(245, 50, 50, 54))) g.FillEllipse(b, o, o, d, d);
+            using (var pen = new Pen(light ? Color.FromArgb(70, 0, 0, 0) : Color.FromArgb(80, 255, 255, 255), 0.7f * u))
+                g.DrawEllipse(pen, o + 0.35f * u, o + 0.35f * u, d - 0.7f * u, d - 0.7f * u);
             string s = count > 9 ? "9+" : count.ToString(CultureInfo.InvariantCulture);
             using (var path = new GraphicsPath())
             using (var sf = new StringFormat(StringFormat.GenericTypographic) { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
             {
-                float em = (count > 9 ? 6.9f : 8.6f) * u;
-                path.AddString(s, new FontFamily("Segoe UI"), (int)FontStyle.Bold, em, new RectangleF(o, o + 0.4f * u, d, d), sf);
-                using (var b = new SolidBrush(frosted ? Color.FromArgb(44, 44, 48) : Color.White)) g.FillPath(b, path);
+                float em = d * (count > 9 ? 0.58f : 0.74f);
+                path.AddString(s, new FontFamily("Segoe UI"), (int)FontStyle.Bold, em, new RectangleF(o, o + 0.03f * d, d, d), sf);
+                using (var b = new SolidBrush(light ? Color.FromArgb(28, 28, 32) : Color.White)) g.FillPath(b, path);
             }
         }
 
@@ -1118,6 +1176,214 @@ namespace WindowTabs
         }
     }
 
+    // ======================================================================
+    // A preview of every tab on the group's taskbar button
+    // ======================================================================
+    //
+    // Windows has a built-in way for one taskbar button to show several previews: the tabbed-document thumbnails
+    // browsers used for their tabs. Each tab gets a small invisible stand-in window registered to the window in
+    // front; pointing at the button then shows one preview per tab, side by side with its title and icon, and
+    // clicking one (or its close button) comes back here. A hidden window has nothing for Windows to draw, so a
+    // tab's picture is taken just before it goes behind another tab; the tab in front is captured fresh.
+
+    static class Shots
+    {
+        [DllImport("user32.dll")] static extern bool PrintWindow(IntPtr h, IntPtr dc, uint flags);
+
+        // The window as it looks now, cropped to its visible frame and kept no bigger than "max" on its long side.
+        public static Bitmap Take(IntPtr h, int max, out Point at)
+        {
+            at = Point.Empty;
+            if (!N.IsWindow(h) || !N.IsWindowVisible(h) || N.IsIconic(h) || N.IsHungAppWindow(h)) return null;
+            var wr = W.Bounds(h);
+            var fr = W.Frame(h);
+            if (wr.Width < 8 || wr.Height < 8 || wr.Width > 16384 || wr.Height > 16384) return null;
+            var crop = Rectangle.Intersect(new Rectangle(fr.X - wr.X, fr.Y - wr.Y, fr.Width, fr.Height), new Rectangle(0, 0, wr.Width, wr.Height));
+            if (crop.Width < 8 || crop.Height < 8) crop = new Rectangle(0, 0, wr.Width, wr.Height);
+            try
+            {
+                using (var full = new Bitmap(wr.Width, wr.Height, PixelFormat.Format32bppRgb))
+                {
+                    bool ok;
+                    using (var g = Graphics.FromImage(full))
+                    {
+                        IntPtr dc = g.GetHdc();
+                        try { ok = PrintWindow(h, dc, 2); } // 2: the full content, including apps drawn with DirectX
+                        finally { g.ReleaseHdc(dc); }
+                    }
+                    if (!ok) return null;
+                    double sc = Math.Min(1.0, max / (double)Math.Max(crop.Width, crop.Height));
+                    int w = Math.Max(1, (int)Math.Round(crop.Width * sc)), hh = Math.Max(1, (int)Math.Round(crop.Height * sc));
+                    var outp = new Bitmap(w, hh, PixelFormat.Format32bppArgb);
+                    using (var g = Graphics.FromImage(outp))
+                    {
+                        g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                        g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                        g.CompositingMode = CompositingMode.SourceCopy;
+                        g.DrawImage(full, new Rectangle(0, 0, w, hh), crop, GraphicsUnit.Pixel);
+                    }
+                    at = crop.Location;
+                    return outp;
+                }
+            }
+            catch { return null; }
+        }
+
+        // "img" fitted inside w x h (keeping its shape), or a card with the app's icon when there's no picture yet.
+        public static Bitmap Fit(Bitmap img, Bitmap icon, int w, int h, bool dark)
+        {
+            if (w < 1 || h < 1) return null;
+            int ow, oh;
+            if (img != null)
+            {
+                double sc = Math.Min(w / (double)img.Width, h / (double)img.Height);
+                ow = Math.Max(1, (int)(img.Width * sc)); oh = Math.Max(1, (int)(img.Height * sc));
+            }
+            else { ow = Math.Min(w, Math.Max(1, h * 16 / 10)); oh = Math.Min(h, Math.Max(1, ow * 10 / 16)); }
+            var b = new Bitmap(ow, oh, PixelFormat.Format32bppArgb);
+            using (var g = Graphics.FromImage(b))
+            {
+                g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                if (img != null) { g.CompositingMode = CompositingMode.SourceCopy; g.DrawImage(img, 0, 0, ow, oh); }
+                else
+                {
+                    g.Clear(dark ? Color.FromArgb(255, 43, 43, 46) : Color.FromArgb(255, 243, 243, 245));
+                    if (icon != null)
+                    {
+                        int s = Math.Min(48, Math.Min(ow, oh) / 2);
+                        g.DrawImage(icon, (ow - s) / 2, (oh - s) / 2, s, s);
+                    }
+                }
+            }
+            return b;
+        }
+    }
+
+    class TabProxy : NativeWindow
+    {
+        const int WM_ACTIVATE = 0x06, WM_SYSCOMMAND = 0x112, WM_SETICON = 0x80, WM_PICKED = 0x8000 + 0x51,
+                  WM_DWMSENDICONICTHUMBNAIL = 0x323, WM_DWMSENDICONICLIVEPREVIEWBITMAP = 0x326,
+                  SC_CLOSE = 0xF060, SC_RESTORE = 0xF120, SC_MAXIMIZE = 0xF030;
+
+        [DllImport("dwmapi.dll")] static extern int DwmSetIconicThumbnail(IntPtr h, IntPtr bmp, uint flags);
+        [DllImport("dwmapi.dll")] static extern int DwmSetIconicLivePreviewBitmap(IntPtr h, IntPtr bmp, ref N.POINT client, uint flags);
+        [DllImport("dwmapi.dll")] static extern int DwmInvalidateIconicBitmaps(IntPtr h);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern bool SetWindowText(IntPtr h, string text);
+        [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr h, int msg, IntPtr w, IntPtr l);
+        [DllImport("user32.dll")] static extern bool DestroyIcon(IntPtr h);
+
+        readonly Manager mgr;
+        public readonly Tab Tab;
+        public IntPtr Main;        // the window it's registered to (the tab in front), or zero
+        public int LastHr = -1;    // what Windows said to the last preview (self-test)
+        string title;
+        IntPtr icon;
+        Bitmap iconFrom;
+
+        public TabProxy(Manager m, Tab t)
+        {
+            mgr = m; Tab = t;
+            var cp = new CreateParams();
+            cp.Caption = "";
+            cp.X = -32000; cp.Y = -32000; cp.Width = 10; cp.Height = 10;
+            cp.Style = unchecked((int)0x80000000) | 0x00C00000 | 0x00080000; // popup, caption, system menu
+            cp.ExStyle = 0x80 | 0x08000000;                                    // tool window, no activate
+            CreateHandle(cp);
+            int on = 1;
+            N.DwmSetWindowAttribute(Handle, 7, ref on, 4);  // DWMWA_FORCE_ICONIC_REPRESENTATION
+            N.DwmSetWindowAttribute(Handle, 10, ref on, 4); // DWMWA_HAS_ICONIC_BITMAP
+            Update();
+        }
+
+        // Keeps its title and icon the same as the tab's.
+        public void Update()
+        {
+            string t = (Tab.Title ?? "").Trim();
+            if (t.Length == 0) t = Program.AppName(Tab.Exe);
+            if (t != title) { title = t; SetWindowText(Handle, t); }
+            if (Tab.Icon != null && Tab.Icon != iconFrom)
+            {
+                IntPtr old = icon;
+                try { icon = Tab.Icon.GetHicon(); iconFrom = Tab.Icon; } catch { icon = IntPtr.Zero; }
+                SendMessage(Handle, WM_SETICON, IntPtr.Zero, icon);
+                SendMessage(Handle, WM_SETICON, new IntPtr(1), icon);
+                if (old != IntPtr.Zero) DestroyIcon(old);
+            }
+        }
+
+        public void Invalidate() { try { DwmInvalidateIconicBitmaps(Handle); } catch { } }
+
+        public void Close()
+        {
+            DestroyHandle();
+            if (icon != IntPtr.Zero) { DestroyIcon(icon); icon = IntPtr.Zero; }
+        }
+
+        protected override void WndProc(ref Message m)
+        {
+            try
+            {
+                switch (m.Msg)
+                {
+                    case WM_DWMSENDICONICTHUMBNAIL:
+                    {
+                        long lp = m.LParam.ToInt64();
+                        int w = (int)((lp >> 16) & 0xFFFF), h = (int)(lp & 0xFFFF);
+                        Point at;
+                        using (var b = mgr.PreviewImage(Tab, w, h, false, out at))
+                            LastHr = Send(b, Point.Empty, false);
+                        m.Result = IntPtr.Zero;
+                        return;
+                    }
+                    case WM_DWMSENDICONICLIVEPREVIEWBITMAP:
+                    {
+                        Point at;
+                        using (var b = mgr.PreviewImage(Tab, 0, 0, true, out at))
+                            Send(b, at, true);
+                        m.Result = IntPtr.Zero;
+                        return;
+                    }
+                    case WM_ACTIVATE:
+                        if ((m.WParam.ToInt64() & 0xFFFF) != 0) N.PostMessage(Handle, WM_PICKED, IntPtr.Zero, IntPtr.Zero);
+                        m.Result = IntPtr.Zero;
+                        return;
+                    case WM_SYSCOMMAND:
+                    {
+                        int sc = (int)(m.WParam.ToInt64() & 0xFFF0);
+                        if (sc == SC_CLOSE) { mgr.PreviewClose(Tab); m.Result = IntPtr.Zero; return; }
+                        if (sc == SC_RESTORE || sc == SC_MAXIMIZE) { N.PostMessage(Handle, WM_PICKED, IntPtr.Zero, IntPtr.Zero); m.Result = IntPtr.Zero; return; }
+                        break;
+                    }
+                    case N.WM_CLOSE:
+                        mgr.PreviewClose(Tab);
+                        m.Result = IntPtr.Zero;
+                        return;
+                    case WM_PICKED:
+                        mgr.PreviewPicked(Tab);
+                        return;
+                }
+            }
+            catch (Exception ex) { Program.Log("Preview: " + ex.Message); }
+            base.WndProc(ref m);
+        }
+
+        int Send(Bitmap b, Point offset, bool live)
+        {
+            if (b == null) return -1;
+            IntPtr hb = IntPtr.Zero;
+            try
+            {
+                hb = b.GetHbitmap(Color.FromArgb(0, 0, 0, 0));
+                if (!live) return DwmSetIconicThumbnail(Handle, hb, 0);
+                var at = new N.POINT { X = offset.X, Y = offset.Y };
+                return DwmSetIconicLivePreviewBitmap(Handle, hb, ref at, 0);
+            }
+            catch { return -1; }
+            finally { if (hb != IntPtr.Zero) N.DeleteObject(hb); }
+        }
+    }
+
     class Tab
     {
         public string AppId;     // the taskbar ID we gave the window (its group's)
@@ -1127,6 +1393,8 @@ namespace WindowTabs
         public Bitmap Icon;
         public DateTime IconAt;
         public bool Hidden;      // hidden by us because another tab is showing
+        public Bitmap Shot;      // how it looked the last time it showed (for the taskbar previews), or null
+        public Point ShotAt;     // where its visible frame sits inside its window rectangle (for peeking)
         public DateTime Grace;   // ignore visibility changes until then (we just changed it)
     }
 
@@ -1142,6 +1410,7 @@ namespace WindowTabs
         public Rectangle Spot; // the visible frame of the tab in front when it was last seen (not maximized); snapped sizes live here
         public DateTime RevealUntil;
         public string AppId, MenuKey, BadgeKey; // its taskbar button: ID, and what its menu and badge show now
+        public string PreviewKey;  // the window in front and the tab order its taskbar previews were set up for
         public DateTime MenuAt, BadgeAt;
         public bool DragNear;      // a drag is near the top of this group's window (its hover bar is open for a drop)
         public Tab Current { get { return Active >= 0 && Active < Tabs.Count ? Tabs[Active] : null; } }
@@ -2872,6 +3141,7 @@ namespace WindowTabs
             {
                 settingsStamp = st;
                 S = Settings.Load(SettingsPath);
+                Taskbar.BadgeSize = S.BadgeSize;
                 RegisterHotkeys();
                 foreach (var g in Groups) if (g.Strip != null) g.Strip.Redraw();
                 if (!force) Program.Log("Settings reloaded.");
@@ -3077,6 +3347,7 @@ namespace WindowTabs
             if (menus.Count > live.Count || menus.Count > 0)
                 foreach (var id in new List<string>(menus))
                     if (!live.Contains(id)) { Taskbar.DropMenu(id); menus.Remove(id); }
+            Previews();
         }
 
         // Puts the tab count on the button of the window in front, if it changed.
@@ -3084,7 +3355,7 @@ namespace WindowTabs
         {
             var cur = g.Current;
             if (!S.TaskbarGroups || cur == null || cur.AppId == null || !N.IsWindowVisible(cur.H)) return;
-            string bk = cur.H.ToInt64() + "|" + g.Tabs.Count + "|" + Look.Accent(S, g.Color).ToArgb();
+            string bk = cur.H.ToInt64() + "|" + g.Tabs.Count + "|" + Look.Accent(S, g.Color).ToArgb() + "|" + Taskbar.BadgeLook();
             if (bk == g.BadgeKey) return;
             Taskbar.Badge(cur.H, g.Tabs.Count, Look.Accent(S, g.Color));
             g.BadgeKey = bk; g.BadgeAt = DateTime.UtcNow;
@@ -3118,6 +3389,159 @@ namespace WindowTabs
             return ok;
         }
 
+        // ---------------------------------------------------------- a preview of every tab on the taskbar button
+
+        readonly Dictionary<IntPtr, TabProxy> proxies = new Dictionary<IntPtr, TabProxy>(); // tab window -> its stand-in
+        bool previewsFailed;
+        DateTime previewsAt;
+        public const int ShotMax = 1920;
+
+        public int PreviewCount(Group g)
+        {
+            int n = 0;
+            foreach (var t in g.Tabs) { TabProxy p; if (proxies.TryGetValue(t.H, out p) && p.Main != IntPtr.Zero) n++; }
+            return n;
+        }
+        public TabProxy ProxyOf(IntPtr h) { TabProxy p; return proxies.TryGetValue(h, out p) ? p : null; }
+
+        // Remembers how the tab looks, for its preview once another tab hides it.
+        void Snap(Tab t)
+        {
+            if (!S.TaskbarGroups || previewsFailed) return;
+            Point at;
+            var b = Shots.Take(t.H, ShotMax, out at);
+            if (b == null) return;
+            if (t.Shot != null) t.Shot.Dispose();
+            t.Shot = b; t.ShotAt = at;
+        }
+
+        // Each group's tabs have stand-ins registered to the window in front, in tab order, so its taskbar button
+        // shows a preview of every tab. Stand-ins of windows no longer in a group go away.
+        void Previews()
+        {
+            bool on = S.TaskbarGroups && !previewsFailed && !frozen;
+            var keep = new HashSet<IntPtr>();
+            var l = on ? Taskbar.ListForTabs() : null;
+            if (on && l != null)
+            {
+                foreach (var g in Groups)
+                {
+                    var cur = g.Current;
+                    if (cur == null || cur.Hidden || !N.IsWindowVisible(cur.H)) continue;
+                    var sb = new StringBuilder(cur.H.ToInt64().ToString(CultureInfo.InvariantCulture));
+                    foreach (var t in g.Tabs) { keep.Add(t.H); sb.Append(',').Append(t.H.ToInt64()); }
+                    bool fresh = false;
+                    foreach (var t in g.Tabs)
+                    {
+                        TabProxy p;
+                        if (!proxies.TryGetValue(t.H, out p)) { p = new TabProxy(this, t); proxies[t.H] = p; fresh = true; }
+                        else p.Update();
+                        if (p.Main != cur.H) fresh = true;
+                    }
+                    string key = sb.ToString();
+                    if (!fresh && key == g.PreviewKey) continue;
+                    g.PreviewKey = key;
+                    bool ok = true;
+                    foreach (var t in g.Tabs)
+                    {
+                        var p = proxies[t.H];
+                        if (p.Main != cur.H)
+                        {
+                            if (p.Main != IntPtr.Zero) { try { l.UnregisterTab(p.Handle); } catch { } }
+                            int hr;
+                            try { hr = l.RegisterTab(p.Handle, cur.H); } catch (Exception ex) { hr = Marshal.GetHRForException(ex); }
+                            if (hr != 0) { ok = false; Program.Log("Couldn't add tab previews to the taskbar (0x" + hr.ToString("X8") + "); the button shows the tab in front only."); break; }
+                            p.Main = cur.H;
+                        }
+                        try { l.SetTabOrder(p.Handle, IntPtr.Zero); } catch { }
+                    }
+                    if (!ok) { previewsFailed = true; break; }
+                    try { l.SetTabActive(proxies[cur.H].Handle, cur.H, 0); } catch { }
+                }
+                // The tab in front changes while it shows: Windows asks for its picture again next time.
+                if ((DateTime.UtcNow - previewsAt).TotalMilliseconds > 1500)
+                {
+                    previewsAt = DateTime.UtcNow;
+                    foreach (var g in Groups) { var cur = g.Current; TabProxy p; if (cur != null && proxies.TryGetValue(cur.H, out p)) p.Invalidate(); }
+                }
+            }
+            if (proxies.Count == 0) return;
+            foreach (var h in new List<IntPtr>(proxies.Keys))
+            {
+                if (on && !previewsFailed && keep.Contains(h)) continue;
+                var p = proxies[h];
+                proxies.Remove(h);
+                if (p.Main != IntPtr.Zero && l != null) { try { l.UnregisterTab(p.Handle); } catch { } }
+                else if (p.Main != IntPtr.Zero) { var l2 = Taskbar.ListForTabs(); if (l2 != null) try { l2.UnregisterTab(p.Handle); } catch { } }
+                p.Close();
+            }
+            if (previewsFailed) foreach (var g in Groups) g.PreviewKey = null;
+        }
+
+        // What a tab's preview shows: the tab in front as it looks now, others as they looked when they last showed.
+        // live: full size, for peeking at it (drawn where the window in front is).
+        public Bitmap PreviewImage(Tab t, int w, int h, bool live, out Point at)
+        {
+            at = t.ShotAt;
+            var g = GroupOf(t.H);
+            var cur = g == null ? null : g.Current;
+            Bitmap img = t.Shot;
+            Bitmap own = null;
+            try
+            {
+                if (cur == t && N.IsWindowVisible(t.H) && !N.IsIconic(t.H))
+                {
+                    Point a2;
+                    own = Shots.Take(t.H, live ? 16384 : ShotMax, out a2);
+                    if (own != null)
+                    {
+                        img = own; at = a2;
+                        if (!live) { if (t.Shot != null) t.Shot.Dispose(); t.Shot = own; t.ShotAt = a2; own = null; img = t.Shot; }
+                    }
+                }
+                bool dark = Look.Dark(S);
+                if (live)
+                {
+                    if (img == null || cur == null) return null;
+                    var fr = W.Frame(cur.H);
+                    if (fr.Width < 8 || fr.Height < 8) return null;
+                    var b = new Bitmap(fr.Width, fr.Height, PixelFormat.Format32bppArgb);
+                    using (var gr = Graphics.FromImage(b))
+                    {
+                        gr.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                        gr.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                        gr.CompositingMode = CompositingMode.SourceCopy;
+                        gr.DrawImage(img, 0, 0, fr.Width, fr.Height);
+                    }
+                    var wr = W.Bounds(cur.H);
+                    at = new Point(fr.X - wr.X, fr.Y - wr.Y);
+                    return b;
+                }
+                return Shots.Fit(img, t.Icon, w, h, dark);
+            }
+            finally { if (own != null) own.Dispose(); }
+        }
+
+        // A preview was clicked: that tab comes to the front.
+        public void PreviewPicked(Tab t)
+        {
+            var g = GroupOf(t.H);
+            if (g == null) return;
+            int i = g.IndexOf(t.H);
+            if (i < 0) return;
+            if (i == g.Active && N.IsIconic(t.H)) N.ShowWindow(t.H, 9); // SW_RESTORE
+            SwitchTo(g, i, true);
+        }
+
+        // A preview's close button: closes that tab's window (it comes to the front first, in case it asks to save).
+        public void PreviewClose(Tab t)
+        {
+            var g = GroupOf(t.H);
+            if (g == null) return;
+            int i = g.IndexOf(t.H);
+            if (i >= 0) CloseTab(g, i);
+        }
+
         // Every window gets its own taskbar button back, and the group menus go away.
         void TaskbarOff(bool stopping)
         {
@@ -3125,6 +3549,7 @@ namespace WindowTabs
             foreach (var g in Groups) { foreach (var t in g.Tabs) t.AppId = null; g.MenuKey = null; g.BadgeKey = null; }
             foreach (var id in menus) Taskbar.DropMenu(id);
             menus.Clear();
+            Previews();
         }
 
         // From a group's taskbar menu (a second copy started with --group passes it on).
@@ -3235,6 +3660,7 @@ namespace WindowTabs
                 g.HavePlace = true;
                 g.Spot = N.IsZoomed(from.H) || N.IsIconic(from.H) ? Rectangle.Empty : W.Frame(from.H);
             }
+            if (from != null && !from.Hidden && N.IsWindow(from.H)) Snap(from); // its preview, before it goes behind
             W.NoAnimation(to.H, from == null ? IntPtr.Zero : from.H);
             Tag(g, to); // before it shows, so it lands on the group's taskbar button
             if (from != null && !from.Hidden && N.IsWindow(from.H) && N.IsWindowVisible(from.H)) Tag(g, from); // while it still shows
@@ -3258,6 +3684,8 @@ namespace WindowTabs
             // Tucked-away rows (snapped windows, compact tabs) fold back to the bar quickly after a switch.
             g.RevealUntil = DateTime.UtcNow.AddMilliseconds(g.Strip != null && g.Strip.HoverBar ? 350 : 1600);
             UpdateStrip(g);
+            Safe(Previews);
+            if (from != null) { var fp = ProxyOf(from.H); if (fp != null) fp.Invalidate(); }
             Dirty();
         }
 
@@ -3273,6 +3701,7 @@ namespace WindowTabs
             g.Tabs.RemoveAt(i);
             byHwnd.Remove(h);
             if (t.Icon != null) t.Icon.Dispose();
+            if (t.Shot != null) { t.Shot.Dispose(); t.Shot = null; }
             if (alive && t.AppId != null) Taskbar.Badge(h, 0, Color.Empty);
             if (alive && showIt && t.Hidden && g.HavePlace) W.ShowPlaced(h, g.Place, false);
             if (i < g.Active) g.Active--;
@@ -3289,7 +3718,7 @@ namespace WindowTabs
                 g.Active = -1;
                 SwitchTo(g, Math.Min(i, g.Tabs.Count - 1), wasFront || !alive);
             }
-            else UpdateStrip(g);
+            else { UpdateStrip(g); Safe(Previews); }
         }
 
         // Ends a group: every window in it is shown, in the group's place.
@@ -3303,6 +3732,7 @@ namespace WindowTabs
                     if (g.HavePlace) W.ShowPlaced(t.H, g.Place, false); else N.ShowWindow(t.H, N.SW_SHOWNA);
                 }
                 if (t.Icon != null) t.Icon.Dispose();
+                if (t.Shot != null) { t.Shot.Dispose(); t.Shot = null; }
             }
             g.Tabs.Clear();
             Groups.Remove(g);
@@ -3316,6 +3746,7 @@ namespace WindowTabs
                     later.Add(delegate { st.Close(); st.Dispose(); });
                 }
             }
+            Safe(Previews);
             Dirty();
         }
 
@@ -4491,6 +4922,38 @@ namespace WindowTabs
                     Program.Log("test: taskbar IDs " + ida + " / " + idb + ", menu " + (g.MenuKey != null));
                     Check(idb != null && idb.StartsWith(Taskbar.Prefix) && ida == idb, "both tabs share one taskbar button");
                     Check(g.MenuKey != null, "the group's taskbar button has its menu");
+                    try
+                    {
+                        // The tab-count badge in each size on a light and a dark taskbar, for the build log.
+                        int px = 24, cell = px * 3;
+                        using (var sheet = new Bitmap(cell * 3, cell * 2))
+                        using (var gs = Graphics.FromImage(sheet))
+                        {
+                            for (int dk = 0; dk < 2; dk++)
+                                for (int sz = 0; sz < 3; sz++)
+                                {
+                                    Taskbar.ForceDark = dk == 1; Taskbar.BadgeSize = sz;
+                                    using (var one = Taskbar.Sample(px, 3)) gs.DrawImage(one, sz * cell, dk * cell, cell, cell);
+                                }
+                            sheet.Save(Path.Combine(dir, "badges.png"), ImageFormat.Png);
+                        }
+                    }
+                    catch (Exception ex) { Program.Log("test: badge picture: " + ex.Message); }
+                    finally { Taskbar.ForceDark = null; Taskbar.BadgeSize = 1; }
+                    {
+                        var pa = m.ProxyOf(a);
+                        var ta = g.Tabs[Math.Max(0, g.IndexOf(a))];
+                        Program.Log("test: taskbar previews " + m.PreviewCount(g) + " of " + g.Tabs.Count + ", hidden tab picture " + (ta.Shot != null));
+                        Check(m.PreviewCount(g) == 2, "the group's taskbar button has a preview for each tab");
+                        Check(ta.Shot != null, "the tab that went behind has a picture for its preview");
+                        if (pa != null)
+                        {
+                            IntPtr r;
+                            N.SendMessageTimeout(pa.Handle, 0x323, IntPtr.Zero, new IntPtr((240 << 16) | 160), 2, 2000, out r);
+                            Program.Log("test: preview answer 0x" + pa.LastHr.ToString("X8"));
+                            Check(pa.LastHr == 0, "Windows takes the hidden tab's preview picture");
+                        }
+                    }
                     m.Command("group\t" + g.AppId + "\tswitch\t" + a.ToInt64());
                     Pump(300);
                     Check(g.Current != null && g.Current.H == a && N.IsWindowVisible(a) && !N.IsWindowVisible(b), "picking a tab in the taskbar menu switches to it");

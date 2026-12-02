@@ -66,7 +66,7 @@ namespace OysterToolkit
 
     static class Program
     {
-        public const string Version = "1.57";
+        public const string Version = "1.59";
         public const string Site = "https://2wanderingcrows.github.io/oyster-toolkit/";
         public const string Repo = "https://github.com/2wanderingcrows/oyster-toolkit";
         public const string Kofi = "https://ko-fi.com/wanderingcrow";
@@ -6087,7 +6087,7 @@ namespace OysterToolkit
 
     class TabsVm : Obs
     {
-        static readonly string[] Known = { "DragToGroup", "HoldShift", "DropDelayMs", "NextTab", "PrevTab", "TopTabs", "Theme", "Glass", "CompactTabs", "TabStyle", "TaskbarGroups" };
+        static readonly string[] Known = { "DragToGroup", "HoldShift", "DropDelayMs", "NextTab", "PrevTab", "TopTabs", "Theme", "Glass", "CompactTabs", "TabStyle", "TaskbarGroups", "BadgeSize" };
         readonly Shell shell;
         readonly Debounce save;
         readonly List<string> other = new List<string>(); // comments, Exclude= lines and other settings, kept as they are
@@ -6314,6 +6314,23 @@ namespace OysterToolkit
         {
             get { return Ini.Bool(values, "TaskbarGroups", true); }
             set { Put("TaskbarGroups", value ? "true" : "false"); }
+        }
+
+        string Badge { get { return Ini.Get(values, "BadgeSize", "Medium"); } }
+        public bool BadgeSmall
+        {
+            get { return Badge.Equals("Small", StringComparison.OrdinalIgnoreCase); }
+            set { if (value) Put("BadgeSize", "Small"); }
+        }
+        public bool BadgeMedium
+        {
+            get { return !BadgeSmall && !BadgeLarge; }
+            set { if (value) Put("BadgeSize", "Medium"); }
+        }
+        public bool BadgeLarge
+        {
+            get { return Badge.Equals("Large", StringComparison.OrdinalIgnoreCase); }
+            set { if (value) Put("BadgeSize", "Large"); }
         }
 
         public bool CompactTabs
