@@ -2,7 +2,7 @@
 
 ## 1.39
 - Right-click the tray icon for Update now (shown when an update is waiting) or Check for updates. It does the same as the button on the Updates and about page.
-- The right-click menu is tidier and looks like Windows 11: rounded corners, roomy rows with an icon, a soft rounded highlight, and light or dark to match your theme. Settings and updates are at the top, then mode, profile and Game Mode, then pause and turn off, then quit.
+- The right-click menu is tidier and looks like Windows 11: rounded corners, roomy rows with an icon, a soft rounded highlight, and light or dark to match your theme. Open Oyster Toolkit is on top in bold (double-click the tray icon does the same), then Leanback mode with a check mark, Profile and Game Mode, then pause and turn off, then one update item that reads Check for updates, Checking, Up to date, or Update now with a dot, then quit. While paused it says when it ends and offers Resume.
 
 ## 1.36
 - The settings sidebar, page titles, tool cards and tray panel use the new Tonal icons, the same style as the tray icons, in place of the coloured tiles.

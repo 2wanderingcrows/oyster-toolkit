@@ -1815,6 +1815,9 @@ namespace OysterToolkit
                 using (var sf = new SD.StringFormat { Alignment = SD.StringAlignment.Center, LineAlignment = SD.StringAlignment.Center })
                     g.DrawString(glyph, Glyphs(), b, new SD.RectangleF(8, 0, 26, it.Height), sf);
             }
+            if (it.AccessibleDescription == "dot")
+                using (var b = new SD.SolidBrush(SD.Color.FromArgb(Theme.Accent.R, Theme.Accent.G, Theme.Accent.B)))
+                    g.FillEllipse(b, it.Width - 22, it.Height / 2 - 4, 8, 8);
             var sub = it as WF.ToolStripMenuItem;
             if (sub != null && sub.HasDropDownItems)
                 using (var b = new SD.SolidBrush(Dim))
@@ -8087,28 +8090,31 @@ namespace OysterToolkit
 
             trayMenu = new WF.ContextMenuStrip();
             var updateItem = new WF.ToolStripMenuItem("Check for updates", null, delegate { if (Updater.State == "ready") Updater.UpdateNow(); else Updater.CheckNow(); }) { Tag = "\uE895" };
+            var tvItem = new WF.ToolStripMenuItem("Leanback mode", null, delegate { ToggleTv(); }) { Tag = "\uE7FC" };
             var profileItem = new WF.ToolStripMenuItem("Profile") { Tag = "\uE77B" };
             var gameItem = new WF.ToolStripMenuItem("Game Mode") { Tag = "\uE7FC" };
-            var pauseItem = new WF.ToolStripMenuItem("Pause everything for 1 hour", null, delegate { if (Paused) Resume(); else PauseAll(); }) { Tag = "\uE769" };
+            var pauseItem = new WF.ToolStripMenuItem("Pause for 1 hour", null, delegate { if (Paused) Resume(); else PauseAll(); }) { Tag = "\uE769" };
             var offItem = new WF.ToolStripMenuItem("Turn off all tools", null, delegate { ToggleAllOff(); }) { Tag = "\uE7E8" };
-            trayMenu.Items.Add(new WF.ToolStripMenuItem("Open settings", null, delegate { ShowSettings(null); }) { Tag = "\uE713" });
-            trayMenu.Items.Add(updateItem);
+            trayMenu.Items.Add(new WF.ToolStripMenuItem("Open Oyster Toolkit", null, delegate { ShowSettings(null); }) { Tag = "\uE713", Font = new SD.Font("Segoe UI Semibold", 9.5f) });
             trayMenu.Items.Add(new WF.ToolStripSeparator());
-            trayMenu.Items.Add(new WF.ToolStripMenuItem("Switch Leanback / desktop mode", null, delegate { ToggleTv(); }) { Tag = "\uE7FC" });
+            trayMenu.Items.Add(tvItem);
             trayMenu.Items.Add(profileItem);
             trayMenu.Items.Add(gameItem);
             trayMenu.Items.Add(new WF.ToolStripSeparator());
             trayMenu.Items.Add(pauseItem);
             trayMenu.Items.Add(offItem);
             trayMenu.Items.Add(new WF.ToolStripSeparator());
+            trayMenu.Items.Add(updateItem);
             trayMenu.Items.Add(new WF.ToolStripMenuItem("Quit toolkit", null, delegate { Quit(); }) { Tag = "\uE711" });
             trayMenu.Opening += delegate
             {
                 Fx.Off = !Theme.Motion;
-                pauseItem.Text = Paused ? "Resume everything" : "Pause everything for 1 hour";
+                pauseItem.Text = Paused ? "Paused until " + PausedUntil.ToString("t", CultureInfo.CurrentCulture) + " \u00B7 Resume" : "Pause for 1 hour";
+                tvItem.Checked = State.Tv;
                 offItem.Text = IsAllOff ? "Turn everything back on" : "Turn off all tools";
                 bool upBusy = Updater.State == "checking" || Updater.State == "updating";
-                updateItem.Text = Updater.State == "ready" ? "Update now" : Updater.State == "checking" ? "Checking for updates\u2026" : Updater.State == "updating" ? "Updating\u2026" : "Check for updates";
+                updateItem.Text = Updater.State == "ready" ? "Update now" : Updater.State == "checking" ? "Checking\u2026" : Updater.State == "updating" ? "Updating\u2026" : (Updater.State == "current" && DateTime.Now - Updater.LastCheck < TimeSpan.FromSeconds(8)) ? "Up to date" : "Check for updates";
+                updateItem.AccessibleDescription = Updater.State == "ready" ? "dot" : "";
                 updateItem.Enabled = !upBusy;
                 profileItem.DropDownItems.Clear();
                 foreach (var row in vm.Profiles.Rows)
@@ -8144,6 +8150,7 @@ namespace OysterToolkit
 
             tray = new WF.NotifyIcon();
             tray.Text = "Oyster Toolkit";
+            tray.DoubleClick += delegate { HideFlyout(); ShowSettings(null); };
             tray.MouseUp += delegate(object s, WF.MouseEventArgs e)
             {
                 if (e.Button == WF.MouseButtons.Left) ToggleFlyout();
