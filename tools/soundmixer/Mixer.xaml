@@ -601,6 +601,19 @@
         </StackPanel>
       </StackPanel>
 
+      <!-- The output's volume again, at the bottom near the taskbar: the same slider as the one under the header. -->
+      <Border Height="1" Background="{DynamicResource Line}"/>
+      <Grid DataContext="{Binding Output}" Margin="10,6,18,4">
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="46"/>
+          <ColumnDefinition Width="*"/>
+        </Grid.ColumnDefinitions>
+        <Button Style="{StaticResource Round}" Width="40" Height="40" Command="{Binding ToggleMute}" ToolTip="{Binding MuteTip}" AutomationProperties.Name="{Binding MuteTip}">
+          <Viewbox Width="21" Height="21"><Path Width="24" Height="24" Stretch="None" Stroke="{Binding GlyphInk}" StrokeThickness="1.8" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Data="{Binding Glyph}"/></Viewbox>
+        </Button>
+        <Slider Grid.Column="1" Style="{StaticResource Vol}" Margin="2,0,8,0" Value="{Binding Volume, Mode=TwoWay}" AutomationProperties.Name="{Binding VolumeTip}"/>
+      </Grid>
+
       <!-- Footer -->
       <Border Height="1" Background="{DynamicResource Line}"/>
       <DockPanel Margin="10,6,10,8">

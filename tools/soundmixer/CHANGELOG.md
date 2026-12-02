@@ -1,5 +1,8 @@
 # Sound Mixer changelog
 
+## 1.22
+- The main volume slider now also sits at the bottom of the panel, just above Sound settings and Windows mixer, so it is right next to the taskbar. It is the same slider as the one at the top: moving or muting either one changes both.
+
 ## 1.21
 - In dark mode, the list of outputs under an app ("Play ... on") and the output list under the header now use light text. Before, the names were black on the dark panel and hard to read.
 - When several outputs share a name, such as three called "Speakers", each one now shows its sound card or adapter on a second line so you can tell them apart.
