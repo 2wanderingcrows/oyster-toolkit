@@ -1,5 +1,8 @@
 # Toolkit tray app changelog
 
+## 1.61
+- Leanback Mode page: "Step aside for games" has a list of apps to always pause the controller mouse for. It starts with popular emulators, and you can add any program name or window title.
+
 ## 1.60
 - Every tool's page now has a small on/off switch at the top, next to its name, so you can turn a tool on or off right there. It stays in step with the switch on All tools.
 - The red "Turn it on from All tools" note is gone from tool pages.

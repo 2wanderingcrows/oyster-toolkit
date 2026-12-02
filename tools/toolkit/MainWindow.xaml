@@ -442,10 +442,16 @@
                   </DockPanel>
                 </Border>
                 <Border Style="{StaticResource Row}">
-                  <DockPanel>
-                    <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" IsChecked="{Binding PauseGames, Mode=TwoWay}" AutomationProperties.Name="Step aside for games"/>
-                    <StackPanel Margin="0,0,12,0"><TextBlock Text="Step aside for games" Style="{StaticResource Label}"/><TextBlock Text="Pauses the mouse while a game is in front." Style="{StaticResource Hint}"/></StackPanel>
-                  </DockPanel>
+                  <StackPanel>
+                    <DockPanel>
+                      <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" IsChecked="{Binding PauseGames, Mode=TwoWay}" AutomationProperties.Name="Step aside for games"/>
+                      <StackPanel Margin="0,0,12,0"><TextBlock Text="Step aside for games" Style="{StaticResource Label}"/><TextBlock Text="Pauses the mouse while a game, an emulator or anything Playnite or Steam starts is in front." Style="{StaticResource Hint}" TextWrapping="Wrap"/></StackPanel>
+                    </DockPanel>
+                    <Border Margin="0,8,0,0" CornerRadius="8" BorderThickness="1" BorderBrush="{DynamicResource Line}" Background="{DynamicResource BgCard}" Padding="8,5">
+                      <TextBox Text="{Binding PauseForApps, Mode=TwoWay, UpdateSourceTrigger=LostFocus}" BorderThickness="0" Background="Transparent" Foreground="{DynamicResource Ink}" FontSize="12.5" TextWrapping="Wrap" MaxHeight="96" VerticalScrollBarVisibility="Auto" AutomationProperties.Name="Always pause for these apps, separated by semicolons"/>
+                    </Border>
+                    <TextBlock Text="Always pause for these: program names (* matches anything) or window titles, separated by ;" Style="{StaticResource Hint}" TextWrapping="Wrap" Margin="0,4,0,0"/>
+                  </StackPanel>
                 </Border>
                 <Border Style="{StaticResource Row}">
                   <StackPanel>

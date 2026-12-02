@@ -67,7 +67,7 @@ in the tray icon's menu opens the same place.
 | Turn the controller off (hold its Home button) | Desktop mode, about a second later |
 | Leave the controller until it falls asleep | Stays in Leanback mode |
 | Press **Ctrl+Alt+T** | Switch between Leanback and desktop mode any time. Lasts until the controller next turns on or off. |
-| Open a game | The controller mouse pauses so the game gets the controller, and comes back when you leave the game. |
+| Open a game | The controller mouse pauses so the game gets the controller, and comes back when you leave the game. That covers games from Steam and other stores, emulators (Yuzu, Ryujinx, Dolphin, RetroArch and many more), anything Playnite, LaunchBox or Steam starts, and anything running exclusive full screen. |
 | Open Playnite fullscreen, Kodi or Steam Big Picture | Same: these apps have their own controller controls, so the controller mouse steps aside. Press **Home** to take the controller back, and press it again to hand it back to the app. Edit the list in the tray app (Leanback page, "Step aside for controller apps"). |
 
 Left-click the TV icon in the tray for the menu: switch modes, choose
@@ -228,6 +228,8 @@ as you save. The file explains each option. The main ones:
 - `TvPointerSize` / `NormalPointerSize`: pointer size in each mode.
 - `Hotkey`: the switch shortcut, for example `Ctrl+Alt+T` or `Win+Alt+M`.
 - `PauseMouseInGames`, `GameFolders`, `NotGames`: when the controller mouse steps aside for games.
+- `PauseForApps`: always pause for these apps. Program names (`*` matches anything, as in `Ryujinx*.exe`) or words from the window title, separated by `;`. Starts with a list of popular emulators. Also in the tray app, under "Step aside for games".
+- `PauseForLaunchedGames`, `GameLaunchers`: anything one of these launchers starts (Playnite, LaunchBox, EmulationStation, Steam and others) counts as a game. Browsers and the launchers' own helpers don't.
 - `StepAsideForApps`, `ControllerApps`: apps with their own controller controls (exe names, or words from the window title), separated by `;`.
 - `StayInLeanbackWhenAsleep`, `AsleepAfterIdleMinutes`: stay in Leanback mode when the controller falls asleep, and how long it must sit untouched to count as asleep (default 5 minutes).
 - `FixGameScaling`: on by default. Games are started without Leanback's bigger scaling zooming them in (it sets each game's "Override high DPI scaling: Application" option once).
@@ -263,8 +265,8 @@ AntiMicroX itself stays installed. To remove it too, run
 - If you sign out or shut down while in Leanback mode, it puts desktop scaling back first.
 - It changes Windows display scaling on one screen (your main one unless you
   pick another) and the pointer size, the same settings as in Windows Settings.
-- To tell when you're in a game, it looks at which app is in front and where
-  that app is installed.
+- To tell when you're in a game, it looks at which app is in front, where
+  that app is installed, which app started it, and whether it runs full screen.
 - Leanback Mode never connects to the internet. The installer uses `winget`
   to download AntiMicroX once, if you don't already have it.
 - It's built on your PC from `LeanbackMode.cs` (readable source code) with the
@@ -288,5 +290,12 @@ address bar). It says which controller turned Leanback mode on, for example
   or set `DetectControllers=XInput`.
 - **Nothing happens when the controller turns on:** check that it shows up in
   Windows Settings > Bluetooth & devices. Then look in the log.
-- **The controller doesn't move the pointer:** check that AntiMicroX is running
-  in the tray, and that you're not in a game (the mouse pauses there).
+- **The controller doesn't move the pointer:** right-click the tray icon. The
+  grey line says whether the controller mouse is on or why it's paused (a game,
+  or an app like Playnite in front; press **Home** there to take it back). If
+  AntiMicroX was quit, open **Leanback Mode** from the Start menu: that starts it again.
+- **A game still gets mouse clicks from the controller:** pick **Pause controller
+  mouse** in the tray menu, then add the game's program name to `PauseForApps`
+  (or the "Step aside for games" box in the tray app) so it pauses by itself next time.
+  Quitting Leanback Mode or AntiMicroX isn't needed, and quitting AntiMicroX
+  leaves the controller unable to move the pointer until it's started again.
