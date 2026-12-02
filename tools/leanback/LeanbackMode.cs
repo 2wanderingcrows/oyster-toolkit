@@ -3216,7 +3216,7 @@ namespace LeanbackMode
             menu.Opening += delegate { UpdateUi(); FillScreenMenu(); };
             menu.Items.Add(new ToolStripMenuItem("Preview transition", null, delegate { Preview(); }));
             menu.Items.Add(new ToolStripMenuItem("Edit settings...", null, delegate { Process.Start("notepad.exe", "\"" + Settings.FilePath + "\""); }));
-            menu.Items.Add(new ToolStripMenuItem("Support on Ko-fi", null, delegate { try { Process.Start("https://ko-fi.com/wanderingcrow"); } catch { } }) { ToolTipText = "If you\u2019ve enjoyed anything I\u2019ve put out, a donation would be greatly appreciated. Thanks!!" });
+            menu.Items.Add(new ToolStripMenuItem("Support on Ko-fi", null, delegate { try { Process.Start("https://ko-fi.com/wanderingcrow"); } catch { } }) { ToolTipText = "If you\u2019re feeling generous, anything is appreciated!" });
             menu.Items.Add(new ToolStripMenuItem("Exit (back to desktop mode)", null, delegate { ExitApp(); }));
             tray.ContextMenuStrip = menu;
             Fx.Menu(menu);

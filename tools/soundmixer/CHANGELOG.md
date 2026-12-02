@@ -1,5 +1,8 @@
 # Sound Mixer changelog
 
+## 1.12
+- The Ko-fi tooltip now says "If you're feeling generous, anything is appreciated!"
+
 ## 1.11
 - The app list in the mixer scrolls smoothly with the mouse wheel and touchpad instead of jumping. It follows the toolkit's Motion switch and Windows' Animation effects setting.
 

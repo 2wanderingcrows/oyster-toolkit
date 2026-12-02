@@ -1,5 +1,8 @@
 # Toolkit tray app changelog
 
+## 1.41
+- The Ko-fi tooltip now says "If you're feeling generous, anything is appreciated!"
+
 ## 1.38
 - Window Tabs page: a "One taskbar button per group" switch (on by default).
 - Window Tabs page: Tab style (Full or Icons only).
