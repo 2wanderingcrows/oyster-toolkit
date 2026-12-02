@@ -324,7 +324,15 @@ elseif ($Tools.Count -eq 1) {
     Say
     $mode = 'install'
     if ($null -ne $have) {
-        $choice = (Read-Host 'It is already on this PC. Press Enter to reinstall it (your settings stay), U to uninstall, or Q to quit').Trim()
+        if ($have -eq $t.Version) {
+            Say "Version $have is already on this PC, the same as this installer." 'Green'
+            $ask = 'Press Enter to repair it (reinstall, your settings stay), U to uninstall, or Q to quit'
+        }
+        else {
+            if ($have -eq '?') { Say 'An older version is on this PC.' 'Green' } else { Say "Version $have is on this PC." 'Green' }
+            $ask = "Press Enter to update it to version $($t.Version) (your settings stay), U to uninstall, or Q to quit"
+        }
+        $choice = (Read-Host $ask).Trim()
         if ($choice -match '^[Qq]$') { Say 'Nothing changed.'; return }
         if ($choice -match '^[Uu]$') { $mode = 'uninstall' }
     }
