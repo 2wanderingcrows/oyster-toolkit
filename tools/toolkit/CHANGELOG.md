@@ -4,6 +4,9 @@
 - About a month after you start using the toolkit, opening settings shows a small card in the corner asking for a star on GitHub or a coffee on Ko-fi. Press Later and it waits a few months before asking again (three times at most); press either link and it never comes back.
 - Fixed the "Restart the tray app" notice that could keep showing after the last few updates.
 
+## 1.43
+- Installing from inside Claude desktop or another packaged app now works. Windows hid those installs from the rest of the PC (tools showed as "Not installed" and the Start menu icon was generic), so the installer now runs itself again outside the app.
+
 ## 1.42
 - The pointing-hand cursor is gone; buttons and toggles keep the normal arrow and show a soft shade when you point at them.
 
