@@ -1,6 +1,6 @@
 # Toolkit tray app changelog
 
-## 1.39
+## 1.41
 - The Ko-fi tooltip now says "If you're feeling generous, anything is appreciated!"
 
 ## 1.38
