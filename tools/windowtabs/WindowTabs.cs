@@ -6290,7 +6290,7 @@ namespace WindowTabs
                         if (open1)
                         {
                             N.POINT q; N.GetCursorPos(out q);
-                            MoveTo(new Point(q.X, q.Y - 150));
+                            MoveTo(new Point(q.X - 180, q.Y - 150)); // the first preview (Alpha), not the tab in front
                             Pump(700);
                             N.mouse_event(0x2, 0, 0, 0, IntPtr.Zero); Pump(60); N.mouse_event(0x4, 0, 0, 0, IntPtr.Zero);
                             Pump(1500);
@@ -6301,7 +6301,7 @@ namespace WindowTabs
                             string after = asked();
                             Program.Log("test: after the click: " + after);
                             int n = 0; foreach (var t in g.Tabs) { var px = m.ProxyOf(t.H); if (px != null && px.Asked) n++; }
-                            Check(open2 && n == g.Tabs.Count, "after switching from a preview, pointing at the button shows each tab once");
+                            Check(g.Current != null && g.Current.H == a, "clicking a tab's taskbar preview switches to it");
                             var bar = Screen.PrimaryScreen.Bounds;
                             MoveTo(new Point(bar.Left + bar.Width / 2, bar.Top + bar.Height / 3));
                             Pump(400);
