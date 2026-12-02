@@ -284,7 +284,7 @@
       </div>
       <div>
         <h3>One tool only</h3>
-        <p>Open a tool above and choose <b>Install just this</b>. It's a small file that installs only that tool.</p>
+        <p>Open a tool above and choose <b>Install just this</b>. It's a small file that installs only that tool, and it keeps itself up to date.</p>
         <a class="btn ghost" href="#tools">Pick a tool</a>
       </div>
     </div>
@@ -296,8 +296,8 @@
   <div class="wrap">
     <div class="head"><h2>Questions</h2></div>
     <div class="faq">
-      <details><summary>Is it safe?</summary><p>Everything is open source and built on your own PC, nothing is pre-compiled. The tools only use standard Windows features and don't go online. The tray app's update check downloads a version list from this website, and the installer when there's something new. Nothing about you is sent.</p></details>
-      <details><summary>How do updates work?</summary><p>The tray app checks every few hours and installs new versions while you're away from your PC. Your settings, buttons and turned-off tools stay as they are. Switch it off under <b>Updates and about</b>. Every version is on the <a href="{{REPO_URL}}/releases">releases page</a>.</p></details>
+      <details><summary>Is it safe?</summary><p>Everything is open source and built on your own PC, nothing is pre-compiled. The tools only use standard Windows features and don't go online. The update check downloads a version list from this website, and the installer when there's something new. Nothing about you is sent.</p></details>
+      <details><summary>How do updates work?</summary><p>The tray app checks every few hours and installs new versions while you're away from your PC. Your settings, buttons and turned-off tools stay as they are. Switch it off under <b>Updates and about</b>. Tools installed on their own update the same way: open <b>Oyster Toolkit updates</b> from the Start menu to check now or switch it off. Every version is on the <a href="{{REPO_URL}}/releases">releases page</a>.</p></details>
       <details><summary>How do I remove a tool?</summary><p><b>Settings &gt; Apps &gt; Oyster Toolkit &gt; Uninstall</b>, then pick what goes. Settings a tool changed, like display scaling, go back to how they were.</p></details>
       <details><summary>Will it slow my PC down?</summary><p>No. They're small helpers that sleep until needed.</p></details>
       <details><summary>What does the installer download?</summary><p>Only AntiMicroX, through Windows' own <code>winget</code>, and only if you pick Leanback Mode and don't have it. Everything else is inside the setup as source code and built on your PC, so antivirus or Smart App Control may ask about it the first time.</p></details>

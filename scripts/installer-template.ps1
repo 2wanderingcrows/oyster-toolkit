@@ -19,6 +19,11 @@
 #   WUT_TOOLS  tool ids, like leanback,toolkit (install and uninstall)
 # "update" reinstalls each tool that is installed and has a newer version in
 # this file. It skips tools that need administrator rights.
+#
+# Tools installed without the tray app get a small updater too ("Oyster Toolkit
+# updates" in the Start menu, source in updater/OysterUpdater.cs in the repo). It
+# checks the website every few hours and runs this installer in "update" mode.
+# When the tray app is installed it does that job instead, so the updater is removed.
 
 & {
 $ErrorActionPreference = 'Stop'
@@ -29,6 +34,11 @@ $Root         = Join-Path $env:LOCALAPPDATA 'OysterToolkit'
 $VersionFile  = Join-Path $Root 'installed.ini'
 $StatusFile   = Join-Path $Root 'update-status.ini'
 $WinPS        = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+$UpdaterStamp = '__UPDATER_STAMP__'
+$UpdaterDir   = Join-Path $Root 'Updater'
+$UpdaterExe   = Join-Path $UpdaterDir 'OysterUpdater.exe'
+$UpdaterLink  = Join-Path ([Environment]::GetFolderPath('Programs')) 'Oyster Toolkit updates.lnk'
+$RunKey       = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
 
 # Installs started from inside an MSIX-packaged app (Claude desktop, some terminals) get AppData
 # redirected into the app's own package folder, so Windows never sees the tools. In that case run
@@ -129,6 +139,88 @@ function Expand-Tool($Tool) {
         [IO.File]::WriteAllBytes($path, [Convert]::FromBase64String($f.Data))
     }
     return $dir
+}
+
+# ---- The standalone updater, for tools installed without the tray app.
+function Stop-Updater([bool]$All) {
+    try {
+        foreach ($p in @(Get-CimInstance Win32_Process -Filter "Name='OysterUpdater.exe'" -ErrorAction SilentlyContinue)) {
+            if ($All -or ([string]$p.CommandLine) -match '--background') { Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue }
+        }
+        Start-Sleep -Milliseconds 300
+    } catch { }
+}
+
+function Remove-Updater {
+    Stop-Updater $true
+    Remove-ItemProperty -Path $RunKey -Name 'OysterToolkitUpdates' -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath $UpdaterLink -Force -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath $UpdaterDir -Recurse -Force -ErrorAction SilentlyContinue
+}
+
+function Build-Updater([string]$Out, [string]$Icon) {
+    $fw = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319'
+    if (-not (Test-Path -LiteralPath (Join-Path $fw 'csc.exe'))) { $fw = Join-Path $env:WINDIR 'Microsoft.NET\Framework\v4.0.30319' }
+    $cscArgs = @('/nologo', '/target:winexe', '/optimize+', ('/lib:' + (Join-Path $fw 'WPF')),
+                 '/r:PresentationFramework.dll', '/r:PresentationCore.dll', '/r:WindowsBase.dll', '/r:System.Xaml.dll',
+                 '/r:System.Xml.dll', '/r:System.Windows.Forms.dll', '/r:System.Drawing.dll')
+    if ($Icon) { $cscArgs += "/win32icon:$Icon" }
+    $cscArgs += "/out:$Out"
+    $cscArgs += (Join-Path $UpdaterDir 'OysterUpdater.cs')
+    $log = & (Join-Path $fw 'csc.exe') @cscArgs 2>&1
+    if ($LASTEXITCODE -ne 0) { throw ('building the updater failed: ' + (($log | Where-Object { $_ -match 'error' }) -join ' ')) }
+}
+
+# Called after every install, uninstall and update. With the tray app on the PC, or no tools left,
+# the updater isn't needed. Otherwise make sure it is there, current, starts at sign-in and is running.
+function Sync-Updater {
+    try {
+        $now = Get-InstalledVersions
+        $tray = $now.ContainsKey('toolkit') -or (Test-Path -LiteralPath (Join-Path $Root 'App\OysterToolkit.exe'))
+        $others = @($now.Keys | Where-Object { $_ -ne 'toolkit' })
+        if ($tray -or $others.Count -eq 0) {
+            if ((Test-Path -LiteralPath $UpdaterDir) -or (Test-Path -LiteralPath $UpdaterLink)) { Remove-Updater }
+            return
+        }
+        $stampFile = Join-Path $UpdaterDir 'build.txt'
+        $current = (Test-Path -LiteralPath $UpdaterExe) -and (Test-Path -LiteralPath $stampFile) -and
+                   ([IO.File]::ReadAllText($stampFile).Trim() -eq $UpdaterStamp)
+        if (-not $current) {
+            Stop-Updater $false
+            New-Item -ItemType Directory -Force -Path $UpdaterDir | Out-Null
+            [IO.File]::WriteAllBytes((Join-Path $UpdaterDir 'OysterUpdater.cs'), [Convert]::FromBase64String('__UPDATER__'))
+            # Its window may be open (it can start this very update). Windows lets a running program be
+            # renamed but not replaced, so move that copy aside.
+            Remove-Item -LiteralPath "$UpdaterExe.old" -Force -ErrorAction SilentlyContinue
+            if (Test-Path -LiteralPath $UpdaterExe) {
+                try { Remove-Item -LiteralPath $UpdaterExe -Force } catch { Move-Item -LiteralPath $UpdaterExe -Destination "$UpdaterExe.old" -Force }
+            }
+            # Built twice, like the tray app: once to draw its icon, then with the icon inside.
+            $plain = Join-Path $UpdaterDir 'OysterUpdater-noicon.exe'
+            $ico = Join-Path $UpdaterDir 'updater.ico'
+            Build-Updater $plain $null
+            $p = Start-Process -FilePath $plain -ArgumentList '--make-icon', ('"' + $ico + '"') -Wait -PassThru -WindowStyle Hidden
+            if ($p.ExitCode -eq 0 -and (Test-Path -LiteralPath $ico)) { Build-Updater $UpdaterExe $ico }
+            else { Move-Item -LiteralPath $plain -Destination $UpdaterExe -Force }
+            Remove-Item -LiteralPath $plain -Force -ErrorAction SilentlyContinue
+            [IO.File]::WriteAllText($stampFile, $UpdaterStamp)
+        }
+        if (-not (Test-Path $RunKey)) { New-Item -Path $RunKey -Force | Out-Null }
+        Set-ItemProperty -Path $RunKey -Name 'OysterToolkitUpdates' -Value ('"' + $UpdaterExe + '" --background')
+        $shell = New-Object -ComObject WScript.Shell
+        $lnk = $shell.CreateShortcut($UpdaterLink)
+        $lnk.TargetPath = $UpdaterExe
+        $lnk.WorkingDirectory = $UpdaterDir
+        $lnk.Description = 'Check for updates to the Oyster Toolkit tools on this PC, and choose whether they update automatically.'
+        $lnk.Save()
+        $running = @(Get-CimInstance Win32_Process -Filter "Name='OysterUpdater.exe'" -ErrorAction SilentlyContinue |
+                     Where-Object { ([string]$_.CommandLine) -match '--background' })
+        if ($running.Count -eq 0) { Start-Process -FilePath $UpdaterExe -ArgumentList '--background' -WindowStyle Hidden }
+        return $true
+    }
+    catch {
+        Say ("  Couldn't set up automatic updates: " + $_.Exception.Message) 'Yellow'
+    }
 }
 
 function Invoke-ToolScript($Tool, [string]$Dir, [string]$Script) {
@@ -316,6 +408,9 @@ foreach ($n in $picks) {
     else { $failed += $t.Name; Mark "end $($t.Id) fail" }
 }
 
+# Keep tools installed without the tray app up to date (or take the updater away when it isn't needed).
+$hasUpdater = Sync-Updater
+
 if ($isUpdate) {
     $stamp = (Get-Date).ToString('yyyy-MM-dd HH:mm:ss', [Globalization.CultureInfo]::InvariantCulture)
     $result = if ($failed.Count -gt 0) { 'failed' } else { 'updated' }
@@ -333,6 +428,7 @@ else {
     Say 'All done!' 'Green'
     if ($mode -eq 'install' -and -not $quiet) {
         Say "Each tool's files (including its uninstaller) are in $Root"
+        if ($hasUpdater -eq $true) { Say 'Updates install by themselves. To check now, or to turn that off, open Oyster Toolkit updates from the Start menu.' }
         if ($Tools.Count -eq 1) { Say 'Run this file again and choose U to remove it.' }
         else { Say 'Run this installer again and choose U to remove a tool.' }
     }

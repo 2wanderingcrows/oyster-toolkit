@@ -3216,6 +3216,7 @@ namespace LeanbackMode
             menu.Opening += delegate { UpdateUi(); FillScreenMenu(); };
             menu.Items.Add(new ToolStripMenuItem("Preview transition", null, delegate { Preview(); }));
             menu.Items.Add(new ToolStripMenuItem("Edit settings...", null, delegate { Process.Start("notepad.exe", "\"" + Settings.FilePath + "\""); }));
+            menu.Items.Add(new ToolStripMenuItem("Check for updates", null, delegate { OysterUpdates.Open(); }));
             menu.Items.Add(new ToolStripMenuItem("Support on Ko-fi", null, delegate { try { Process.Start("https://ko-fi.com/wanderingcrow"); } catch { } }) { ToolTipText = "If you\u2019re feeling generous, anything is appreciated!" });
             menu.Items.Add(new ToolStripMenuItem("Exit (back to desktop mode)", null, delegate { ExitApp(); }));
             tray.ContextMenuStrip = menu;
@@ -4272,6 +4273,24 @@ namespace LeanbackMode
             p.CloseFigure();
             return p;
         }
+    }
+}
+
+// "Check for updates" in the tray menu: the toolkit tray app's Updates page when it's installed,
+// otherwise the small Oyster Toolkit updates window that comes with tools installed on their own.
+static class OysterUpdates
+{
+    public static void Open()
+    {
+        string data = System.IO.Path.Combine(System.Environment.GetFolderPath(System.Environment.SpecialFolder.LocalApplicationData), "OysterToolkit");
+        string tray = System.IO.Path.Combine(data, @"App\OysterToolkit.exe"), updater = System.IO.Path.Combine(data, @"Updater\OysterUpdater.exe");
+        try
+        {
+            if (System.IO.File.Exists(tray)) System.Diagnostics.Process.Start(tray, "--settings --page about");
+            else if (System.IO.File.Exists(updater)) System.Diagnostics.Process.Start(updater);
+            else System.Diagnostics.Process.Start("https://2wanderingcrows.github.io/oyster-toolkit/");
+        }
+        catch { }
     }
 }
 

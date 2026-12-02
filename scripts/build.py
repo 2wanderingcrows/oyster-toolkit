@@ -21,6 +21,7 @@ Every file in the tool's folder except tool.json is embedded in the installer.
 
 import base64
 import datetime
+import hashlib
 import html
 import re
 import json
@@ -233,8 +234,19 @@ def build_manifest(tools, build):
     return "\r\n".join(lines) + "\r\n"
 
 
+def updater_parts():
+    """The standalone updater's source (updater/OysterUpdater.cs), embedded in every installer. It keeps
+    tools installed without the tray app up to date. The stamp changes whenever the source does, so an
+    installer only rebuilds it when it changed."""
+    data = (ROOT / "updater" / "OysterUpdater.cs").read_bytes()
+    return base64.b64encode(data).decode(), hashlib.sha1(data).hexdigest()[:12]
+
+
 def make_script(template, tools, build):
+    updater, stamp = updater_parts()
     script = (template.replace("__TOOLS__", ",\n".join(tool_block(t) for t in tools))
+                      .replace("__UPDATER__", updater)
+                      .replace("__UPDATER_STAMP__", stamp)
                       .replace("__BUILD__", build)
                       .replace("__REPO_URL__", REPO_URL))
     if not script.isascii():

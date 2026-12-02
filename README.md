@@ -172,7 +172,10 @@ or SmartScreen may flag it. If it does, choose **More info**, then **Run anyway*
 or use the PowerShell command instead.
 
 Updates install themselves in the background and keep your settings. You can
-turn that off in the tray app under **Updates and about**.
+turn that off in the tray app under **Updates and about**. Tools installed on
+their own (without the tray app) update the same way: open **Oyster Toolkit
+updates** from the Start menu to check now, update now, or turn automatic
+updates off.
 
 <details>
 <summary>Other ways to install</summary>
@@ -187,7 +190,8 @@ Each tool's folder under [`tools/`](tools) also has its own `Install.cmd`.
 <summary>Is it safe?</summary>
 
 All of the code is here and is compiled on your own PC, so nothing is
-pre-built. The tools don't go online. The tray app's update check downloads
+pre-built. The tools don't go online. The update check (in the tray app, or in
+Oyster Toolkit updates when you installed tools on their own) downloads
 `manifest.ini` (the version list) from the website, and `install.ps1` when
 there's an update. Nothing about you is sent.
 </details>

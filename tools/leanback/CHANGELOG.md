@@ -1,5 +1,9 @@
 # Leanback Mode changelog
 
+## 1.16
+- New "Check for updates" in the tray icon's right-click menu. It opens the toolkit's Updates page, or, if you installed Leanback Mode on its own, the new Oyster Toolkit updates window.
+- Installed on its own, Leanback Mode now updates itself automatically, like the rest of the toolkit. You can turn that off, check now, or update now in Oyster Toolkit updates (Start menu).
+
 ## 1.14
 - The Ko-fi tooltip now says "If you're feeling generous, anything is appreciated!"
 

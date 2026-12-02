@@ -2558,6 +2558,7 @@ namespace SoundMixer
             menu.Items.Add(new WF.ToolStripMenuItem("Sound settings", null, delegate { MixerVm.Open("ms-settings:sound", "mmsys.cpl"); }) { Tag = "\uE713" });
             menu.Items.Add(new WF.ToolStripMenuItem("Windows volume mixer", null, delegate { MixerVm.Open("ms-settings:apps-volume", "sndvol.exe"); }) { Tag = "\uE8D6" });
             menu.Items.Add(new WF.ToolStripSeparator());
+            menu.Items.Add(new WF.ToolStripMenuItem("Check for updates", null, delegate { OysterUpdates.Open(); }) { Tag = "\uE895" });
             var kofi = new WF.ToolStripMenuItem("Support on Ko-fi", null, delegate { MixerVm.Open("https://ko-fi.com/wanderingcrow", null); }) { Tag = "\uEB51" };
             kofi.ToolTipText = "If you\u2019re feeling generous, anything is appreciated!";
             menu.Items.Add(kofi);
@@ -4163,6 +4164,24 @@ namespace SoundMixer
             }
             return path;
         }
+    }
+}
+
+// "Check for updates" in the tray menu: the toolkit tray app's Updates page when it's installed,
+// otherwise the small Oyster Toolkit updates window that comes with tools installed on their own.
+static class OysterUpdates
+{
+    public static void Open()
+    {
+        string data = System.IO.Path.Combine(System.Environment.GetFolderPath(System.Environment.SpecialFolder.LocalApplicationData), "OysterToolkit");
+        string tray = System.IO.Path.Combine(data, @"App\OysterToolkit.exe"), updater = System.IO.Path.Combine(data, @"Updater\OysterUpdater.exe");
+        try
+        {
+            if (System.IO.File.Exists(tray)) System.Diagnostics.Process.Start(tray, "--settings --page about");
+            else if (System.IO.File.Exists(updater)) System.Diagnostics.Process.Start(updater);
+            else System.Diagnostics.Process.Start("https://2wanderingcrows.github.io/oyster-toolkit/");
+        }
+        catch { }
     }
 }
 

@@ -49,6 +49,13 @@ off, turning Sound Mixer off or quitting it brings Windows' icon back. Windows
 11 keeps its speaker inside the wifi and sound button no matter what, so the
 switch isn't offered there.
 
+Installed with the toolkit tray app, Sound Mixer updates with the rest of the
+toolkit. Installed on its own (Install just this on the website), it comes with
+a small helper, Oyster Toolkit updates in the Start menu, that checks every few
+hours and installs new versions while you're away from the PC. Open it to check
+now, update now, or turn automatic updates off. "Check for updates" in the tray
+icon's right-click menu opens the same place.
+
 
 USE
 ---

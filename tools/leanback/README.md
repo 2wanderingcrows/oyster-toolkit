@@ -50,6 +50,15 @@ and the new default layout is saved next to it as `controller-mouse.amgp.new`.
 If you turned Leanback Mode or the controller mouse off in the toolkit app,
 it stays off.
 
+### Updates
+
+Installed with the toolkit tray app, Leanback Mode updates with the rest of the
+toolkit. Installed on its own (**Install just this** on the website), it comes
+with a small helper, **Oyster Toolkit updates** in the Start menu, that checks
+every few hours and installs new versions while you're away from the PC. Open it
+to check now, update now, or turn automatic updates off. **Check for updates**
+in the tray icon's menu opens the same place.
+
 ## Use
 
 | You do | What happens |
