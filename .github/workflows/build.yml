@@ -103,6 +103,25 @@ jobs:
           $log | Write-Host
           if ($LASTEXITCODE -ne 0) { Write-Host "::error::Media Tab Jump didn't build with media controls"; exit 1 }
 
+      - name: Compile Sound Mixer with Windows' media controls (as its installer does; the self-test below uses this one)
+        shell: powershell
+        run: |
+          $fw = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319'
+          $meta = Join-Path $env:WINDIR 'System32\WinMetadata'
+          $refs = @((Join-Path $fw 'System.Runtime.dll'),
+                    (Join-Path $fw 'System.Runtime.InteropServices.WindowsRuntime.dll'), (Join-Path $fw 'System.Threading.Tasks.dll'),
+                    (Join-Path $meta 'Windows.Foundation.winmd'), (Join-Path $meta 'Windows.Media.winmd'), (Join-Path $meta 'Windows.Storage.winmd'))
+          $cscArgs = @('/nologo', '/target:winexe', '/define:MEDIACARD', "/lib:$(Join-Path $fw 'WPF')",
+                       '/r:PresentationFramework.dll', '/r:PresentationCore.dll', '/r:WindowsBase.dll', '/r:System.Xaml.dll',
+                       '/r:System.Xml.dll', '/r:System.Windows.Forms.dll', '/r:System.Drawing.dll', '/r:System.Core.dll')
+          foreach ($r in $refs) { if (Test-Path -LiteralPath $r) { $cscArgs += "/r:$r" } else { Write-Host "missing: $r" } }
+          $cscArgs += "/resource:$((Resolve-Path 'tools\soundmixer\Mixer.xaml').Path),Mixer.xaml"
+          $cscArgs += "/out:$(Join-Path $env:RUNNER_TEMP 'bin\SoundMixer.exe')"
+          $cscArgs += (Resolve-Path 'tools\soundmixer\SoundMixer.cs').Path
+          $log = & (Join-Path $fw 'csc.exe') @cscArgs 2>&1
+          $log | Write-Host
+          if ($LASTEXITCODE -ne 0) { Write-Host "::error::Sound Mixer didn't build with media controls"; exit 1 }
+
       - name: Render the tray app's pages with sample data (fails on layout or binding errors)
         shell: powershell
         run: |
@@ -126,7 +145,7 @@ jobs:
           $p = Start-Process -FilePath $exe -ArgumentList '--selftest', "`"$shots`"" -Wait -PassThru
           Get-Content (Join-Path $shots 'selftest.txt') -ErrorAction SilentlyContinue
           # The pictures as text, so they can be read from the log too.
-          foreach ($f in 'mixer.png') {
+          foreach ($f in 'mixer.png', 'mixer-media-glow.png', 'mixer-dark.png') {
             $png = Join-Path $shots $f
             if (Test-Path $png) { Write-Host "PNG-BEGIN $f"; [Convert]::ToBase64String([IO.File]::ReadAllBytes($png)) -split '(.{4000})' | Where-Object { $_ } | ForEach-Object { Write-Host "PNG: $_" }; Write-Host "PNG-END $f" }
           }

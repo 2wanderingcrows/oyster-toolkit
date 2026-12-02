@@ -1,5 +1,8 @@
 # Toolkit tray app changelog
 
+## 1.64
+- Sound Mixer page: a new "Media card" section to turn the mixer's now-playing card on or off, and to choose its hover glow's colour, brightness and size.
+
 ## 1.63
 - Window Tabs page: a "New tab button" switch for the new + at the end of the tabs.
 

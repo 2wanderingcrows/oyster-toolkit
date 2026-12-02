@@ -1,5 +1,12 @@
 # Sound Mixer changelog
 
+## 1.24
+- New media card at the top of the mixer, like the one in Windows 11's volume flyout: the song or video that's playing, its picture, the app it's playing in, and previous, play or pause, and next. With more than one player, arrows switch between them. It hides when nothing is playing.
+- Click the card to go straight to the browser tab or window that's playing it (the trick from Media Tab Jump).
+- A soft glow lights up around the card while your pointer is on it, with the same colours, brightness and size choices as Media Tab Jump's glow. If you had changed those for Media Tab Jump, the card starts with your choices.
+- You can turn the card or its glow off on the Sound Mixer page of the toolkit app (Media card).
+- The card reads Windows' media controls in the background, so the mixer and its sliders never wait on it. If a player stops answering, only the card hides.
+
 ## 1.23
 - The volume slider at the bottom now sits on its own card titled "Master volume", with the output's name beside it and the level in percent on the right, so it no longer looks like one more app.
 

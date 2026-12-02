@@ -103,6 +103,7 @@ Music too loud, call too quiet, game on the wrong speakers. Set each app's volum
 
 - **A slider for every app**, with a live level so you see what's making noise
 - **Send any app to other speakers or headphones**, or switch where all sound plays
+- **What's playing on top**, with play, pause and skip like Windows' volume flyout; click it to jump to the tab that's playing
 - **Shortcuts for the app in front**: Ctrl+Alt+PageUp, PageDown and End
 - Scroll on the tray icon for volume, middle-click to mute
 - Apps get back their volume every time they start playing
