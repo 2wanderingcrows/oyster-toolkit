@@ -4929,13 +4929,14 @@ namespace SoundMixer
                 g.GradientStops.Add(new GradientStop((Color)ColorConverter.ConvertFromString(list[i % list.Length]), (double)i / list.Length));
             brush = g;
             bloom.BorderBrush = core.BorderBrush = brush;
+            core.BorderThickness = new Thickness(Math.Max(2, 3 * size));
             var r = rim as Border;
             if (r != null) r.BorderBrush = brush;
-            bloom.BorderThickness = new Thickness(4 * size);
+            bloom.BorderThickness = new Thickness(6 * size);
             var bb = bloom.Effect as System.Windows.Media.Effects.BlurEffect;
             if (bb != null) bb.Radius = 20 * size;
             var cb = core.Effect as System.Windows.Media.Effects.BlurEffect;
-            if (cb != null) cb.Radius = 4 * size;
+            if (cb != null) cb.Radius = 5 * size;
             if (lit) Fade(true);
         }
 
