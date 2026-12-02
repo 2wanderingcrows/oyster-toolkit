@@ -1,5 +1,10 @@
 # Window Tabs changelog
 
+## 1.17
+- The tabs behind the one in front now stay at the group's exact size while they wait, maximized included. Before, a tab was resized only when you switched to it. After you maximized a group, apps like Outlook, Discord and Edge could show a black window for a moment while they redrew at the new size.
+- After you switch tabs (from a taskbar preview, the tab row or a shortcut), the taskbar previews are set up afresh in tab order, and once more a moment later. This fixes a case where one tab showed twice and another was missing.
+- The scroll bar in the + app list is thicker and easier to grab. It widens under the pointer, and you can drag it or click above or below it to jump a page.
+
 ## 1.16
 - Sharper tabs: edges and outlines line up with the screen's pixels, so they're crisp like Windows' own buttons instead of soft or fuzzy. The shadow under each tab is tighter.
 - Crisper titles, in Windows 11's own UI typeface at a whole pixel size and drawn on whole pixels, so they no longer look smudged. The + and the active tab's edge are sharper too.

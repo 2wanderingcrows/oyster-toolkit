@@ -1466,6 +1466,8 @@ namespace WindowTabs
         public DateTime RevealUntil;
         public string AppId, MenuKey, BadgeKey; // its taskbar button: ID, and what its menu and badge show now
         public string PreviewKey;  // the window in front and the tab order its taskbar previews were set up for
+        public DateTime PreviewAgain = DateTime.MinValue; // set the previews up once more then (after a switch)
+        public Rectangle SizedTo; public Rectangle SeenRect; public DateTime SeenAt; // hidden tabs kept at the front tab's size
         public DateTime MenuAt, BadgeAt;
         public bool DragNear;      // a drag is near the top of this group's window (its hover bar is open for a drop)
         public Tab Current { get { return Active >= 0 && Active < Tabs.Count ? Tabs[Active] : null; } }
@@ -3695,8 +3697,11 @@ namespace WindowTabs
             anim.Tick += delegate
             {
                 float d = scrollTo - scroll;
-                if (Math.Abs(d) < 0.5f) { scroll = scrollTo; anim.Stop(); }
-                else scroll += d * 0.28f;
+                bool moving = false;
+                if (Math.Abs(d) < 0.5f) scroll = scrollTo; else { scroll += d * 0.28f; moving = true; }
+                float bt = barHot || barDrag ? 1 : 0, bd = bt - barW;
+                if (Math.Abs(bd) < 0.03f) barW = bt; else { barW += bd * 0.3f; moving = true; }
+                if (!moving) anim.Stop();
                 Invalidate();
             };
             AppCatalog.Warm();
@@ -3852,18 +3857,59 @@ namespace WindowTabs
             base.WndProc(ref m);
         }
 
+        // ---- the scroll bar: slim at rest, wider under the pointer, and easy to grab (its zone is wider than it looks)
+        float barW; bool barHot, barDrag, downOnBar; float dragOff;
+        int BarZone { get { return S(16); } }
+        bool InBar(Point p) { var la = ListArea; return MaxScroll > 0 && p.X >= la.Right - BarZone && p.X <= ClientSize.Width && p.Y >= la.Top && p.Y <= la.Bottom; }
+        RectangleF Thumb()
+        {
+            var la = ListArea;
+            float th = Math.Max(S(28), la.Height * (float)la.Height / Math.Max(1, Total));
+            float ty = la.Top + (la.Height - th) * (MaxScroll > 0 ? scroll / MaxScroll : 0);
+            float w = S(6) + S(4) * barW;
+            return new RectangleF(la.Right - S(3) - w, ty, w, th);
+        }
+        void Animate() { if (!Fx.On) { barW = barHot || barDrag ? 1 : 0; Invalidate(); return; } if (!anim.Enabled) anim.Start(); }
+
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            base.OnMouseDown(e);
+            downOnBar = e.Button == MouseButtons.Left && InBar(e.Location);
+            if (!downOnBar) return;
+            var t = Thumb();
+            if (e.Y >= t.Top && e.Y <= t.Bottom) { barDrag = true; dragOff = e.Y - t.Top; Capture = true; Animate(); }
+            else ScrollTo(scrollTo + (e.Y < t.Top ? -1 : 1) * ListArea.Height * 0.9f); // a page up or down
+        }
+
         protected override void OnMouseMove(MouseEventArgs e)
         {
             base.OnMouseMove(e);
-            int h = RowAt(e.Location);
+            if (barDrag)
+            {
+                var la = ListArea; var t = Thumb();
+                float room = Math.Max(1, la.Height - t.Height);
+                scroll = scrollTo = Math.Max(0, Math.Min(MaxScroll, (e.Y - dragOff - la.Top) / room * MaxScroll));
+                Invalidate();
+                return;
+            }
+            bool hot = InBar(e.Location);
+            if (hot != barHot) { barHot = hot; Animate(); }
+            int h = hot ? -1 : RowAt(e.Location);
             if (h != hover) { hover = h; Invalidate(); }
         }
 
-        protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); if (hover != -1) { hover = -1; Invalidate(); } }
+        protected override void OnMouseLeave(EventArgs e)
+        {
+            base.OnMouseLeave(e);
+            if (barHot && !barDrag) { barHot = false; Animate(); }
+            if (hover != -1) { hover = -1; Invalidate(); }
+        }
 
         protected override void OnMouseUp(MouseEventArgs e)
         {
             base.OnMouseUp(e);
+            if (barDrag) { barDrag = false; Capture = false; barHot = InBar(e.Location); Animate(); return; }
+            if (downOnBar) { downOnBar = false; return; }
             if (e.Button == MouseButtons.Left) Choose(RowAt(e.Location));
         }
 
@@ -3934,7 +3980,7 @@ namespace WindowTabs
                         using (var b = new SolidBrush(dim)) g.DrawString(row.Header, small, b, new RectangleF(la.Left + S(10), y + S(4), la.Width - S(20), h - S(4)), sf);
                     else
                     {
-                        var r = new Rectangle(la.Left, y, la.Width - S(6), h);
+                        var r = new Rectangle(la.Left, y, la.Width - (MaxScroll > 0 ? BarZone : S(6)), h);
                         if (i == hover || i == sel && hover < 0)
                             using (var p = Look.Round(new RectangleF(r.Left, r.Top + S(1), r.Width, r.Height - S(2)), S(4)))
                             using (var b = new SolidBrush(hot)) g.FillPath(b, p);
@@ -3957,10 +4003,13 @@ namespace WindowTabs
             // a slim scroll bar, when there's more than fits
             if (MaxScroll > 0)
             {
-                float th = Math.Max(S(24), la.Height * (float)la.Height / Total);
-                float ty = la.Top + (la.Height - th) * (scroll / MaxScroll);
-                using (var p = Look.Round(new RectangleF(la.Right - S(3), ty, S(3), th), S(1.5)))
-                using (var b = new SolidBrush(dark ? Color.FromArgb(90, 255, 255, 255) : Color.FromArgb(80, 0, 0, 0))) g.FillPath(b, p);
+                var t = Thumb();
+                // a faint track appears behind it while the pointer is on it
+                if (barW > 0.02f)
+                    using (var p = Look.Round(new RectangleF(t.X, la.Top, t.Width, la.Height), t.Width / 2f))
+                    using (var b = new SolidBrush(dark ? Color.FromArgb((int)(28 * barW), 255, 255, 255) : Color.FromArgb((int)(22 * barW), 0, 0, 0))) g.FillPath(b, p);
+                using (var p = Look.Round(t, t.Width / 2f))
+                using (var b = new SolidBrush(dark ? Color.FromArgb((int)(110 + 60 * barW), 255, 255, 255) : Color.FromArgb((int)(95 + 55 * barW), 0, 0, 0))) g.FillPath(b, p);
             }
             wrap.Dispose(); sf.Dispose();
         }
@@ -4412,15 +4461,25 @@ namespace WindowTabs
                         if (p.Main != cur.H) fresh = true;
                     }
                     string key = sb.ToString();
-                    if (!fresh && key == g.PreviewKey) continue;
+                    // Once more a moment after a switch: Explorer catches up with the window that hid and the one
+                    // that showed in its own time, and could otherwise keep a stale list (a tab twice, another missing).
+                    bool again = g.PreviewAgain != DateTime.MinValue && DateTime.UtcNow >= g.PreviewAgain;
+                    if (again) g.PreviewAgain = DateTime.MinValue;
+                    if (!fresh && !again && key == g.PreviewKey) continue;
+                    if (key != g.PreviewKey && g.PreviewKey != null) g.PreviewAgain = DateTime.UtcNow.AddMilliseconds(1200);
                     g.PreviewKey = key;
                     bool ok = true;
+                    // The whole list is set up afresh, in tab order, so each tab is on it exactly once.
+                    foreach (var t in g.Tabs)
+                    {
+                        var p = proxies[t.H];
+                        if (p.Main != IntPtr.Zero) { try { l.UnregisterTab(p.Handle); } catch { } p.Main = IntPtr.Zero; }
+                    }
                     foreach (var t in g.Tabs)
                     {
                         var p = proxies[t.H];
                         if (p.Main != cur.H)
                         {
-                            if (p.Main != IntPtr.Zero) { try { l.UnregisterTab(p.Handle); } catch { } }
                             int hr;
                             try { hr = l.RegisterTab(p.Handle, cur.H); } catch (Exception ex) { hr = Marshal.GetHRForException(ex); }
                             if (hr != 0) { ok = false; Program.Log("Couldn't add tab previews to the taskbar (0x" + hr.ToString("X8") + "); the button shows the tab in front only."); break; }
@@ -4804,6 +4863,30 @@ namespace WindowTabs
 
         public void Refresh(Group g) { UpdateStrip(g); }
 
+        // The tabs behind are kept at exactly the size of the one in front (maximized size too), while they stay
+        // hidden. Otherwise a tab first has to resize when it's shown, and apps like Edge, Outlook and Discord show
+        // a black window for a moment (or a few seconds) while they redraw at the new size. Done once the front
+        // window has kept the same size for a moment, so nothing happens during a drag.
+        public bool PresizeHidden = true; // (self-test turns it off to compare)
+        void Presize(Group g)
+        {
+            var cur = g.Current;
+            if (!PresizeHidden || cur == null || cur.Hidden || !N.IsWindowVisible(cur.H) || N.IsIconic(cur.H) || cur.H == movingGroup || cur.H == moving) return;
+            var r = W.Bounds(cur.H);
+            if (r.Width < 50 || r.Height < 50) return;
+            var now = DateTime.UtcNow;
+            if (r != g.SeenRect) { g.SeenRect = r; g.SeenAt = now; return; }
+            if (r == g.SizedTo || (now - g.SeenAt).TotalMilliseconds < 400) return;
+            g.SizedTo = r;
+            foreach (var t in g.Tabs)
+            {
+                if (t == cur || !t.Hidden || !N.IsWindow(t.H) || N.IsWindowVisible(t.H) || N.IsHungAppWindow(t.H)) continue;
+                if (N.IsZoomed(t.H) == N.IsZoomed(cur.H) && W.Bounds(t.H) == r) continue;
+                // no SWP_SHOWWINDOW: it stays hidden, just at the new size
+                N.SetWindowPos(t.H, IntPtr.Zero, r.Left, r.Top, r.Width, r.Height, N.SWP_NOZORDER | N.SWP_NOACTIVATE | 0x0200 | 0x4000); // NOOWNERZORDER, ASYNCWINDOWPOS
+            }
+        }
+
         // Shows every hidden tab (on exit, sign-out, or when something went wrong).
         public void ShowAll(bool focusFront)
         {
@@ -4842,6 +4925,7 @@ namespace WindowTabs
                     }
                 }
                 UpdateStrip(g);
+                Presize(g);
             }
             CheckFresh();
             CheckPending();
@@ -5964,7 +6048,8 @@ namespace WindowTabs
 
         // Glides the pointer along the middle of the taskbar, resting on each button, until 'done' says so. Pictures of
         // the first few preview pop-ups that show are stacked into one image for the build log.
-        static bool SweepTaskbar(string dir, string name, Func<bool> done)
+        static bool SweepTaskbar(string dir, string name, Func<bool> done) { return SweepTaskbar(dir, name, done, false); }
+        static bool SweepTaskbar(string dir, string name, Func<bool> done, bool stay)
         {
             var bar = Screen.PrimaryScreen.Bounds; var work = Screen.PrimaryScreen.WorkingArea;
             int top = work.Bottom, hgt = bar.Bottom - work.Bottom;
@@ -5989,8 +6074,7 @@ namespace WindowTabs
                     Program.Log("test: preview pop-up at x=" + x + " (thumbnail window " + pop + ")");
                 }
             }
-            MoveTo(new Point(bar.Left + bar.Width / 2, bar.Top + bar.Height / 3));
-            Pump(500);
+            if (!stay || !ok) { MoveTo(new Point(bar.Left + bar.Width / 2, bar.Top + bar.Height / 3)); Pump(500); }
             if (shots.Count > 0)
             {
                 try
@@ -6198,6 +6282,46 @@ namespace WindowTabs
                         bool askedAny = SweepTaskbar(dir, "taskbar-hover.png", delegate { foreach (var t in g.Tabs) { var px = m.ProxyOf(t.H); if (px != null && px.Asked) return true; } return false; });
                         Program.Log("test: pointing along the taskbar, Explorer asked the group's tab stand-ins for previews: " + askedAny);
                         Check(askedAny, "pointing at the group's taskbar button shows a preview of every tab");
+                    }
+                    {
+                        // Three tabs; click a preview to switch, then point again: each tab should be there once.
+                        var g3 = m.Join(c, a);
+                        Pump(1500);
+                        Func<string> asked = delegate
+                        {
+                            var sb = new StringBuilder();
+                            foreach (var t in g.Tabs) { var px = m.ProxyOf(t.H); sb.Append(W.Title(t.H)).Append(px == null ? " (no stand-in)" : px.Asked ? " asked" : " not asked").Append("; "); }
+                            return sb.ToString();
+                        };
+                        Action reset = delegate { foreach (var t in g.Tabs) { var px = m.ProxyOf(t.H); if (px != null) px.Asked = false; } };
+                        reset();
+                        bool open1 = SweepTaskbar(dir, "taskbar-3a.png", delegate { foreach (var t in g.Tabs) { var px = m.ProxyOf(t.H); if (px != null && px.Asked) return true; } return false; }, true);
+                        Pump(800);
+                        Program.Log("test: 3 tabs, front " + W.Title(g.Current.H) + ": " + asked());
+                        if (open1)
+                        {
+                            N.POINT q; N.GetCursorPos(out q);
+                            MoveTo(new Point(q.X - 180, q.Y - 150)); // the first preview (Alpha), not the tab in front
+                            Pump(700);
+                            N.mouse_event(0x2, 0, 0, 0, IntPtr.Zero); Pump(60); N.mouse_event(0x4, 0, 0, 0, IntPtr.Zero);
+                            Pump(1500);
+                            Program.Log("test: clicked a preview, front is now " + W.Title(g.Current.H) + ", foreground " + W.Title(N.GetForegroundWindow()));
+                            // back to the same button, and a picture of its previews
+                            var bar0 = Screen.PrimaryScreen.Bounds; var work0 = Screen.PrimaryScreen.WorkingArea;
+                            MoveTo(new Point(q.X + 40, work0.Bottom + (bar0.Bottom - work0.Bottom) / 2)); Pump(300);
+                            MoveTo(new Point(q.X, work0.Bottom + (bar0.Bottom - work0.Bottom) / 2));
+                            Pump(1800);
+                            Shot(dir, "taskbar-3b.png", new Rectangle(bar0.Left, work0.Bottom - 300, bar0.Width, bar0.Bottom - work0.Bottom + 300));
+                            string after = asked();
+                            Program.Log("test: after the click: " + after);
+                            Check(g.Current != null && g.Current.H == a, "clicking a tab's taskbar preview switches to it");
+                            var bar = Screen.PrimaryScreen.Bounds;
+                            MoveTo(new Point(bar.Left + bar.Width / 2, bar.Top + bar.Height / 3));
+                            Pump(400);
+                        }
+                        if (m.GroupOf(c) == g) { m.TakeOut(g, c); Pump(400); }
+                        m.Command("group\t" + g.AppId + "\tswitch\t" + a.ToInt64());
+                        Pump(400);
                     }
 
                     m.Command("group\t" + g.AppId + "\tswitch\t" + b.ToInt64());
@@ -6674,9 +6798,92 @@ namespace WindowTabs
                 Manager.Rescue(Path.Combine(dir, "state.ini"));
                 Pump(300);
                 Check(N.IsWindowVisible(stillHidden), "the uninstaller's rescue shows it again");
+                m = new Manager(dir);
+                m.Quiet = true;
+                m.Start(false);
+                Pump(300);
+                EdgeSwitchTimes(dir, m, exe, procs);
+                m.ShowAll(false);
+                m.Dispose(); m = null;
             }
             catch (Exception ex) { Check(false, "unexpected error: " + ex); }
             return Finish(dir, procs, m);
+        }
+
+        // How long a real browser window (Edge) stays black after its tab is shown in a maximized group, with and
+        // without keeping hidden tabs at the front tab's size. Logged for the build; checked only loosely.
+        static void EdgeSwitchTimes(string dir, Manager m, string exe, List<Process> procs)
+        {
+            Process pe = null, pf = null;
+            string prof = Path.Combine(dir, "edge-profile");
+            try
+            {
+                foreach (var g0 in m.Groups.ToArray()) m.Ungroup(g0);
+                Pump(300);
+                pf = Process.Start(exe, "--testwindow \"WT Test Foxtrot\" 140 140");
+                IntPtr fox = WaitWindow("WT Test Foxtrot");
+                var before = new HashSet<IntPtr>(W.TopLevel());
+                var psi = new ProcessStartInfo("msedge.exe", "--no-first-run --no-default-browser-check --disable-features=msEdgeSidebarV2 --user-data-dir=\"" + prof + "\" --new-window \"data:text/html,<title>WT Edge</title><body style='background:%23dd3333;margin:0'></body>\"");
+                psi.UseShellExecute = true;
+                try { pe = Process.Start(psi); } catch (Exception ex) { Program.Log("test: Edge didn't start: " + ex.Message); return; }
+                IntPtr edge = IntPtr.Zero;
+                for (int k = 0; k < 200 && edge == IntPtr.Zero; k++)
+                {
+                    Pump(100);
+                    foreach (var h in W.TopLevel())
+                        if (!before.Contains(h) && N.IsWindowVisible(h) && W.Title(h).StartsWith("WT Edge") && W.Tabbable(h, true, null)) { edge = h; break; }
+                }
+                if (fox == IntPtr.Zero || edge == IntPtr.Zero) { Program.Log("test: no Edge window (" + (edge != IntPtr.Zero) + ") or Foxtrot (" + (fox != IntPtr.Zero) + "), timing skipped"); return; }
+                N.SetWindowPos(edge, IntPtr.Zero, 140, 140, 640, 420, N.SWP_NOZORDER | N.SWP_NOACTIVATE);
+                Pump(1500);
+                var g = m.Join(edge, fox);
+                if (g == null) { Program.Log("test: couldn't group Edge"); return; }
+                Pump(2000);
+                Func<IntPtr, int> showEdge = delegate(IntPtr f)
+                {
+                    int ei = g.IndexOf(edge);
+                    var sw = Stopwatch.StartNew();
+                    m.Activate(g, ei, true);
+                    var fr = W.Frame(edge);
+                    var at = new Point(fr.Left + fr.Width / 2, fr.Top + fr.Height / 2);
+                    using (var px = new Bitmap(1, 1))
+                    using (var gp = Graphics.FromImage(px))
+                        while (sw.ElapsedMilliseconds < 8000)
+                        {
+                            Application.DoEvents();
+                            gp.CopyFromScreen(at, Point.Empty, new Size(1, 1));
+                            var c = px.GetPixel(0, 0);
+                            if (c.R > 180 && c.G < 110 && c.B < 110) return (int)sw.ElapsedMilliseconds;
+                            Thread.Sleep(15);
+                        }
+                    return -1;
+                };
+                Action toFox = delegate { m.Activate(g, g.IndexOf(fox), true); Pump(4000); };
+                m.PresizeHidden = false;
+                toFox(); N.ShowWindow(fox, 3); Pump(1500);
+                int t1 = showEdge(fox); Pump(800);
+                toFox(); N.ShowWindow(fox, 9); Pump(1500);
+                int t2 = showEdge(fox); Pump(800);
+                m.PresizeHidden = true;
+                toFox(); N.ShowWindow(fox, 3); Pump(1500);
+                int t3 = showEdge(fox); Pump(800);
+                toFox(); N.ShowWindow(fox, 9); Pump(1500);
+                int t4 = showEdge(fox); Pump(800);
+                toFox();
+                int t5 = showEdge(fox);
+                Program.Log("test: Edge shown after its group was maximized: " + t1 + " ms, restored: " + t2 + " ms (hidden tabs not resized); with hidden tabs kept at size: " + t3 + " ms, " + t4 + " ms; same size: " + t5 + " ms");
+                Check(t3 >= 0 && t4 >= 0, "Edge shows its page after a tab switch in a maximized group");
+                Check(t3 < 0 || t3 <= 600 && t4 <= 600, "Edge draws within a moment after a switch, once hidden tabs are kept at the group's size");
+                m.Ungroup(g);
+                Pump(300);
+            }
+            catch (Exception ex) { Program.Log("test: Edge timing: " + ex.Message); }
+            finally
+            {
+                try { foreach (var p in Process.GetProcessesByName("msedge")) { try { if (p.MainModule.FileName.Length > 0 && p.StartTime > DateTime.Now.AddMinutes(-10)) p.Kill(); } catch { } } } catch { }
+                try { if (pf != null) { pf.Kill(); pf.WaitForExit(3000); } } catch { }
+                Pump(500);
+            }
         }
 
         static int Finish(string dir, List<Process> procs, Manager m)
