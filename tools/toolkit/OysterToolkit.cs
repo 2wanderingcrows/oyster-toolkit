@@ -2251,7 +2251,15 @@ namespace OysterToolkit
         // Puts every icon into the app's resources; call again when light or dark changes.
         public static void Register(ResourceDictionary res)
         {
-            foreach (var id in Ids) res["Icon." + id] = Build(id, Theme.Dark);
+            foreach (var id in Ids) { res["Icon." + id] = Build(id, Theme.Dark); res["IconGrey." + id] = Build(id, Theme.Dark, true); }
+        }
+
+        // The same icon in greys, for a switch that's off.
+        public static ImageSource Grey(string id)
+        {
+            if (id == null) return null;
+            var app = Application.Current;
+            return (app == null ? null : app.TryFindResource("IconGrey." + id) as ImageSource) ?? Build(id, Theme.Dark, true);
         }
 
         // The icon for one of the outline glyphs in Glyphs, or null.
@@ -2265,15 +2273,17 @@ namespace OysterToolkit
 
         static Brush Solid(SD.Color c) { var b = new SolidColorBrush(Color.FromRgb(c.R, c.G, c.B)); b.Freeze(); return b; }
 
-        public static ImageSource Build(string id, bool dark)
+        public static ImageSource Build(string id, bool dark) { return Build(id, dark, false); }
+
+        public static ImageSource Build(string id, bool dark, bool grey)
         {
             var group = new DrawingGroup();
             // A clear 24 x 24 square, so every icon keeps the same size and position.
             group.Children.Add(new GeometryDrawing(Brushes.Transparent, null, new RectangleGeometry(new Rect(0, 0, 24, 24))));
-            var t = OysterGlyphs.Tones(id);
+            var t = grey ? OysterGlyphs.Tones(dark ? SD.Color.FromArgb(255, 0x8A, 0x8D, 0x99) : SD.Color.FromArgb(255, 0x9A, 0x9D, 0xA8)) : OysterGlyphs.Tones(id);
             if (id == "soundmixer")
             {
-                var ink = new SolidColorBrush(dark ? Colors.White : Color.FromRgb(0x1B, 0x1B, 0x21));
+                var ink = new SolidColorBrush(grey ? Color.FromRgb(t[1].R, t[1].G, t[1].B) : dark ? Colors.White : Color.FromRgb(0x1B, 0x1B, 0x21));
                 var track = new Pen(ink, 2.6) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
                 double[] xs = { 5, 12, 19 }, ys = { 9.2, 13.8, 11.2 };
                 for (int i = 0; i < 3; i++)
@@ -7686,22 +7696,169 @@ namespace OysterToolkit
 
     // ------------------------------------------------------------------ tray menu
 
+    // One round toggle in the tray panel, or the "N more" circle at the end of them.
     class Tile : Obs
     {
-        public string Label { get; set; }
+        public string Id, Label;
         public string GlyphData, ColorKey;
+        public bool IsMore;
         public Geometry Glyph { get { return Glyphs.Get(GlyphData); } }
         public Brush Badge { get { return Theme.Tool(ColorKey); } }
-        public ImageSource Icon { get { return TonalIcons.ForGlyph(GlyphData); } }
+        public ImageSource Icon { get { return IsMore ? null : TonalIcons.ForGlyph(GlyphData); } }
+        public ImageSource GreyIcon { get { return IsMore ? null : TonalIcons.Grey(Id); } }
         public Func<string> GetSub;
-        public Func<bool> GetOn, GetEnabled;
+        public Func<bool> GetOn, GetEnabled, GetInstalled;
         public Action<bool> SetOn;
-        public string Sub { get { return GetSub(); } }
-        public bool Enabled { get { return GetEnabled(); } }
+        public Action OnMore;
+        public string Sub { get { return GetSub == null ? "" : GetSub(); } }
+        public bool Enabled { get { return GetEnabled == null || GetEnabled(); } }
+        public bool Clickable { get { return IsMore || Enabled; } }
+        public bool Installed { get { return GetInstalled != null && GetInstalled(); } }
         public bool IsOn
         {
-            get { return GetOn(); }
-            set { SetOn(value); RaiseAll(); }
+            get { return !IsMore && GetOn(); }
+            set { if (!IsMore) SetOn(value); RaiseAll(); }
+        }
+
+        // The tool's own colour: a soft fill and a ring while it's on.
+        public Brush HueSoft { get { return IsMore ? Brushes.Transparent : Theme.Brush(Theme.Mix(Card(), Hue(Id), Theme.Dark ? 0.3 : 0.2)); } }
+        public Brush HueRing { get { return IsMore ? Brushes.Transparent : Theme.Brush(Color.FromArgb(Theme.Dark ? (byte)0xA0 : (byte)0x8C, Hue(Id).R, Hue(Id).G, Hue(Id).B)); } }
+        public static Color Hue(string id) { var c = OysterGlyphs.Tones(id)[1]; return Color.FromRgb(c.R, c.G, c.B); }
+        public static Color Card()
+        {
+            var b = Application.Current == null ? null : Application.Current.TryFindResource("BgCard") as SolidColorBrush;
+            return b != null ? b.Color : (Theme.Dark ? Color.FromRgb(0x28, 0x28, 0x2F) : Colors.White);
+        }
+
+        // The "more" circle shows up to three of the missing tools' icons.
+        public List<ImageSource> MoreIcons { get; set; }
+        public string MoreNames;
+
+        public string Tip { get { return IsMore ? MoreNames : Label + ": " + Sub; } }
+        public string Aria { get { return IsMore ? "Show " + Label + ": " + MoreNames : Label + ", " + Sub; } }
+        public ICommand Press { get { return new Cmd(delegate { if (IsMore) { if (OnMore != null) OnMore(); } else IsOn = !IsOn; }); } }
+
+        bool dragging;
+        public bool IsDragging { get { return dragging; } set { dragging = value; Raise(); } }
+    }
+
+    // A tool that isn't installed, in the panel's "More tools" list.
+    class MoreRow : Obs
+    {
+        public ToolCard Card;
+        public Action OpenPage;
+        public string Name { get { return Card.Name; } }
+        public string Blurb { get { return Card.Blurb; } }
+        public ImageSource Icon { get { return Card.Icon; } }
+        public ICommand Install { get { return Card.Install; } }
+        public string InstallText { get { return Card.InstallText; } }
+        public string InstallName { get { return Card.InstallName; } }
+        public bool CanInstall { get { return Card.CanInstall && !Card.Installing; } }
+        public ICommand Open { get { return new Cmd(OpenPage); } }
+    }
+
+    // Drag a round toggle to move it. The others slide out of the way, and the order is saved when you let go.
+    static class TileDrag
+    {
+        public static void Attach(ItemsControl grid, FlyoutVm vm)
+        {
+            Point start = new Point();
+            Tile pressed = null;
+            bool dragging = false;
+
+            grid.PreviewMouseLeftButtonDown += delegate(object s, MouseButtonEventArgs e)
+            {
+                var fe = e.OriginalSource as FrameworkElement;
+                pressed = fe != null ? fe.DataContext as Tile : null;
+                if (pressed != null && (pressed.IsMore || !vm.PanelTiles.Contains(pressed))) pressed = null;
+                start = e.GetPosition(grid);
+                dragging = false;
+            };
+
+            grid.PreviewMouseMove += delegate(object s, MouseEventArgs e)
+            {
+                if (pressed == null) return;
+                if (e.LeftButton != MouseButtonState.Pressed) { End(grid, vm, ref pressed, ref dragging); return; }
+                var p = e.GetPosition(grid);
+                if (!dragging)
+                {
+                    if (Math.Abs(p.X - start.X) < 6 && Math.Abs(p.Y - start.Y) < 6) return;
+                    dragging = true;
+                    pressed.IsDragging = true;
+                    grid.CaptureMouse(); // the button lets go, so no click when you drop it
+                }
+                e.Handled = true;
+                int to = SlotAt(grid, vm, p);
+                int from = vm.PanelTiles.IndexOf(pressed);
+                if (to < 0 || from < 0 || to == from) return;
+                Move(grid, vm, from, to);
+            };
+
+            grid.PreviewMouseLeftButtonUp += delegate(object s, MouseButtonEventArgs e)
+            {
+                if (dragging) e.Handled = true;
+                End(grid, vm, ref pressed, ref dragging);
+            };
+            grid.LostMouseCapture += delegate { End(grid, vm, ref pressed, ref dragging); };
+        }
+
+        static void End(ItemsControl grid, FlyoutVm vm, ref Tile pressed, ref bool dragging)
+        {
+            var t = pressed;
+            bool was = dragging;
+            pressed = null;
+            dragging = false;
+            if (!was || t == null) return;
+            t.IsDragging = false;
+            if (grid.IsMouseCaptured) grid.ReleaseMouseCapture();
+            vm.SaveOrder();
+        }
+
+        // Which slot the pointer is over, from the grid's layout (not the moving pictures), so it never flips back and forth.
+        static int SlotAt(ItemsControl grid, FlyoutVm vm, Point p)
+        {
+            int count = 0;
+            foreach (var t in vm.PanelTiles) if (!t.IsMore) count++;
+            if (count == 0) return -1;
+            const int cols = 4;
+            int rows = (vm.PanelTiles.Count + cols - 1) / cols;
+            double w = grid.ActualWidth - grid.Padding.Left - grid.Padding.Right, h = grid.ActualHeight;
+            if (w <= 0 || h <= 0 || rows == 0) return -1;
+            int c = (int)Math.Floor(p.X / (w / cols)), r = (int)Math.Floor(p.Y / (h / rows));
+            c = Math.Max(0, Math.Min(cols - 1, c));
+            r = Math.Max(0, Math.Min(rows - 1, r));
+            return Math.Min(count - 1, r * cols + c);
+        }
+
+        static void Move(ItemsControl grid, FlyoutVm vm, int from, int to)
+        {
+            // Where everything is now (mid-slide included), so each circle glides on from there.
+            var before = new Dictionary<Tile, Point>();
+            foreach (var t in vm.PanelTiles)
+            {
+                var c = grid.ItemContainerGenerator.ContainerFromItem(t) as UIElement;
+                if (c != null) before[t] = c.TranslatePoint(new Point(0, 0), grid);
+            }
+            vm.PanelTiles.Move(from, to);
+            grid.UpdateLayout();
+            bool animate = Theme.Animate && Fx.On;
+            foreach (var t in vm.PanelTiles)
+            {
+                var c = grid.ItemContainerGenerator.ContainerFromItem(t) as UIElement;
+                Point was;
+                if (c == null || !before.TryGetValue(t, out was)) continue;
+                var tt = c.RenderTransform as TranslateTransform;
+                if (tt == null || tt.IsFrozen) { tt = new TranslateTransform(); c.RenderTransform = tt; }
+                tt.BeginAnimation(TranslateTransform.XProperty, null);
+                tt.BeginAnimation(TranslateTransform.YProperty, null);
+                tt.X = 0; tt.Y = 0;
+                var now = c.TranslatePoint(new Point(0, 0), grid);
+                double dx = was.X - now.X, dy = was.Y - now.Y;
+                if (!animate || (Math.Abs(dx) < 0.5 && Math.Abs(dy) < 0.5)) continue;
+                var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+                tt.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(dx, 0, TimeSpan.FromMilliseconds(220)) { EasingFunction = ease });
+                tt.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(dy, 0, TimeSpan.FromMilliseconds(220)) { EasingFunction = ease });
+            }
         }
     }
 
@@ -7728,27 +7885,27 @@ namespace OysterToolkit
             Quit = new Cmd(shell.Quit);
             Tiles = new ObservableCollection<Tile>();
 
-            Tiles.Add(MakeTile("Leanback Mode", Glyphs.Lean, "ToolBlue",
+            Tiles.Add(MakeTile("leanback", "Leanback Mode", Glyphs.Lean, "ToolBlue",
                 delegate { return S.LeanInstalled; },
                 delegate { return S.LeanEnabled; },
                 delegate { return S.LeanRunning ? "Follows controller" : "Starting\u2026"; },
                 shell.SetLeanback));
-            Tiles.Add(MakeTile("Controller mouse", Glyphs.Mouse, "ToolIndigo",
+            Tiles.Add(MakeTile("mouse", "Controller mouse", Glyphs.Mouse, "ToolIndigo",
                 delegate { return S.AmxInstalled; },
                 delegate { return S.AmxEnabled; },
                 delegate { return S.Mouse.StartsWith("paused") ? "Paused for a game" : S.AmxRunning ? "Left stick moves" : "Starting\u2026"; },
                 shell.SetMouse));
-            Tiles.Add(MakeTile("Media Tab Jump", Glyphs.Mtj, "ToolCoral",
+            Tiles.Add(MakeTile("mediatabjump", "Media Tab Jump", Glyphs.Mtj, "ToolCoral",
                 delegate { return S.MtjInstalled; },
                 delegate { return S.MtjEnabled; },
                 delegate { return S.MtjRunning ? "Edge, Chrome, Brave" : "Starting\u2026"; },
                 shell.SetMtj));
-            Tiles.Add(MakeTile("Hover glow", Glyphs.Glow, "ToolPink",
+            Tiles.Add(MakeTile("glow", "Hover glow", Glyphs.Glow, "ToolPink",
                 delegate { return S.MtjInstalled; },
                 delegate { return S.GlowOn && S.MtjEnabled; },
                 delegate { return GlowName(); },
                 shell.SetGlow));
-            Tiles.Add(MakeTile("AutoZoom", Glyphs.Az, "ToolAmber",
+            Tiles.Add(MakeTile("autozoom", "AutoZoom", Glyphs.Az, "ToolAmber",
                 delegate { return S.AzInstalled; },
                 delegate { return S.AzEnabled; },
                 delegate { return S.AzRunning ? AzSummary() : "Starting\u2026"; },
@@ -7756,7 +7913,8 @@ namespace OysterToolkit
 
             // The microphone tile mutes and unmutes every microphone, through Sound Mixer (which used to be Mic Mute's job).
             var mic = new Tile();
-            mic.Label = "Microphone";
+            mic.Id = "mic"; mic.Label = "Microphone";
+            mic.GetInstalled = delegate { return S.SmxInstalled; };
             mic.GlyphData = Glyphs.Mic; mic.ColorKey = "ToolRed";
             mic.GetEnabled = delegate { return S.SmxInstalled && S.SmxEnabled && S.SmxRunning && !Shell.Paused; };
             mic.GetOn = delegate { return S.SmxInstalled && S.SmxRunning && S.MicMuted && !Shell.Paused; };
@@ -7770,12 +7928,12 @@ namespace OysterToolkit
             };
             mic.SetOn = shell.SetMicMuted;
             Tiles.Add(mic);
-            Tiles.Add(MakeTile("Focus Guard", Glyphs.Focus, "ToolCyan",
+            Tiles.Add(MakeTile("focusguard", "Focus Guard", Glyphs.Focus, "ToolCyan",
                 delegate { return S.FgInstalled; },
                 delegate { return S.FgEnabled; },
                 delegate { return S.FgRunning ? "Guarding your typing" : "Starting\u2026"; },
                 shell.SetFocusGuard));
-            Tiles.Add(MakeTile("Sound Mixer", Glyphs.Sound, "ToolTeal",
+            Tiles.Add(MakeTile("soundmixer", "Sound Mixer", Glyphs.Sound, "ToolTeal",
                 delegate { return S.SmxInstalled; },
                 delegate { return S.SmxEnabled; },
                 delegate
@@ -7786,7 +7944,7 @@ namespace OysterToolkit
                     return o + ", " + (Ini.Bool(S.SmxStatus, "Muted", false) ? "muted" : Ini.Get(S.SmxStatus, "Volume", "") + "%");
                 },
                 shell.SetSoundMixer));
-            Tiles.Add(MakeTile("Window Tabs", Glyphs.Tabs, "ToolIndigo",
+            Tiles.Add(MakeTile("windowtabs", "Window Tabs", Glyphs.Tabs, "ToolIndigo",
                 delegate { return S.WtInstalled; },
                 delegate { return S.WtEnabled; },
                 delegate { return S.WtRunning ? shell.Vm.WinTabs.TileText : "Starting\u2026"; },
@@ -7794,7 +7952,8 @@ namespace OysterToolkit
 
             // Game Mode's tile turns the shortcut's mode on and off (turn the tool itself off in settings).
             var game = new Tile();
-            game.Label = "Game Mode";
+            game.Id = "gamemode"; game.Label = "Game Mode";
+            game.GetInstalled = delegate { return S.GmInstalled; };
             game.GlyphData = Glyphs.Game; game.ColorKey = "ToolLime";
             game.GetEnabled = delegate { return S.GmInstalled && S.GmEnabled && !Shell.Paused; };
             game.GetOn = delegate { return S.GmInstalled && S.GmRunning && shell.Vm.Game.On; };
@@ -7808,7 +7967,140 @@ namespace OysterToolkit
             };
             game.SetOn = delegate(bool on) { if (on) shell.GameModeOn(shell.Vm.Game.HotkeyMode); else shell.GameModeOff(); };
             Tiles.Add(game);
+
+            more = new Tile { Id = "more", IsMore = true, Label = "More", OnMore = delegate { MoreOpen = true; } };
+            more.MoreIcons = new List<ImageSource>();
+            PanelTiles = new ObservableCollection<Tile>();
+            MoreTools = new ObservableCollection<MoreRow>();
+            order = new List<Tile>(Tiles);
+            if (!Shell.Demo)
+            {
+                // The order you dragged the circles into last time. Tools it doesn't name keep their usual place at the end.
+                var saved = Ini.Get(Ini.Read(P.Settings), "PanelOrder", "").Split(',');
+                var mine = new List<Tile>();
+                foreach (var id in saved) foreach (var t in Tiles) if (t.Id == id.Trim() && !mine.Contains(t)) mine.Add(t);
+                foreach (var t in Tiles) if (!mine.Contains(t)) mine.Add(t);
+                order = mine;
+            }
         }
+
+        // ---- the round toggles: installed tools in your order, then one circle for the rest
+
+        public ObservableCollection<Tile> PanelTiles { get; private set; }
+        public ObservableCollection<MoreRow> MoreTools { get; private set; }
+        readonly Tile more;
+        List<Tile> order;
+        string panelKey;
+
+        static readonly Dictionary<string, string> pages = new Dictionary<string, string>
+        {
+            { "leanback", "lean" }, { "mediatabjump", "mtj" }, { "autozoom", "az" }, { "startupminimizer", "sm" },
+            { "focusguard", "focus" }, { "soundmixer", "sound" }, { "windowtabs", "tabs" }, { "gamemode", "game" }
+        };
+
+        string PanelKey()
+        {
+            var sb = new StringBuilder();
+            foreach (var t in order) if (t.Installed) sb.Append(t.Id).Append(',');
+            sb.Append('|');
+            foreach (var c in shell.Vm.Tools) if (!c.Installed) sb.Append(c.Id).Append(',');
+            return sb.ToString();
+        }
+
+        // Puts the circles back in step with what's installed; leaves them alone when nothing changed (or mid-drag).
+        void RebuildPanel()
+        {
+            string key = PanelKey();
+            if (key == panelKey) return;
+            panelKey = key;
+            PanelTiles.Clear();
+            foreach (var t in order) if (t.Installed) PanelTiles.Add(t);
+            MoreTools.Clear();
+            var names = new List<string>();
+            more.MoreIcons = new List<ImageSource>();
+            foreach (var c in shell.Vm.Tools)
+            {
+                if (c.Installed) continue;
+                var card = c;
+                string page;
+                pages.TryGetValue(card.Id, out page);
+                MoreTools.Add(new MoreRow { Card = card, OpenPage = delegate { shell.ShowSettings(page); } });
+                names.Add(card.Name);
+                if (more.MoreIcons.Count < 3) more.MoreIcons.Add(TonalIcons.Grey(card.Id));
+            }
+            if (names.Count > 0)
+            {
+                more.Label = names.Count + " more";
+                more.MoreNames = string.Join(", ", names);
+                more.RaiseAll();
+                PanelTiles.Add(more);
+            }
+            else MoreOpen = false;
+        }
+
+        // After a drag: remember the new order (tools that aren't installed keep their places after it).
+        public void SaveOrder()
+        {
+            var mine = new List<Tile>();
+            foreach (var t in PanelTiles) if (!t.IsMore) mine.Add(t);
+            foreach (var t in order) if (!mine.Contains(t)) mine.Add(t);
+            order = mine;
+            panelKey = PanelKey();
+            if (Shell.Demo) return;
+            var ids = new List<string>();
+            foreach (var t in order) ids.Add(t.Id);
+            Ini.Update(P.Settings, Ini.Pairs("PanelOrder", string.Join(",", ids)));
+        }
+
+        // The list of tools that aren't installed, which slides over the circles.
+        bool moreOpen;
+        public bool MoreOpen { get { return moreOpen; } set { if (moreOpen == value) return; moreOpen = value; Raise(); } }
+        public ICommand HideMore { get { return new Cmd(delegate { MoreOpen = false; }); } }
+
+        // ---- the Leanback card
+
+        public bool LeanTv { get { return !Shell.Paused && S.LeanRunning && S.Tv; } }
+        public Brush LeanBadge { get { return Theme.Brush(Theme.Mix(Tile.Card(), Tile.Hue("leanback"), Theme.Dark ? 0.28 : 0.16)); } }
+
+        public string CardTitle
+        {
+            get
+            {
+                if (Shell.Paused) return "Toolkit paused";
+                if (!S.LeanRunning) return "Leanback is off";
+                return S.Tv ? "Leaning back" : "Desktop mode";
+            }
+        }
+
+        public string CardSub
+        {
+            get
+            {
+                if (Shell.Paused) return "Back on at " + Shell.PausedUntil.ToString("t", CultureInfo.CurrentCulture);
+                if (!S.LeanRunning) return "Start it to follow your controller";
+                string controller = Ini.Get(S.Status, "Controller", "");
+                if (S.Tv && Ini.Get(S.Status, "Why", "") == "controller asleep") return "Controller asleep";
+                if (S.Tv && controller.Length > 0) return Shell.ShortName(controller) + " is on";
+                return S.Tv ? "Switched by you" : "Or pick up a controller";
+            }
+        }
+
+        public string LeanCta
+        {
+            get
+            {
+                if (Shell.Paused) return "Resume";
+                if (!S.LeanRunning) return "Start";
+                return S.Tv ? "Desktop" : "Lean back";
+            }
+        }
+
+        // ---- footer chips
+
+        public string AllOffShort { get { return shell.IsAllOff ? "Turn all back on" : "Turn off all"; } }
+        public string PauseShort { get { return Shell.Paused ? "Resume" : "Pause 1 hour"; } }
+        public bool Paused { get { return Shell.Paused; } }
+        public bool ShowPause { get { return !Shell.Paused; } }
 
         string AzSummary()
         {
@@ -7831,10 +8123,11 @@ namespace OysterToolkit
             }
         }
 
-        static Tile MakeTile(string label, string glyph, string color, Func<bool> installed, Func<bool> on, Func<string> sub, Action<bool> set)
+        static Tile MakeTile(string id, string label, string glyph, string color, Func<bool> installed, Func<bool> on, Func<string> sub, Action<bool> set)
         {
             var t = new Tile();
-            t.Label = label;
+            t.Id = id; t.Label = label;
+            t.GetInstalled = installed;
             t.GlyphData = glyph; t.ColorKey = color;
             t.GetEnabled = delegate { return installed() && !Shell.Paused; };
             t.GetOn = delegate { return installed() && on() && !Shell.Paused; };
@@ -7923,7 +8216,10 @@ namespace OysterToolkit
 
         public void Refresh()
         {
+            RebuildPanel();
             foreach (var t in Tiles) t.RaiseAll();
+            more.RaiseAll();
+            foreach (var r in MoreTools) r.RaiseAll();
             RaiseAll();
         }
     }
@@ -8547,8 +8843,51 @@ namespace OysterToolkit
             var w = (Window)Ui.LoadXaml("Flyout.xaml");
             w.DataContext = fvm;
             w.Deactivated += delegate { HideFlyout(); };
-            w.PreviewKeyDown += delegate(object s, KeyEventArgs e) { if (e.Key == Key.Escape) HideFlyout(); };
+            w.PreviewKeyDown += delegate(object s, KeyEventArgs e)
+            {
+                if (e.Key != Key.Escape) return;
+                if (fvm.MoreOpen) fvm.MoreOpen = false; else HideFlyout();
+                e.Handled = true;
+            };
+            var grid = w.FindName("TileGrid") as ItemsControl;
+            if (grid != null) TileDrag.Attach(grid, fvm);
+
+            // "N more": the list of tools that aren't installed slides in over the circles, and back out.
+            var sheet = w.FindName("MoreSheet") as FrameworkElement;
+            var home = w.FindName("Home") as FrameworkElement;
+            var slide = w.FindName("MoreSlide") as TranslateTransform;
+            if (sheet != null && home != null && slide != null)
+                fvm.PropertyChanged += delegate(object s, PropertyChangedEventArgs e)
+                {
+                    if (e.PropertyName != "MoreOpen" && !string.IsNullOrEmpty(e.PropertyName)) return;
+                    bool open = fvm.MoreOpen;
+                    if (open == (sheet.Visibility == Visibility.Visible && sheet.IsHitTestVisible)) return;
+                    ShowSheet(w, sheet, home, slide, open);
+                };
             return w;
+        }
+
+        static void ShowSheet(Window w, FrameworkElement sheet, FrameworkElement home, TranslateTransform slide, bool open)
+        {
+            sheet.BeginAnimation(UIElement.OpacityProperty, null);
+            home.BeginAnimation(UIElement.OpacityProperty, null);
+            slide.BeginAnimation(TranslateTransform.XProperty, null);
+            sheet.IsHitTestVisible = open;
+            home.IsHitTestVisible = !open;
+            if (!w.IsVisible || !Theme.Animate)
+            {
+                sheet.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
+                sheet.Opacity = 1; home.Opacity = open ? 0 : 1; slide.X = 0;
+                return;
+            }
+            var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+            var time = TimeSpan.FromMilliseconds(open ? 240 : 200);
+            sheet.Visibility = Visibility.Visible;
+            var fade = new DoubleAnimation(open ? 0 : 1, open ? 1 : 0, time) { EasingFunction = ease };
+            if (!open) fade.Completed += delegate { if (!sheet.IsHitTestVisible) sheet.Visibility = Visibility.Collapsed; };
+            sheet.BeginAnimation(UIElement.OpacityProperty, fade);
+            slide.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(open ? 28 : 0, open ? 0 : 28, time) { EasingFunction = ease });
+            home.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(open ? 0 : 1, time) { EasingFunction = ease });
         }
 
         bool flyoutClosing;
@@ -8558,6 +8897,7 @@ namespace OysterToolkit
             if (flyout != null && flyout.IsVisible && !flyoutClosing) { HideFlyout(); return; }
             if ((DateTime.Now - flyoutHidden).TotalMilliseconds < 300) return; // the click that just closed it
             if (flyout == null) flyout = BuildFlyout();
+            fvm.MoreOpen = false; // always opens on the circles
             Refresh();
             fvm.Refresh();
 
@@ -8930,6 +9270,17 @@ namespace OysterToolkit
                 var fly = Detach(shell.BuildFlyout());
                 shell.Fvm.Refresh();
                 Save(fly, 360, Path.Combine(outDir, "tray-menu.png"), report);
+
+                // With three tools missing: the "3 more" circle, then the list it opens.
+                shell.State.FgInstalled = shell.State.WtInstalled = shell.State.GmInstalled = false;
+                var flyMore = Detach(shell.BuildFlyout());
+                shell.Fvm.Refresh();
+                Save(flyMore, 360, Path.Combine(outDir, "tray-menu-more.png"), report);
+                shell.Fvm.MoreOpen = true;
+                Save(flyMore, 360, Path.Combine(outDir, "tray-menu-more-list.png"), report);
+                shell.Fvm.MoreOpen = false;
+                shell.State.FgInstalled = shell.State.WtInstalled = shell.State.GmInstalled = true;
+                shell.Fvm.Refresh();
 
                 // The picture on the website: All tools with the tray menu beside it.
                 shell.Vm.Page = "home";
