@@ -1,5 +1,8 @@
 # Window Tabs changelog
 
+## 1.8
+- The right-click menu keeps the normal arrow cursor instead of a pointing hand; items still highlight softly as you point at them.
+
 ## 1.7
 - One taskbar button per group: a group's windows share one button that stays put while you switch tabs, with a small, quiet badge showing how many tabs it has. Right-click it to jump to any tab, ungroup, or save the group. Taking a window out of a group gives it its own button back. Turn it off with "One taskbar button per group" in the toolkit.
 - Add a window to a snapped group by dragging it over the group's bar and letting go. The bar opens and lights up as the window comes near, and the new tab takes the snapped spot.
