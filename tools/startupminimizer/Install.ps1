@@ -14,6 +14,7 @@ $exe      = Join-Path $target "$AppName.exe"
 $settings = Join-Path $target 'settings.ini'
 $log      = Join-Path $target 'log.txt'
 $runKey   = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+if (-not (Test-Path -LiteralPath $runKey)) { New-Item -Path $runKey -Force | Out-Null }   # missing on a brand-new Windows account
 $runValue = '"' + $exe + '" --signin'
 
 function Say([string]$Text, [string]$Color = 'Gray') { Write-Host $Text -ForegroundColor $Color }
