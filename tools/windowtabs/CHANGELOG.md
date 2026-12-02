@@ -1,5 +1,8 @@
 # Window Tabs changelog
 
+## 1.17
+- The tabs behind the one in front now stay at the group's exact size while they wait, maximized included. Before, a tab was resized only when you switched to it. After you maximized a group, apps like Outlook, Discord and Edge could show a black window for a moment while they redrew at the new size.
+
 ## 1.16
 - Sharper tabs: edges and outlines line up with the screen's pixels, so they're crisp like Windows' own buttons instead of soft or fuzzy. The shadow under each tab is tighter.
 - Crisper titles, in Windows 11's own UI typeface at a whole pixel size and drawn on whole pixels, so they no longer look smudged. The + and the active tab's edge are sharper too.

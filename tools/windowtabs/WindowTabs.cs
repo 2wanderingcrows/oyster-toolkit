@@ -6692,8 +6692,6 @@ namespace WindowTabs
                 }
                 else Program.Log("test: this desktop didn't snap, snap checks skipped");
 
-                EdgeSwitchTimes(dir, m, exe, procs);
-
                 m.SaveState(false);
                 m.Dispose(); // like being stopped by force: the hidden tab stays hidden
                 m = null;
@@ -6702,6 +6700,13 @@ namespace WindowTabs
                 Manager.Rescue(Path.Combine(dir, "state.ini"));
                 Pump(300);
                 Check(N.IsWindowVisible(stillHidden), "the uninstaller's rescue shows it again");
+                m = new Manager(dir);
+                m.Quiet = true;
+                m.Start(false);
+                Pump(300);
+                EdgeSwitchTimes(dir, m, exe, procs);
+                m.ShowAll(false);
+                m.Dispose(); m = null;
             }
             catch (Exception ex) { Check(false, "unexpected error: " + ex); }
             return Finish(dir, procs, m);
