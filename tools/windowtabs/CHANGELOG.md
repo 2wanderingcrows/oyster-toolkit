@@ -1,5 +1,8 @@
 # Window Tabs changelog
 
+## 1.13
+- A tab you drag out of a group now stays on top of everything while you drag it, and when you let go it lands in front, ready to use, with the group behind it. It used to slip behind the group it came from.
+
 ## 1.12
 - Closing a tab in a group of two leaves the other window right where the group was, at the same size, in front and ready to use. It no longer drops behind other windows, looks minimized, or jumps back to where the group was when you last switched tabs.
 - The same goes for any group: after you close the tab in front, the next tab opens exactly where the group is now and comes to the front.
