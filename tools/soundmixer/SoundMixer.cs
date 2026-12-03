@@ -3201,7 +3201,10 @@ namespace SoundMixer
             if (m.AutoSize) m.AutoSize = false;
             if (m.Size != size) m.Size = size;
             m.PerformLayout();
-            foreach (WF.ToolStripItem it in m.Items) if (it.Available && it.Width != w) it.Width = w;
+            // WinForms can keep the menu a little wider than asked; the rows then stretch to it, so the
+            // hover fill keeps the same 4 px inset on both sides.
+            int full = Math.Max(w, m.ClientSize.Width - m.Padding.Horizontal);
+            foreach (WF.ToolStripItem it in m.Items) if (it.Available && !(it is WF.ToolStripSeparator) && it.Width != full) it.Width = full;
             return size;
         }
 
