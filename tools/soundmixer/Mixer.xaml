@@ -542,7 +542,7 @@
 
   <!-- What's playing, like the media card in Windows 11's volume flyout. Hidden when nothing is. Click it to go to
        the tab or window that's playing; the buttons control the player. -->
-  <Grid x:Name="MediaWrap" Margin="14,14,14,0" Visibility="Collapsed" DataContext="{Binding Media}" sm:Reveal.Open="{Binding Show}">
+  <Grid x:Name="MediaWrap" Margin="14,14,14,-6" Visibility="Collapsed" DataContext="{Binding Media}" sm:Reveal.Open="{Binding Show}">
     <!-- The glow: a soft light around the card while the pointer is on it. It reaches 40 px past the card. -->
     <Grid x:Name="GlowHalo" Margin="-40" IsHitTestVisible="False" Opacity="0">
       <Border x:Name="GlowBloom" Margin="40" CornerRadius="14" BorderThickness="4">

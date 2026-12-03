@@ -1,5 +1,8 @@
 # Sound Mixer changelog
 
+## 1.29
+- The media card sits closer to the mixer below it, with the same small gap Windows leaves between its media card and Quick Settings.
+
 ## 1.28
 - The app list matches Windows' volume mixer more closely. Store apps go by their own name and icon, so Microsoft Teams shows as Microsoft Teams instead of "Microsoft Edge WebView2", and Settings is left out, as Windows does.
 - Tooltips wait a moment before they appear, also when you move from one control to the next, and always show in the same place: centred just below what you're pointing at (above it near the bottom of the screen).
