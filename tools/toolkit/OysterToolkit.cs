@@ -9224,6 +9224,7 @@ namespace OysterToolkit
         WF.NotifyIcon tray;
         WF.ContextMenuStrip trayMenu;
         Action prepareTrayMenu;
+        bool notifyWhenFound; // the update check came from the menu: tell about a found update with a notification
         Window main, flyout;
         DispatcherTimer poll;
         string lastKey;
@@ -9272,7 +9273,49 @@ namespace OysterToolkit
             Leanback.ShowOwnIcon(false); // one tray icon for everything
 
             trayMenu = new WF.ContextMenuStrip();
-            var updateItem = new WF.ToolStripMenuItem("Check for updates", null, delegate { if (Updater.State == "ready") Updater.UpdateNow(); else Updater.CheckNow(); }) { Tag = "\uE895" };
+            var updateItem = new WF.ToolStripMenuItem("Check for updates", null, delegate
+            {
+                if (Updater.State == "ready") { Updater.UpdateNow(); return; }
+                notifyWhenFound = true;
+                Updater.CheckNow();
+            }) { Tag = "\uE895" };
+            // "Check for updates" keeps the menu open: the row reads "Checking" with dots that fill in, then
+            // "Update now" (click to apply) or "Up to date". A found update also gets a Windows notification.
+            bool keepMenu = false;
+            trayMenu.ItemClicked += delegate(object src, WF.ToolStripItemClickedEventArgs ic) { keepMenu = ic.ClickedItem == updateItem && Updater.State != "ready"; };
+            trayMenu.Closing += delegate(object src, WF.ToolStripDropDownClosingEventArgs ce)
+            {
+                if (ce.CloseReason == WF.ToolStripDropDownCloseReason.ItemClicked && keepMenu) ce.Cancel = true;
+                keepMenu = false;
+            };
+            int dots = 0;
+            var dotTick = new WF.Timer { Interval = 380 };
+            Action showUpdateRow = delegate
+            {
+                bool busy = Updater.State == "checking" || Updater.State == "updating";
+                string text = Updater.State == "ready" ? "Update now"
+                    : Updater.State == "checking" ? "Checking" + new string('.', dots)
+                    : Updater.State == "updating" ? "Updating" + new string('.', dots)
+                    : (Updater.State == "current" && DateTime.Now - Updater.LastCheck < TimeSpan.FromSeconds(8)) ? "Up to date"
+                    : Updater.State == "error" && DateTime.Now - Updater.LastCheck < TimeSpan.FromSeconds(8) ? "Couldn't check, try again"
+                    : "Check for updates";
+                if (updateItem.Text != text) updateItem.Text = text;
+                updateItem.AccessibleDescription = Updater.State == "ready" ? "dot" : "";
+                if (updateItem.Enabled == busy) updateItem.Enabled = !busy;
+                if (busy && trayMenu.Visible) { if (!dotTick.Enabled) dotTick.Start(); }
+                else { dotTick.Stop(); dots = 0; }
+            };
+            dotTick.Tick += delegate { dots = (dots + 1) % 4; showUpdateRow(); };
+            trayMenu.Opened += delegate { showUpdateRow(); };
+            trayMenu.Closed += delegate { dotTick.Stop(); dots = 0; };
+            Updater.Changed += delegate
+            {
+                if (trayMenu.Visible) showUpdateRow();
+                if (Updater.State == "checking") return;
+                if (notifyWhenFound && Updater.State == "ready" && tray != null)
+                    tray.ShowBalloonTip(8000, "Update ready", Updater.PendingText + ". Click to update now.", WF.ToolTipIcon.None);
+                notifyWhenFound = false;
+            };
             var tvItem = new WF.ToolStripMenuItem("Leanback mode", null, delegate { ToggleTv(); }) { Tag = "\uE7FC" };
             var profileItem = new WF.ToolStripMenuItem("Profile") { Tag = "\uE77B" };
             var gameItem = new WF.ToolStripMenuItem("Game Mode") { Tag = "\uE7FC" };
@@ -9296,10 +9339,7 @@ namespace OysterToolkit
                 pauseItem.Text = Paused ? "Paused until " + PausedUntil.ToString("t", CultureInfo.CurrentCulture) + " \u00B7 Resume" : "Pause for 1 hour";
                 tvItem.Checked = State.Tv;
                 offItem.Text = IsAllOff ? "Turn everything back on" : "Turn off all tools";
-                bool upBusy = Updater.State == "checking" || Updater.State == "updating";
-                updateItem.Text = Updater.State == "ready" ? "Update now" : Updater.State == "checking" ? "Checking\u2026" : Updater.State == "updating" ? "Updating\u2026" : (Updater.State == "current" && DateTime.Now - Updater.LastCheck < TimeSpan.FromSeconds(8)) ? "Up to date" : "Check for updates";
-                updateItem.AccessibleDescription = Updater.State == "ready" ? "dot" : "";
-                updateItem.Enabled = !upBusy;
+                showUpdateRow();
                 profileItem.DropDownItems.Clear();
                 foreach (var row in vm.Profiles.Rows)
                 {
@@ -9333,6 +9373,7 @@ namespace OysterToolkit
             tray = new WF.NotifyIcon();
             tray.Text = "Oyster Toolkit";
             tray.DoubleClick += delegate { HideFlyout(); ShowSettings(null); };
+            tray.BalloonTipClicked += delegate { if (Updater.State == "ready") Updater.UpdateNow(); };
             tray.MouseUp += delegate(object s, WF.MouseEventArgs e)
             {
                 if (e.Button == WF.MouseButtons.Left) ToggleFlyout();
