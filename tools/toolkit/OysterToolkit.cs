@@ -3831,6 +3831,15 @@ namespace OysterToolkit
 
         public string Style { get { return Ini.Get(cfg, "GlowStyle", "Shift"); } }
 
+        // Sound Mixer's page sets the glow for both media cards.
+        public void FollowGlow(string style, double brightness, double size)
+        {
+            Put("GlowStyle", style);
+            Brightness = brightness;
+            Size = size;
+            foreach (var c in Styles) c.Mark(c.Key == Style);
+        }
+
         public bool MultiScreen { get { return shell.ScreenList.Count > 1 || BringHere; } }
         public bool BringHere
         {
@@ -4898,6 +4907,7 @@ namespace OysterToolkit
                 {
                     Put("GlowStyle", c.Key);
                     if (c.Key == "Accent") Put("GlowColor", Theme.Hex(Theme.Accent));
+                    GlowToMtj();
                 }));
             Theme.Changed += delegate
             {
@@ -4912,21 +4922,35 @@ namespace OysterToolkit
 
         public ObservableCollection<Choice> GlowStyles { get; private set; }
         public bool MediaCard { get { return Ini.Bool(cfg, "MediaCard", true); } set { Put("MediaCard", value ? "true" : "false"); } }
-        public bool MediaGlow { get { return Ini.Bool(cfg, "MediaGlow", true); } set { Put("MediaGlow", value ? "true" : "false"); } }
+        public bool MediaGlow
+        {
+            get { return Ini.Bool(cfg, "MediaGlow", true); }
+            set { Put("MediaGlow", value ? "true" : "false"); if (Mtj != null && S.MtjInstalled && Mtj.GlowOn != value) Mtj.GlowOn = value; }
+        }
         public bool GlowEnabled { get { return MediaCard && MediaGlow; } }
         public string GlowStyle { get { return Ini.Get(cfg, "GlowStyle", "Shift"); } }
         public double GlowBrightness
         {
             get { return Math.Max(10, Math.Min(150, Ini.Num(cfg, "GlowBrightness", 100))); }
-            set { Put("GlowBrightness", (Math.Round(value / 5.0) * 5).ToString("0", CultureInfo.InvariantCulture)); }
+            set { Put("GlowBrightness", (Math.Round(value / 5.0) * 5).ToString("0", CultureInfo.InvariantCulture)); GlowToMtj(); }
         }
         public string GlowBrightnessText { get { return GlowBrightness.ToString("0", CultureInfo.InvariantCulture) + "%"; } }
         public double GlowSize
         {
             get { return Math.Max(50, Math.Min(200, Ini.Num(cfg, "GlowSize", 100))); }
-            set { Put("GlowSize", (Math.Round(value / 10.0) * 10).ToString("0", CultureInfo.InvariantCulture)); }
+            set { Put("GlowSize", (Math.Round(value / 10.0) * 10).ToString("0", CultureInfo.InvariantCulture)); GlowToMtj(); }
         }
         public string GlowSizeText { get { return GlowSize.ToString("0", CultureInfo.InvariantCulture) + "%"; } }
+
+        // ---- Media Tab Jump, whose settings live on this page now (its own page only shows when Sound Mixer isn't installed).
+        // One glow look for both cards: what you pick here also goes to Media Tab Jump's glow on Windows' volume flyout.
+        public MtjVm Mtj { get; set; }
+        public bool ShowMtj { get { return S.MtjInstalled; } }
+        public void MtjChanged() { Raise("ShowMtj"); }
+        void GlowToMtj()
+        {
+            if (Mtj != null && S.MtjInstalled) Mtj.FollowGlow(GlowStyle, GlowBrightness, GlowSize);
+        }
 
         // ---- slider colours (the same list Sound Mixer knows)
 
@@ -8016,6 +8040,7 @@ namespace OysterToolkit
             Sm = new SmVm(shell);
             Focus = new FocusVm(shell);
             Sound = new SoundVm(shell);
+            Sound.Mtj = Mtj;
             WinTabs = new TabsVm(shell);
             Game = new GameVm(shell);
             Look = new LookVm(shell);
@@ -8121,8 +8146,13 @@ namespace OysterToolkit
         public string Page
         {
             get { return page; }
-            set { page = value; RaiseAll(); }
+            set { page = value == "mtj" && ShowSoundForMtj ? "sound" : value; RaiseAll(); }
         }
+
+        // With both installed, Media Tab Jump's settings sit on Sound Mixer's page and its own page leaves the list.
+        // Its page stays when Sound Mixer isn't installed, or to install Media Tab Jump.
+        bool ShowSoundForMtj { get { return shell.State != null && shell.State.SmxInstalled && shell.State.MtjInstalled; } }
+        public bool ShowMtjNav { get { return !ShowSoundForMtj; } }
 
         // The tool whose page is open (null on All tools, Profiles, Appearance and Updates), for the Install banner.
         public ToolCard PageCard
@@ -8227,6 +8257,7 @@ namespace OysterToolkit
             Sm.RaiseAll();
             Focus.RaiseAll();
             Sound.StatusChanged();
+            Sound.MtjChanged();
             Game.StatusChanged();
             RaiseAll();
         }
