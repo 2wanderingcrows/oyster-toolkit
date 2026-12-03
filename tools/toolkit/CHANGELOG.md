@@ -1,5 +1,10 @@
 # Toolkit tray app changelog
 
+## 1.67
+- The tray icon's right-click menu now looks like the ones Windows itself shows from the taskbar: the same solid surface, rounded corners, border and shadow, 32-pixel rows with the Segoe UI Variable font and Fluent icons, a soft rounded highlight and full-width separators. It follows the taskbar's light or dark mode, as Windows' own menus do.
+- The menu opens centred over the icon you clicked, just above the taskbar (or beside it, when the taskbar is on another edge), and rises gently into place. It always stays fully on screen, at any display scaling.
+- The first row, Open Oyster Toolkit, is no longer bold, matching Windows' menus.
+
 ## 1.66
 - The right-click menu on the tray icon no longer runs off the right edge of the screen, so the arrows beside Profile and Game Mode always show. The menu is measured with all its rows before it opens and placed so all of it fits, at any display scaling.
 - Sound Mixer page, Microphone: a new "Lock the microphone level" switch with the level to keep, and a history of recent level changes with the app that likely made each one.
