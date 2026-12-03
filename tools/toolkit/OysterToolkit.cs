@@ -66,7 +66,7 @@ namespace OysterToolkit
 
     static class Program
     {
-        public const string Version = "1.68";
+        public const string Version = "1.69";
         public const string Site = "https://2wanderingcrows.github.io/oyster-toolkit/";
         public const string Repo = "https://github.com/2wanderingcrows/oyster-toolkit";
         public const string Kofi = "https://ko-fi.com/wanderingcrow";
@@ -570,6 +570,40 @@ namespace OysterToolkit
             catch (Exception ex) { Log.Write("couldn't start " + exe + ": " + ex.Message); return ex.Message; }
         }
 
+        // Every tool is started and stopped through these two, one at a time per tool. Turned off and straight back on,
+        // the start waits until the old copy is gone. Otherwise the new copy sees the old one and quits, or is ended with it.
+        static readonly Dictionary<string, object> gates = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
+        static object Gate(string name)
+        {
+            lock (gates)
+            {
+                object g;
+                if (!gates.TryGetValue(name, out g)) gates[name] = g = new object();
+                return g;
+            }
+        }
+
+        public static void StartTool(string name, string exe, string args) { lock (Gate(name)) Start(exe, args); }
+
+        // Asks the tool to close (exe --exit; null = just end it), gives it graceMs to finish and goes on as soon as it is gone.
+        // Still there after that: it is ended, and then "rescue" runs; with force off it is left alone.
+        public static void StopTool(string name, string exe, int askMs, int graceMs, bool force, Action rescue)
+        {
+            if (Shell.Demo) return;
+            lock (Gate(name))
+            {
+                if (exe != null)
+                {
+                    RunAndWait(exe, "--exit", askMs);
+                    var clock = Stopwatch.StartNew();
+                    while (Running(name) && clock.ElapsedMilliseconds < graceMs) Thread.Sleep(50);
+                }
+                if (!force || !Running(name)) return;
+                Kill(name);
+                if (rescue != null) rescue();
+            }
+        }
+
         // Runs exe with args and waits (on a background thread; callers pass a "done" to come back to the UI).
         public static void RunAndWait(string exe, string args, int timeoutMs)
         {
@@ -865,10 +899,10 @@ namespace OysterToolkit
         public static bool Installed { get { return File.Exists(P.LeanExe); } }
         public static bool Enabled { get { return !Startup.ShortcutParked(Shortcut); } }
 
-        public static void Start() { Procs.Start(P.LeanExe, ""); }
+        public static void Start() { Procs.StartTool("LeanbackMode", P.LeanExe, ""); }
 
         // "--exit" switches back to desktop mode first, then closes.
-        public static void Exit() { Procs.RunAndWait(P.LeanExe, "--exit", 15000); }
+        public static void Exit() { Procs.StopTool("LeanbackMode", P.LeanExe, 21000, 1000, false, null); }
 
         public static bool Toggle()
         {
@@ -964,8 +998,8 @@ namespace OysterToolkit
 
         public static bool Installed { get { return File.Exists(Exe); } }
         public static bool Enabled { get { return !Startup.ShortcutParked(Shortcut); } }
-        public static void Start() { Procs.Start(Exe, "--tray --profile \"" + Profile + "\""); }
-        public static void Stop() { Procs.Kill("antimicrox"); }
+        public static void Start() { Procs.StartTool("antimicrox", Exe, "--tray --profile \"" + Profile + "\""); }
+        public static void Stop() { Procs.StopTool("antimicrox", null, 0, 0, true, null); }
     }
 
     static class Mtj
@@ -973,8 +1007,8 @@ namespace OysterToolkit
         public const string RunName = "MediaTabJump";
         public static bool Installed { get { return File.Exists(P.MtjExe); } }
         public static bool Enabled { get { return !Startup.RunParked(RunName); } }
-        public static void Start() { Procs.Start(P.MtjExe, ""); }
-        public static void Stop() { Procs.Kill("MediaTabJump"); }
+        public static void Start() { Procs.StartTool("MediaTabJump", P.MtjExe, ""); }
+        public static void Stop() { Procs.StopTool("MediaTabJump", null, 0, 0, true, null); }
     }
 
     static class Az
@@ -982,18 +1016,19 @@ namespace OysterToolkit
         public const string RunName = "AutoZoom";
         public static bool Installed { get { return File.Exists(P.AzExe); } }
         public static bool Enabled { get { return !Startup.RunParked(RunName); } }
-        public static void Start() { Procs.Start(P.AzExe, ""); }
-        public static void Stop() { Procs.Kill("AutoZoom"); }
+        public static void Start() { Procs.StartTool("AutoZoom", P.AzExe, ""); }
+        public static void Stop() { Procs.StopTool("AutoZoom", null, 0, 0, true, null); }
     }
 
     static class Sm
     {
         public const string RunName = "StartupMinimizer";
+        static readonly object gate = new object(); // one at a time, in the order you clicked
         public static bool Installed { get { return File.Exists(P.SmExe); } }
         public static bool Enabled { get { return !Startup.RunParked(RunName); } }
         // Makes Windows' startup list match the apps set to open later (or switches them all back on).
-        public static void Apply() { Procs.RunAndWait(P.SmExe, "--apply", 15000); }
-        public static void Restore() { Procs.RunAndWait(P.SmExe, "--restore", 15000); }
+        public static void Apply() { lock (gate) Procs.RunAndWait(P.SmExe, "--apply", 15000); }
+        public static void Restore() { lock (gate) Procs.RunAndWait(P.SmExe, "--restore", 15000); }
     }
 
     static class Fg
@@ -1001,8 +1036,8 @@ namespace OysterToolkit
         public const string RunName = "FocusGuard";
         public static bool Installed { get { return File.Exists(P.FgExe); } }
         public static bool Enabled { get { return !Startup.RunParked(RunName); } }
-        public static void Start() { Procs.Start(P.FgExe, ""); }
-        public static void Stop() { Procs.RunAndWait(P.FgExe, "--exit", 3000); Thread.Sleep(1200); Procs.Kill("FocusGuard"); }
+        public static void Start() { Procs.StartTool("FocusGuard", P.FgExe, ""); }
+        public static void Stop() { Procs.StopTool("FocusGuard", P.FgExe, 3000, 3000, true, null); }
     }
 
     static class Smx
@@ -1010,8 +1045,8 @@ namespace OysterToolkit
         public const string RunName = "SoundMixer";
         public static bool Installed { get { return File.Exists(P.SmxExe); } }
         public static bool Enabled { get { return !Startup.RunParked(RunName); } }
-        public static void Start() { Procs.Start(P.SmxExe, ""); }
-        public static void Stop() { Procs.RunAndWait(P.SmxExe, "--exit", 3000); Thread.Sleep(900); Procs.Kill("SoundMixer"); }
+        public static void Start() { Procs.StartTool("SoundMixer", P.SmxExe, ""); }
+        public static void Stop() { Procs.StopTool("SoundMixer", P.SmxExe, 3000, 3000, true, null); }
         // Opens the mixer panel of the running copy (or starts it, which opens it).
         public static void Open() { Procs.Start(P.SmxExe, "--open"); }
         public static void UseOutput(string id) { Procs.RunAndWait(P.SmxExe, "--set-output \"" + id + "\"", 5000); }
@@ -1037,12 +1072,11 @@ namespace OysterToolkit
         public const string RunName = "WindowTabs";
         public static bool Installed { get { return File.Exists(P.WtExe); } }
         public static bool Enabled { get { return !Startup.RunParked(RunName); } }
-        public static void Start() { Procs.Start(P.WtExe, ""); }
+        public static void Start() { Procs.StartTool("WindowTabs", P.WtExe, ""); }
         // --exit shows every hidden tab before it closes; --rescue shows any that a forced stop left hidden.
         public static void Stop()
         {
-            Procs.RunAndWait(P.WtExe, "--exit", 8000);
-            if (Procs.Running("WindowTabs")) { Procs.Kill("WindowTabs"); Procs.RunAndWait(P.WtExe, "--rescue", 5000); }
+            Procs.StopTool("WindowTabs", P.WtExe, 8000, 2000, true, delegate { Procs.RunAndWait(P.WtExe, "--rescue", 5000); });
         }
         public static void Send(string args) { if (Procs.Running("WindowTabs")) Procs.RunAndWait(P.WtExe, args, 20000); }
     }
@@ -1052,9 +1086,9 @@ namespace OysterToolkit
         public const string RunName = "GameMode";
         public static bool Installed { get { return File.Exists(P.GmExe); } }
         public static bool Enabled { get { return !Startup.RunParked(RunName); } }
-        public static void Start() { Procs.Start(P.GmExe, ""); }
+        public static void Start() { Procs.StartTool("GameMode", P.GmExe, ""); }
         // --exit turns any mode off first, so everything it paused wakes up.
-        public static void Stop() { Procs.RunAndWait(P.GmExe, "--exit", 5000); Thread.Sleep(2500); Procs.Kill("GameMode"); }
+        public static void Stop() { Procs.StopTool("GameMode", P.GmExe, 5000, 5000, true, null); }
     }
 
     // What the tools are doing right now. Built by Shell.Refresh about once a second.
@@ -9535,8 +9569,7 @@ namespace OysterToolkit
             Startup.SetShortcut(Leanback.Shortcut, on);
             Log.Write("Leanback Mode turned " + (on ? "on" : "off"));
             if (mouseToo) SetMouse(true);
-            if (on) { Leanback.Start(); Thread.Sleep(150); Refresh(); }
-            else Procs.Background(Leanback.Exit, Refresh);
+            Procs.Background(delegate { if (on) { Leanback.Start(); Thread.Sleep(150); } else Leanback.Exit(); }, Refresh);
             Refresh();
         }
 
