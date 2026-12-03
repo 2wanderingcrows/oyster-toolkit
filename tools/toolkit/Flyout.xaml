@@ -270,7 +270,7 @@
           <!-- Footer: two chips. Open settings is the gear; Quit is in the right-click menu. -->
           <Border BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0" Padding="10,9,10,11">
             <StackPanel Orientation="Horizontal">
-              <Button Style="{StaticResource Chip}" Command="{Binding AllOffCommand}" Tag="{Binding AllOff}" AutomationProperties.Name="{Binding AllOffText}" ToolTip="{Binding AllOffHint}">
+              <Button Style="{StaticResource Chip}" Command="{Binding AllOffCommand}" Tag="{Binding AllOff}" AutomationProperties.Name="{Binding AllOffText}">
                 <StackPanel Orientation="Horizontal">
                   <Border Width="22" Height="22" CornerRadius="11" Background="#E5484D">
                     <Path Width="11" Height="11" Stretch="Uniform" Data="M 12,3 V 11 M 7,6.3 A 7.5,7.5 0 1 0 17,6.3" Stroke="#FFFFFF" StrokeThickness="2.4" StrokeStartLineCap="Round" StrokeEndLineCap="Round" HorizontalAlignment="Center" VerticalAlignment="Center"/>
@@ -278,7 +278,7 @@
                   <TextBlock Text="{Binding AllOffShort}" Margin="7,0,0,0" VerticalAlignment="Center"/>
                 </StackPanel>
               </Button>
-              <Button Style="{StaticResource Chip}" Command="{Binding Pause}" Tag="{Binding Paused}" Margin="6,0,0,0" AutomationProperties.Name="{Binding PauseText}" ToolTip="{Binding PauseText}">
+              <Button Style="{StaticResource Chip}" Command="{Binding Pause}" Tag="{Binding Paused}" Margin="6,0,0,0" AutomationProperties.Name="{Binding PauseText}">
                 <StackPanel Orientation="Horizontal">
                   <Grid Width="22" Height="22">
                     <Path Width="10" Height="11" Stretch="Uniform" Data="M 9,5 V 19 M 15,5 V 19" Stroke="{DynamicResource Ink2}" StrokeThickness="2.2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="{Binding ShowPause, Converter={StaticResource Vis}}"/>
