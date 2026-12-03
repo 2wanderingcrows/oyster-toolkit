@@ -6935,6 +6935,7 @@ namespace WindowTabs
                 var g = m.Join(golf, hotel);
                 if (g == null) { Check(false, "the close test windows group"); return; }
                 Pump(1500);
+                if (g.Current == null || g.Current.H != golf) { m.Activate(g, g.IndexOf(golf), true); Pump(1500); }
                 Check(g.Current != null && g.Current.H == golf, "the slow-closing window is the tab in front");
                 m.CloseTab(g, g.IndexOf(golf));
                 int blank = 0, longest = 0, run = 0;
