@@ -1,6 +1,7 @@
 # Toolkit tray app changelog
 
 ## 1.70
+- Switching between Leanback and desktop mode (or any display change) closes the tray panel and right-click menu, as Windows does with its own flyouts. Before, a panel left open could end up floating far from the tray.
 - Clicking a button, switch or slider no longer leaves a blue focus ring around it. Like Windows, the ring only shows when you move around with the keyboard.
 - Tooltips sit just above what you're pointing at, close to it, the way Windows shows them (below it only when there's no room above).
 

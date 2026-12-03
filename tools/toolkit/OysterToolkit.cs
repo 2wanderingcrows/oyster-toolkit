@@ -9466,6 +9466,9 @@ namespace OysterToolkit
             });
 
             Theme.Changed += delegate { UpdateIcon(); vm.Refresh(); fvm.Refresh(); if (main != null) Theme.Dress(main); };
+            // Windows' own flyouts go away when the display changes (Leanback mode switching scale, a screen added or
+            // removed); the panel and the menu do too, rather than staying where the old layout put them.
+            SystemEvents.DisplaySettingsChanged += delegate { Application.Current.Dispatcher.BeginInvoke(new Action(DropPopups)); };
             SystemEvents.UserPreferenceChanged += delegate(object s, UserPreferenceChangedEventArgs e)
             {
                 if (e.Category == UserPreferenceCategory.General || e.Category == UserPreferenceCategory.Color || e.Category == UserPreferenceCategory.VisualStyle)
@@ -9660,7 +9663,7 @@ namespace OysterToolkit
             lastKey = key;
             vm.Refresh();
             fvm.Refresh();
-            if (s.Tv != lastTv) { lastTv = s.Tv; UpdateIcon(); }
+            if (s.Tv != lastTv) { lastTv = s.Tv; UpdateIcon(); DropPopups(); }
             if (tray != null)
                 tray.Text = Paused ? "Oyster Toolkit (paused)" : s.LeanRunning ? "Oyster Toolkit: " + (s.Tv ? "Leanback mode" : "desktop mode") : "Oyster Toolkit";
         }
@@ -10146,6 +10149,21 @@ namespace OysterToolkit
                 flyout.BeginAnimation(UIElement.OpacityProperty, null);
                 flyout.Opacity = 1;
             }
+        }
+
+        // Closes the panel and the right-click menu at once, without the usual animation (the screen just changed under them).
+        void DropPopups()
+        {
+            if (trayMenu != null && trayMenu.Visible) trayMenu.Close();
+            if (flyout == null || !flyout.IsVisible) return;
+            flyoutHidden = DateTime.Now;
+            flyoutClosing = false;
+            flyout.BeginAnimation(UIElement.OpacityProperty, null);
+            flyout.Opacity = 0;
+            flyout.Hide();
+            var panel = flyout.FindName("Panel") as FrameworkElement;
+            var slide = panel != null ? panel.RenderTransform as TranslateTransform : null;
+            if (slide != null) { slide.BeginAnimation(TranslateTransform.YProperty, null); slide.Y = 0; }
         }
 
         // Fades and sinks back toward the taskbar, the way it came, then hides.
