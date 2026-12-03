@@ -218,7 +218,6 @@
     <Setter Property="FontWeight" Value="SemiBold"/>
     <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
     <Setter Property="ToolTip" Value="If you&#x2019;re feeling generous, anything is appreciated!"/>
-    <Setter Property="ToolTipService.InitialShowDelay" Value="350"/>
     <Setter Property="ToolTipService.ShowDuration" Value="12000"/>
     <Setter Property="AutomationProperties.Name" Value="Support on Ko-fi"/>
     <Setter Property="Template">

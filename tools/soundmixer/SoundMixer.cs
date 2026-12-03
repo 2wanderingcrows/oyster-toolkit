@@ -131,6 +131,7 @@ namespace SoundMixer
             Log("Started.");
             try
             {
+                Tips.Defaults();
                 var app = new Application();
                 app.ShutdownMode = ShutdownMode.OnExplicitShutdown;
                 SmoothScroll.Install(delegate { return Look.Motion && SystemParameters.ClientAreaAnimation; });
@@ -1513,8 +1514,10 @@ namespace SoundMixer
             using (var s = Assembly.GetExecutingAssembly().GetManifestResourceStream("Mixer.xaml"))
             {
                 if (s == null) throw new FileNotFoundException("Sound Mixer was built without Mixer.xaml.");
+                Tips.Defaults();
                 w = (Window)XamlReader.Load(s);
             }
+            Tips.Place(w.Resources[typeof(ToolTip)] as Style);
             w.DataContext = Vm;
             WireMedia(w);
             if (demo) return w;
@@ -3068,6 +3071,37 @@ namespace SoundMixer
     //   - opens centred over the clicked icon, 12 px above the taskbar, rising and fading in
     // Every size is in 96-dpi pixels, scaled to the screen's DPI, and the menu is always kept on screen.
     // ======================================================================
+    // Tooltips the way Windows shows them: after a short pause (also when moving from one control to the next, so they
+    // don't pop up all the time), and always in the same place, centred just below the control (above when there's no room).
+    static class Tips
+    {
+        static bool done;
+        public static void Defaults()
+        {
+            if (done) return;
+            done = true;
+            try { ToolTipService.InitialShowDelayProperty.OverrideMetadata(typeof(FrameworkElement), new FrameworkPropertyMetadata(900)); } catch { }
+            try { ToolTipService.BetweenShowDelayProperty.OverrideMetadata(typeof(FrameworkElement), new FrameworkPropertyMetadata(0)); } catch { }
+        }
+
+        public static void Place(Style st)
+        {
+            if (st == null || st.IsSealed) return;
+            st.Setters.Add(new Setter(ToolTip.PlacementProperty, System.Windows.Controls.Primitives.PlacementMode.Custom));
+            st.Setters.Add(new Setter(ToolTip.CustomPopupPlacementCallbackProperty, new System.Windows.Controls.Primitives.CustomPopupPlacementCallback(Below)));
+        }
+
+        static System.Windows.Controls.Primitives.CustomPopupPlacement[] Below(Size popup, Size target, Point offset)
+        {
+            double x = Math.Round((target.Width - popup.Width) / 2), gap = Math.Round(6 * Math.Max(1.0, popup.Height / 30.0));
+            return new[]
+            {
+                new System.Windows.Controls.Primitives.CustomPopupPlacement(new Point(x, target.Height + gap), System.Windows.Controls.Primitives.PopupPrimaryAxis.Horizontal),
+                new System.Windows.Controls.Primitives.CustomPopupPlacement(new Point(x, -popup.Height - gap), System.Windows.Controls.Primitives.PopupPrimaryAxis.Horizontal)
+            };
+        }
+    }
+
     class ModernMenuRenderer : WF.ToolStripProfessionalRenderer
     {
         [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
@@ -4121,6 +4155,7 @@ namespace SoundMixer
                 PresentationTraceSources.DataBindingSource.Listeners.Add(errors);
                 PresentationTraceSources.DataBindingSource.Switch.Level = SourceLevels.Warning;
 
+                Tips.Defaults();
                 var app = new Application();
                 app.ShutdownMode = ShutdownMode.OnExplicitShutdown;
                 Look.Apply(false, Color.FromRgb(0x3B, 0x6C, 0xF6));

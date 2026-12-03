@@ -1687,6 +1687,37 @@ namespace OysterToolkit
         }
     }
 
+    // Tooltips the way Windows shows them: after a short pause (also when moving from one control to the next, so they
+    // don't pop up all the time), and always in the same place, centred just below the control (above when there's no room).
+    static class Tips
+    {
+        static bool done;
+        public static void Defaults()
+        {
+            if (done) return;
+            done = true;
+            try { ToolTipService.InitialShowDelayProperty.OverrideMetadata(typeof(FrameworkElement), new FrameworkPropertyMetadata(900)); } catch { }
+            try { ToolTipService.BetweenShowDelayProperty.OverrideMetadata(typeof(FrameworkElement), new FrameworkPropertyMetadata(0)); } catch { }
+        }
+
+        public static void Place(Style st)
+        {
+            if (st == null || st.IsSealed) return;
+            st.Setters.Add(new Setter(ToolTip.PlacementProperty, System.Windows.Controls.Primitives.PlacementMode.Custom));
+            st.Setters.Add(new Setter(ToolTip.CustomPopupPlacementCallbackProperty, new System.Windows.Controls.Primitives.CustomPopupPlacementCallback(Below)));
+        }
+
+        static System.Windows.Controls.Primitives.CustomPopupPlacement[] Below(Size popup, Size target, Point offset)
+        {
+            double x = Math.Round((target.Width - popup.Width) / 2), gap = Math.Round(6 * Math.Max(1.0, popup.Height / 30.0));
+            return new[]
+            {
+                new System.Windows.Controls.Primitives.CustomPopupPlacement(new Point(x, target.Height + gap), System.Windows.Controls.Primitives.PopupPrimaryAxis.Horizontal),
+                new System.Windows.Controls.Primitives.CustomPopupPlacement(new Point(x, -popup.Height - gap), System.Windows.Controls.Primitives.PopupPrimaryAxis.Horizontal)
+            };
+        }
+    }
+
     static class Fx
     {
         [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool SystemParametersInfo(int action, int param, ref int value, int ini);
@@ -2669,7 +2700,10 @@ namespace OysterToolkit
         public static void LoadTheme(Application app)
         {
             Theme.Load();
-            app.Resources.MergedDictionaries.Add((ResourceDictionary)LoadXaml("Theme.xaml"));
+            Tips.Defaults();
+            var theme = (ResourceDictionary)LoadXaml("Theme.xaml");
+            Tips.Place(theme[typeof(ToolTip)] as Style);
+            app.Resources.MergedDictionaries.Add(theme);
             Theme.Apply();
         }
 
