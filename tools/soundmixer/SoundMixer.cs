@@ -3075,7 +3075,7 @@ namespace SoundMixer
     // Every size is in 96-dpi pixels, scaled to the screen's DPI, and the menu is always kept on screen.
     // ======================================================================
     // Tooltips the way Windows shows them: after a short pause (also when moving from one control to the next, so they
-    // don't pop up all the time), and always in the same place, centred just below the control (above when there's no room).
+    // don't pop up all the time), and always in the same place: centred just above the control, as Windows does (below when there's no room).
     static class Tips
     {
         static bool done;
@@ -3085,22 +3085,37 @@ namespace SoundMixer
             done = true;
             try { ToolTipService.InitialShowDelayProperty.OverrideMetadata(typeof(FrameworkElement), new FrameworkPropertyMetadata(900)); } catch { }
             try { ToolTipService.BetweenShowDelayProperty.OverrideMetadata(typeof(FrameworkElement), new FrameworkPropertyMetadata(0)); } catch { }
+            // Like Windows, the focus ring is for the keyboard: a button or slider used with the mouse doesn't keep it.
+            EventManager.RegisterClassHandler(typeof(System.Windows.Controls.Primitives.ButtonBase), System.Windows.Controls.Primitives.ButtonBase.ClickEvent, new RoutedEventHandler(DropMouseFocus), true);
+            EventManager.RegisterClassHandler(typeof(Slider), UIElement.PreviewMouseLeftButtonUpEvent, new MouseButtonEventHandler(delegate(object s, MouseButtonEventArgs e) { DropMouseFocus(s, e); }), true);
+        }
+
+        static void DropMouseFocus(object sender, RoutedEventArgs e)
+        {
+            var el = sender as UIElement;
+            if (el == null || !(InputManager.Current.MostRecentInputDevice is MouseDevice || InputManager.Current.MostRecentInputDevice is StylusDevice)) return;
+            el.Dispatcher.BeginInvoke(new Action(delegate
+            {
+                if (!el.IsKeyboardFocusWithin || Keyboard.FocusedElement is TextBox) return;
+                var w = Window.GetWindow(el); // the window keeps the keyboard (Esc still closes it), the button just loses the ring
+                if (w == null || !w.Focus()) Keyboard.ClearFocus();
+            }), System.Windows.Threading.DispatcherPriority.Input);
         }
 
         public static void Place(Style st)
         {
             if (st == null || st.IsSealed) return;
             st.Setters.Add(new Setter(ToolTip.PlacementProperty, System.Windows.Controls.Primitives.PlacementMode.Custom));
-            st.Setters.Add(new Setter(ToolTip.CustomPopupPlacementCallbackProperty, new System.Windows.Controls.Primitives.CustomPopupPlacementCallback(Below)));
+            st.Setters.Add(new Setter(ToolTip.CustomPopupPlacementCallbackProperty, new System.Windows.Controls.Primitives.CustomPopupPlacementCallback(Above)));
         }
 
-        static System.Windows.Controls.Primitives.CustomPopupPlacement[] Below(Size popup, Size target, Point offset)
+        static System.Windows.Controls.Primitives.CustomPopupPlacement[] Above(Size popup, Size target, Point offset)
         {
             double x = Math.Round((target.Width - popup.Width) / 2), gap = Math.Round(6 * Math.Max(1.0, popup.Height / 30.0));
             return new[]
             {
-                new System.Windows.Controls.Primitives.CustomPopupPlacement(new Point(x, target.Height + gap), System.Windows.Controls.Primitives.PopupPrimaryAxis.Horizontal),
-                new System.Windows.Controls.Primitives.CustomPopupPlacement(new Point(x, -popup.Height - gap), System.Windows.Controls.Primitives.PopupPrimaryAxis.Horizontal)
+                new System.Windows.Controls.Primitives.CustomPopupPlacement(new Point(x, -popup.Height - gap), System.Windows.Controls.Primitives.PopupPrimaryAxis.Horizontal),
+                new System.Windows.Controls.Primitives.CustomPopupPlacement(new Point(x, target.Height + gap), System.Windows.Controls.Primitives.PopupPrimaryAxis.Horizontal)
             };
         }
     }

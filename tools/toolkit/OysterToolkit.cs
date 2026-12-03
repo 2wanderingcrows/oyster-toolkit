@@ -66,7 +66,7 @@ namespace OysterToolkit
 
     static class Program
     {
-        public const string Version = "1.69";
+        public const string Version = "1.70";
         public const string Site = "https://2wanderingcrows.github.io/oyster-toolkit/";
         public const string Repo = "https://github.com/2wanderingcrows/oyster-toolkit";
         public const string Kofi = "https://ko-fi.com/wanderingcrow";
@@ -1688,7 +1688,7 @@ namespace OysterToolkit
     }
 
     // Tooltips the way Windows shows them: after a short pause (also when moving from one control to the next, so they
-    // don't pop up all the time), and always in the same place, centred just below the control (above when there's no room).
+    // don't pop up all the time), and always in the same place: centred just above the control, as Windows does (below when there's no room).
     static class Tips
     {
         static bool done;
@@ -1698,22 +1698,37 @@ namespace OysterToolkit
             done = true;
             try { ToolTipService.InitialShowDelayProperty.OverrideMetadata(typeof(FrameworkElement), new FrameworkPropertyMetadata(900)); } catch { }
             try { ToolTipService.BetweenShowDelayProperty.OverrideMetadata(typeof(FrameworkElement), new FrameworkPropertyMetadata(0)); } catch { }
+            // Like Windows, the focus ring is for the keyboard: a button or slider used with the mouse doesn't keep it.
+            EventManager.RegisterClassHandler(typeof(System.Windows.Controls.Primitives.ButtonBase), System.Windows.Controls.Primitives.ButtonBase.ClickEvent, new RoutedEventHandler(DropMouseFocus), true);
+            EventManager.RegisterClassHandler(typeof(Slider), UIElement.PreviewMouseLeftButtonUpEvent, new MouseButtonEventHandler(delegate(object s, MouseButtonEventArgs e) { DropMouseFocus(s, e); }), true);
+        }
+
+        static void DropMouseFocus(object sender, RoutedEventArgs e)
+        {
+            var el = sender as UIElement;
+            if (el == null || !(InputManager.Current.MostRecentInputDevice is MouseDevice || InputManager.Current.MostRecentInputDevice is StylusDevice)) return;
+            el.Dispatcher.BeginInvoke(new Action(delegate
+            {
+                if (!el.IsKeyboardFocusWithin || Keyboard.FocusedElement is TextBox) return;
+                var w = Window.GetWindow(el); // the window keeps the keyboard (Esc still closes it), the button just loses the ring
+                if (w == null || !w.Focus()) Keyboard.ClearFocus();
+            }), System.Windows.Threading.DispatcherPriority.Input);
         }
 
         public static void Place(Style st)
         {
             if (st == null || st.IsSealed) return;
             st.Setters.Add(new Setter(ToolTip.PlacementProperty, System.Windows.Controls.Primitives.PlacementMode.Custom));
-            st.Setters.Add(new Setter(ToolTip.CustomPopupPlacementCallbackProperty, new System.Windows.Controls.Primitives.CustomPopupPlacementCallback(Below)));
+            st.Setters.Add(new Setter(ToolTip.CustomPopupPlacementCallbackProperty, new System.Windows.Controls.Primitives.CustomPopupPlacementCallback(Above)));
         }
 
-        static System.Windows.Controls.Primitives.CustomPopupPlacement[] Below(Size popup, Size target, Point offset)
+        static System.Windows.Controls.Primitives.CustomPopupPlacement[] Above(Size popup, Size target, Point offset)
         {
             double x = Math.Round((target.Width - popup.Width) / 2), gap = Math.Round(6 * Math.Max(1.0, popup.Height / 30.0));
             return new[]
             {
-                new System.Windows.Controls.Primitives.CustomPopupPlacement(new Point(x, target.Height + gap), System.Windows.Controls.Primitives.PopupPrimaryAxis.Horizontal),
-                new System.Windows.Controls.Primitives.CustomPopupPlacement(new Point(x, -popup.Height - gap), System.Windows.Controls.Primitives.PopupPrimaryAxis.Horizontal)
+                new System.Windows.Controls.Primitives.CustomPopupPlacement(new Point(x, -popup.Height - gap), System.Windows.Controls.Primitives.PopupPrimaryAxis.Horizontal),
+                new System.Windows.Controls.Primitives.CustomPopupPlacement(new Point(x, target.Height + gap), System.Windows.Controls.Primitives.PopupPrimaryAxis.Horizontal)
             };
         }
     }
@@ -9451,6 +9466,9 @@ namespace OysterToolkit
             });
 
             Theme.Changed += delegate { UpdateIcon(); vm.Refresh(); fvm.Refresh(); if (main != null) Theme.Dress(main); };
+            // Windows' own flyouts go away when the display changes (Leanback mode switching scale, a screen added or
+            // removed); the panel and the menu do too, rather than staying where the old layout put them.
+            SystemEvents.DisplaySettingsChanged += delegate { Application.Current.Dispatcher.BeginInvoke(new Action(DropPopups)); };
             SystemEvents.UserPreferenceChanged += delegate(object s, UserPreferenceChangedEventArgs e)
             {
                 if (e.Category == UserPreferenceCategory.General || e.Category == UserPreferenceCategory.Color || e.Category == UserPreferenceCategory.VisualStyle)
@@ -9645,7 +9663,7 @@ namespace OysterToolkit
             lastKey = key;
             vm.Refresh();
             fvm.Refresh();
-            if (s.Tv != lastTv) { lastTv = s.Tv; UpdateIcon(); }
+            if (s.Tv != lastTv) { lastTv = s.Tv; UpdateIcon(); DropPopups(); }
             if (tray != null)
                 tray.Text = Paused ? "Oyster Toolkit (paused)" : s.LeanRunning ? "Oyster Toolkit: " + (s.Tv ? "Leanback mode" : "desktop mode") : "Oyster Toolkit";
         }
@@ -10131,6 +10149,21 @@ namespace OysterToolkit
                 flyout.BeginAnimation(UIElement.OpacityProperty, null);
                 flyout.Opacity = 1;
             }
+        }
+
+        // Closes the panel and the right-click menu at once, without the usual animation (the screen just changed under them).
+        void DropPopups()
+        {
+            if (trayMenu != null && trayMenu.Visible) trayMenu.Close();
+            if (flyout == null || !flyout.IsVisible) return;
+            flyoutHidden = DateTime.Now;
+            flyoutClosing = false;
+            flyout.BeginAnimation(UIElement.OpacityProperty, null);
+            flyout.Opacity = 0;
+            flyout.Hide();
+            var panel = flyout.FindName("Panel") as FrameworkElement;
+            var slide = panel != null ? panel.RenderTransform as TranslateTransform : null;
+            if (slide != null) { slide.BeginAnimation(TranslateTransform.YProperty, null); slide.Y = 0; }
         }
 
         // Fades and sinks back toward the taskbar, the way it came, then hides.
