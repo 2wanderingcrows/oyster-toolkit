@@ -140,8 +140,9 @@ themselves.
 
 - A window disappeared. Open the toolkit tray app and choose Ungroup all on the
   Window Tabs page, or run Uninstall.cmd. Both show every hidden window.
-- A window doesn't light up when I drag it. Windows that run as administrator,
-  Store apps like Settings and Calculator, and small dialog boxes can't be tabs.
+- A window doesn't light up when I drag it. Windows that run as administrator
+  and small dialog boxes can't be tabs. Store apps like Clock and Calculator can
+  (since 1.20), but not while they are still showing their splash screen.
   Also check that Drag to group is on and that you aren't required to hold Shift.
 - It groups windows when I don't want it to. Turn on Hold Shift to group in the
   tray app, or make the wait longer.
