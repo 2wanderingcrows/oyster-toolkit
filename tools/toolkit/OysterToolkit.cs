@@ -1915,7 +1915,7 @@ namespace OysterToolkit
             if (dm != null) { dm.ShowImageMargin = false; dm.ShowCheckMargin = false; } // the gutter is drawn here, not by WinForms
             m.DropShadowEnabled = true;
             m.HandleCreated += delegate { Frame(m); };
-            m.Opening += delegate { Dress(m); };
+            m.Opening += delegate { Dress(m); Measure(m); };
             Animate(m, m is WF.ContextMenuStrip);
         }
 
@@ -2010,12 +2010,24 @@ namespace OysterToolkit
             }
         }
 
+        // Sizes the menu to its rows exactly (WinForms' own measure ignores rows of a fixed size), and every row
+        // to the menu's full width, so the marks at the right end are never cut off.
         static SD.Size Measure(WF.ToolStripDropDown m)
         {
             m.PerformLayout();
-            var p = m.GetPreferredSize(SD.Size.Empty);
-            if (m.Size != p) m.Size = p;
-            return p;
+            int w = 0, h = m.Padding.Vertical;
+            foreach (WF.ToolStripItem it in m.Items)
+            {
+                if (!it.Available) continue;
+                w = Math.Max(w, it.Width);
+                h += it.Height;
+            }
+            var size = new SD.Size(w + m.Padding.Horizontal, h);
+            if (m.AutoSize) m.AutoSize = false;
+            if (m.Size != size) m.Size = size;
+            m.PerformLayout();
+            foreach (WF.ToolStripItem it in m.Items) if (it.Available && it.Width != w) it.Width = w;
+            return size;
         }
 
         // A gutter for glyphs or check marks when any row has one; text then lines up after it.
@@ -2139,7 +2151,7 @@ namespace OysterToolkit
             }
             string glyph = it.Tag as string;
             if (!string.IsNullOrEmpty(glyph)) Glyph(g, glyph, iconFont, it.Enabled ? Fg : Dim, new SD.RectangleF(Px(12), 0, Px(16), it.Height));
-            int right = it.Width - Px(12);
+            int right = (it.Owner != null ? Math.Min(it.Width, it.Owner.ClientSize.Width - it.Bounds.X) : it.Width) - Px(12);
             if (it.AccessibleDescription == "dot")
                 using (var b = new SD.SolidBrush(AccentNow()))
                     g.FillEllipse(b, right - Px(mi != null && mi.HasDropDownItems ? 24 : 8), it.Height / 2f - Px(4), Px(8), Px(8));
