@@ -4599,9 +4599,32 @@ namespace SoundMixer
                 foreach (var s in manager.GetSessions())
                 {
                     if (!string.Equals(s.SourceAppUserModelId ?? "", c.Key, StringComparison.Ordinal)) continue;
-                    if (c.Value == "toggle") Wait(s.TryTogglePlayPauseAsync(), 1500);
-                    else if (c.Value == "prev") Wait(s.TrySkipPreviousAsync(), 1500);
-                    else if (c.Value == "next") Wait(s.TrySkipNextAsync(), 1500);
+                    if (c.Value == "toggle") { Wait(s.TryTogglePlayPauseAsync(), 1500); break; }
+                    bool next = c.Value == "next";
+                    bool native = false;
+                    try
+                    {
+                        var ctl = s.GetPlaybackInfo().Controls;
+                        native = next ? ctl.IsNextEnabled : ctl.IsPreviousEnabled;
+                    }
+                    catch { }
+                    if (native) { Wait(next ? s.TrySkipNextAsync() : s.TrySkipPreviousAsync(), 1500); break; }
+                    var known = lastList;
+                    MediaItem item = known == null ? null : known.FirstOrDefault(i => i.Id == c.Key);
+                    // Off this thread: finding the page's button can take a moment.
+                    try
+                    {
+                        var press = new Thread(delegate()
+                        {
+                            try { Program.Log("Media card: " + (next ? "next" : "previous") + ": " + TabJump.PressPageButton(item, next)); }
+                            catch { }
+                        });
+                        press.IsBackground = true;
+                        press.Name = "Sound Mixer page button";
+                        press.SetApartmentState(ApartmentState.MTA);
+                        press.Start();
+                    }
+                    catch { }
                     break;
                 }
             }
@@ -4650,6 +4673,10 @@ namespace SoundMixer
                 if (item.Title.Length == 0 && item.Artist.Length == 0) continue;   // Windows doesn't show these either
                 var app = MediaApps.Get(id);
                 item.AppName = app.Name; item.Icon = app.Icon; item.Process = app.Process;
+                // Some pages (YouTube with a queue, say) don't tell Windows they can skip. While the playing tab is
+                // the one showing in its browser window, the card can press the page's own buttons instead.
+                if (open && item.CanToggle && (!item.CanPrev || !item.CanNext) && TabJump.ShowingInFront(item))
+                    item.CanPrev = item.CanNext = true;
 
                 // The album art: read again only when the song changes, and only while the mixer is open.
                 string key = item.Title + "|" + item.Artist;
@@ -4666,8 +4693,10 @@ namespace SoundMixer
             foreach (var i in list)
                 sig.Append(i.Id).Append('\u0001').Append(i.Title).Append('\u0001').Append(i.Artist).Append('\u0001')
                    .Append(i.Playing).Append(i.CanPrev).Append(i.CanNext).Append(i.CanToggle).Append(i.Thumb != null ? i.Thumb.GetHashCode() : 0).Append('\u0002');
+            lastList = list;
             Post(list, sig.ToString());
         }
+        static volatile List<MediaItem> lastList;
 
         static ImageSource ReadThumb(global::Windows.Storage.Streams.IRandomAccessStreamReference reference)
         {
@@ -5173,13 +5202,118 @@ namespace SoundMixer
         const uint GW_OWNER = 4;
         const int SW_RESTORE = 9;
         const byte VK_MENU = 0x12, VK_ESCAPE = 0x1B;
-        const int NameProperty = 30005, ControlTypeProperty = 30003, BoundingRectangleProperty = 30001;
+        const int NameProperty = 30005, ControlTypeProperty = 30003, BoundingRectangleProperty = 30001, EnabledProperty = 30010, AriaProperty = 30102;
         const int InvokePattern = 10000, SelectionItemPattern = 10010, LegacyPattern = 10018;
         const int TButton = 50000, TCheckBox = 50002, TComboBox = 50003, TEdit = 50004, THyperlink = 50005, TImage = 50006, TMenuItem = 50011,
                   TProgressBar = 50012, TRadioButton = 50013, TScrollBar = 50014, TSlider = 50015, TTab = 50018, TTabItem = 50019, TText = 50020,
                   TToolBar = 50021, TToolTip = 50022, TDocument = 50030, TSplitButton = 50031, TWindow = 50032, TSeparator = 50038;
 
         static readonly string[] Browsers = { "msedge", "chrome", "brave", "firefox", "opera", "vivaldi" };
+
+        // The browser window showing the playing tab: its title carries the page's title. Zero if the tab is
+        // behind another one (or the player isn't a browser).
+        static IntPtr FrontWindow(MediaItem item)
+        {
+            if (item == null || string.IsNullOrEmpty(item.Process) || !Browsers.Contains(item.Process.ToLowerInvariant())) return IntPtr.Zero;
+            string title = Normalize(item.Title);
+            if (title.Length < 3) return IntPtr.Zero;
+            if (title.Length > 40) title = title.Substring(0, 40);
+            foreach (var w in BrowserWindows(item.Process.ToLowerInvariant()))
+                if (Normalize(Title(w)).Contains(title)) return w;
+            return IntPtr.Zero;
+        }
+
+        public static bool ShowingInFront(MediaItem item)
+        {
+            try { return FrontWindow(item) != IntPtr.Zero; } catch { return false; }
+        }
+
+        // Next or previous for a page that doesn't offer them to Windows: presses the page's own button
+        // ("Next (SHIFT+n)" on YouTube) with UI Automation, without bringing the browser forward. Browsers only
+        // show the page of the tab in front, so this works only while the playing tab is the one showing.
+        public static string PressPageButton(MediaItem item, bool next)
+        {
+            try
+            {
+                IntPtr w = FrontWindow(item);
+                if (w == IntPtr.Zero) return "the playing tab isn't in front in its window, so its buttons can't be reached.";
+                lock (pageLock)
+                {
+                    if (pageAutomation == null) pageAutomation = CreateAutomation();
+                    if (pageAutomation == null) return "UI Automation isn't available.";
+                    var t = Stopwatch.StartNew();
+                    IUIAutomationElement button = null;
+                    while (button == null && t.ElapsedMilliseconds < 1500)
+                    {
+                        button = PageButton(pageAutomation, w, next);
+                        if (button == null) Thread.Sleep(150);
+                    }
+                    if (button == null) return "the page has no " + (next ? "Next" : "Previous") + " button.";
+                    var inv = button.GetCurrentPattern(InvokePattern) as IUIAutomationInvokePattern;
+                    if (inv != null) { inv.Invoke(); return "pressed the page's own button (" + t.ElapsedMilliseconds + " ms)."; }
+                    var legacy = button.GetCurrentPattern(LegacyPattern) as IUIAutomationLegacyIAccessiblePattern;
+                    if (legacy != null) { legacy.DoDefaultAction(); return "pressed the page's own button (" + t.ElapsedMilliseconds + " ms)."; }
+                    return "the button couldn't be pressed.";
+                }
+            }
+            catch (Exception ex) { return "the page's button didn't work (" + ex.Message + ")."; }
+        }
+        static readonly object pageLock = new object();
+        static IUIAutomation pageAutomation;
+
+        // Looks through the window, web page included, for the player's Next or Previous button. One naming the
+        // YouTube shortcut (SHIFT+n / SHIFT+p) or saying video/track/song wins over a bare "Next", which can
+        // also be a scroll arrow somewhere on the page.
+        static IUIAutomationElement PageButton(IUIAutomation ua, IntPtr window, bool next)
+        {
+            string want = next ? "next" : "previous";
+            string key = next ? "shift+n" : "shift+p";
+            var req = ua.CreateCacheRequest();
+            req.AddProperty(NameProperty);
+            req.AddProperty(ControlTypeProperty);
+            req.AddProperty(EnabledProperty);
+            req.AddProperty(AriaProperty);
+            req.put_TreeScope(1 | 2);
+            var queue = new List<IUIAutomationElement> { ua.ElementFromHandle(window) };
+            IUIAutomationElement plain = null;
+            int looked = 0;
+            var t = Stopwatch.StartNew();
+            for (int q = 0; q < queue.Count && looked < 8000 && t.ElapsedMilliseconds < 2000; q++)
+            {
+                IUIAutomationElementArray kids;
+                try { kids = queue[q].BuildUpdatedCache(req).GetCachedChildren(); } catch { continue; }
+                if (kids == null) continue;
+                int count = 0;
+                try { count = kids.get_Length(); } catch { }
+                for (int i = 0; i < count; i++)
+                {
+                    looked++;
+                    try
+                    {
+                        var kid = kids.GetElement(i);
+                        object ty = kid.GetCachedPropertyValue(ControlTypeProperty);
+                        int type = ty is int ? (int)ty : 0;
+                        string name = (kid.GetCachedPropertyValue(NameProperty) as string ?? "").Trim().ToLowerInvariant();
+                        if (type == TButton || type == THyperlink)
+                        {
+                            if (name == want || name.StartsWith(want + " (") || name.StartsWith(want + " video") || name.StartsWith(want + " track") || name.StartsWith(want + " song"))
+                            {
+                                object en = kid.GetCachedPropertyValue(EnabledProperty);
+                                if (en is bool && !(bool)en) continue;
+                                string aria = (kid.GetCachedPropertyValue(AriaProperty) as string ?? "").ToLowerInvariant();
+                                if (name != want || name.Contains(key) || aria.Contains(key)) return kid;
+                                if (plain == null) plain = kid;
+                            }
+                            continue;
+                        }
+                        if (type == TText || type == TImage || type == TEdit || type == TTabItem || type == TSlider || type == TScrollBar) continue;
+                        queue.Add(kid);
+                    }
+                    catch { }
+                }
+            }
+            return plain;
+        }
 
         static Tab FindTab(MediaItem item, List<IntPtr> windows, out int seen)
         {
