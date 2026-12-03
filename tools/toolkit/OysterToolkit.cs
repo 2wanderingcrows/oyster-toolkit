@@ -2281,6 +2281,10 @@ namespace OysterToolkit
             r["AccentGrad"] = Gradient(Shift(Accent, -14, 0.06), Shift(Accent, 22, -0.08));
             r["HeroGrad"] = HeroGradient();
             TonalIcons.Register(r);
+            // Tooltips: Windows 11's own tooltip colours, untinted.
+            r["TipBg"] = Brush(Dark ? "#2C2C2C" : "#F9F9F9");
+            r["TipLine"] = Brush(Dark ? "#454545" : "#E0E0E0");
+            r["TipInk"] = Brush(Dark ? "#FFFFFF" : "#1B1B1B");
             r["Good"] = Brush(Dark ? "#3DD68C" : "#16A37B");
             r["Warn"] = Brush(Dark ? "#F5B045" : "#C2410C");
             foreach (var t in ToolColors) r[t[0]] = Tool(t[0]);

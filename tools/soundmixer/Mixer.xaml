@@ -9,6 +9,32 @@
   <Window.Resources>
     <BooleanToVisibilityConverter x:Key="Vis"/>
 
+    <!-- Tooltips look like Windows 11's own (colours TipBg, TipLine, TipInk come from code with the theme). -->
+    <Style TargetType="ToolTip">
+      <Setter Property="OverridesDefaultStyle" Value="True"/>
+      <Setter Property="HasDropShadow" Value="False"/>
+      <Setter Property="FontFamily" Value="Segoe UI Variable Text, Segoe UI"/>
+      <Setter Property="FontSize" Value="12"/>
+      <Setter Property="Foreground" Value="{DynamicResource TipInk}"/>
+      <Setter Property="Background" Value="{DynamicResource TipBg}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource TipLine}"/>
+      <Setter Property="Padding" Value="8,5,8,7"/>
+      <Setter Property="MaxWidth" Value="320"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ToolTip">
+            <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" CornerRadius="4" Padding="{TemplateBinding Padding}" SnapsToDevicePixels="True">
+              <ContentPresenter TextElement.Foreground="{TemplateBinding Foreground}">
+                <ContentPresenter.Resources>
+                  <Style TargetType="TextBlock"><Setter Property="TextWrapping" Value="Wrap"/></Style>
+                </ContentPresenter.Resources>
+              </ContentPresenter>
+            </Border>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
     <!-- Slider: a soft fill up to the volume, the live sound level drawn over it, and a round knob. -->
     <Style x:Key="Fill" TargetType="RepeatButton">
       <Setter Property="Focusable" Value="False"/>

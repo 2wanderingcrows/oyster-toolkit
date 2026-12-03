@@ -500,6 +500,9 @@ namespace SoundMixer
             var hero = new LinearGradientBrush(Mix(accent, bg, dark ? 0.80 : 0.88), bg, new Point(0, 0), new Point(0, 1));
             hero.Freeze();
             r["Hero"] = hero;
+            r["TipBg"] = Brush(Parse(dark ? "#2C2C2C" : "#F9F9F9", Colors.White));   // Windows 11's own tooltip colours
+            r["TipLine"] = Brush(Parse(dark ? "#454545" : "#E0E0E0", Colors.Gray));
+            r["TipInk"] = Brush(Parse(dark ? "#FFFFFF" : "#1B1B1B", Colors.Black));
             r["Danger"] = Brush(Parse("#E5484D", Colors.Red));
             r["Live"] = Brush(Parse("#2EB67D", Colors.Green));
             Bg = bg;

@@ -1,5 +1,8 @@
 # Sound Mixer changelog
 
+## 1.25
+- Tooltips in the mixer look like Windows 11's own: a small rounded box in Windows' light or dark grey.
+
 ## 1.24
 - New media card at the top of the mixer, like the one in Windows 11's volume flyout: the song or video that's playing, its picture, the app it's playing in, and previous, play or pause, and next. With more than one player, arrows switch between them. It hides when nothing is playing.
 - Previous and next also work on pages that don't offer them to Windows, such as a YouTube video with a queue, while that tab is the one showing in its browser window: Sound Mixer presses the page's own button. (Windows' own card greys them out there.)
