@@ -5282,7 +5282,7 @@ namespace WindowTabs
 
         void OnMoveStart(IntPtr h)
         {
-            if (Quiet) Program.Log("Move started: " + W.Title(h));
+            if (Quiet) Program.Log("Move started: " + W.Title(h) + ", " + W.Bounds(h) + (N.IsZoomed(h) ? ", maximized" : ""));
             var g = GroupOf(h);
             if (g != null && g.Current != null && g.Current.H == h)
             {
@@ -5349,7 +5349,16 @@ namespace WindowTabs
         {
             if (detached != IntPtr.Zero) { DragHover(); DetachTick(); return; }
             if (moving == IntPtr.Zero || !N.IsWindow(moving)) { dragTimer.Stop(); hint.HideHint(); moving = IntPtr.Zero; DragHover(); return; }
-            if (W.Bounds(moving).Size != movingSize) { dragTimer.Stop(); hint.HideHint(); moving = IntPtr.Zero; DragHover(); return; } // resizing
+            var size = W.Bounds(moving).Size;
+            if (size != movingSize)
+            {
+                // Dragging a maximized or snapped window away puts it back to its own size (and a window changes size
+                // as it crosses to a screen with other scaling). That is still a move: the pointer stays well inside
+                // the window, on its title bar. A resize keeps the pointer on an edge, and that cancels the drag here.
+                if (Quiet) Program.Log("Size changed during the move: " + movingSize + " -> " + size + ", pointer inside " + PointerInside(moving));
+                if (PointerInside(moving)) movingSize = size;
+                else { dragTimer.Stop(); hint.HideHint(); moving = IntPtr.Zero; DragHover(); return; }
+            }
             DragHover();
             Track(moving);
         }
@@ -7188,6 +7197,33 @@ namespace WindowTabs
                 Check(t3 < 0 || t3 <= 600 && t4 <= 600, "Edge draws within a moment after a switch, once hidden tabs are kept at the group's size");
                 m.Ungroup(g);
                 Pump(300);
+
+                // A maximized browser window (its own drawn title bar, like Discord's) dragged by the empty space next
+                // to its tabs onto another window's title bar, holding Shift with "Hold Shift" on: it becomes a tab.
+                N.ShowWindow(fox, 9);
+                N.SetWindowPos(fox, IntPtr.Zero, 60, 420, 440, 300, N.SWP_NOZORDER | N.SWP_NOACTIVATE);
+                N.ShowWindow(edge, N.SW_SHOWMAXIMIZED);
+                W.Focus(edge);
+                Pump(1500);
+                if (N.IsZoomed(edge))
+                {
+                    var eb = W.Frame(edge);
+                    var ff = W.Frame(fox);
+                    bool hs = m.S.HoldShift;
+                    m.S.HoldShift = true;
+                    int hb = m.HintsShown;
+                    keybd_event(0x10, 0, 0, IntPtr.Zero); // Shift down
+                    try { Drag(new Point(eb.Right - 260, eb.Top + 12), new Point(ff.Left + 200, ff.Top + 14), 700, null); }
+                    finally { keybd_event(0x10, 0, 2, IntPtr.Zero); m.S.HoldShift = hs; }
+                    Pump(1000);
+                    Program.Log("test: dragging maximized Edge: zoomed after " + N.IsZoomed(edge) + ", highlights " + hb + " -> " + m.HintsShown + ", Edge grouped " + (m.GroupOf(edge) != null));
+                    if (N.IsZoomed(edge) && m.GroupOf(edge) == null) Program.Log("test: Edge stayed maximized, so the drag didn't start; skipped");
+                    else Check(m.GroupOf(edge) != null && m.GroupOf(edge) == m.GroupOf(fox), "a maximized browser window dragged onto a title bar with Shift held becomes a tab");
+                    var eg = m.GroupOf(edge);
+                    if (eg != null) m.Ungroup(eg);
+                    Pump(300);
+                }
+                else Program.Log("test: Edge didn't maximize, skipped the maximized drag");
             }
             catch (Exception ex) { Program.Log("test: Edge timing: " + ex.Message); }
             finally

@@ -1,5 +1,8 @@
 # Window Tabs changelog
 
+## 1.21
+- You can now group a maximized or snapped window by dragging it onto another window's title bar. Before, the drag was ignored: as Windows shrank the window back to its own size, Window Tabs took it for a resize and stopped watching. The same goes for a window dragged onto a screen with different scaling.
+
 ## 1.20
 - Store apps like Clock, Calculator, Photos and Settings can be tabs now. Opening one with the + button puts it in the group, and you can drag one onto a group like any other window. Before, Window Tabs skipped them, so they always opened as a separate window.
 - If a Store app that only keeps one window is already open, the + button adds that window to the group instead.
