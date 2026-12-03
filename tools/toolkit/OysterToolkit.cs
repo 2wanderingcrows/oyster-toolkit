@@ -66,7 +66,7 @@ namespace OysterToolkit
 
     static class Program
     {
-        public const string Version = "1.67";
+        public const string Version = "1.68";
         public const string Site = "https://2wanderingcrows.github.io/oyster-toolkit/";
         public const string Repo = "https://github.com/2wanderingcrows/oyster-toolkit";
         public const string Kofi = "https://ko-fi.com/wanderingcrow";
@@ -3023,6 +3023,10 @@ namespace OysterToolkit
         public string Badge { get { return BadgeText ?? "Not installed"; } }
         public double CardOpacity { get { return Installed ? 1.0 : 0.72; } }
         public ICommand Open { get; set; }
+        // A tool that lives inside another tool's page (Media Tab Jump inside Sound Mixer's): no card on All tools, not counted.
+        public Func<bool> GetFolded;
+        public bool Folded { get { return GetFolded != null && GetFolded(); } }
+        public bool Shown { get { return !Folded; } }
 
         // Install button for a tool that isn't on this PC: runs the toolkit installer for just this tool.
         public ICommand Install { get { return new Cmd(delegate { Updater.InstallTool(Id, NameText); }); } }
@@ -8433,6 +8437,7 @@ namespace OysterToolkit
             mtj.GetRunning = delegate { return shell.State.MtjRunning; };
             mtj.SetOn = shell.SetMtj;
             mtj.Open = new Cmd(delegate { Page = "mtj"; });
+            mtj.GetFolded = delegate { return shell.State.SmxInstalled && shell.State.MtjInstalled; };
             Mtj.Card = mtj;
             Tools.Add(mtj);
 
@@ -8580,7 +8585,7 @@ namespace OysterToolkit
             {
                 if (Shell.Paused) return "Everything is paused until " + Shell.PausedUntil.ToString("t", CultureInfo.CurrentCulture) + ".";
                 int installed = 0, on = 0;
-                foreach (var t in Tools) { if (!t.Installed) continue; installed++; if (t.GetOn()) on++; }
+                foreach (var t in Tools) { if (!t.Installed || t.Folded) continue; installed++; if (t.GetOn()) on++; }
                 if (installed == 0) return "No tools installed yet. Pick one below to get started.";
                 if (on == 0 && Welcome.Active) return "Your tools are installed and switched off, so nothing runs until you say so. Turn on the ones you want below.";
                 if (on == 0) return shell.IsAllOff ? "Every tool is off, and stays off after a restart, until you turn them back on." : "Every tool is off right now.";
@@ -9143,7 +9148,7 @@ namespace OysterToolkit
                 if (Shell.Paused) return "Paused until " + Shell.PausedUntil.ToString("t", CultureInfo.CurrentCulture);
                 if (shell.IsAllOff) return "All tools are off";
                 int installed = 0, on = 0;
-                foreach (var t in shell.Vm.Tools) { if (!t.Installed) continue; installed++; if (t.GetOn()) on++; }
+                foreach (var t in shell.Vm.Tools) { if (!t.Installed || t.Folded) continue; installed++; if (t.GetOn()) on++; }
                 string text = installed == 0 ? "No tools installed" : on == installed ? (on == 1 ? "1 tool on" : "All " + on + " tools on") : on + " of " + installed + " tools on";
                 string profile = shell.Vm.Profiles.ActiveName;
                 return string.IsNullOrEmpty(profile) ? text : text + ", " + profile;

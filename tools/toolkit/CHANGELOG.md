@@ -1,5 +1,8 @@
 # Toolkit tray app changelog
 
+## 1.68
+- With Sound Mixer installed, Media Tab Jump no longer has its own card on All tools and isn't counted in "X of Y tools on". It keeps working as before, and its settings are on the Sound Mixer page.
+
 ## 1.67
 - The tray icon's right-click menu now looks like the ones Windows itself shows from the taskbar: the same solid surface, rounded corners, border and shadow, 32-pixel rows with the Segoe UI Variable font and Fluent icons, a soft rounded highlight and full-width separators. It follows the taskbar's light or dark mode, as Windows' own menus do.
 - The menu opens centred over the icon you clicked, just above the taskbar (or beside it, when the taskbar is on another edge), and rises gently into place. It always stays fully on screen, at any display scaling.
