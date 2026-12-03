@@ -365,7 +365,57 @@ namespace WindowTabs
             return meElevated.Value;
         }
 
-        public static string ExeOf(IntPtr h) { var pi = Proc(Pid(h)); return pi == null ? "" : pi.Exe; }
+        public static string ExeOf(IntPtr h)
+        {
+            if (IsFrame(h))
+            {
+                // A Store app (Clock, Calculator, Photos...): its window frame belongs to ApplicationFrameHost, which
+                // hosts every such app, so the program that counts is the app inside it. Windows takes the app out of
+                // its frame while the window is minimized, so the last one seen is remembered.
+                string known;
+                IntPtr core = Core(h);
+                var ci = core == IntPtr.Zero ? null : Proc(Pid(core));
+                if (ci != null) { frameExe[h] = ci.Exe; return ci.Exe; }
+                if (frameExe.TryGetValue(h, out known)) return known;
+            }
+            var pi = Proc(Pid(h));
+            return pi == null ? "" : pi.Exe;
+        }
+
+        static readonly Dictionary<IntPtr, string> frameExe = new Dictionary<IntPtr, string>(), frameId = new Dictionary<IntPtr, string>();
+        public static void Forget(IntPtr h) { frameExe.Remove(h); frameId.Remove(h); }
+
+        // A Store app's ID (the one its Start menu entry opens), read from its frame. A frame in a group carries the
+        // group's taskbar ID instead, so the app's own is remembered from before.
+        public static string AppId(IntPtr h)
+        {
+            string id = Taskbar.GetId(h), known;
+            if (!string.IsNullOrEmpty(id) && !Taskbar.Ours(id)) { frameId[h] = id; return id; }
+            return frameId.TryGetValue(h, out known) ? known : null;
+        }
+
+        // The frame Windows draws around a Store app.
+        public static bool IsFrame(IntPtr h)
+        {
+            if (!string.Equals(ClassOf(h), "ApplicationFrameWindow", StringComparison.Ordinal)) return false;
+            var pi = Proc(Pid(h));
+            return pi != null && string.Equals(pi.Name, "ApplicationFrameHost", StringComparison.OrdinalIgnoreCase);
+        }
+
+        // The app window inside a Store app's frame (it comes from the app's own process), or zero when the frame is
+        // empty: still starting, minimized, or closing.
+        public static IntPtr Core(IntPtr frame)
+        {
+            int fp = Pid(frame);
+            IntPtr c = IntPtr.Zero;
+            for (int i = 0; i < 8; i++)
+            {
+                c = N.FindWindowEx(frame, c, "Windows.UI.Core.CoreWindow", null);
+                if (c == IntPtr.Zero) return IntPtr.Zero;
+                if (Pid(c) != fp) return c;
+            }
+            return IntPtr.Zero;
+        }
 
         // A normal app window that can become a tab. Hidden tabs skip the visibility checks.
         public static bool Tabbable(IntPtr h, bool mustBeVisible, HashSet<string> exclude)
@@ -377,6 +427,21 @@ namespace WindowTabs
             if ((st & N.WS_CHILD) != 0) return false;
             if ((ex & (N.WS_EX_TOOLWINDOW | N.WS_EX_NOACTIVATE | N.WS_EX_TRANSPARENT)) != 0) return false;
             if ((st & N.WS_CAPTION) != N.WS_CAPTION && (st & N.WS_THICKFRAME) == 0) return false;
+            if (IsFrame(h))
+            {
+                // A Store app can be a tab once the app is inside its frame (an empty one is a splash screen or a
+                // window that is closing). Settings, exclusions and elevation go by the app, not by the frame's host.
+                if (mustBeVisible && Core(h) == IntPtr.Zero) return false;
+                string app = Path.GetFileNameWithoutExtension(ExeOf(h));
+                if (app.Length == 0 || string.Equals(app, "ApplicationFrameHost", StringComparison.OrdinalIgnoreCase)) { if (mustBeVisible) return false; }
+                else if (BadProcs.Contains(app) || (exclude != null && exclude.Contains(app))) return false;
+                if (mustBeVisible)
+                {
+                    var fb = Bounds(h);
+                    if (fb.Width < 160 || fb.Height < 100) return false;
+                }
+                return true;
+            }
             if (BadClasses.Contains(ClassOf(h))) return false;
             int pid = Pid(h);
             if (pid == MyPid || pid == 0) return false;
@@ -393,6 +458,16 @@ namespace WindowTabs
         // The window's own icon, or its program's.
         public static Bitmap IconOf(IntPtr h, string exe)
         {
+            if (IsFrame(h))
+            {
+                // Store apps draw their icon inside the app, not on the frame: ask Windows for the app's own tile icon.
+                string id = AppId(h);
+                if (id != null)
+                {
+                    var ic = AppCatalog.IconFor(new AppCatalog.App { Id = id }, 32);
+                    if (ic != null) return ic;
+                }
+            }
             IntPtr hi = IntPtr.Zero, res;
             foreach (int type in new int[] { 1, 2, 0 }) // ICON_BIG, ICON_SMALL2, ICON_SMALL
             {
@@ -4023,6 +4098,7 @@ namespace WindowTabs
     {
         public string Saved = ""; public SavedTab Tab; public HashSet<IntPtr> Before; public DateTime Until;
         public Group Into; public string ExeName = ""; // an app opened with the "+" button: its first new window joins this group
+        public string AppId = ""; // the app's ID from the Start menu, which a Store app's window also carries
         public IntPtr FrontAtStart;
     }
 
@@ -4210,6 +4286,7 @@ namespace WindowTabs
                         tagged.Remove(h);
                         fresh.Remove(h);
                         known.Remove(h);
+                        W.Forget(h);
                         break;
                     case N.EVENT_OBJECT_SHOW:
                         if (tagged.ContainsKey(h) && !byHwnd.ContainsKey(h)) Untag(h, false);
@@ -5025,6 +5102,8 @@ namespace WindowTabs
                     if (!N.IsWindow(t.H) || W.Pid(t.H) != t.Pid) { Remove(g, t.H, false, false); continue; }
                     if (now < t.Grace) continue;
                     bool vis = N.IsWindowVisible(t.H);
+                    // A Store app that closes may leave its empty frame behind for a moment, hidden from view (cloaked).
+                    if (vis && !t.Hidden && !N.IsIconic(t.H) && W.Cloaked(t.H) && W.IsFrame(t.H) && W.Core(t.H) == IntPtr.Zero) vis = false;
                     if (t.Hidden && vis && t == g.Under) continue; // shown by us, behind the front window while it closes
                     if (t.Hidden && vis)
                     {
@@ -5761,6 +5840,7 @@ namespace WindowTabs
             p.Before = new HashSet<IntPtr>(W.TopLevel());
             p.Until = DateTime.UtcNow.AddSeconds(25);
             p.ExeName = app.ExeName;
+            p.AppId = app.Id;
             p.FrontAtStart = N.GetForegroundWindow();
             if (!AppCatalog.Launch(app)) return;
             pending.Add(p);
@@ -5778,12 +5858,13 @@ namespace WindowTabs
             {
                 if (p.Before.Contains(h) || GroupOf(h) != null) continue;
                 if (pick == IntPtr.Zero) pick = h;
-                if (p.ExeName.Length > 0 && string.Equals(Path.GetFileName(W.ExeOf(h)), p.ExeName, StringComparison.OrdinalIgnoreCase)) { pick = h; break; }
+                if (IsApp(p, h)) { pick = h; break; }
             }
-            if (pick == IntPtr.Zero && p.ExeName.Length > 0)
+            if (pick == IntPtr.Zero)
             {
+                // Apps that keep one window (like Clock) bring back the one they had instead of opening another.
                 var fg = N.GetForegroundWindow();
-                if (fg != p.FrontAtStart && GroupOf(fg) == null && wins.Contains(fg) && string.Equals(Path.GetFileName(W.ExeOf(fg)), p.ExeName, StringComparison.OrdinalIgnoreCase)) pick = fg;
+                if (fg != p.FrontAtStart && GroupOf(fg) == null && wins.Contains(fg) && IsApp(p, fg)) pick = fg;
             }
             if (pick == IntPtr.Zero) return false;
             var j = Join(pick, g.Current.H);
@@ -5793,6 +5874,14 @@ namespace WindowTabs
                 if (i >= 0 && i != j.Tabs.Count - 1) MoveTab(j, i, j.Tabs.Count - 1);
             }
             return true;
+        }
+
+        // True if window h belongs to the app the "+" button opened: by its program file, or for a Store app by its ID.
+        static bool IsApp(Pending p, IntPtr h)
+        {
+            if (p.ExeName.Length > 0 && string.Equals(Path.GetFileName(W.ExeOf(h)), p.ExeName, StringComparison.OrdinalIgnoreCase)) return true;
+            if (p.AppId.Length == 0 || !W.IsFrame(h)) return false;
+            return string.Equals(W.AppId(h), p.AppId, StringComparison.OrdinalIgnoreCase);
         }
 
         void AttachToSaved(string name, IntPtr h)

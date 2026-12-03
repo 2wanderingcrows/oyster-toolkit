@@ -1,5 +1,10 @@
 # Window Tabs changelog
 
+## 1.20
+- Store apps like Clock, Calculator, Photos and Settings can be tabs now. Opening one with the + button puts it in the group, and you can drag one onto a group like any other window. Before, Window Tabs skipped them, so they always opened as a separate window.
+- If a Store app that only keeps one window is already open, the + button adds that window to the group instead.
+- Store app tabs show the app's own icon.
+
 ## 1.19
 - Closing a tab no longer makes the whole window disappear for a moment. The next tab now waits right behind the one you close, at the same spot and size, so it's already there the instant the closed window goes away, and the tab row stays put.
 - The same goes for a tab whose app closes or hides its own window (its own close button, Alt+F4, or closing to the tray).
