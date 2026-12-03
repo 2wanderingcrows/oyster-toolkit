@@ -2807,7 +2807,7 @@ namespace LeanbackMode
         // Set by an app that has its own "Motion" switch turned off.
         public static bool Motion = true;
         // The colour of the "update ready" dot. Apps with their own accent colour set this.
-        public static Func<SD.Color> AccentSource;
+        public static Func<SD.Color> AccentSource = null;
 
         static bool dark;
         static float scale = 1f;
