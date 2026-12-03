@@ -1,5 +1,11 @@
 # Sound Mixer changelog
 
+## 1.26
+- Lock your microphone's level: click the new padlock at the end of the microphone's slider. If an app or Windows changes the level, Sound Mixer gently glides it back to the level you chose. An app that keeps changing it gets answered less and less often, so the two never fight. Drag the slider yourself to pick a new level to keep.
+- A short history under the microphone's slider: when the level changed, from what to what, the app that likely did it (Windows doesn't say which app it was, so it names the apps using the microphone at that moment), and whether the lock put it back. Repeats from the same app are counted on one line. Clear it with one click.
+- The accent colour wash now starts at the top of the media card when the card is showing and flows down into the mixer, so both read as one. Without the card it starts at the top of the mixer as before. It glides over when the card comes or goes.
+- The tray icon's right-click menu is never cut off at the edge of the screen.
+
 ## 1.25
 - Tooltips in the mixer look like Windows 11's own: a small rounded box in Windows' light or dark grey.
 

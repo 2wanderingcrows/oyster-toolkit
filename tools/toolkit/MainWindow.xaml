@@ -1457,6 +1457,52 @@
                 </Border>
               </StackPanel>
             </Border>
+            <!-- Keeping the level: the lock, and who changed it lately. -->
+            <Border Style="{StaticResource Card}">
+              <StackPanel>
+                <Border Style="{StaticResource RowFirst}">
+                  <DockPanel>
+                    <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" IsChecked="{Binding MicLock, Mode=TwoWay}" AutomationProperties.Name="Lock the microphone level"/>
+                    <StackPanel Margin="0,0,12,0"><TextBlock Text="Lock the microphone level" Style="{StaticResource Label}"/><TextBlock Text="{Binding MicLockHint}" Style="{StaticResource Hint}" TextWrapping="Wrap"/></StackPanel>
+                  </DockPanel>
+                </Border>
+                <Border Style="{StaticResource Row}" Visibility="{Binding MicLock, Converter={StaticResource Vis}}">
+                  <DockPanel>
+                    <TextBlock DockPanel.Dock="Right" Text="{Binding MicLockText}" Style="{StaticResource Value}"/>
+                    <Slider DockPanel.Dock="Right" Style="{StaticResource Range}" Minimum="0" Maximum="100" TickFrequency="1" Value="{Binding MicLockLevel, Mode=TwoWay}" AutomationProperties.Name="Microphone level to keep"/>
+                    <TextBlock Text="Level to keep" Style="{StaticResource Label}" VerticalAlignment="Center"/>
+                  </DockPanel>
+                </Border>
+                <Border Style="{StaticResource Row}">
+                  <DockPanel>
+                    <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" IsChecked="{Binding MicLog, Mode=TwoWay}" AutomationProperties.Name="Keep a history of level changes"/>
+                    <StackPanel Margin="0,0,12,0"><TextBlock Text="Keep a history of level changes" Style="{StaticResource Label}"/><TextBlock Text="Under the microphone in the mixer: when it changed, from what to what, and the app that likely did it. Windows doesn't say which app it was, so it names the apps that had the microphone open at that moment." Style="{StaticResource Hint}" TextWrapping="Wrap"/></StackPanel>
+                  </DockPanel>
+                </Border>
+                <Border Style="{StaticResource Row}" Visibility="{Binding HasMicChanges, Converter={StaticResource Vis}}">
+                  <StackPanel>
+                    <DockPanel Margin="0,0,0,4">
+                      <Button DockPanel.Dock="Right" Style="{StaticResource Link}" Content="Clear" Command="{Binding ClearMicLog}" VerticalAlignment="Center"/>
+                      <TextBlock Text="Recent changes" Style="{StaticResource Label}" VerticalAlignment="Center"/>
+                    </DockPanel>
+                    <ItemsControl ItemsSource="{Binding MicChanges}" Focusable="False">
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                          <DockPanel Margin="0,4">
+                            <TextBlock DockPanel.Dock="Right" Text="{Binding Outcome}" Style="{StaticResource Hint}" Foreground="{DynamicResource Accent}" Margin="12,0,0,0" VerticalAlignment="Center"/>
+                            <TextBlock DockPanel.Dock="Left" Text="{Binding When}" Style="{StaticResource Hint}" Width="128" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                            <TextBlock TextWrapping="Wrap" VerticalAlignment="Center"><Run Text="{Binding Levels, Mode=OneWay}" FontWeight="SemiBold"/><Run Text="  "/><Run Text="{Binding Likely, Mode=OneWay}" Foreground="{DynamicResource Mut}"/></TextBlock>
+                          </DockPanel>
+                        </DataTemplate>
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                  </StackPanel>
+                </Border>
+                <Border Style="{StaticResource Row}" Visibility="{Binding NoMicChanges, Converter={StaticResource Vis}}">
+                  <TextBlock Text="No changes from other apps yet." Style="{StaticResource Hint}"/>
+                </Border>
+              </StackPanel>
+            </Border>
             <Border Style="{StaticResource Card}">
               <StackPanel>
                 <Border Style="{StaticResource RowFirst}">

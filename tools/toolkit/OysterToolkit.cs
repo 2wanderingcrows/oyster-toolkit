@@ -66,7 +66,7 @@ namespace OysterToolkit
 
     static class Program
     {
-        public const string Version = "1.65";
+        public const string Version = "1.66";
         public const string Site = "https://2wanderingcrows.github.io/oyster-toolkit/";
         public const string Repo = "https://github.com/2wanderingcrows/oyster-toolkit";
         public const string Kofi = "https://ko-fi.com/wanderingcrow";
@@ -1908,6 +1908,41 @@ namespace OysterToolkit
             m.Opening += delegate { Dress(m); };
         }
 
+        // Opens a tray menu next to the cursor with all of it on screen. The rows are dressed and laid out first,
+        // so the size used to place it is its real size (placing it before the icon column and arrows were added
+        // left the right edge, with the submenu arrows, off the screen). Its submenus get the same treatment.
+        public static void ShowFitted(WF.ToolStripDropDown m, SD.Point at)
+        {
+            Prepare(m);
+            var size = Measure(m);
+            var wa = WF.Screen.FromPoint(at).WorkingArea;
+            int x = at.X, y = at.Y - size.Height;               // above the cursor, as Windows' own tray menus open
+            if (y < wa.Top) y = at.Y;
+            if (x + size.Width > wa.Right) x = at.X - size.Width; // near the right edge: to the left of the cursor
+            x = Math.Max(wa.Left, Math.Min(x, wa.Right - size.Width));
+            y = Math.Max(wa.Top, Math.Min(y, wa.Bottom - size.Height));
+            m.Show(new SD.Point(x, y));
+        }
+
+        static void Prepare(WF.ToolStripDropDown m)
+        {
+            Dress(m);
+            foreach (WF.ToolStripItem it in m.Items)
+            {
+                var mi = it as WF.ToolStripMenuItem;
+                if (mi != null && mi.HasDropDownItems) { Dress(mi.DropDown); Measure(mi.DropDown); }
+            }
+        }
+
+        static SD.Size Measure(WF.ToolStripDropDown m)
+        {
+            m.PerformLayout();
+            var p = m.GetPreferredSize(SD.Size.Empty);
+            var size = new SD.Size(Math.Max(p.Width, m.Width), Math.Max(p.Height, m.Height));
+            if (m.Size != size) m.Size = size;
+            return size;
+        }
+
         static void Dress(WF.ToolStripDropDown m)
         {
             m.BackColor = Bg;
@@ -1918,7 +1953,10 @@ namespace OysterToolkit
                 var mi = it as WF.ToolStripMenuItem;
                 if (mi != null)
                 {
-                    it.Padding = new WF.Padding(0, 6, 16, 6);
+                    // Room on the right for the submenu arrow, the check mark or the update dot drawn there.
+                    bool marks = mi.HasDropDownItems || mi.Checked || it.AccessibleDescription == "dot";
+                    var pad = new WF.Padding(0, 6, marks ? 36 : 18, 6);
+                    if (it.Padding != pad) it.Padding = pad;
                     if (it.Tag is string && it.Image == null) { it.ImageScaling = WF.ToolStripItemImageScaling.None; it.Image = new SD.Bitmap(22, 16); } // blank placeholder: reserves the icon gutter
                     if (mi.DropDown != m) { mi.DropDown.BackColor = Bg; }
                 }
@@ -4843,6 +4881,52 @@ namespace OysterToolkit
     }
 
     // An output Sound Mixer reported, with its pin.
+    // One line of Sound Mixer's microphone level history (status.ini MicChange1..5, newest first):
+    // time|from|to|apps joined with ;|1 when the lock put it back|how many times
+    class MicChangeRow
+    {
+        public DateTime At;
+        public int From, To, Count;
+        public string Who = "";
+        public bool Blocked;
+
+        public static MicChangeRow Parse(string line)
+        {
+            var f = (line ?? "").Split('|');
+            if (f.Length < 6) return null;
+            var r = new MicChangeRow();
+            if (!DateTime.TryParseExact(f[0], "yyyy-MM-ddTHH:mm:ss", CultureInfo.InvariantCulture, DateTimeStyles.None, out r.At)) return null;
+            int.TryParse(f[1], out r.From); int.TryParse(f[2], out r.To); int.TryParse(f[5], out r.Count);
+            r.Who = f[3]; r.Blocked = f[4] == "1";
+            return r;
+        }
+
+        public string When
+        {
+            get
+            {
+                string t = At.ToString("t", CultureInfo.CurrentCulture);
+                if (At.Date == DateTime.Today) return t;
+                if (At.Date == DateTime.Today.AddDays(-1)) return "Yesterday " + t;
+                return At.ToString("MMM d", CultureInfo.CurrentCulture) + ", " + t;
+            }
+        }
+        public string Levels { get { return From + "% \u2192 " + To + "%"; } }
+        public string Likely
+        {
+            get
+            {
+                var n = Who.Split(new[] { ';' }, StringSplitOptions.RemoveEmptyEntries);
+                if (n.Length == 0) return "App unknown";
+                if (n.Length == 1) return "Likely " + n[0];
+                if (n.Length == 2) return "Likely " + n[0] + " or " + n[1];
+                return "Likely " + n[0] + ", " + n[1] + " or " + (n.Length - 2) + " more";
+            }
+        }
+        public string Outcome { get { return (Blocked ? "Put back" : "") + (Count > 1 ? (Blocked ? ", " : "") + Count + " times" : ""); } }
+        public bool HasOutcome { get { return Outcome.Length > 0; } }
+    }
+
     class SoundOut : Obs
     {
         public string Id, Name, Detail, Kind;
@@ -4899,6 +4983,13 @@ namespace OysterToolkit
             MicKey = MakeKey("MicHotkey", "Shortcut", "Mutes and unmutes every microphone, in every app. In Leanback Mode you can put it on a controller button too.", "Ctrl+Alt+M");
             ToggleMic = new Cmd(delegate { MicOpen = !MicOpen; });
             MuteMic = new Cmd(delegate { shell.SetMicMuted(!S.MicMuted); });
+            MicChanges = new ObservableCollection<MicChangeRow>();
+            ClearMicLog = new Cmd(delegate
+            {
+                Put("MicLogClearedAt", DateTime.Now.ToString("yyyy-MM-ddTHH:mm:ss", CultureInfo.InvariantCulture));
+                MicChanges.Clear();
+                Changed();
+            });
             SliderPresets = new ObservableCollection<Choice>();
             SliderSolids = new ObservableCollection<Choice>();
             foreach (var p in SliderPresetList)
@@ -5096,6 +5187,7 @@ namespace OysterToolkit
                     Outputs.Add(o);
                 }
             }
+            LoadMicChanges();
             Changed();
         }
 
@@ -5209,6 +5301,58 @@ namespace OysterToolkit
         public bool MicSound { get { return Ini.Bool(cfg, "MicSound", true); } set { Put("MicSound", value ? "true" : "false"); } }
         public bool MicTray { get { return Ini.Bool(cfg, "MicTrayIcon", false); } set { Put("MicTrayIcon", value ? "true" : "false"); } }
         public bool MicStartMuted { get { return Ini.Bool(cfg, "MicStartMuted", false); } set { Put("MicStartMuted", value ? "true" : "false"); } }
+        // ---- keeping the microphone level (MicLock) and the history of who changed it (MicLog)
+
+        public ObservableCollection<MicChangeRow> MicChanges { get; private set; }
+        public ICommand ClearMicLog { get; private set; }
+        int StatusLevel { get { int n; return int.TryParse(Ini.Get(S.SmxStatus, "MicLevel", ""), NumberStyles.Integer, CultureInfo.InvariantCulture, out n) && n >= 0 ? n : -1; } }
+        public bool MicLock
+        {
+            get { return Ini.Bool(cfg, "MicLock", false); }
+            set
+            {
+                if (value)
+                {
+                    // Lock the level the microphone has now, on the microphone in use now.
+                    int lv = StatusLevel;
+                    if (lv >= 0) Put("MicLockLevel", lv.ToString(CultureInfo.InvariantCulture));
+                    else if (Get("MicLockLevel", "").Length == 0) Put("MicLockLevel", "85");
+                    string id = Ini.Get(S.SmxStatus, "MicId", "");
+                    if (id.Length > 0) Put("MicLockDevice", id);
+                }
+                Put("MicLock", value ? "true" : "false");
+            }
+        }
+        public double MicLockLevel
+        {
+            get { return Math.Max(0, Math.Min(100, Ini.Num(cfg, "MicLockLevel", StatusLevel >= 0 ? StatusLevel : 85))); }
+            set { Put("MicLockLevel", ((int)Math.Round(value)).ToString(CultureInfo.InvariantCulture)); }
+        }
+        public string MicLockText { get { return MicLockLevel.ToString("0", CultureInfo.InvariantCulture) + "%"; } }
+        public string MicLockHint
+        {
+            get
+            {
+                string n = Ini.Get(S.SmxStatus, "MicName", "");
+                return "If an app or Windows changes " + (n.Length > 0 ? n : "your microphone") + "'s level, Sound Mixer gently puts it back. You can still change it here or in the mixer.";
+            }
+        }
+        public bool MicLog { get { return Ini.Bool(cfg, "MicLog", true); } set { Put("MicLog", value ? "true" : "false"); } }
+        public bool HasMicChanges { get { return MicLog && MicChanges.Count > 0; } }
+        public bool NoMicChanges { get { return MicLog && MicChanges.Count == 0; } }
+
+        void LoadMicChanges()
+        {
+            var rows = new List<MicChangeRow>();
+            for (int i = 1; i <= 5; i++)
+            {
+                var r = MicChangeRow.Parse(Ini.Get(S.SmxStatus, "MicChange" + i, ""));
+                if (r != null) rows.Add(r);
+            }
+            MicChanges.Clear();
+            foreach (var r in rows) MicChanges.Add(r);
+        }
+
         public bool MicMuted { get { return S.MicMuted; } }
         public bool CanMuteMic { get { return S.SmxRunning && !Shell.Paused; } }
         public string MicMuteText { get { return S.MicMuted ? "Unmute" : "Mute now"; } }
@@ -5218,6 +5362,7 @@ namespace OysterToolkit
             {
                 string k = MicKey.Combo.Replace("+", " + ");
                 string how = k.Length == 0 ? "No shortcut" : MicHoldOn ? "Hold " + k + " to talk" : k + " mutes every app";
+                if (MicLock) how += " \u00B7 level locked at " + MicLockText;
                 if (!S.SmxRunning) return how;
                 return how + (S.MicMuted ? " \u00B7 muted now" : " \u00B7 on now");
             }
@@ -8823,6 +8968,7 @@ namespace OysterToolkit
         readonly FlyoutVm fvm;
         WF.NotifyIcon tray;
         WF.ContextMenuStrip trayMenu;
+        Action prepareTrayMenu;
         Window main, flyout;
         DispatcherTimer poll;
         string lastKey;
@@ -8888,7 +9034,7 @@ namespace OysterToolkit
             trayMenu.Items.Add(new WF.ToolStripSeparator());
             trayMenu.Items.Add(updateItem);
             trayMenu.Items.Add(new WF.ToolStripMenuItem("Quit toolkit", null, delegate { Quit(); }) { Tag = "\uE711" });
-            trayMenu.Opening += delegate
+            prepareTrayMenu = delegate
             {
                 Fx.Off = !Theme.Motion;
                 pauseItem.Text = Paused ? "Paused until " + PausedUntil.ToString("t", CultureInfo.CurrentCulture) + " \u00B7 Resume" : "Pause for 1 hour";
@@ -8996,7 +9142,8 @@ namespace OysterToolkit
                 var h = menuOwner.Handle; // create the window without showing it
             }
             SetForegroundWindow(menuOwner.Handle);
-            trayMenu.Show(WF.Cursor.Position);
+            if (prepareTrayMenu != null) prepareTrayMenu();
+            ModernMenuRenderer.ShowFitted(trayMenu, WF.Cursor.Position);
         }
 
         void Listen(string name, Action action)
@@ -9905,7 +10052,10 @@ namespace OysterToolkit
                     "Output1", "{0.0.0.00000000}.{a1}|Speakers (Realtek(R) Audio)|Speakers|default",
                     "Output2", "{0.0.0.00000000}.{b2}|Headphones (WH-1000XM5 Stereo)|Headphones",
                     "Output3", "{0.0.0.00000000}.{c3}|LG TV SSCR2 (NVIDIA High Definition Audio)|Screen", "TakenHotkeys", "Ctrl+Alt+Insert",
-                    "MicMuted", "true", "MicCount", "1", "MicHotkey", "Ctrl+Alt+M", "MicMode", "Toggle", "MicHotkeyOk", "true");
+                    "MicMuted", "true", "MicCount", "1", "MicHotkey", "Ctrl+Alt+M", "MicMode", "Toggle", "MicHotkeyOk", "true",
+                    "MicLevel", "85", "MicId", "{0.0.1.00000000}.{m1}", "MicName", "PRO X 2", "MicLocked", "true",
+                    "MicChange1", DateTime.Today.AddHours(10).AddMinutes(41).ToString("yyyy-MM-ddTHH:mm:ss", CultureInfo.InvariantCulture) + "|85|30|3CXSoftphone;Microsoft Edge|1|3",
+                    "MicChange2", DateTime.Today.AddHours(9).AddMinutes(12).ToString("yyyy-MM-ddTHH:mm:ss", CultureInfo.InvariantCulture) + "|85|64|Microsoft Teams|1|1");
                 s.WtInstalled = s.WtRunning = s.WtEnabled = true;
                 s.GmInstalled = s.GmRunning = s.GmEnabled = true;
                 shell.RefreshScreens();
