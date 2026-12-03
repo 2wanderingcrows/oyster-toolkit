@@ -1470,6 +1470,10 @@ namespace WindowTabs
         public Rectangle SizedTo; public Rectangle SeenRect; public DateTime SeenAt; // hidden tabs kept at the front tab's size
         public DateTime MenuAt, BadgeAt;
         public bool DragNear;      // a drag is near the top of this group's window (its hover bar is open for a drop)
+        public Tab Under;          // the next tab, shown just behind the front one while that one closes (still Hidden)
+        public IntPtr UnderFor;    // the front window it is waiting behind
+        public bool UnderByClose;  // we asked that window to close (its tab's x, middle-click, a preview's close)
+        public DateTime UnderAt;
         public Tab Current { get { return Active >= 0 && Active < Tabs.Count ? Tabs[Active] : null; } }
         public int IndexOf(IntPtr h) { for (int i = 0; i < Tabs.Count; i++) if (Tabs[i].H == h) return i; return -1; }
         public string Apps()
@@ -4213,8 +4217,14 @@ namespace WindowTabs
                         else if (N.GetAncestor(h, N.GA_ROOT) == h && known.Add(h) && (pending.Count > 0 || AnyKeep())) fresh[h] = DateTime.UtcNow;
                         break;
                     case N.EVENT_OBJECT_HIDE:
-                        // Not handled at once: a window that is closing hides just before it goes away, and that
-                        // shouldn't count as "closed to the tray". The next tick looks again (see Reconcile).
+                        // A window that is closing hides just before it goes away, and that shouldn't count as "closed
+                        // to the tray", so the next tick looks again (see Reconcile). But the next tab shows behind it
+                        // right away, so the group never vanishes from the screen in between.
+                        if (byHwnd.TryGetValue(h, out g) && g.Current != null && g.Current.H == h && !g.Current.Hidden && !N.IsWindowVisible(h))
+                        {
+                            if (g.Under != null && g.UnderFor == h && g.UnderByClose) Remove(g, h, N.IsWindow(h), false); // we closed it: the next tab is already there
+                            else if (DateTime.UtcNow >= g.Current.Grace) ShowUnder(g, false);
+                        }
                         break;
                 }
             }
@@ -4685,6 +4695,11 @@ namespace WindowTabs
             if (i < 0 || i >= g.Tabs.Count) return;
             var from = g.Current;
             var to = g.Tabs[i];
+            if (g.Under != null)
+            {
+                if (g.Under == to) { g.Under = null; g.UnderFor = IntPtr.Zero; g.UnderByClose = false; } // already showing, right where it goes
+                else HideUnder(g);
+            }
             if (from == to)
             {
                 if (to.Hidden || !N.IsWindowVisible(to.H)) { to.Hidden = false; to.Grace = DateTime.UtcNow.AddMilliseconds(700); if (g.HavePlace) W.ShowPlaced(to.H, g.Place, focus); else N.ShowWindow(to.H, N.SW_SHOW); }
@@ -4762,6 +4777,7 @@ namespace WindowTabs
         // Ends a group: every window in it is shown, in the group's place.
         void Dissolve(Group g)
         {
+            g.Under = null; g.UnderFor = IntPtr.Zero; g.UnderByClose = false; // every tab is shown below anyway
             foreach (var t in g.Tabs)
             {
                 byHwnd.Remove(t.H);
@@ -4819,7 +4835,70 @@ namespace WindowTabs
             if (i < 0 || i >= g.Tabs.Count) return;
             var t = g.Tabs[i];
             if (i != g.Active) SwitchTo(g, i, true); // so a "save changes?" question shows up in front
+            ShowUnder(g, true); // the tab that takes its place waits right behind it, so nothing vanishes while it closes
             N.PostMessage(t.H, N.WM_CLOSE, IntPtr.Zero, IntPtr.Zero);
+        }
+
+        // The tab that comes to the front when the one in front closes (the one to its right, or the last one).
+        static Tab Successor(Group g)
+        {
+            if (g.Current == null || g.Tabs.Count < 2) return null;
+            return g.Tabs[g.Active + 1 < g.Tabs.Count ? g.Active + 1 : g.Active - 1];
+        }
+
+        // Shows the next tab directly behind the front window, at its exact size, without focusing it. When the front
+        // window closes (or hides itself), the next tab is already on screen in its place: no blank moment.
+        void ShowUnder(Group g, bool byClose)
+        {
+            var cur = g.Current;
+            var next = Successor(g);
+            if (cur == null || next == null || !N.IsWindow(next.H) || N.IsHungAppWindow(next.H)) return;
+            if (g.Under != null && g.Under != next) HideUnder(g);
+            if (g.Under == null)
+            {
+                if (N.IsIconic(cur.H) || W.Cloaked(cur.H)) return; // the group is minimized: nothing to cover
+                if (N.IsWindowVisible(next.H)) return;
+                var r = W.Bounds(cur.H);
+                if (r.Width < 50 || r.Height < 50) return;
+                W.NoAnimation(next.H, IntPtr.Zero);
+                next.Grace = DateTime.UtcNow.AddMilliseconds(700);
+                N.SetWindowPos(next.H, cur.H, r.Left, r.Top, r.Width, r.Height, N.SWP_NOACTIVATE | N.SWP_SHOWWINDOW | N.SWP_NOOWNERZORDER);
+                N.SetWindowPos(next.H, cur.H, 0, 0, 0, 0, N.SWP_NOMOVE | N.SWP_NOSIZE | N.SWP_NOACTIVATE | N.SWP_NOOWNERZORDER);
+                g.Under = next;
+                g.UnderByClose = false;
+            }
+            g.UnderFor = cur.H;
+            g.UnderByClose |= byClose;
+            g.UnderAt = DateTime.UtcNow;
+        }
+
+        // The front window stayed after all (the close was cancelled, or it only hid for a moment): the next tab goes
+        // back behind it.
+        void HideUnder(Group g)
+        {
+            var u = g.Under;
+            g.Under = null;
+            g.UnderFor = IntPtr.Zero;
+            g.UnderByClose = false;
+            if (u == null || !u.Hidden || !N.IsWindow(u.H) || g.IndexOf(u.H) < 0) return;
+            u.Grace = DateTime.UtcNow.AddMilliseconds(700);
+            W.Hide(u.H);
+        }
+
+        // Called each tick while a tab waits behind the front window.
+        void CheckUnder(Group g)
+        {
+            if (g.Under == null) return;
+            var cur = g.Current;
+            if (cur == null || cur.H != g.UnderFor || Successor(g) != g.Under) { HideUnder(g); return; }
+            if (!N.IsWindow(cur.H) || !N.IsWindowVisible(cur.H)) return; // closing: Reconcile or the events take it from here
+            if (N.IsIconic(cur.H)) { HideUnder(g); return; }
+            if (!g.UnderByClose) { HideUnder(g); return; } // it hid only for a moment and is back
+            // We asked it to close. It may be asking "save changes?" (a window of the same app), so wait while it does.
+            // Once you're back in the window itself, or in another app, the close was cancelled.
+            if ((DateTime.UtcNow - g.UnderAt).TotalMilliseconds < 1000) return;
+            IntPtr fg = N.GetForegroundWindow();
+            if (fg == cur.H || (fg != IntPtr.Zero && W.Pid(fg) != cur.Pid)) HideUnder(g);
         }
 
         // Right-click > Take out: the window comes out a little lower and to the right, not maximized.
@@ -4924,6 +5003,7 @@ namespace WindowTabs
                         if (ic != null) { if (t.Icon != null) t.Icon.Dispose(); t.Icon = ic; if (g.Strip != null) g.Strip.Redraw(); }
                     }
                 }
+                Safe(delegate { CheckUnder(g); });
                 UpdateStrip(g);
                 Presize(g);
             }
@@ -4945,6 +5025,7 @@ namespace WindowTabs
                     if (!N.IsWindow(t.H) || W.Pid(t.H) != t.Pid) { Remove(g, t.H, false, false); continue; }
                     if (now < t.Grace) continue;
                     bool vis = N.IsWindowVisible(t.H);
+                    if (t.Hidden && vis && t == g.Under) continue; // shown by us, behind the front window while it closes
                     if (t.Hidden && vis)
                     {
                         // The app showed this tab itself (a notification, a reminder): bring it to the front of its group.
@@ -4970,6 +5051,8 @@ namespace WindowTabs
             if (g.Strip == null || !Groups.Contains(g)) return;
             var t = g.Current;
             if (t == null) { g.Strip.HideStrip(); return; }
+            // The front window is closing and the next tab already shows in its place: the row stays put on that one.
+            if (g.Under != null && g.UnderFor == t.H && !N.IsWindowVisible(t.H) && N.IsWindow(g.Under.H) && N.IsWindowVisible(g.Under.H)) t = g.Under;
             bool vis = N.IsWindow(t.H) && N.IsWindowVisible(t.H) && !N.IsIconic(t.H) && !W.Cloaked(t.H);
             Rectangle f = vis ? W.Frame(t.H) : Rectangle.Empty;
             if (vis && W.Fullscreen(t.H, f)) vis = false;
@@ -6014,6 +6097,21 @@ namespace WindowTabs
             l.AutoSize = true;
             l.Location = new Point(24, 24);
             f.Controls.Add(l);
+            if (f.Text.Contains("Slow"))
+            {
+                // Like many real apps: on close, the window hides at once and the app takes a moment to quit.
+                bool closing = false;
+                f.FormClosing += delegate(object o, FormClosingEventArgs e)
+                {
+                    if (closing) return;
+                    closing = true;
+                    e.Cancel = true;
+                    f.Hide();
+                    var t = new System.Windows.Forms.Timer { Interval = 1000 };
+                    t.Tick += delegate { t.Stop(); Application.Exit(); };
+                    t.Start();
+                };
+            }
             Application.Run(f);
         }
     }
@@ -6809,6 +6907,7 @@ namespace WindowTabs
                 m.Quiet = true;
                 m.Start(false);
                 Pump(300);
+                CloseNoGap(m, exe);
                 EdgeSwitchTimes(dir, m, exe, procs);
                 m.ShowAll(false);
                 m.Dispose(); m = null;
@@ -6819,6 +6918,47 @@ namespace WindowTabs
 
         // How long a real browser window (Edge) stays black after its tab is shown in a maximized group, with and
         // without keeping hidden tabs at the front tab's size. Logged for the build; checked only loosely.
+        // Closing the tab in front: the next tab is on screen the whole time, even with an app that hides its window
+        // a good while before it goes away (the "Slow" test window waits a second).
+        static void CloseNoGap(Manager m, string exe)
+        {
+            Process pg = null, ph = null;
+            try
+            {
+                foreach (var g0 in m.Groups.ToArray()) m.Ungroup(g0);
+                Pump(300);
+                ph = Process.Start(exe, "--testwindow \"WT Test Hotel\" 160 160");
+                pg = Process.Start(exe, "--testwindow \"WT Test Slow Golf\" 160 160");
+                IntPtr hotel = WaitWindow("WT Test Hotel"), golf = WaitWindow("WT Test Slow Golf");
+                if (hotel == IntPtr.Zero || golf == IntPtr.Zero) { Check(false, "the close test windows open"); return; }
+                Pump(800);
+                var g = m.Join(golf, hotel);
+                if (g == null) { Check(false, "the close test windows group"); return; }
+                Pump(1500);
+                Check(g.Current != null && g.Current.H == golf, "the slow-closing window is the tab in front");
+                m.CloseTab(g, g.IndexOf(golf));
+                int blank = 0, longest = 0, run = 0;
+                var sw = Stopwatch.StartNew();
+                while (sw.ElapsedMilliseconds < 2000)
+                {
+                    Application.DoEvents();
+                    bool any = (N.IsWindow(golf) && N.IsWindowVisible(golf)) || N.IsWindowVisible(hotel);
+                    if (!any) { blank++; run += 10; longest = Math.Max(longest, run); } else run = 0;
+                    Thread.Sleep(10);
+                }
+                Program.Log("test: closing a tab: no window showing for " + blank + " of the checks (longest gap about " + longest + " ms)");
+                Check(longest <= 20, "closing the tab in front never leaves the group's spot empty");
+                Check(N.IsWindowVisible(hotel) && m.GroupOf(hotel) == null, "after the close the other tab is showing on its own");
+                Check(!N.IsWindow(golf) || !N.IsWindowVisible(golf), "the closed window went away");
+            }
+            catch (Exception ex) { Check(false, "close test: " + ex.Message); }
+            finally
+            {
+                foreach (var p in new[] { pg, ph }) try { if (p != null && !p.HasExited) { p.Kill(); p.WaitForExit(3000); } } catch { }
+                Pump(300);
+            }
+        }
+
         static void EdgeSwitchTimes(string dir, Manager m, string exe, List<Process> procs)
         {
             Process pe = null, pf = null;
