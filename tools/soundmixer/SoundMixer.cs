@@ -1893,8 +1893,11 @@ namespace SoundMixer
                 var app = Vm.Apps.FirstOrDefault(a => a.Key == kv.Key);
                 if (app == null)
                 {
-                    string name = first.System ? "System sounds" : first.Name.Length > 0 ? first.Name : Glyphs.AppName(first.Path);
+                    var packaged = first.Aumid.Length > 0 ? MediaApps.Get(first.Aumid) : null;
+                    string name = first.System ? "System sounds" : first.Name.Length > 0 ? first.Name
+                        : packaged != null && packaged.Name.Length > 0 ? packaged.Name : Glyphs.AppName(first.Path);
                     app = new AppVm(this, kv.Key, first.Path, name);
+                    if (packaged != null && packaged.Icon != null) app.Icon = packaged.Icon;
                     int at = 0;
                     while (at < Vm.Apps.Count && Order(Vm.Apps[at]).CompareTo(Order(app)) <= 0) at++;
                     Vm.Apps.Insert(at, app);
@@ -2056,7 +2059,7 @@ namespace SoundMixer
             string name = path.Length > 0 ? Glyphs.AppName(path) : "This app";
             var outs = Audio.Devices(Audio.Render, false);
             var all = Audio.Sessions(outs);
-            var mine = all.Where(s => s.Key == key && key.Length > 0).ToList();
+            var mine = all.Where(s => key.Length > 0 && (s.Key == key || (!s.System && Path.GetFileName(s.Path).ToLowerInvariant() == key))).ToList();
             try
             {
                 if (mine.Count == 0)
@@ -4731,7 +4734,7 @@ namespace SoundMixer
 
     class SessionInfo
     {
-        public string Key = "", Path = "", Name = "", Instance = "", DeviceId = "";
+        public string Key = "", Path = "", Name = "", Instance = "", DeviceId = "", Aumid = "";
         public uint Pid;
         public bool System, Active;
         public float Volume;
@@ -4948,6 +4951,11 @@ namespace SoundMixer
                                 s.Path = Procs.ImagePath(s.Pid);
                                 if (s.Path.Length == 0) continue; // the app has closed
                                 s.Key = System.IO.Path.GetFileName(s.Path).ToLowerInvariant();
+                                // Store apps (and the helpers they start, like the WebView2 behind Microsoft Teams) go by
+                                // their app, as Windows' volume mixer lists them. Settings is left out there, so here too.
+                                string aumid = Procs.AppId(s.Pid);
+                                if (aumid.IndexOf("immersivecontrolpanel", StringComparison.OrdinalIgnoreCase) >= 0) continue;
+                                if (aumid.Length > 0) { s.Aumid = aumid; s.Key = "app:" + aumid.ToLowerInvariant(); }
                                 string dn;
                                 if (c.GetDisplayName(out dn) == 0 && !string.IsNullOrEmpty(dn) && !dn.StartsWith("@")) s.Name = dn;
                             }
@@ -5118,6 +5126,35 @@ namespace SoundMixer
         [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr parent, EnumProc proc, IntPtr param);
 
         static readonly Dictionary<uint, KeyValuePair<DateTime, string>> cache = new Dictionary<uint, KeyValuePair<DateTime, string>>();
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern int GetApplicationUserModelId(IntPtr process, ref int length, StringBuilder id);
+        static readonly Dictionary<uint, KeyValuePair<DateTime, string>> appIds = new Dictionary<uint, KeyValuePair<DateTime, string>>();
+
+        // The Store app a process belongs to ("MSTeams_8wekyb3d8bbwe!MSTeams"), or "" for an ordinary program.
+        public static string AppId(uint pid)
+        {
+            KeyValuePair<DateTime, string> hit;
+            lock (appIds) if (appIds.TryGetValue(pid, out hit) && (DateTime.UtcNow - hit.Key).TotalSeconds < 20) return hit.Value;
+            string id = "";
+            IntPtr h = OpenProcess(0x1000, false, pid); // PROCESS_QUERY_LIMITED_INFORMATION
+            if (h != IntPtr.Zero)
+            {
+                try
+                {
+                    var sb = new StringBuilder(512);
+                    int len = sb.Capacity;
+                    if (GetApplicationUserModelId(h, ref len, sb) == 0) id = sb.ToString();
+                }
+                catch { }
+                finally { CloseHandle(h); }
+            }
+            lock (appIds)
+            {
+                if (appIds.Count > 400) appIds.Clear();
+                appIds[pid] = new KeyValuePair<DateTime, string>(DateTime.UtcNow, id);
+            }
+            return id;
+        }
 
         public static string ImagePath(uint pid)
         {
