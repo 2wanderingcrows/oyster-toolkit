@@ -21,7 +21,7 @@
 //
 // Every window is tracked on its own, so two windows of the same app (for example two
 // accounts) never throw each other's zoom off. Moving a window to another screen re-applies
-// that screen's levels once you let go of it. The first time AutoZoom sees a window it
+// that screen's levels once you let go of it, a quarter second later, once Snap or Window Tabs has put it in place. The first time AutoZoom sees a window it
 // resets that window to 100% once (Ctrl+0), then sets the right level.
 //
 // Nothing here goes online. Built on your PC by Install.ps1 with the C# compiler built into Windows.
@@ -79,6 +79,8 @@ namespace AutoZoomApp
         static DateTime stamp;
         static List<ScreenInfo> screens = new List<ScreenInfo>();
         static DateTime screensAt = DateTime.MinValue;
+        static DateTime heldAt = DateTime.MinValue; // last time a mouse button was seen down while a change waited
+        const int SettleMs = 250;
 
         [STAThread]
         static int Main(string[] args)
@@ -149,7 +151,10 @@ namespace AutoZoomApp
                 string where = levels != null ? screen : "";
                 if (want == s.Last && where == s.LastScreen) continue;
                 if (ModifierHeld()) continue; // e.g. Win still down after Win+Up; try again in a moment
-                if (MouseHeld()) continue;    // still dragging the window (maybe across screens); wait until it's let go
+                if (MouseHeld()) { heldAt = DateTime.UtcNow; continue; } // still dragging the window (maybe across screens); wait until it's let go
+                // Just let go: give Windows' Snap and Window Tabs a moment to put the window where it ends up (snapped,
+                // maximized, or into a group), so the zoom changes once, to the right level, not twice.
+                if ((DateTime.UtcNow - heldAt).TotalMilliseconds < SettleMs) continue;
 
                 int target = levels != null ? (want == 1 ? levels[0] : levels[1]) : (want == 1 ? rule.Max : rule.Normal);
                 string what = (want == 1 ? "maximized" : "not maximized") + (where.Length > 0 ? " on " + where : "");

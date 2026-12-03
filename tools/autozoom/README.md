@@ -65,7 +65,8 @@ A size that's right on a laptop screen can be tiny on a big monitor or a TV.
 In the toolkit app's AutoZoom page, pick a screen under "Levels for" and set
 different levels for it. Apps you don't change there use their all-screens
 levels. When you drag a window to another screen, AutoZoom switches its zoom
-as soon as you let go.
+a moment after you let go, once the window has settled (snapped, maximized or
+added to a Window Tabs group).
 
 In settings.ini that's one extra line per app and screen, using the screen's
 name as Windows Settings > Display shows it ("Built-in display" for a laptop's
