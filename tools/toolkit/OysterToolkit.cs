@@ -66,7 +66,7 @@ namespace OysterToolkit
 
     static class Program
     {
-        public const string Version = "1.64";
+        public const string Version = "1.65";
         public const string Site = "https://2wanderingcrows.github.io/oyster-toolkit/";
         public const string Repo = "https://github.com/2wanderingcrows/oyster-toolkit";
         public const string Kofi = "https://ko-fi.com/wanderingcrow";
@@ -1615,6 +1615,43 @@ namespace OysterToolkit
     // all come and go the same way: a short fade with a slight rise, like Windows 11's own flyouts.
     // When Windows' "Animation effects" setting is off, things just appear and go.
     // ======================================================================
+
+    // Puts the tray panel next to the pointer, above (or beside) the taskbar, on whichever screen the pointer is on.
+    static class FlyoutPlace
+    {
+        [StructLayout(LayoutKind.Sequential)] struct PT { public int X, Y; }
+        [StructLayout(LayoutKind.Sequential)] struct RC { public int Left, Top, Right, Bottom; }
+        [StructLayout(LayoutKind.Sequential)] struct MI { public int cbSize; public RC rcMonitor, rcWork; public int dwFlags; }
+        [DllImport("user32.dll")] static extern bool GetCursorPos(out PT p);
+        [DllImport("user32.dll")] static extern IntPtr MonitorFromPoint(PT p, int flags);
+        [DllImport("user32.dll")] static extern bool GetMonitorInfo(IntPtr monitor, ref MI info);
+        [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out RC r);
+        [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, int flags);
+        const int MONITOR_DEFAULTTONEAREST = 2, SWP_NOSIZE = 0x1, SWP_NOZORDER = 0x4, SWP_NOACTIVATE = 0x10;
+
+        public static void Move(Window w)
+        {
+            IntPtr h = new System.Windows.Interop.WindowInteropHelper(w).Handle;
+            PT cur; RC win;
+            if (h == IntPtr.Zero || !GetCursorPos(out cur) || !GetWindowRect(h, out win)) return;
+            var mi = new MI(); mi.cbSize = Marshal.SizeOf(typeof(MI));
+            if (!GetMonitorInfo(MonitorFromPoint(cur, MONITOR_DEFAULTTONEAREST), ref mi)) return;
+            RC area = mi.rcWork, bounds = mi.rcMonitor;
+            int wd = win.Right - win.Left, ht = win.Bottom - win.Top;
+            // The panel's 6-unit inset (its shadow margin), in pixels at the size it was drawn.
+            double px = w.ActualWidth > 0 ? wd / w.ActualWidth : 1;
+            int inset = (int)Math.Round(6 * px);
+            int left = cur.X - wd / 2;
+            int top = area.Bottom - ht + inset;
+            if (area.Top > bounds.Top) top = area.Top - inset;                          // taskbar at the top
+            if (area.Left > bounds.Left) left = area.Left - inset;                      // taskbar on the left
+            if (area.Right < bounds.Right) left = area.Right - wd + inset;              // taskbar on the right
+            if (area.Left > bounds.Left || area.Right < bounds.Right) top = cur.Y - ht / 2;
+            left = Math.Max(area.Left - inset, Math.Min(left, area.Right - wd + inset));
+            top = Math.Max(area.Top - inset, Math.Min(top, area.Bottom - ht + inset));
+            SetWindowPos(h, IntPtr.Zero, left, top, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+        }
+    }
 
     static class Fx
     {
@@ -9535,26 +9572,15 @@ namespace OysterToolkit
             fvm.Refresh();
 
             // Place it above the tray, next to the pointer (taskbar on any edge).
-            var cursor = WF.Cursor.Position;
-            var area = WF.Screen.FromPoint(cursor).WorkingArea;
-            var bounds = WF.Screen.FromPoint(cursor).Bounds;
-            double scale;
-            using (var g = SD.Graphics.FromHwnd(IntPtr.Zero)) scale = g.DpiX / 96.0;
+            // Everything here is worked out in the screen's own pixels, read fresh on every open, and the
+            // window is moved in those same pixels. Mixing pixels with a separately measured DPI broke after
+            // Leanback mode changed the display scaling and back: the two disagreed and the panel opened far
+            // from the tray.
             flyout.Opacity = 0;
             flyout.Left = -30000;
             flyout.Show();
             flyout.UpdateLayout();
-            double w = flyout.ActualWidth, h = flyout.ActualHeight, inset = 6;
-            double left = cursor.X / scale - w / 2;
-            double top = area.Bottom / scale - h + inset;
-            if (area.Top > bounds.Top) top = area.Top / scale - inset;                        // taskbar at the top
-            if (area.Left > bounds.Left) left = area.Left / scale - inset;                    // taskbar on the left
-            if (area.Right < bounds.Right) left = area.Right / scale - w + inset;             // taskbar on the right
-            if (area.Left > bounds.Left || area.Right < bounds.Right) top = cursor.Y / scale - h / 2;
-            left = Math.Max(area.Left / scale - inset, Math.Min(left, area.Right / scale - w + inset));
-            top = Math.Max(area.Top / scale - inset, Math.Min(top, area.Bottom / scale - h + inset));
-            flyout.Left = left;
-            flyout.Top = top;
+            FlyoutPlace.Move(flyout);
             flyout.Activate();
 
             var panel = flyout.FindName("Panel") as FrameworkElement;
