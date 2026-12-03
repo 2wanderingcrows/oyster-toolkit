@@ -131,6 +131,7 @@ namespace SoundMixer
             Log("Started.");
             try
             {
+                Tips.Defaults();
                 var app = new Application();
                 app.ShutdownMode = ShutdownMode.OnExplicitShutdown;
                 SmoothScroll.Install(delegate { return Look.Motion && SystemParameters.ClientAreaAnimation; });
@@ -1513,8 +1514,10 @@ namespace SoundMixer
             using (var s = Assembly.GetExecutingAssembly().GetManifestResourceStream("Mixer.xaml"))
             {
                 if (s == null) throw new FileNotFoundException("Sound Mixer was built without Mixer.xaml.");
+                Tips.Defaults();
                 w = (Window)XamlReader.Load(s);
             }
+            Tips.Place(w.Resources[typeof(ToolTip)] as Style);
             w.DataContext = Vm;
             WireMedia(w);
             if (demo) return w;
@@ -1890,8 +1893,11 @@ namespace SoundMixer
                 var app = Vm.Apps.FirstOrDefault(a => a.Key == kv.Key);
                 if (app == null)
                 {
-                    string name = first.System ? "System sounds" : first.Name.Length > 0 ? first.Name : Glyphs.AppName(first.Path);
+                    var packaged = first.Aumid.Length > 0 ? MediaApps.Get(first.Aumid) : null;
+                    string name = first.System ? "System sounds" : first.Name.Length > 0 ? first.Name
+                        : packaged != null && packaged.Name.Length > 0 ? packaged.Name : Glyphs.AppName(first.Path);
                     app = new AppVm(this, kv.Key, first.Path, name);
+                    if (packaged != null && packaged.Icon != null) app.Icon = packaged.Icon;
                     int at = 0;
                     while (at < Vm.Apps.Count && Order(Vm.Apps[at]).CompareTo(Order(app)) <= 0) at++;
                     Vm.Apps.Insert(at, app);
@@ -2053,7 +2059,7 @@ namespace SoundMixer
             string name = path.Length > 0 ? Glyphs.AppName(path) : "This app";
             var outs = Audio.Devices(Audio.Render, false);
             var all = Audio.Sessions(outs);
-            var mine = all.Where(s => s.Key == key && key.Length > 0).ToList();
+            var mine = all.Where(s => key.Length > 0 && (s.Key == key || (!s.System && Path.GetFileName(s.Path).ToLowerInvariant() == key))).ToList();
             try
             {
                 if (mine.Count == 0)
@@ -3068,6 +3074,37 @@ namespace SoundMixer
     //   - opens centred over the clicked icon, 12 px above the taskbar, rising and fading in
     // Every size is in 96-dpi pixels, scaled to the screen's DPI, and the menu is always kept on screen.
     // ======================================================================
+    // Tooltips the way Windows shows them: after a short pause (also when moving from one control to the next, so they
+    // don't pop up all the time), and always in the same place, centred just below the control (above when there's no room).
+    static class Tips
+    {
+        static bool done;
+        public static void Defaults()
+        {
+            if (done) return;
+            done = true;
+            try { ToolTipService.InitialShowDelayProperty.OverrideMetadata(typeof(FrameworkElement), new FrameworkPropertyMetadata(900)); } catch { }
+            try { ToolTipService.BetweenShowDelayProperty.OverrideMetadata(typeof(FrameworkElement), new FrameworkPropertyMetadata(0)); } catch { }
+        }
+
+        public static void Place(Style st)
+        {
+            if (st == null || st.IsSealed) return;
+            st.Setters.Add(new Setter(ToolTip.PlacementProperty, System.Windows.Controls.Primitives.PlacementMode.Custom));
+            st.Setters.Add(new Setter(ToolTip.CustomPopupPlacementCallbackProperty, new System.Windows.Controls.Primitives.CustomPopupPlacementCallback(Below)));
+        }
+
+        static System.Windows.Controls.Primitives.CustomPopupPlacement[] Below(Size popup, Size target, Point offset)
+        {
+            double x = Math.Round((target.Width - popup.Width) / 2), gap = Math.Round(6 * Math.Max(1.0, popup.Height / 30.0));
+            return new[]
+            {
+                new System.Windows.Controls.Primitives.CustomPopupPlacement(new Point(x, target.Height + gap), System.Windows.Controls.Primitives.PopupPrimaryAxis.Horizontal),
+                new System.Windows.Controls.Primitives.CustomPopupPlacement(new Point(x, -popup.Height - gap), System.Windows.Controls.Primitives.PopupPrimaryAxis.Horizontal)
+            };
+        }
+    }
+
     class ModernMenuRenderer : WF.ToolStripProfessionalRenderer
     {
         [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
@@ -3382,6 +3419,28 @@ namespace SoundMixer
 
         static double Ease(double t) { t = Math.Max(0, Math.Min(1, t)); return 1 - Math.Pow(1 - t, 3); }
 
+        [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr h, int index);
+        [DllImport("user32.dll")] static extern int SetWindowLong(IntPtr h, int index, int value);
+        [DllImport("user32.dll")] static extern bool SetLayeredWindowAttributes(IntPtr h, int key, byte alpha, int flags);
+
+        // Windows draws text in a see-through (layered) window without ClearType, so the fade in left the words
+        // a little soft. Once the menu is fully shown it becomes an ordinary window and repaints with crisp text;
+        // a fade (in or out) makes it see-through again first, at its current opacity, so nothing blinks.
+        static void Layered(WF.ToolStripDropDown m, bool on)
+        {
+            if (m.IsDisposed || !m.IsHandleCreated) return;
+            int ex = GetWindowLong(m.Handle, -20), want = on ? ex | 0x80000 : ex & ~0x80000;
+            if (want == ex) return;
+            SetWindowLong(m.Handle, -20, want);
+            if (on) SetLayeredWindowAttributes(m.Handle, 0, (byte)Math.Round(255 * Math.Max(0.0, Math.Min(1.0, m.Opacity))), 2);
+        }
+        static void Crisp(WF.ToolStripDropDown m)
+        {
+            if (m.IsDisposed || !m.IsHandleCreated) return;
+            Layered(m, false);
+            m.Invalidate(true);
+        }
+
         static void Animate(WF.ToolStripDropDown m, bool rise)
         {
             const double OpenMs = 170, CloseMs = 120;
@@ -3395,11 +3454,12 @@ namespace SoundMixer
                 if (e.Cancel) return;
                 stop();
                 leaving = false;
+                if (MotionOn) Layered(m, true);
                 m.Opacity = MotionOn ? 0.01 : 1.0;
             };
             m.Opened += delegate
             {
-                if (m.Opacity >= 1.0) return;
+                if (m.Opacity >= 1.0) { Crisp(m); return; }
                 stop();
                 home = m.Location;
                 int lift = rise ? Px(10) : 0;
@@ -3413,7 +3473,7 @@ namespace SoundMixer
                     double p = (DateTime.UtcNow - start).TotalMilliseconds / OpenMs;
                     double k = Ease(p);
                     if (lift != 0) m.Location = new SD.Point(home.X, home.Y + (int)Math.Round(lift * (1 - k)));
-                    if (p >= 1) { stop(); m.Opacity = 1.0; return; }
+                    if (p >= 1) { stop(); m.Opacity = 1.0; Crisp(m); return; }
                     m.Opacity = Math.Max(0.01, k);
                 };
                 t.Start();
@@ -3427,6 +3487,7 @@ namespace SoundMixer
                 leaving = true;
                 stop();
                 if (rise && home != SD.Point.Empty) m.Location = home;
+                Layered(m, true);
                 double from = m.Opacity;
                 start = DateTime.UtcNow;
                 t = new WF.Timer();
@@ -4097,6 +4158,7 @@ namespace SoundMixer
                 PresentationTraceSources.DataBindingSource.Listeners.Add(errors);
                 PresentationTraceSources.DataBindingSource.Switch.Level = SourceLevels.Warning;
 
+                Tips.Defaults();
                 var app = new Application();
                 app.ShutdownMode = ShutdownMode.OnExplicitShutdown;
                 Look.Apply(false, Color.FromRgb(0x3B, 0x6C, 0xF6));
@@ -4672,7 +4734,7 @@ namespace SoundMixer
 
     class SessionInfo
     {
-        public string Key = "", Path = "", Name = "", Instance = "", DeviceId = "";
+        public string Key = "", Path = "", Name = "", Instance = "", DeviceId = "", Aumid = "";
         public uint Pid;
         public bool System, Active;
         public float Volume;
@@ -4889,6 +4951,11 @@ namespace SoundMixer
                                 s.Path = Procs.ImagePath(s.Pid);
                                 if (s.Path.Length == 0) continue; // the app has closed
                                 s.Key = System.IO.Path.GetFileName(s.Path).ToLowerInvariant();
+                                // Store apps (and the helpers they start, like the WebView2 behind Microsoft Teams) go by
+                                // their app, as Windows' volume mixer lists them. Settings is left out there, so here too.
+                                string aumid = Procs.AppId(s.Pid);
+                                if (aumid.IndexOf("immersivecontrolpanel", StringComparison.OrdinalIgnoreCase) >= 0) continue;
+                                if (aumid.Length > 0) { s.Aumid = aumid; s.Key = "app:" + aumid.ToLowerInvariant(); }
                                 string dn;
                                 if (c.GetDisplayName(out dn) == 0 && !string.IsNullOrEmpty(dn) && !dn.StartsWith("@")) s.Name = dn;
                             }
@@ -5059,6 +5126,35 @@ namespace SoundMixer
         [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr parent, EnumProc proc, IntPtr param);
 
         static readonly Dictionary<uint, KeyValuePair<DateTime, string>> cache = new Dictionary<uint, KeyValuePair<DateTime, string>>();
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern int GetApplicationUserModelId(IntPtr process, ref int length, StringBuilder id);
+        static readonly Dictionary<uint, KeyValuePair<DateTime, string>> appIds = new Dictionary<uint, KeyValuePair<DateTime, string>>();
+
+        // The Store app a process belongs to ("MSTeams_8wekyb3d8bbwe!MSTeams"), or "" for an ordinary program.
+        public static string AppId(uint pid)
+        {
+            KeyValuePair<DateTime, string> hit;
+            lock (appIds) if (appIds.TryGetValue(pid, out hit) && (DateTime.UtcNow - hit.Key).TotalSeconds < 20) return hit.Value;
+            string id = "";
+            IntPtr h = OpenProcess(0x1000, false, pid); // PROCESS_QUERY_LIMITED_INFORMATION
+            if (h != IntPtr.Zero)
+            {
+                try
+                {
+                    var sb = new StringBuilder(512);
+                    int len = sb.Capacity;
+                    if (GetApplicationUserModelId(h, ref len, sb) == 0) id = sb.ToString();
+                }
+                catch { }
+                finally { CloseHandle(h); }
+            }
+            lock (appIds)
+            {
+                if (appIds.Count > 400) appIds.Clear();
+                appIds[pid] = new KeyValuePair<DateTime, string>(DateTime.UtcNow, id);
+            }
+            return id;
+        }
 
         public static string ImagePath(uint pid)
         {

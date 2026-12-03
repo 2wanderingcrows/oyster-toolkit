@@ -181,7 +181,7 @@
             <ItemsControl.ItemTemplate>
               <DataTemplate>
                 <Button Command="{Binding Press}" IsEnabled="{Binding Clickable}" FocusVisualStyle="{x:Null}" Margin="0,4"
-                        ToolTip="{Binding Tip}" ToolTipService.InitialShowDelay="600" AutomationProperties.Name="{Binding Aria}">
+                        ToolTip="{Binding Tip}" AutomationProperties.Name="{Binding Aria}">
                   <Button.Template>
                     <ControlTemplate TargetType="Button">
                       <StackPanel x:Name="Root" Background="Transparent" RenderTransformOrigin="0.5,0.3">

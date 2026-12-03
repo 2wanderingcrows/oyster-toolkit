@@ -1,5 +1,11 @@
 # Toolkit tray app changelog
 
+## 1.69
+- Tooltips wait a moment before they appear, also when you move from one control to the next, and always show in the same place: centred just below what you're pointing at (above it near the bottom of the screen).
+- Turning a tool off and straight back on works again, for every tool. The new copy could start while the old one was still closing and go away with it, which left Sound Mixer on "Starting..." with the microphone tile greyed out. Each tool now waits until its old copy is gone, then starts.
+- "Check for updates" in the right-click menu keeps the menu open. The row shows "Checking" with dots while it looks, then "Update now" to apply right there, or "Up to date". When it finds an update, a Windows notification says so too; click it to update.
+- The right-click menu's text is as crisp as in Windows' own menus. It was drawn while the menu faded in, when Windows smooths text less sharply, and stayed that way; now the menu redraws its text once it is fully shown.
+
 ## 1.68
 - With Sound Mixer installed, Media Tab Jump no longer has its own card on All tools and isn't counted in "X of Y tools on". It keeps working as before, and its settings are on the Sound Mixer page.
 

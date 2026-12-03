@@ -1,5 +1,10 @@
 # Sound Mixer changelog
 
+## 1.28
+- The app list matches Windows' volume mixer more closely. Store apps go by their own name and icon, so Microsoft Teams shows as Microsoft Teams instead of "Microsoft Edge WebView2", and Settings is left out, as Windows does.
+- Tooltips wait a moment before they appear, also when you move from one control to the next, and always show in the same place: centred just below what you're pointing at (above it near the bottom of the screen).
+- The tray icon's right-click menu: menu text is as crisp as in Windows' own menus. It was drawn while the menu faded in, when Windows smooths text less sharply, and stayed that way; now the menu redraws its text once it is fully shown.
+
 ## 1.27
 - The tray icon's right-click menu now looks like the ones Windows itself shows from the taskbar: the same solid surface, rounded corners, border and shadow, 32-pixel rows with the Segoe UI Variable font and Fluent icons, a soft rounded highlight and full-width separators. It follows the taskbar's light or dark mode, as Windows' own menus do.
 - The menu opens centred over the icon you clicked, just above the taskbar (or beside it, when the taskbar is on another edge), and rises gently into place. It always stays fully on screen, at any display scaling.

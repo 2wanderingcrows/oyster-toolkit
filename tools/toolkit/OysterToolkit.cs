@@ -66,7 +66,7 @@ namespace OysterToolkit
 
     static class Program
     {
-        public const string Version = "1.68";
+        public const string Version = "1.69";
         public const string Site = "https://2wanderingcrows.github.io/oyster-toolkit/";
         public const string Repo = "https://github.com/2wanderingcrows/oyster-toolkit";
         public const string Kofi = "https://ko-fi.com/wanderingcrow";
@@ -570,6 +570,40 @@ namespace OysterToolkit
             catch (Exception ex) { Log.Write("couldn't start " + exe + ": " + ex.Message); return ex.Message; }
         }
 
+        // Every tool is started and stopped through these two, one at a time per tool. Turned off and straight back on,
+        // the start waits until the old copy is gone. Otherwise the new copy sees the old one and quits, or is ended with it.
+        static readonly Dictionary<string, object> gates = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
+        static object Gate(string name)
+        {
+            lock (gates)
+            {
+                object g;
+                if (!gates.TryGetValue(name, out g)) gates[name] = g = new object();
+                return g;
+            }
+        }
+
+        public static void StartTool(string name, string exe, string args) { lock (Gate(name)) Start(exe, args); }
+
+        // Asks the tool to close (exe --exit; null = just end it), gives it graceMs to finish and goes on as soon as it is gone.
+        // Still there after that: it is ended, and then "rescue" runs; with force off it is left alone.
+        public static void StopTool(string name, string exe, int askMs, int graceMs, bool force, Action rescue)
+        {
+            if (Shell.Demo) return;
+            lock (Gate(name))
+            {
+                if (exe != null)
+                {
+                    RunAndWait(exe, "--exit", askMs);
+                    var clock = Stopwatch.StartNew();
+                    while (Running(name) && clock.ElapsedMilliseconds < graceMs) Thread.Sleep(50);
+                }
+                if (!force || !Running(name)) return;
+                Kill(name);
+                if (rescue != null) rescue();
+            }
+        }
+
         // Runs exe with args and waits (on a background thread; callers pass a "done" to come back to the UI).
         public static void RunAndWait(string exe, string args, int timeoutMs)
         {
@@ -865,10 +899,10 @@ namespace OysterToolkit
         public static bool Installed { get { return File.Exists(P.LeanExe); } }
         public static bool Enabled { get { return !Startup.ShortcutParked(Shortcut); } }
 
-        public static void Start() { Procs.Start(P.LeanExe, ""); }
+        public static void Start() { Procs.StartTool("LeanbackMode", P.LeanExe, ""); }
 
         // "--exit" switches back to desktop mode first, then closes.
-        public static void Exit() { Procs.RunAndWait(P.LeanExe, "--exit", 15000); }
+        public static void Exit() { Procs.StopTool("LeanbackMode", P.LeanExe, 21000, 1000, false, null); }
 
         public static bool Toggle()
         {
@@ -964,8 +998,8 @@ namespace OysterToolkit
 
         public static bool Installed { get { return File.Exists(Exe); } }
         public static bool Enabled { get { return !Startup.ShortcutParked(Shortcut); } }
-        public static void Start() { Procs.Start(Exe, "--tray --profile \"" + Profile + "\""); }
-        public static void Stop() { Procs.Kill("antimicrox"); }
+        public static void Start() { Procs.StartTool("antimicrox", Exe, "--tray --profile \"" + Profile + "\""); }
+        public static void Stop() { Procs.StopTool("antimicrox", null, 0, 0, true, null); }
     }
 
     static class Mtj
@@ -973,8 +1007,8 @@ namespace OysterToolkit
         public const string RunName = "MediaTabJump";
         public static bool Installed { get { return File.Exists(P.MtjExe); } }
         public static bool Enabled { get { return !Startup.RunParked(RunName); } }
-        public static void Start() { Procs.Start(P.MtjExe, ""); }
-        public static void Stop() { Procs.Kill("MediaTabJump"); }
+        public static void Start() { Procs.StartTool("MediaTabJump", P.MtjExe, ""); }
+        public static void Stop() { Procs.StopTool("MediaTabJump", null, 0, 0, true, null); }
     }
 
     static class Az
@@ -982,18 +1016,19 @@ namespace OysterToolkit
         public const string RunName = "AutoZoom";
         public static bool Installed { get { return File.Exists(P.AzExe); } }
         public static bool Enabled { get { return !Startup.RunParked(RunName); } }
-        public static void Start() { Procs.Start(P.AzExe, ""); }
-        public static void Stop() { Procs.Kill("AutoZoom"); }
+        public static void Start() { Procs.StartTool("AutoZoom", P.AzExe, ""); }
+        public static void Stop() { Procs.StopTool("AutoZoom", null, 0, 0, true, null); }
     }
 
     static class Sm
     {
         public const string RunName = "StartupMinimizer";
+        static readonly object gate = new object(); // one at a time, in the order you clicked
         public static bool Installed { get { return File.Exists(P.SmExe); } }
         public static bool Enabled { get { return !Startup.RunParked(RunName); } }
         // Makes Windows' startup list match the apps set to open later (or switches them all back on).
-        public static void Apply() { Procs.RunAndWait(P.SmExe, "--apply", 15000); }
-        public static void Restore() { Procs.RunAndWait(P.SmExe, "--restore", 15000); }
+        public static void Apply() { lock (gate) Procs.RunAndWait(P.SmExe, "--apply", 15000); }
+        public static void Restore() { lock (gate) Procs.RunAndWait(P.SmExe, "--restore", 15000); }
     }
 
     static class Fg
@@ -1001,8 +1036,8 @@ namespace OysterToolkit
         public const string RunName = "FocusGuard";
         public static bool Installed { get { return File.Exists(P.FgExe); } }
         public static bool Enabled { get { return !Startup.RunParked(RunName); } }
-        public static void Start() { Procs.Start(P.FgExe, ""); }
-        public static void Stop() { Procs.RunAndWait(P.FgExe, "--exit", 3000); Thread.Sleep(1200); Procs.Kill("FocusGuard"); }
+        public static void Start() { Procs.StartTool("FocusGuard", P.FgExe, ""); }
+        public static void Stop() { Procs.StopTool("FocusGuard", P.FgExe, 3000, 3000, true, null); }
     }
 
     static class Smx
@@ -1010,8 +1045,8 @@ namespace OysterToolkit
         public const string RunName = "SoundMixer";
         public static bool Installed { get { return File.Exists(P.SmxExe); } }
         public static bool Enabled { get { return !Startup.RunParked(RunName); } }
-        public static void Start() { Procs.Start(P.SmxExe, ""); }
-        public static void Stop() { Procs.RunAndWait(P.SmxExe, "--exit", 3000); Thread.Sleep(900); Procs.Kill("SoundMixer"); }
+        public static void Start() { Procs.StartTool("SoundMixer", P.SmxExe, ""); }
+        public static void Stop() { Procs.StopTool("SoundMixer", P.SmxExe, 3000, 3000, true, null); }
         // Opens the mixer panel of the running copy (or starts it, which opens it).
         public static void Open() { Procs.Start(P.SmxExe, "--open"); }
         public static void UseOutput(string id) { Procs.RunAndWait(P.SmxExe, "--set-output \"" + id + "\"", 5000); }
@@ -1037,12 +1072,11 @@ namespace OysterToolkit
         public const string RunName = "WindowTabs";
         public static bool Installed { get { return File.Exists(P.WtExe); } }
         public static bool Enabled { get { return !Startup.RunParked(RunName); } }
-        public static void Start() { Procs.Start(P.WtExe, ""); }
+        public static void Start() { Procs.StartTool("WindowTabs", P.WtExe, ""); }
         // --exit shows every hidden tab before it closes; --rescue shows any that a forced stop left hidden.
         public static void Stop()
         {
-            Procs.RunAndWait(P.WtExe, "--exit", 8000);
-            if (Procs.Running("WindowTabs")) { Procs.Kill("WindowTabs"); Procs.RunAndWait(P.WtExe, "--rescue", 5000); }
+            Procs.StopTool("WindowTabs", P.WtExe, 8000, 2000, true, delegate { Procs.RunAndWait(P.WtExe, "--rescue", 5000); });
         }
         public static void Send(string args) { if (Procs.Running("WindowTabs")) Procs.RunAndWait(P.WtExe, args, 20000); }
     }
@@ -1052,9 +1086,9 @@ namespace OysterToolkit
         public const string RunName = "GameMode";
         public static bool Installed { get { return File.Exists(P.GmExe); } }
         public static bool Enabled { get { return !Startup.RunParked(RunName); } }
-        public static void Start() { Procs.Start(P.GmExe, ""); }
+        public static void Start() { Procs.StartTool("GameMode", P.GmExe, ""); }
         // --exit turns any mode off first, so everything it paused wakes up.
-        public static void Stop() { Procs.RunAndWait(P.GmExe, "--exit", 5000); Thread.Sleep(2500); Procs.Kill("GameMode"); }
+        public static void Stop() { Procs.StopTool("GameMode", P.GmExe, 5000, 5000, true, null); }
     }
 
     // What the tools are doing right now. Built by Shell.Refresh about once a second.
@@ -1653,6 +1687,37 @@ namespace OysterToolkit
         }
     }
 
+    // Tooltips the way Windows shows them: after a short pause (also when moving from one control to the next, so they
+    // don't pop up all the time), and always in the same place, centred just below the control (above when there's no room).
+    static class Tips
+    {
+        static bool done;
+        public static void Defaults()
+        {
+            if (done) return;
+            done = true;
+            try { ToolTipService.InitialShowDelayProperty.OverrideMetadata(typeof(FrameworkElement), new FrameworkPropertyMetadata(900)); } catch { }
+            try { ToolTipService.BetweenShowDelayProperty.OverrideMetadata(typeof(FrameworkElement), new FrameworkPropertyMetadata(0)); } catch { }
+        }
+
+        public static void Place(Style st)
+        {
+            if (st == null || st.IsSealed) return;
+            st.Setters.Add(new Setter(ToolTip.PlacementProperty, System.Windows.Controls.Primitives.PlacementMode.Custom));
+            st.Setters.Add(new Setter(ToolTip.CustomPopupPlacementCallbackProperty, new System.Windows.Controls.Primitives.CustomPopupPlacementCallback(Below)));
+        }
+
+        static System.Windows.Controls.Primitives.CustomPopupPlacement[] Below(Size popup, Size target, Point offset)
+        {
+            double x = Math.Round((target.Width - popup.Width) / 2), gap = Math.Round(6 * Math.Max(1.0, popup.Height / 30.0));
+            return new[]
+            {
+                new System.Windows.Controls.Primitives.CustomPopupPlacement(new Point(x, target.Height + gap), System.Windows.Controls.Primitives.PopupPrimaryAxis.Horizontal),
+                new System.Windows.Controls.Primitives.CustomPopupPlacement(new Point(x, -popup.Height - gap), System.Windows.Controls.Primitives.PopupPrimaryAxis.Horizontal)
+            };
+        }
+    }
+
     static class Fx
     {
         [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool SystemParametersInfo(int action, int param, ref int value, int ini);
@@ -2207,6 +2272,28 @@ namespace OysterToolkit
 
         static double Ease(double t) { t = Math.Max(0, Math.Min(1, t)); return 1 - Math.Pow(1 - t, 3); }
 
+        [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr h, int index);
+        [DllImport("user32.dll")] static extern int SetWindowLong(IntPtr h, int index, int value);
+        [DllImport("user32.dll")] static extern bool SetLayeredWindowAttributes(IntPtr h, int key, byte alpha, int flags);
+
+        // Windows draws text in a see-through (layered) window without ClearType, so the fade in left the words
+        // a little soft. Once the menu is fully shown it becomes an ordinary window and repaints with crisp text;
+        // a fade (in or out) makes it see-through again first, at its current opacity, so nothing blinks.
+        static void Layered(WF.ToolStripDropDown m, bool on)
+        {
+            if (m.IsDisposed || !m.IsHandleCreated) return;
+            int ex = GetWindowLong(m.Handle, -20), want = on ? ex | 0x80000 : ex & ~0x80000;
+            if (want == ex) return;
+            SetWindowLong(m.Handle, -20, want);
+            if (on) SetLayeredWindowAttributes(m.Handle, 0, (byte)Math.Round(255 * Math.Max(0.0, Math.Min(1.0, m.Opacity))), 2);
+        }
+        static void Crisp(WF.ToolStripDropDown m)
+        {
+            if (m.IsDisposed || !m.IsHandleCreated) return;
+            Layered(m, false);
+            m.Invalidate(true);
+        }
+
         static void Animate(WF.ToolStripDropDown m, bool rise)
         {
             const double OpenMs = 170, CloseMs = 120;
@@ -2220,11 +2307,12 @@ namespace OysterToolkit
                 if (e.Cancel) return;
                 stop();
                 leaving = false;
+                if (MotionOn) Layered(m, true);
                 m.Opacity = MotionOn ? 0.01 : 1.0;
             };
             m.Opened += delegate
             {
-                if (m.Opacity >= 1.0) return;
+                if (m.Opacity >= 1.0) { Crisp(m); return; }
                 stop();
                 home = m.Location;
                 int lift = rise ? Px(10) : 0;
@@ -2238,7 +2326,7 @@ namespace OysterToolkit
                     double p = (DateTime.UtcNow - start).TotalMilliseconds / OpenMs;
                     double k = Ease(p);
                     if (lift != 0) m.Location = new SD.Point(home.X, home.Y + (int)Math.Round(lift * (1 - k)));
-                    if (p >= 1) { stop(); m.Opacity = 1.0; return; }
+                    if (p >= 1) { stop(); m.Opacity = 1.0; Crisp(m); return; }
                     m.Opacity = Math.Max(0.01, k);
                 };
                 t.Start();
@@ -2252,6 +2340,7 @@ namespace OysterToolkit
                 leaving = true;
                 stop();
                 if (rise && home != SD.Point.Empty) m.Location = home;
+                Layered(m, true);
                 double from = m.Opacity;
                 start = DateTime.UtcNow;
                 t = new WF.Timer();
@@ -2611,7 +2700,10 @@ namespace OysterToolkit
         public static void LoadTheme(Application app)
         {
             Theme.Load();
-            app.Resources.MergedDictionaries.Add((ResourceDictionary)LoadXaml("Theme.xaml"));
+            Tips.Defaults();
+            var theme = (ResourceDictionary)LoadXaml("Theme.xaml");
+            Tips.Place(theme[typeof(ToolTip)] as Style);
+            app.Resources.MergedDictionaries.Add(theme);
             Theme.Apply();
         }
 
@@ -9190,6 +9282,7 @@ namespace OysterToolkit
         WF.NotifyIcon tray;
         WF.ContextMenuStrip trayMenu;
         Action prepareTrayMenu;
+        bool notifyWhenFound; // the update check came from the menu: tell about a found update with a notification
         Window main, flyout;
         DispatcherTimer poll;
         string lastKey;
@@ -9238,7 +9331,49 @@ namespace OysterToolkit
             Leanback.ShowOwnIcon(false); // one tray icon for everything
 
             trayMenu = new WF.ContextMenuStrip();
-            var updateItem = new WF.ToolStripMenuItem("Check for updates", null, delegate { if (Updater.State == "ready") Updater.UpdateNow(); else Updater.CheckNow(); }) { Tag = "\uE895" };
+            var updateItem = new WF.ToolStripMenuItem("Check for updates", null, delegate
+            {
+                if (Updater.State == "ready") { Updater.UpdateNow(); return; }
+                notifyWhenFound = true;
+                Updater.CheckNow();
+            }) { Tag = "\uE895" };
+            // "Check for updates" keeps the menu open: the row reads "Checking" with dots that fill in, then
+            // "Update now" (click to apply) or "Up to date". A found update also gets a Windows notification.
+            bool keepMenu = false;
+            trayMenu.ItemClicked += delegate(object src, WF.ToolStripItemClickedEventArgs ic) { keepMenu = ic.ClickedItem == updateItem && Updater.State != "ready"; };
+            trayMenu.Closing += delegate(object src, WF.ToolStripDropDownClosingEventArgs ce)
+            {
+                if (ce.CloseReason == WF.ToolStripDropDownCloseReason.ItemClicked && keepMenu) ce.Cancel = true;
+                keepMenu = false;
+            };
+            int dots = 0;
+            var dotTick = new WF.Timer { Interval = 380 };
+            Action showUpdateRow = delegate
+            {
+                bool busy = Updater.State == "checking" || Updater.State == "updating";
+                string text = Updater.State == "ready" ? "Update now"
+                    : Updater.State == "checking" ? "Checking" + new string('.', dots)
+                    : Updater.State == "updating" ? "Updating" + new string('.', dots)
+                    : (Updater.State == "current" && DateTime.Now - Updater.LastCheck < TimeSpan.FromSeconds(8)) ? "Up to date"
+                    : Updater.State == "error" && DateTime.Now - Updater.LastCheck < TimeSpan.FromSeconds(8) ? "Couldn't check, try again"
+                    : "Check for updates";
+                if (updateItem.Text != text) updateItem.Text = text;
+                updateItem.AccessibleDescription = Updater.State == "ready" ? "dot" : "";
+                if (updateItem.Enabled == busy) updateItem.Enabled = !busy;
+                if (busy && trayMenu.Visible) { if (!dotTick.Enabled) dotTick.Start(); }
+                else { dotTick.Stop(); dots = 0; }
+            };
+            dotTick.Tick += delegate { dots = (dots + 1) % 4; showUpdateRow(); };
+            trayMenu.Opened += delegate { showUpdateRow(); };
+            trayMenu.Closed += delegate { dotTick.Stop(); dots = 0; };
+            Updater.Changed += delegate
+            {
+                if (trayMenu.Visible) showUpdateRow();
+                if (Updater.State == "checking") return;
+                if (notifyWhenFound && Updater.State == "ready" && tray != null)
+                    tray.ShowBalloonTip(8000, "Update ready", Updater.PendingText + ". Click to update now.", WF.ToolTipIcon.None);
+                notifyWhenFound = false;
+            };
             var tvItem = new WF.ToolStripMenuItem("Leanback mode", null, delegate { ToggleTv(); }) { Tag = "\uE7FC" };
             var profileItem = new WF.ToolStripMenuItem("Profile") { Tag = "\uE77B" };
             var gameItem = new WF.ToolStripMenuItem("Game Mode") { Tag = "\uE7FC" };
@@ -9262,10 +9397,7 @@ namespace OysterToolkit
                 pauseItem.Text = Paused ? "Paused until " + PausedUntil.ToString("t", CultureInfo.CurrentCulture) + " \u00B7 Resume" : "Pause for 1 hour";
                 tvItem.Checked = State.Tv;
                 offItem.Text = IsAllOff ? "Turn everything back on" : "Turn off all tools";
-                bool upBusy = Updater.State == "checking" || Updater.State == "updating";
-                updateItem.Text = Updater.State == "ready" ? "Update now" : Updater.State == "checking" ? "Checking\u2026" : Updater.State == "updating" ? "Updating\u2026" : (Updater.State == "current" && DateTime.Now - Updater.LastCheck < TimeSpan.FromSeconds(8)) ? "Up to date" : "Check for updates";
-                updateItem.AccessibleDescription = Updater.State == "ready" ? "dot" : "";
-                updateItem.Enabled = !upBusy;
+                showUpdateRow();
                 profileItem.DropDownItems.Clear();
                 foreach (var row in vm.Profiles.Rows)
                 {
@@ -9299,6 +9431,7 @@ namespace OysterToolkit
             tray = new WF.NotifyIcon();
             tray.Text = "Oyster Toolkit";
             tray.DoubleClick += delegate { HideFlyout(); ShowSettings(null); };
+            tray.BalloonTipClicked += delegate { if (Updater.State == "ready") Updater.UpdateNow(); };
             tray.MouseUp += delegate(object s, WF.MouseEventArgs e)
             {
                 if (e.Button == WF.MouseButtons.Left) ToggleFlyout();
@@ -9535,8 +9668,7 @@ namespace OysterToolkit
             Startup.SetShortcut(Leanback.Shortcut, on);
             Log.Write("Leanback Mode turned " + (on ? "on" : "off"));
             if (mouseToo) SetMouse(true);
-            if (on) { Leanback.Start(); Thread.Sleep(150); Refresh(); }
-            else Procs.Background(Leanback.Exit, Refresh);
+            Procs.Background(delegate { if (on) { Leanback.Start(); Thread.Sleep(150); } else Leanback.Exit(); }, Refresh);
             Refresh();
         }
 
