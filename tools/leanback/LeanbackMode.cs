@@ -45,6 +45,8 @@ using System.Text;
 using System.Threading;
 using System.Windows.Forms;
 using Microsoft.Win32;
+using WF = System.Windows.Forms;
+using SD = System.Drawing;
 
 namespace LeanbackMode
 {
@@ -2787,6 +2789,379 @@ namespace LeanbackMode
 
     // ---------------------------------------------------------------- quick menu
 
+    // ======================================================================
+    // <oyster-menu> Tray right-click menus drawn like Windows 11's own taskbar menus (the volume icon's,
+    // for one). The same class is in the toolkit, Sound Mixer and Leanback, so keep the copies identical.
+    //   - solid surface, 8 px rounded corners with Windows' own border and shadow
+    //   - 32 px rows, 16 px Segoe Fluent glyphs in a 40 px gutter, 14 px Segoe UI Variable text
+    //   - a soft rounded hover fill inset 4 px, full-width hairline separators
+    //   - colours follow the taskbar's light or dark mode, as Windows' menus do
+    //   - opens centred over the clicked icon, 12 px above the taskbar, rising and fading in
+    // Every size is in 96-dpi pixels, scaled to the screen's DPI, and the menu is always kept on screen.
+    // ======================================================================
+    class ModernMenuRenderer : WF.ToolStripProfessionalRenderer
+    {
+        [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
+        [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
+
+        // Set by an app that has its own "Motion" switch turned off.
+        public static bool Motion = true;
+        // The colour of the "update ready" dot. Apps with their own accent colour set this.
+        public static Func<SD.Color> AccentSource;
+
+        static bool dark;
+        static float scale = 1f;
+        static SD.Font iconFont, arrowFont, textFont;
+        static float fontScale;
+
+        public static void Style(WF.ToolStripDropDown m, bool glyphs)
+        {
+            m.Renderer = new ModernMenuRenderer();
+            var dm = m as WF.ToolStripDropDownMenu;
+            if (dm != null) { dm.ShowImageMargin = false; dm.ShowCheckMargin = false; } // the gutter is drawn here, not by WinForms
+            m.DropShadowEnabled = true;
+            m.HandleCreated += delegate { Frame(m); };
+            m.Opening += delegate { Dress(m); };
+            Animate(m, m is WF.ContextMenuStrip);
+        }
+
+        // Shows a tray menu where Windows shows its own: centred on the pointer, just above (or beside) the
+        // taskbar, all of it on screen. Some window of ours has to be in front first, or a click elsewhere
+        // doesn't close the menu.
+        static WF.Form owner;
+        public static void ShowAtCursor(WF.ContextMenuStrip menu)
+        {
+            if (owner == null)
+            {
+                owner = new WF.Form { ShowInTaskbar = false, FormBorderStyle = WF.FormBorderStyle.None, StartPosition = WF.FormStartPosition.Manual, Location = new SD.Point(-32000, -32000), Size = new SD.Size(1, 1), Opacity = 0 };
+                var h = owner.Handle; // create the window without showing it
+            }
+            SetForegroundWindow(owner.Handle);
+            ShowFitted(menu, WF.Cursor.Position);
+        }
+
+        public static void ShowFitted(WF.ToolStripDropDown m, SD.Point at)
+        {
+            Prepare(m);
+            var size = Measure(m);
+            var scr = WF.Screen.FromPoint(at);
+            var wa = scr.WorkingArea;
+            var b = scr.Bounds;
+            int gap = Px(12), edge = Px(8);
+            int x = at.X - size.Width / 2, y = at.Y - size.Height - gap;
+            if (wa.Bottom < b.Bottom && at.Y >= wa.Bottom) y = wa.Bottom - size.Height - gap;   // taskbar at the bottom
+            else if (wa.Top > b.Top && at.Y < wa.Top) y = wa.Top + gap;                          // at the top
+            else if (wa.Left > b.Left && at.X < wa.Left) { x = wa.Left + gap; y = at.Y - size.Height / 2; }   // on the left
+            else if (wa.Right < b.Right && at.X >= wa.Right) { x = wa.Right - size.Width - gap; y = at.Y - size.Height / 2; } // on the right
+            else if (y < wa.Top + edge) y = at.Y + gap;                                          // no room above the pointer
+            x = Math.Max(wa.Left + edge, Math.Min(x, wa.Right - edge - size.Width));
+            y = Math.Max(wa.Top + edge, Math.Min(y, wa.Bottom - edge - size.Height));
+            m.Show(new SD.Point(x, y));
+        }
+
+        static int Px(double v) { return (int)Math.Round(v * scale); }
+
+        static void ReadLook()
+        {
+            // Windows' tray menus follow the taskbar ("Choose your default Windows mode"), not the app mode.
+            dark = false;
+            try
+            {
+                using (var k = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"))
+                {
+                    object v = k == null ? null : k.GetValue("SystemUsesLightTheme");
+                    dark = v is int && (int)v == 0;
+                }
+            }
+            catch { }
+            try { using (var g = SD.Graphics.FromHwnd(IntPtr.Zero)) scale = Math.Max(1f, g.DpiX / 96f); } catch { scale = 1f; }
+            if (textFont == null || fontScale != scale)
+            {
+                // 14 px text and 16 px glyphs, as in Windows' own menus. Points scale with the DPI by themselves.
+                fontScale = scale;
+                string face = Has("Segoe UI Variable Text") ? "Segoe UI Variable Text" : "Segoe UI";
+                textFont = new SD.Font(face, 10.5f);
+                string icons = Has("Segoe Fluent Icons") ? "Segoe Fluent Icons" : "Segoe MDL2 Assets";
+                iconFont = new SD.Font(icons, 12f);
+                arrowFont = new SD.Font(icons, 9f);
+            }
+        }
+
+        static bool Has(string face)
+        {
+            foreach (var f in SD.FontFamily.Families) if (f.Name == face) return true;
+            return false;
+        }
+
+        // Rounded corners, and a dark or light frame, from the window manager (Windows 11).
+        static readonly Dictionary<IntPtr, bool> rounded = new Dictionary<IntPtr, bool>();
+        static void Frame(WF.ToolStripDropDown m)
+        {
+            bool round = false;
+            try { int r = 2; round = DwmSetWindowAttribute(m.Handle, 33, ref r, 4) == 0; } catch { }
+            try { int d = dark ? 1 : 0; DwmSetWindowAttribute(m.Handle, 20, ref d, 4); } catch { }
+            try { int c = ToRef(Border); DwmSetWindowAttribute(m.Handle, 34, ref c, 4); } catch { }
+            rounded[m.Handle] = round;
+        }
+
+        static int ToRef(SD.Color c) { return c.R | (c.G << 8) | (c.B << 16); }
+
+        static void Prepare(WF.ToolStripDropDown m)
+        {
+            Dress(m);
+            foreach (WF.ToolStripItem it in m.Items)
+            {
+                var mi = it as WF.ToolStripMenuItem;
+                if (mi != null && mi.HasDropDownItems) { Dress(mi.DropDown); Measure(mi.DropDown); }
+            }
+        }
+
+        static SD.Size Measure(WF.ToolStripDropDown m)
+        {
+            m.PerformLayout();
+            var p = m.GetPreferredSize(SD.Size.Empty);
+            if (m.Size != p) m.Size = p;
+            return p;
+        }
+
+        // A gutter for glyphs or check marks when any row has one; text then lines up after it.
+        static bool Gutter(WF.ToolStripDropDown m)
+        {
+            foreach (WF.ToolStripItem it in m.Items)
+            {
+                var mi = it as WF.ToolStripMenuItem;
+                if (it.Tag is string || (mi != null && mi.Checked)) return true;
+            }
+            return false;
+        }
+
+        static readonly Dictionary<WF.ToolStrip, bool> gutters = new Dictionary<WF.ToolStrip, bool>();
+        static int TextLeft(WF.ToolStrip m) { bool on; return Px(m != null && gutters.TryGetValue(m, out on) && on ? 40 : 12); }
+
+        static void Dress(WF.ToolStripDropDown m)
+        {
+            ReadLook();
+            if (m.IsHandleCreated) Frame(m);
+            gutters[m] = Gutter(m);
+            m.Font = textFont;
+            m.BackColor = Bg;
+            m.ForeColor = Fg;
+            var pad = new WF.Padding(0, Px(2), 0, Px(2));
+            if (m.Padding != pad) m.Padding = pad;
+            int width = Px(160), left = TextLeft(m);
+            foreach (WF.ToolStripItem it in m.Items)
+            {
+                var mi = it as WF.ToolStripMenuItem;
+                if (mi == null || !it.Available) continue;
+                // Room on the right for the submenu arrow, a check mark (when there's no gutter) or the update dot.
+                bool marks = mi.HasDropDownItems || it.AccessibleDescription == "dot" || (mi.Checked && it.Tag is string);
+                int w = left + WF.TextRenderer.MeasureText(it.Text ?? "", textFont, SD.Size.Empty, WF.TextFormatFlags.SingleLine | WF.TextFormatFlags.NoPadding).Width + Px(marks ? 48 : 20);
+                width = Math.Max(width, w);
+            }
+            foreach (WF.ToolStripItem it in m.Items)
+            {
+                it.ForeColor = Fg;
+                it.Margin = WF.Padding.Empty;
+                it.AutoSize = false;
+                if (it.Font != textFont) it.Font = textFont; // one weight for every row, as in Windows' menus
+                int h = it is WF.ToolStripSeparator ? Px(3) : Px(32);
+                var sz = new SD.Size(width, h);
+                if (it.Size != sz) it.Size = sz;
+                var mi = it as WF.ToolStripMenuItem;
+                if (mi != null && mi.HasDropDownItems && mi.DropDown != m) mi.DropDown.BackColor = Bg;
+            }
+        }
+
+        // Windows 11 menu colours (the solid surface its menus fall back to), in light and dark.
+        static SD.Color Bg { get { return dark ? SD.Color.FromArgb(0x2C, 0x2C, 0x2C) : SD.Color.FromArgb(0xF9, 0xF9, 0xF9); } }
+        static SD.Color Fg { get { return dark ? SD.Color.White : SD.Color.FromArgb(0x1B, 0x1B, 0x1B); } }
+        static SD.Color Dim { get { return dark ? SD.Color.FromArgb(0x79, 0x79, 0x79) : SD.Color.FromArgb(0x9F, 0x9F, 0x9F); } }
+        static SD.Color Sub { get { return dark ? SD.Color.FromArgb(0xC5, 0xC5, 0xC5) : SD.Color.FromArgb(0x5F, 0x5F, 0x5F); } }
+        static SD.Color Hot { get { return dark ? SD.Color.FromArgb(0x39, 0x39, 0x39) : SD.Color.FromArgb(0xF0, 0xF0, 0xF0); } }
+        static SD.Color Down { get { return dark ? SD.Color.FromArgb(0x35, 0x35, 0x35) : SD.Color.FromArgb(0xF3, 0xF3, 0xF3); } }
+        static SD.Color Line { get { return dark ? SD.Color.FromArgb(0x3E, 0x3E, 0x3E) : SD.Color.FromArgb(0xEA, 0xEA, 0xEA); } }
+        static SD.Color Border { get { return dark ? SD.Color.FromArgb(0x1C, 0x1C, 0x1C) : SD.Color.FromArgb(0xE0, 0xE0, 0xE0); } }
+
+        static SD.Color AccentNow()
+        {
+            if (AccentSource != null) try { return AccentSource(); } catch { }
+            try
+            {
+                using (var k = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\DWM"))
+                {
+                    object v = k == null ? null : k.GetValue("AccentColor");
+                    if (v is int) { uint abgr = unchecked((uint)(int)v); return SD.Color.FromArgb((int)(abgr & 0xFF), (int)((abgr >> 8) & 0xFF), (int)((abgr >> 16) & 0xFF)); }
+                }
+            }
+            catch { }
+            return SD.Color.FromArgb(0x00, 0x67, 0xC0);
+        }
+
+        static SD.Drawing2D.GraphicsPath Round(SD.RectangleF r, float radius)
+        {
+            float d = radius * 2;
+            var p = new SD.Drawing2D.GraphicsPath();
+            p.AddArc(r.X, r.Y, d, d, 180, 90);
+            p.AddArc(r.Right - d, r.Y, d, d, 270, 90);
+            p.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90);
+            p.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
+            p.CloseFigure();
+            return p;
+        }
+
+        static void Glyph(SD.Graphics g, string glyph, SD.Font font, SD.Color c, SD.RectangleF r)
+        {
+            g.TextRenderingHint = SD.Text.TextRenderingHint.AntiAliasGridFit;
+            using (var b = new SD.SolidBrush(c))
+            using (var sf = new SD.StringFormat(SD.StringFormat.GenericTypographic) { Alignment = SD.StringAlignment.Center, LineAlignment = SD.StringAlignment.Center })
+                g.DrawString(glyph, font, b, r, sf);
+        }
+
+        protected override void OnRenderToolStripBackground(WF.ToolStripRenderEventArgs e)
+        {
+            using (var b = new SD.SolidBrush(Bg)) e.Graphics.FillRectangle(b, e.AffectedBounds);
+        }
+
+        // Windows 11 draws the rounded border itself. Older Windows gets a plain hairline.
+        protected override void OnRenderToolStripBorder(WF.ToolStripRenderEventArgs e)
+        {
+            bool round;
+            if (e.ToolStrip.IsHandleCreated && rounded.TryGetValue(e.ToolStrip.Handle, out round) && round) return;
+            using (var pen = new SD.Pen(Border)) e.Graphics.DrawRectangle(pen, 0, 0, e.ToolStrip.Width - 1, e.ToolStrip.Height - 1);
+        }
+
+        protected override void OnRenderMenuItemBackground(WF.ToolStripItemRenderEventArgs e)
+        {
+            var it = e.Item;
+            var g = e.Graphics;
+            g.SmoothingMode = SD.Drawing2D.SmoothingMode.AntiAlias;
+            var mi = it as WF.ToolStripMenuItem;
+            bool open = mi != null && mi.DropDown.Visible;
+            if ((it.Selected || open) && it.Enabled)
+            {
+                var r = new SD.RectangleF(Px(4), Px(2) - 0.5f, it.Width - Px(8), it.Height - Px(4));
+                using (var path = Round(r, Px(4)))
+                using (var b = new SD.SolidBrush(it.Pressed ? Down : Hot)) g.FillPath(b, path);
+            }
+            string glyph = it.Tag as string;
+            if (!string.IsNullOrEmpty(glyph)) Glyph(g, glyph, iconFont, it.Enabled ? Fg : Dim, new SD.RectangleF(Px(12), 0, Px(16), it.Height));
+            int right = it.Width - Px(12);
+            if (it.AccessibleDescription == "dot")
+                using (var b = new SD.SolidBrush(AccentNow()))
+                    g.FillEllipse(b, right - Px(mi != null && mi.HasDropDownItems ? 24 : 8), it.Height / 2f - Px(4), Px(8), Px(8));
+            if (mi != null && mi.HasDropDownItems)
+                Glyph(g, "\uE76C", arrowFont, it.Enabled ? Sub : Dim, new SD.RectangleF(right - Px(16), 0, Px(16), it.Height));
+            if (mi != null && mi.Checked)
+            {
+                // In the gutter when the row has no glyph (as Windows does); otherwise at the right end.
+                bool inGutter = !(it.Tag is string);
+                var r = inGutter ? new SD.RectangleF(Px(12), 0, Px(16), it.Height) : new SD.RectangleF(right - Px(16), 0, Px(16), it.Height);
+                Glyph(g, "\uE73E", iconFont, it.Enabled ? Fg : Dim, r);
+            }
+        }
+
+        protected override void OnRenderItemText(WF.ToolStripItemTextRenderEventArgs e)
+        {
+            var it = e.Item;
+            if (it is WF.ToolStripSeparator) return;
+            int left = TextLeft(it.Owner);
+            var r = new SD.Rectangle(left, 0, it.Width - left - Px(12), it.Height - Px(1));
+            WF.TextRenderer.DrawText(e.Graphics, it.Text ?? "", it.Font, r, it.Enabled ? Fg : Dim,
+                WF.TextFormatFlags.Left | WF.TextFormatFlags.VerticalCenter | WF.TextFormatFlags.SingleLine | WF.TextFormatFlags.NoPadding | WF.TextFormatFlags.HidePrefix);
+        }
+
+        protected override void OnRenderArrow(WF.ToolStripArrowRenderEventArgs e) { }
+        protected override void OnRenderItemCheck(WF.ToolStripItemImageRenderEventArgs e) { }
+        protected override void OnRenderImageMargin(WF.ToolStripRenderEventArgs e) { }
+
+        // Glyphs (each item's Tag, a Segoe Fluent character) are drawn with the row background, in the gutter.
+        protected override void OnRenderItemImage(WF.ToolStripItemImageRenderEventArgs e) { }
+        protected override void OnRenderItemBackground(WF.ToolStripItemRenderEventArgs e) { }
+        protected override void OnRenderToolStripContentPanelBackground(WF.ToolStripContentPanelRenderEventArgs e) { }
+
+        protected override void OnRenderSeparator(WF.ToolStripSeparatorRenderEventArgs e)
+        {
+            int y = e.Item.Height / 2;
+            using (var p = new SD.Pen(Line)) e.Graphics.DrawLine(p, 0, y, e.Item.Width, y);
+        }
+
+        // ---- opening and closing: up and in like Windows' own menus, out with a quick fade.
+
+        static bool MotionOn
+        {
+            get
+            {
+                if (!Motion) return false;
+                try { return WF.SystemInformation.IsMenuAnimationEnabled || WF.SystemInformation.UIEffectsEnabled; } catch { return true; }
+            }
+        }
+
+        static double Ease(double t) { t = Math.Max(0, Math.Min(1, t)); return 1 - Math.Pow(1 - t, 3); }
+
+        static void Animate(WF.ToolStripDropDown m, bool rise)
+        {
+            const double OpenMs = 170, CloseMs = 120;
+            bool closingNow = false, leaving = false;
+            WF.Timer t = null;
+            DateTime start = DateTime.UtcNow;
+            SD.Point home = SD.Point.Empty;
+            Action stop = delegate { if (t != null) { t.Stop(); t.Dispose(); t = null; } };
+            m.Opening += delegate(object s, System.ComponentModel.CancelEventArgs e)
+            {
+                if (e.Cancel) return;
+                stop();
+                leaving = false;
+                m.Opacity = MotionOn ? 0.01 : 1.0;
+            };
+            m.Opened += delegate
+            {
+                if (m.Opacity >= 1.0) return;
+                stop();
+                home = m.Location;
+                int lift = rise ? Px(10) : 0;
+                start = DateTime.UtcNow;
+                if (lift != 0) m.Location = new SD.Point(home.X, home.Y + lift);
+                t = new WF.Timer();
+                t.Interval = 10;
+                t.Tick += delegate
+                {
+                    if (m.IsDisposed) { stop(); return; }
+                    double p = (DateTime.UtcNow - start).TotalMilliseconds / OpenMs;
+                    double k = Ease(p);
+                    if (lift != 0) m.Location = new SD.Point(home.X, home.Y + (int)Math.Round(lift * (1 - k)));
+                    if (p >= 1) { stop(); m.Opacity = 1.0; return; }
+                    m.Opacity = Math.Max(0.01, k);
+                };
+                t.Start();
+            };
+            m.Closing += delegate(object s, WF.ToolStripDropDownClosingEventArgs e)
+            {
+                if (closingNow || e.Cancel || !m.Visible || !MotionOn) return;
+                if (e.CloseReason == WF.ToolStripDropDownCloseReason.ItemClicked && !(m is WF.ContextMenuStrip)) return;
+                e.Cancel = true;
+                if (leaving) return;
+                leaving = true;
+                stop();
+                if (rise && home != SD.Point.Empty) m.Location = home;
+                double from = m.Opacity;
+                start = DateTime.UtcNow;
+                t = new WF.Timer();
+                t.Interval = 10;
+                t.Tick += delegate
+                {
+                    if (m.IsDisposed) { stop(); return; }
+                    double p = (DateTime.UtcNow - start).TotalMilliseconds / CloseMs;
+                    if (p < 1) { m.Opacity = Math.Max(0.01, from * (1 - Ease(p))); return; }
+                    stop();
+                    closingNow = true;
+                    try { m.Close(); } finally { closingNow = false; leaving = false; }
+                };
+                t.Start();
+            };
+        }
+    }
+    // </oyster-menu>
+
     // Hold the Home button: a round menu over the screen. Point the left stick (or the D-pad) at an item and press A.
     // The right stick changes the volume while it's open. B or Home closes it.
     // Drawn as one per-pixel-alpha layered window over the whole screen, so the dimmed background and the soft
@@ -3340,6 +3715,7 @@ namespace LeanbackMode
         readonly System.Windows.Forms.Timer displayDebounce = new System.Windows.Forms.Timer();
         string activeDevice;      // the screen (\\.\DISPLAYn) Leanback mode last applied to; null = not connected
         ToolStripMenuItem screenMenu;
+        ContextMenuStrip trayMenu;
         readonly Control invoker = new Control();
         FileSystemWatcher watcher;
         readonly Icon iconTv, iconNormal;
@@ -3410,16 +3786,20 @@ namespace LeanbackMode
             menu.Items.Add(new ToolStripMenuItem("Check for updates", null, delegate { OysterUpdates.Open(); }));
             menu.Items.Add(new ToolStripMenuItem("Support on Ko-fi", null, delegate { try { Process.Start("https://ko-fi.com/wanderingcrow"); } catch { } }) { ToolTipText = "If you\u2019re feeling generous, anything is appreciated!" });
             menu.Items.Add(new ToolStripMenuItem("Exit (back to desktop mode)", null, delegate { ExitApp(); }));
-            tray.ContextMenuStrip = menu;
-            Fx.Menu(menu);
+            trayMenu = menu;
+            ModernMenuRenderer.Style(menu, false);
+            ModernMenuRenderer.Style(screenMenu.DropDown, false);
 
             hotkey = new HotkeyListener();
             hotkey.Pressed += delegate { ToggleMode("Switched with " + settings.Hotkey); };
             RegisterHotkey();
-            tray.MouseClick += delegate(object s, MouseEventArgs e)
+            // Left or right click: the menu, centred over the icon above the taskbar, as Windows' own tray menus open.
+            tray.MouseUp += delegate(object s, MouseEventArgs e)
             {
-                if (e.Button == MouseButtons.Left)
-                    typeof(NotifyIcon).GetMethod("ShowContextMenu", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic).Invoke(tray, null);
+                if (e.Button != MouseButtons.Left && e.Button != MouseButtons.Right) return;
+                UpdateUi();
+                FillScreenMenu();
+                ModernMenuRenderer.ShowAtCursor(trayMenu);
             };
 
             // Start from the real current state, so sign-in applies the right mode right away.

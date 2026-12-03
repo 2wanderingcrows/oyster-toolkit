@@ -1,5 +1,9 @@
 # Sound Mixer changelog
 
+## 1.27
+- The tray icon's right-click menu now looks like the ones Windows itself shows from the taskbar: the same solid surface, rounded corners, border and shadow, 32-pixel rows with the Segoe UI Variable font and Fluent icons, a soft rounded highlight and full-width separators. It follows the taskbar's light or dark mode, as Windows' own menus do.
+- The menu opens centred over the icon you clicked, just above the taskbar (or beside it, when the taskbar is on another edge), and rises gently into place. It always stays fully on screen, at any display scaling.
+
 ## 1.26
 - Lock your microphone's level: click the new padlock at the end of the microphone's slider. If an app or Windows changes the level, Sound Mixer gently glides it back to the level you chose. An app that keeps changing it gets answered less and less often, so the two never fight. Drag the slider yourself to pick a new level to keep.
 - A short history under the microphone's slider: when the level changed, from what to what, the app that likely did it (Windows doesn't say which app it was, so it names the apps using the microphone at that moment), and whether the lock put it back. Repeats from the same app are counted on one line. Clear it with one click.

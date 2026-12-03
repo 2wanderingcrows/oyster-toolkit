@@ -1,5 +1,9 @@
 # Leanback Mode changelog
 
+## 1.17
+- The tray icon's right-click menu (Leanback Mode installed on its own) now looks like the ones Windows itself shows from the taskbar: the same solid surface, rounded corners, border and shadow, 32-pixel rows with the Segoe UI Variable font and Fluent icons, a soft rounded highlight and full-width separators. It follows the taskbar's light or dark mode, as Windows' own menus do.
+- It opens with a left or right click, centred over the icon just above the taskbar, and check marks sit in a column at the left, as in Windows' menus.
+
 ## 1.16
 - New "Check for updates" in the tray icon's right-click menu. It opens the toolkit's Updates page, or, if you installed Leanback Mode on its own, the new Oyster Toolkit updates window.
 - Installed on its own, Leanback Mode now updates itself automatically, like the rest of the toolkit. You can turn that off, check now, or update now in Oyster Toolkit updates (Start menu).
