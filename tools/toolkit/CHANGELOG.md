@@ -1,5 +1,9 @@
 # Toolkit tray app changelog
 
+## 1.66
+- The right-click menu on the tray icon no longer runs off the right edge of the screen, so the arrows beside Profile and Game Mode always show. The menu is measured with all its rows before it opens and placed so all of it fits, at any display scaling.
+- Sound Mixer page, Microphone: a new "Lock the microphone level" switch with the level to keep, and a history of recent level changes with the app that likely made each one.
+
 ## 1.65
 - The tray panel opens in the right place again after switching to Leanback mode and back. It used to drift away from the tray, up and to the left, once the display scaling had changed.
 - Tray panel tooltips skip the tool's name, which is already under each circle. Hovering Desktop mode now just says "Click to lean back". "Turn off all" and "Pause 1 hour" have no tooltip, since they already say what they do.

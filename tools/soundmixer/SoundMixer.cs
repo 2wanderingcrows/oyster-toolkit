@@ -42,6 +42,11 @@
 //   MicSound=true                 a soft click when it changes
 //   MicTrayIcon=false             a microphone icon of its own in the tray (click to mute or unmute)
 //   MicStartMuted=false           be muted when you sign in
+//   MicLock=false                 keep the microphone at MicLockLevel: if an app or Windows changes it, put it back
+//   MicLockLevel=85               the level to keep (percent)
+//   MicLockDevice=                the microphone the lock is for (device id; the default microphone when it was locked)
+//   MicLog=true                   keep a short history of microphone level changes, with the app that likely made each
+//   MicLogClearedAt=              changes before this time (yyyy-MM-ddTHH:mm:ss) are cleared from the history
 //   MediaCard=true                what's playing, at the top of the mixer, like Windows' own media card
 //   MediaGlow=true                a soft glow around that card while the pointer is on it (from Media Tab Jump)
 //   GlowStyle=Shift               the glow's colours: Shift, Accent, Sunset, Ocean or White
@@ -49,6 +54,7 @@
 //   GlowBrightness=100            10 to 150 (percent)
 //   GlowSize=100                  50 to 200 (percent)
 // volumes.ini: the volume each app had last time (RememberVolumes). status.ini: written for the toolkit tray app.
+// mic-changes.txt: the microphone level history (MicLog), newest last.
 // The tray app mutes the microphone with the named events Local\SoundMixer_MicToggle, _MicMute and _MicUnmute.
 //
 // Options:  --exit                       close the running copy
@@ -353,6 +359,10 @@ namespace SoundMixer
         // The microphone shortcut and its pill.
         public string MicHotkey = "Ctrl+Alt+M";
         public bool MicHold, MicPill = true, MicPillBottom, MicSound = true, MicTray, MicStartMuted;
+        // Keeping the microphone level, and its history.
+        public bool MicLock, MicLog = true;
+        public int MicLockLevel = -1;
+        public string MicLockDevice = "", MicLogClearedAt = "";
         // The media card and its glow.
         public bool MediaCard = true, MediaGlow = true;
         public string GlowStyle = "Shift", GlowColor = "";
@@ -390,6 +400,11 @@ namespace SoundMixer
             s.MicSound = Ini.Bool(d, "MicSound", true);
             s.MicTray = Ini.Bool(d, "MicTrayIcon", false);
             s.MicStartMuted = Ini.Bool(d, "MicStartMuted", false);
+            s.MicLock = Ini.Bool(d, "MicLock", false);
+            s.MicLockLevel = Ini.Int(d, "MicLockLevel", -1, -1, 100);
+            s.MicLockDevice = Ini.Get(d, "MicLockDevice", "");
+            s.MicLog = Ini.Bool(d, "MicLog", true);
+            s.MicLogClearedAt = Ini.Get(d, "MicLogClearedAt", "");
             s.MediaCard = Ini.Bool(d, "MediaCard", true);
             s.MediaGlow = Ini.Bool(d, "MediaGlow", true);
             s.GlowStyle = Ini.Get(d, "GlowStyle", "Shift");
@@ -405,6 +420,8 @@ namespace SoundMixer
             d[key] = value;
             Ini.Update(PathOf, d);
         }
+
+        public static void SaveMany(Dictionary<string, string> pairs) { Ini.Update(PathOf, pairs); }
 
         public static void SavePreferred(List<string> ids)
         {
@@ -496,10 +513,11 @@ namespace SoundMixer
             r["Accent"] = Brush(accent);
             r["AccentSoft"] = Brush(Mix(accent, bg, dark ? 0.55 : 0.62));
             r["AccentInk"] = Brush(Luma(accent) > 0.62 ? Color.FromRgb(0x1B, 0x1B, 0x21) : Colors.White);
-            // A wash of the accent behind the output, fading into the panel.
-            var hero = new LinearGradientBrush(Mix(accent, bg, dark ? 0.80 : 0.88), bg, new Point(0, 0), new Point(0, 1));
-            hero.Freeze();
-            r["Hero"] = hero;
+            // A wash of the accent behind the output, fading into the panel. With the media card showing, the wash
+            // starts at the top of the card instead and runs down through both, so the two read as one.
+            heroTop = Mix(accent, bg, dark ? 0.80 : 0.88);
+            Bg = bg;
+            HeroSpan(heroSpan, false);
             r["TipBg"] = Brush(Parse(dark ? "#2C2C2C" : "#F9F9F9", Colors.White));   // Windows 11's own tooltip colours
             r["TipLine"] = Brush(Parse(dark ? "#454545" : "#E0E0E0", Colors.Gray));
             r["TipInk"] = Brush(Parse(dark ? "#FFFFFF" : "#1B1B1B", Colors.Black));
@@ -513,6 +531,53 @@ namespace SoundMixer
         // The brushes are made once and their colours animated, so a change fades over instead of snapping.
 
         public static Color Bg = Colors.White;
+        static Color heroTop = Colors.White;
+        static double heroSpan = -1;
+        // The wash as three colours: top of the media card, where the card meets the header, and the panel.
+        static Color[] washNow, washFrom, washTo;
+        static DispatcherTimer washTimer;
+        static DateTime washStart;
+
+        // How much of the wash the media card takes: 0 to 1 (its share of the card plus header height), or
+        // below 0 with no card. The colours glide over when the card comes or goes. (Brushes in the app's
+        // resources are frozen, so each step puts new ones in.)
+        public static void HeroSpan(double share, bool animate)
+        {
+            heroSpan = share;
+            bool card = share > 0;
+            Color mid = card ? Mix(heroTop, Bg, Math.Max(0.2, Math.Min(0.85, share))) : heroTop;
+            var target = new[] { card ? heroTop : Bg, card ? mid : Bg, mid };
+            if (washTimer != null) washTimer.Stop();
+            if (!animate || !Motion || washNow == null) { PaintWash(target); return; }
+            washFrom = washNow; washTo = target; washStart = DateTime.UtcNow;
+            if (washTimer == null)
+            {
+                washTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(16) };
+                washTimer.Tick += delegate
+                {
+                    double p = Math.Min(1, (DateTime.UtcNow - washStart).TotalMilliseconds / 320.0);
+                    double e = p < 0.5 ? 4 * p * p * p : 1 - Math.Pow(-2 * p + 2, 3) / 2;
+                    var c = new Color[3];
+                    for (int n = 0; n < 3; n++) c[n] = Mix(washFrom[n], washTo[n], e);
+                    PaintWash(c);
+                    if (p >= 1) washTimer.Stop();
+                };
+            }
+            washTimer.Start();
+        }
+
+        static void PaintWash(Color[] c)
+        {
+            washNow = c;
+            if (Application.Current == null) return;
+            var media = new LinearGradientBrush(c[0], c[1], new Point(0, 0), new Point(0, 1));
+            media.Freeze();
+            var hero = new LinearGradientBrush(c[2], Bg, new Point(0, 0), new Point(0, 1));
+            hero.Freeze();
+            var r = Application.Current.Resources;
+            r["MediaBg"] = media;
+            r["Hero"] = hero;
+        }
         static string sliderStyle = "Accent";
         static bool sliderGlow;
         static LinearGradientBrush fillBrush, levelBrush;
@@ -911,6 +976,7 @@ namespace SoundMixer
                 if (owner != null && ShowOptions) owner.CollapseOthers(null);
             });
             MoreSettings = new Cmd(delegate { if (owner != null) owner.OpenToolkit(); });
+            ClearChanges = new Cmd(delegate { if (owner != null && owner.Guard != null) owner.Guard.ClearNow(); });
         }
 
         public void Attach(Mixer owner) { this.owner = owner; }
@@ -933,6 +999,45 @@ namespace SoundMixer
         {
             if (Endpoint == null) return;
             try { Guid g = Audio.Context; Endpoint.SetMasterVolumeLevelScalar((float)v01, ref g); } catch { }
+            if (owner != null && owner.Guard != null && owner.Guard.Id == Id) owner.Guard.Own(v01);
+        }
+
+        // ---- the lock beside the slider, and the history under it
+
+        bool locked, logOn;
+        int lockLevel;
+        public readonly ObservableCollection<MicChange> changes = new ObservableCollection<MicChange>();
+        public ObservableCollection<MicChange> Changes { get { return changes; } }
+        public ICommand ClearChanges { get; private set; }
+        public bool Locked
+        {
+            get { return locked; }
+            set
+            {
+                if (locked == value) return;
+                locked = value;
+                Raise("Locked"); Raise("LockTip");
+                if (owner != null && owner.Guard != null) owner.Guard.SetLock(value);
+            }
+        }
+        public string LockTip
+        {
+            get { return locked ? "Locked at " + lockLevel + "%. Apps can't change it; you still can, here. Click to unlock" : "Lock this level, so apps and Windows can't change it"; }
+        }
+        public bool HasChanges { get { return logOn && changes.Count > 0; } }
+
+        public void ShowGuard(bool isLocked, int level, bool log, List<MicChange> entries)
+        {
+            locked = isLocked; lockLevel = level; logOn = log;
+            var recent = entries.AsEnumerable().Reverse().Take(3).ToList();
+            bool same = recent.Count == changes.Count;
+            for (int i = 0; same && i < recent.Count; i++) same = recent[i].Line() == changes[i].Line();
+            if (!same)
+            {
+                changes.Clear();
+                foreach (var c in recent) changes.Add(new MicChange { At = c.At, From = c.From, To = c.To, Who = c.Who, Blocked = c.Blocked, Count = c.Count });
+            }
+            Raise("Locked"); Raise("LockTip"); Raise("HasChanges");
         }
 
         protected override void ApplyMute(bool on)
@@ -1240,9 +1345,11 @@ namespace SoundMixer
         Osd osd;
         Memory memory;
         MicSwitch mic;
+        MicGuard guard;
         string lastStatus = "";
 
         public MicSwitch Mic { get { return mic; } }
+        public MicGuard Guard { get { return guard; } }
 
         public Mixer(bool open)
         {
@@ -1250,6 +1357,7 @@ namespace SoundMixer
             memory = new Memory(Path.Combine(Program.Dir, "volumes.ini"));
             Vm.Mic.Attach(this);
             mic = new MicSwitch(this);
+            guard = new MicGuard(this);
             ReloadSettings(true);
             Vm.OpenSettings = new Cmd(OpenToolkit);
             panel = BuildPanel();
@@ -1352,6 +1460,8 @@ namespace SoundMixer
             {
                 var card = w.FindName("MediaCard") as FrameworkElement;
                 mediaWrap = w.FindName("MediaWrap") as FrameworkElement;
+                mediaCard = card;
+                heroBox = w.FindName("HeroBox") as FrameworkElement;
                 if (card == null) return;
                 glow = new MediaGlow(card, (FrameworkElement)w.FindName("GlowHalo"), (Border)w.FindName("GlowBloom"), (Border)w.FindName("GlowCore"),
                                      (FrameworkElement)w.FindName("GlowRim"), (FrameworkElement)w.FindName("GlowSpec"), (FrameworkElement)w.FindName("MediaShade"));
@@ -1443,6 +1553,7 @@ namespace SoundMixer
             if (Look.SlidersDiffer(cfg.SliderColors, cfg.SliderGlow)) Look.Sliders(cfg.SliderColors, cfg.SliderGlow, !force);
             if (keys != null) keys.Register(cfg);
             if (mic != null) mic.Configure(cfg);
+            if (guard != null) guard.Configure(cfg);
             Vm.Mic.LoadSettings(cfg);
             Vm.Media.Enabled = cfg.MediaCard && NowPlaying.Built;
             NowPlaying.SetEnabled(cfg.MediaCard);
@@ -1459,6 +1570,26 @@ namespace SoundMixer
         }
 
         public Settings Cfg { get { return cfg; } }
+
+        public void SaveSettings(Dictionary<string, string> pairs)
+        {
+            Settings.SaveMany(pairs);
+            ReloadSettings(true);
+        }
+
+        // The lock or the history changed: show it in the mixer and tell the tray app.
+        public void MicGuardChanged()
+        {
+            if (guard == null) return;
+            Vm.Mic.ShowGuard(guard.LockedHere, guard.LockLevel, cfg.MicLog, guard.Entries);
+            if (!demo && tray != null) WriteStatus(statusOutputs);
+        }
+
+        // The lock just put the level back: move the slider now rather than at the next refresh.
+        public void MicLevelShown(string id, int level)
+        {
+            if (Vm.Mic.Id == id) Vm.Mic.Load(level / 100.0, Vm.Mic.Muted);
+        }
 
         // A change from the mixer's own options menu: saved, then used at once.
         public void SaveSetting(string key, string value)
@@ -1498,9 +1629,11 @@ namespace SoundMixer
             Cloak(h, true);
             panel.Show();
             panel.UpdateLayout();
+            spanQuiet = true;
             Place();
             panel.UpdateLayout();
             Place();
+            spanQuiet = false;
             panel.Activate();
             SetForegroundWindow(h);
             panel.Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle, new Action(delegate
@@ -1578,6 +1711,7 @@ namespace SoundMixer
             Point br = toDip.Transform(new Point(wa.Right, wa.Bottom));
             // Room for the header, the volume row and the footer, and the media card above it all.
             double media = !Vm.Media.Show ? 0 : mediaWrap != null && mediaWrap.ActualHeight > 0 ? mediaWrap.ActualHeight + 14 : 190;
+            SpanHero();
             double maxList = Math.Max(160, (br.Y - tl.Y) - 380 - media);
             if (Math.Abs(Vm.ListMax - maxList) > 1) Vm.ListMax = maxList;
             // The window takes the whole height next to the taskbar and the card sits at its taskbar end, so
@@ -1598,6 +1732,26 @@ namespace SoundMixer
             panel.Left = taskbarEdge == "left" ? tl.X : br.X - w;
             panel.Top = tl.Y;
         }
+
+        // The accent wash starts at the top of the media card when it shows, else at the top of the panel.
+        void SpanHero()
+        {
+            double share = -1;
+            if (Vm.Media.Show && mediaCard != null && heroBox != null)
+            {
+                double card = mediaCard.ActualHeight > 0 ? mediaCard.ActualHeight : 160;
+                double head = heroBox.ActualHeight > 0 ? heroBox.ActualHeight : 64;
+                share = (card + 14) / (card + 14 + head);
+                share = Math.Round(share * 20) / 20; // small size changes don't restart the glide
+            }
+            if (Math.Abs(share - lastSpan) < 0.001) return;
+            bool animate = lastSpan > -2 && panel.IsVisible && !warming && !spanQuiet;
+            lastSpan = share;
+            Look.HeroSpan(share, animate);
+        }
+        double lastSpan = -2;
+        bool spanQuiet;
+        FrameworkElement mediaCard, heroBox;
 
         // One list open at a time. keep is the app whose list is opening (null: the microphone's options).
         public void CollapseOthers(AppVm keep)
@@ -1626,6 +1780,7 @@ namespace SoundMixer
             tickCount++;
             ReloadSettings(false);
             mic.Check();
+            guard.Tick();
             bool open = panel.IsVisible;
             // A player that stopped answering only takes the media card away, never the mixer.
             bool alive = !NowPlaying.Stuck;
@@ -1985,6 +2140,15 @@ namespace SoundMixer
             sb.AppendLine("MicCount=" + mic.Count.ToString(CultureInfo.InvariantCulture));
             sb.AppendLine("MicHotkey=" + cfg.MicHotkey);
             sb.AppendLine("MicMode=" + (cfg.MicHold ? "HoldToTalk" : "Toggle"));
+            if (guard != null)
+            {
+                sb.AppendLine("MicLevel=" + guard.Level.ToString(CultureInfo.InvariantCulture));
+                sb.AppendLine("MicId=" + guard.Id);
+                sb.AppendLine("MicName=" + guard.LockName);
+                sb.AppendLine("MicLocked=" + (guard.LockedHere ? "true" : "false"));
+                var recent = guard.Entries.AsEnumerable().Reverse().Take(5).ToList();
+                for (int i = 0; i < recent.Count; i++) sb.AppendLine("MicChange" + (i + 1) + "=" + recent[i].Line());
+            }
             sb.AppendLine("MicHotkeyOk=" + (cfg.MicHold || keys == null || !keys.Taken.Contains(cfg.MicHotkey) ? "true" : "false"));
             string text = sb.ToString();
             if (text == lastStatus) return;
@@ -1999,6 +2163,7 @@ namespace SoundMixer
             if (keys != null) keys.Dispose();
             if (tray != null) tray.Dispose();
             if (mic != null) mic.Dispose();
+            if (guard != null) guard.Dispose();
             try { File.Delete(Path.Combine(Program.Dir, "status.ini")); } catch { }
             Program.Log("Stopped.");
             Application.Current.Shutdown();
@@ -2247,6 +2412,380 @@ namespace SoundMixer
             pill.Close();
             if (icon != null) { icon.Visible = false; icon.Dispose(); icon = null; }
             Program.Log("The microphone stays " + (muted ? "muted." : "on."));
+        }
+    }
+
+    // ======================================================================
+    // Keeping the microphone level: the lock, and the history of who changed it
+    // ======================================================================
+
+    // One change of the microphone level made outside Sound Mixer.
+    class MicChange
+    {
+        public DateTime At;
+        public int From, To, Count = 1;
+        public string Who = "";   // the apps that had the microphone open at that moment, joined with ";"
+        public bool Blocked;      // the lock put it back
+
+        public string Line()
+        {
+            return At.ToString("yyyy-MM-ddTHH:mm:ss", CultureInfo.InvariantCulture) + "|" + From + "|" + To + "|" + Who.Replace("\n", " ") + "|" + (Blocked ? "1" : "0") + "|" + Count;
+        }
+
+        public static MicChange Parse(string line)
+        {
+            var f = (line ?? "").Split('|');
+            if (f.Length < 6) return null;
+            var c = new MicChange();
+            if (!DateTime.TryParseExact(f[0], "yyyy-MM-ddTHH:mm:ss", CultureInfo.InvariantCulture, DateTimeStyles.None, out c.At)) return null;
+            int.TryParse(f[1], out c.From); int.TryParse(f[2], out c.To); int.TryParse(f[5], out c.Count);
+            c.Who = f[3]; c.Blocked = f[4] == "1";
+            if (c.Count < 1) c.Count = 1;
+            return c;
+        }
+
+        public string When
+        {
+            get
+            {
+                string t = At.ToString("t", CultureInfo.CurrentCulture);
+                if (At.Date == DateTime.Today) return t;
+                if (At.Date == DateTime.Today.AddDays(-1)) return "Yesterday " + t;
+                return At.ToString("MMM d", CultureInfo.CurrentCulture) + ", " + t;
+            }
+        }
+
+        public string Levels { get { return From + "% → " + To + "%"; } }
+
+        // "likely Zoom", "likely Zoom or Chrome", "app unknown"
+        public string Likely
+        {
+            get
+            {
+                var names = Who.Split(new[] { ';' }, StringSplitOptions.RemoveEmptyEntries);
+                if (names.Length == 0) return "app unknown";
+                if (names.Length == 1) return "likely " + names[0];
+                if (names.Length == 2) return "likely " + names[0] + " or " + names[1];
+                return "likely " + names[0] + ", " + names[1] + " or " + (names.Length - 2) + " more";
+            }
+        }
+
+        public string Outcome { get { return (Blocked ? "Put back" : "") + (Count > 1 ? (Blocked ? ", " : "") + Count + " times" : ""); } }
+    }
+
+    // While the lock is on, a change to the microphone level from anything but Sound Mixer is put back,
+    // gently: it waits until the change has settled, glides back over a quarter of a second, and an app
+    // that keeps changing it is answered less and less often (up to every 15 seconds), so the two never
+    // fight. Every change from outside goes in the history, lock or not. Windows doesn't say which app
+    // made a change, so the history names the apps that had the microphone open at that moment.
+    class MicGuard : IDisposable
+    {
+        const int KeepEntries = 60;
+        readonly Mixer owner;
+        readonly Dispatcher ui;
+        readonly string file = Path.Combine(Program.Dir, "mic-changes.txt");
+        Settings cfg = new Settings();
+        string id = "", name = "";
+        IAudioEndpointVolume ep;
+        VolumeWatch watch;
+        IntPtr watchPtr = IntPtr.Zero;
+        int known = -1;                 // the level as Sound Mixer last saw it
+        bool outside;                   // a change from outside is going on
+        int from, to;
+        DateTime firstAt;
+        readonly List<string> who = new List<string>();
+        readonly DispatcherTimer settle = new DispatcherTimer(), putBack = new DispatcherTimer(), ramp = new DispatcherTimer(), saveLevel = new DispatcherTimer();
+        int rampFrom, rampTo, rampStep;
+        readonly List<DateTime> putBacks = new List<DateTime>();
+        public readonly List<MicChange> Entries = new List<MicChange>();
+
+        public MicGuard(Mixer owner)
+        {
+            this.owner = owner;
+            ui = Dispatcher.CurrentDispatcher;
+            settle.Interval = TimeSpan.FromMilliseconds(500);
+            settle.Tick += delegate { settle.Stop(); Settled(); };
+            putBack.Tick += delegate { putBack.Stop(); PutBack(); };
+            ramp.Interval = TimeSpan.FromMilliseconds(30);
+            ramp.Tick += delegate { RampTick(); };
+            saveLevel.Interval = TimeSpan.FromMilliseconds(700);
+            saveLevel.Tick += delegate
+            {
+                saveLevel.Stop();
+                if (LockedHere && known >= 0 && known != cfg.MicLockLevel) owner.SaveSettings(Pairs("MicLockLevel", known.ToString(CultureInfo.InvariantCulture)));
+            };
+            LoadEntries();
+        }
+
+        static Dictionary<string, string> Pairs(params string[] kv)
+        {
+            var d = new Dictionary<string, string>();
+            for (int i = 0; i + 1 < kv.Length; i += 2) d[kv[i]] = kv[i + 1];
+            return d;
+        }
+
+        public string Id { get { return id; } }
+        public int Level { get { return known; } }
+        public bool LockedHere { get { return cfg.MicLock && id.Length > 0 && (cfg.MicLockDevice.Length == 0 || cfg.MicLockDevice == id) && cfg.MicLockLevel >= 0; } }
+        public int LockLevel { get { return cfg.MicLockLevel; } }
+        public string LockName { get { return name; } }
+        bool Ramping { get { return ramp.IsEnabled; } }
+
+        public void Configure(Settings s)
+        {
+            string cleared = cfg.MicLogClearedAt;
+            cfg = s;
+            if (s.MicLogClearedAt != cleared && s.MicLogClearedAt.Length > 0) Clear(s.MicLogClearedAt);
+            // Locked, or a new level chosen in the toolkit: go there now. That's the user's choice, so not in the history.
+            if (LockedHere && known >= 0 && known != cfg.MicLockLevel && !outside && !Ramping && !putBack.IsEnabled && !saveLevel.IsEnabled) Ramp(known, cfg.MicLockLevel);
+            Show();
+        }
+
+        // Every second: follow the default microphone, and look at its level in case a notice was missed.
+        public void Tick()
+        {
+            string now = Audio.DefaultId(Audio.Capture);
+            if (now != id) Bind(now);
+            if (ep == null || outside || Ramping) return;
+            int lv = Read();
+            if (lv >= 0 && lv != known) Seen(Guid.Empty, lv);
+        }
+
+        int Read()
+        {
+            if (ep == null) return -1;
+            try { float v; return ep.GetMasterVolumeLevelScalar(out v) == 0 ? (int)Math.Round(v * 100) : -1; } catch { return -1; }
+        }
+
+        void Bind(string newId)
+        {
+            Unbind();
+            id = newId ?? "";
+            name = "";
+            known = -1;
+            if (id.Length == 0) { Show(); return; }
+            var d = Audio.Default(Audio.Capture);
+            if (d == null || d.Endpoint == null) { id = ""; Show(); return; }
+            Audio.Release(d.Meter);
+            ep = d.Endpoint;
+            name = d.Name;
+            int open = name.IndexOf(" (", StringComparison.Ordinal);
+            if (open > 0) name = name.Substring(0, open);
+            known = (int)Math.Round(d.Volume * 100);
+            try
+            {
+                watch = new VolumeWatch();
+                watch.Changed = delegate(Guid ctx, float v) { ui.BeginInvoke(new Action(delegate { Seen(ctx, (int)Math.Round(v * 100)); })); };
+                watchPtr = Marshal.GetComInterfaceForObject(watch, typeof(IAudioEndpointVolumeCallback));
+                if (ep.RegisterControlChangeNotify(watchPtr) != 0) { Marshal.Release(watchPtr); watchPtr = IntPtr.Zero; }
+            }
+            catch (Exception ex) { Program.Log("Microphone level: couldn't listen for changes (" + ex.Message + "); checking every second instead."); watchPtr = IntPtr.Zero; }
+            // Changed while Sound Mixer wasn't running or the microphone was unplugged: put it back.
+            if (LockedHere && known != cfg.MicLockLevel)
+            {
+                Add(new MicChange { At = DateTime.Now, From = cfg.MicLockLevel, To = known, Blocked = true });
+                Ramp(known, cfg.MicLockLevel);
+            }
+            Show();
+        }
+
+        void Unbind()
+        {
+            settle.Stop(); putBack.Stop(); ramp.Stop();
+            outside = false;
+            if (ep != null && watchPtr != IntPtr.Zero) { try { ep.UnregisterControlChangeNotify(watchPtr); } catch { } }
+            if (watchPtr != IntPtr.Zero) { try { Marshal.Release(watchPtr); } catch { } }
+            watchPtr = IntPtr.Zero;
+            if (watch != null) watch.Changed = null;
+            watch = null;
+            Audio.Release(ep);
+            ep = null;
+        }
+
+        // The mixer's own slider moved it: that's the user, so while locked it becomes the level to keep.
+        public void Own(double v01)
+        {
+            if (ep == null) return;
+            known = (int)Math.Round(v01 * 100);
+            if (LockedHere) { saveLevel.Stop(); saveLevel.Start(); }
+        }
+
+        // A change Windows told us about (or the once-a-second look found).
+        void Seen(Guid ctx, int lv)
+        {
+            if (ep == null) return;
+            if (ctx == Audio.Context) return;                           // Sound Mixer's own change (Own and the glide keep track)
+            if (lv == known && !outside) return;                        // only the mute switch changed
+            if (Ramping) ramp.Stop();
+            if (!outside)
+            {
+                outside = true;
+                from = known;
+                firstAt = DateTime.Now;
+                who.Clear();
+                Suspects();
+            }
+            to = lv;
+            known = lv;
+            settle.Stop();
+            settle.Start();
+        }
+
+        // The change has stopped moving: write it down, and put it back if it's locked.
+        void Settled()
+        {
+            outside = false;
+            Suspects();
+            if (to == from) return;
+            bool locked = LockedHere && to != cfg.MicLockLevel;
+            Add(new MicChange { At = firstAt, From = from, To = to, Who = string.Join(";", who.ToArray()), Blocked = locked });
+            Program.Log("Microphone level changed from " + from + "% to " + to + "% (" + new MicChange { Who = string.Join(";", who.ToArray()) }.Likely + ")" + (locked ? "; putting it back." : "."));
+            if (!locked) { Show(); return; }
+            // Answer an app that keeps changing it less and less often.
+            DateTime now = DateTime.UtcNow;
+            putBacks.RemoveAll(t => (now - t).TotalMinutes > 2);
+            int n = putBacks.Count;
+            putBack.Interval = TimeSpan.FromMilliseconds(n < 2 ? 100 : n < 4 ? 2000 : n < 6 ? 5000 : 15000);
+            putBack.Stop();
+            putBack.Start();
+            Show();
+        }
+
+        void PutBack()
+        {
+            if (!LockedHere || outside) return;
+            int lv = Read();
+            if (lv < 0 || lv == cfg.MicLockLevel) return;
+            putBacks.Add(DateTime.UtcNow);
+            Ramp(lv, cfg.MicLockLevel);
+        }
+
+        // Glides the level over about a quarter of a second, so the people on a call don't hear a jump.
+        void Ramp(int a, int b)
+        {
+            if (ep == null || a == b) return;
+            rampFrom = a; rampTo = b; rampStep = 0;
+            ramp.Stop();
+            if (!Look.Motion) rampStep = 7;
+            ramp.Start();
+            RampTick();
+        }
+
+        void RampTick()
+        {
+            rampStep++;
+            double p = Math.Min(1, rampStep / 8.0);
+            double e = 1 - Math.Pow(1 - p, 3);
+            int lv = (int)Math.Round(rampFrom + (rampTo - rampFrom) * e);
+            try { Guid g = Audio.Context; ep.SetMasterVolumeLevelScalar(lv / 100f, ref g); } catch { }
+            known = lv;
+            if (p >= 1) { ramp.Stop(); known = rampTo; owner.MicLevelShown(id, known); }
+        }
+
+        // The apps that had this microphone open: the ones capturing now first, else any that have it open.
+        void Suspects()
+        {
+            if (id.Length == 0) return;
+            var sessions = Audio.Sessions(new List<DeviceInfo> { new DeviceInfo { Id = id, Name = "the microphone" } });
+            try
+            {
+                var live = sessions.Where(x => !x.System && x.Active).ToList();
+                if (live.Count == 0) live = sessions.Where(x => !x.System).ToList();
+                foreach (var x in live)
+                {
+                    string n = x.Name.Length > 0 ? x.Name : Glyphs.AppName(x.Path);
+                    n = n.Replace("|", "/").Replace(";", ",");
+                    if (n.Length > 0 && !who.Contains(n)) who.Add(n);
+                }
+            }
+            finally { foreach (var x in sessions) { Audio.Release(x.Simple); } }
+        }
+
+        // ---- the lock, from the mixer's button
+
+        public void SetLock(bool on)
+        {
+            if (on && (id.Length == 0 || known < 0)) return;
+            if (on) owner.SaveSettings(Pairs("MicLock", "true", "MicLockLevel", known.ToString(CultureInfo.InvariantCulture), "MicLockDevice", id));
+            else owner.SaveSettings(Pairs("MicLock", "false"));
+            Program.Log(on ? "Microphone level locked at " + known + "%." : "Microphone level unlocked.");
+        }
+
+        // ---- the history
+
+        void Add(MicChange c)
+        {
+            if (!cfg.MicLog) return;
+            var last = Entries.Count > 0 ? Entries[Entries.Count - 1] : null;
+            // The same app changing it again and again: one line that counts.
+            if (last != null && last.Who == c.Who && last.Blocked == c.Blocked && last.From == c.From && (c.At - last.At).TotalMinutes < 3)
+            {
+                last.Count++;
+                last.To = c.To;
+                last.At = c.At;
+            }
+            else Entries.Add(c);
+            while (Entries.Count > KeepEntries) Entries.RemoveAt(0);
+            SaveEntries();
+        }
+
+        public void ClearNow()
+        {
+            owner.SaveSettings(Pairs("MicLogClearedAt", DateTime.Now.ToString("yyyy-MM-ddTHH:mm:ss", CultureInfo.InvariantCulture)));
+        }
+
+        void Clear(string before)
+        {
+            DateTime at;
+            if (!DateTime.TryParseExact(before, "yyyy-MM-ddTHH:mm:ss", CultureInfo.InvariantCulture, DateTimeStyles.None, out at)) return;
+            int n = Entries.RemoveAll(e => e.At <= at);
+            if (n > 0) SaveEntries();
+        }
+
+        void LoadEntries()
+        {
+            try
+            {
+                if (!File.Exists(file)) return;
+                foreach (var line in File.ReadAllLines(file))
+                {
+                    var c = MicChange.Parse(line);
+                    if (c != null) Entries.Add(c);
+                }
+                while (Entries.Count > KeepEntries) Entries.RemoveAt(0);
+            }
+            catch { }
+        }
+
+        void SaveEntries()
+        {
+            try { File.WriteAllLines(file, Entries.Select(e => e.Line()).ToArray()); } catch { }
+        }
+
+        void Show() { owner.MicGuardChanged(); }
+
+        public void Dispose() { saveLevel.Stop(); Unbind(); }
+    }
+
+    // Windows calls this (on a thread of its own) when a microphone's level or mute changes.
+    [ComVisible(true), ClassInterface(ClassInterfaceType.None)]
+    class VolumeWatch : IAudioEndpointVolumeCallback
+    {
+        public Action<Guid, float> Changed;
+        public int OnNotify(IntPtr data)
+        {
+            try
+            {
+                var c = Changed;
+                if (c == null || data == IntPtr.Zero) return 0;
+                // AUDIO_VOLUME_NOTIFICATION_DATA: GUID guidEventContext; BOOL bMuted; float fMasterVolume; ...
+                var bytes = new byte[16];
+                Marshal.Copy(data, bytes, 0, 16);
+                float v = BitConverter.ToSingle(BitConverter.GetBytes(Marshal.ReadInt32(data, 20)), 0);
+                c(new Guid(bytes), v);
+            }
+            catch { }
+            return 0;
         }
     }
 
@@ -2543,6 +3082,41 @@ namespace SoundMixer
             m.Opening += delegate { Dress(m); };
         }
 
+        // Opens a tray menu next to the cursor with all of it on screen. The rows are dressed and laid out first,
+        // so the size used to place it is its real size (placing it before the icon column and arrows were added
+        // left the right edge, with the submenu arrows, off the screen). Its submenus get the same treatment.
+        public static void ShowFitted(WF.ToolStripDropDown m, SD.Point at)
+        {
+            Prepare(m);
+            var size = Measure(m);
+            var wa = WF.Screen.FromPoint(at).WorkingArea;
+            int x = at.X, y = at.Y - size.Height;               // above the cursor, as Windows' own tray menus open
+            if (y < wa.Top) y = at.Y;
+            if (x + size.Width > wa.Right) x = at.X - size.Width; // near the right edge: to the left of the cursor
+            x = Math.Max(wa.Left, Math.Min(x, wa.Right - size.Width));
+            y = Math.Max(wa.Top, Math.Min(y, wa.Bottom - size.Height));
+            m.Show(new SD.Point(x, y));
+        }
+
+        static void Prepare(WF.ToolStripDropDown m)
+        {
+            Dress(m);
+            foreach (WF.ToolStripItem it in m.Items)
+            {
+                var mi = it as WF.ToolStripMenuItem;
+                if (mi != null && mi.HasDropDownItems) { Dress(mi.DropDown); Measure(mi.DropDown); }
+            }
+        }
+
+        static SD.Size Measure(WF.ToolStripDropDown m)
+        {
+            m.PerformLayout();
+            var p = m.GetPreferredSize(SD.Size.Empty);
+            var size = new SD.Size(Math.Max(p.Width, m.Width), Math.Max(p.Height, m.Height));
+            if (m.Size != size) m.Size = size;
+            return size;
+        }
+
         static void Dress(WF.ToolStripDropDown m)
         {
             m.BackColor = Bg;
@@ -2553,7 +3127,10 @@ namespace SoundMixer
                 var mi = it as WF.ToolStripMenuItem;
                 if (mi != null)
                 {
-                    it.Padding = new WF.Padding(0, 6, 16, 6);
+                    // Room on the right for the submenu arrow, the check mark or the update dot drawn there.
+                    bool marks = mi.HasDropDownItems || mi.Checked || it.AccessibleDescription == "dot";
+                    var pad = new WF.Padding(0, 6, marks ? 36 : 18, 6);
+                    if (it.Padding != pad) it.Padding = pad;
                     if (it.Tag is string && it.Image == null) { it.ImageScaling = WF.ToolStripItemImageScaling.None; it.Image = new SD.Bitmap(22, 16); } // blank placeholder: reserves the icon gutter
                     if (mi.DropDown != m) { mi.DropDown.BackColor = Bg; }
                 }
@@ -2663,7 +3240,7 @@ namespace SoundMixer
                 var h = owner.Handle; // create the window without showing it
             }
             SetForegroundWindow(owner.Handle);
-            menu.Show(WF.Cursor.Position);
+            ShowFitted(menu, WF.Cursor.Position);
         }
     }
 
@@ -3328,6 +3905,7 @@ namespace SoundMixer
                 var vm = mixer.Vm;
                 Sample(mixer);
                 vm.Media.Sample();
+                Look.HeroSpan(0.72, false);
                 var root = Detach(mixer.BuildPanel());
                 Save(root, W, Path.Combine(outDir, "mixer.png"), report);
 
@@ -3359,6 +3937,7 @@ namespace SoundMixer
                 vm.Apps.Clear();
                 vm.AppsChanged();
                 vm.Media.Load(new List<MediaItem>());
+                Look.HeroSpan(-1, false);
                 vm.SetMic(true, false);
                 Save(root, W, Path.Combine(outDir, "mixer-empty.png"), report);
 
@@ -3481,6 +4060,12 @@ namespace SoundMixer
             vm.Mic.Load(0.8, false);
             vm.Mic.Peak = 0.25;
             vm.SetMic(true, true);
+            var today = DateTime.Today;
+            vm.Mic.ShowGuard(true, 85, true, new List<MicChange>
+            {
+                new MicChange { At = today.AddHours(9).AddMinutes(12), From = 85, To = 64, Who = "Microsoft Teams", Blocked = true },
+                new MicChange { At = today.AddHours(10).AddMinutes(41), From = 85, To = 30, Who = "3CXSoftphone;Microsoft Edge", Blocked = true, Count = 3 },
+            });
             vm.AppsChanged();
         }
 
@@ -3794,6 +4379,12 @@ namespace SoundMixer
         [PreserveSig] int GetChannelVolumeLevelScalar(int channel, out float level);
         [PreserveSig] int SetMute([MarshalAs(UnmanagedType.Bool)] bool mute, ref Guid context);
         [PreserveSig] int GetMute([MarshalAs(UnmanagedType.Bool)] out bool mute);
+    }
+
+    [ComVisible(true), Guid("657804FA-D6AD-4496-8A60-352752AF4F89"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IAudioEndpointVolumeCallback
+    {
+        [PreserveSig] int OnNotify(IntPtr data);
     }
 
     [ComImport, Guid("C02216F6-8C67-4B5B-9D00-D008E73E0064"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]

@@ -18,6 +18,8 @@ It also does a few things Windows doesn't:
 - Your microphone right below, and one shortcut (Ctrl+Alt+M) that mutes it in
   every app at once, with a small pill on screen while it's off. Or hold to
   talk.
+- Lock your microphone's level, so an app (or Windows) that turns it down
+  gets put back, and see which app changed it and when.
 
 Mic Mute used to be a separate tool. It's part of Sound Mixer now: if you had
 it, installing or updating Sound Mixer brings your shortcut and settings over
@@ -105,6 +107,15 @@ sound, and a microphone icon of its own in the tray (green when on, red when
 off, click to switch). In Leanback Mode you can put the shortcut on a
 controller button too.
 
+Lock the level: click the padlock at the end of the microphone's slider. From
+then on, if an app or Windows changes your microphone's level (some call apps
+quietly turn it down), Sound Mixer gently glides it back to where you set it.
+You can still change it yourself: drag the slider in the mixer and that
+becomes the level it keeps. Under the slider, the last few changes show when
+the level changed, from what to what, the app that likely did it, and
+whether the lock put it back. The toolkit's Sound page shows the same history,
+lets you set the level to keep, and can turn the history off.
+
 On the tray icon: scroll to change the volume, middle-click to mute, right-click
 for Windows' sound settings.
 
@@ -141,6 +152,10 @@ Change all of this in the toolkit tray app (Sound page), or edit
     MicSound=true                 a soft click when it changes
     MicTrayIcon=false             a microphone icon of its own in the tray
     MicStartMuted=false           start muted each time you sign in
+    MicLock=false                 keep the microphone at MicLockLevel
+    MicLockLevel=85               the level to keep (percent)
+    MicLockDevice=                the microphone it's locked on (the padlock fills this in)
+    MicLog=true                   keep a history of microphone level changes
     MediaCard=true                the media card above the mixer
     MediaGlow=true                the glow around it while your pointer is on it
     GlowStyle=Shift               Shift (colour shift), Accent, Sunset, Ocean or White
@@ -177,6 +192,11 @@ WHAT IT DOES (AND DOESN'T DO)
   records or listens. The level on the microphone's slider is read only while
   the mixer is open. Hold to talk checks whether your shortcut's keys are held
   down, and nothing else you type.
+- The microphone lock and its history only watch your microphone's level
+  setting. Windows doesn't say which app changed it, so the history names the
+  apps that had the microphone open at that moment ("likely Zoom"). The
+  history is kept in %LOCALAPPDATA%\SoundMixer\mic-changes.txt (the last 60
+  changes) and never leaves your PC.
 - It remembers each app's volume in %LOCALAPPDATA%\SoundMixer\volumes.ini, by
   program name (like spotify.exe). Delete a line to make it forget an app.
 - Sending an app to another output needs Windows 10 (April 2018 update) or
@@ -204,6 +224,14 @@ IF IT DOESN'T WORK
 - The microphone came back on by itself: another app or Windows Settings
   turned it on. Sound Mixer follows that instead of fighting it; press the
   shortcut to mute again.
+- Your microphone keeps going back to the same level: the padlock beside its
+  slider is on. Click it to unlock, or just drag the slider in the mixer (that
+  becomes the new level to keep). Changes made in Windows Settings are put
+  back too while it's locked.
+- An app keeps turning your microphone down (many call apps do this when
+  "adjust microphone volume automatically" is on in their settings): lock it,
+  or turn that setting off in the app. Sound Mixer answers an app that keeps
+  changing it less often, so the two never fight.
 - An app isn't in the list: it shows up once it has made a sound since it
   started. Some apps only open their sound when they play.
 - An app didn't move to another output: some apps pick their output

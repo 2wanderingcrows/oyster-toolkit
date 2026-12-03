@@ -303,6 +303,40 @@
       </Setter>
     </Style>
 
+    <!-- The microphone's lock: an open padlock, closed and in the accent colour while the level is kept. -->
+    <Style x:Key="Lock" TargetType="CheckBox">
+      <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+      <Setter Property="VerticalAlignment" Value="Center"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="CheckBox">
+            <Border x:Name="Bg" Width="28" Height="28" CornerRadius="8" Background="Transparent" BorderThickness="1.5" BorderBrush="Transparent">
+              <Grid Width="15" Height="15">
+                <Path x:Name="Open" Stretch="Uniform" Stroke="{DynamicResource Mut}" StrokeThickness="1.6" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                      Data="M 5.5,11 H 18.5 A 1.5,1.5 0 0 1 20,12.5 V 20 A 1.5,1.5 0 0 1 18.5,21.5 H 5.5 A 1.5,1.5 0 0 1 4,20 V 12.5 A 1.5,1.5 0 0 1 5.5,11 Z M 8,11 V 7 A 4,4 0 0 1 15.7,5.5"/>
+                <Path x:Name="Shut" Stretch="Uniform" Stroke="{DynamicResource Accent}" StrokeThickness="1.8" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Opacity="0"
+                      Data="M 5.5,11 H 18.5 A 1.5,1.5 0 0 1 20,12.5 V 20 A 1.5,1.5 0 0 1 18.5,21.5 H 5.5 A 1.5,1.5 0 0 1 4,20 V 12.5 A 1.5,1.5 0 0 1 5.5,11 Z M 8,11 V 7 A 4,4 0 0 1 16,7 V 11"/>
+              </Grid>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Bg" Property="Background" Value="{DynamicResource Soft}"/></Trigger>
+              <Trigger Property="IsChecked" Value="True">
+                <Trigger.EnterActions><BeginStoryboard><Storyboard>
+                  <DoubleAnimation Storyboard.TargetName="Shut" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.18"/>
+                  <DoubleAnimation Storyboard.TargetName="Open" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.18"/>
+                </Storyboard></BeginStoryboard></Trigger.EnterActions>
+                <Trigger.ExitActions><BeginStoryboard><Storyboard>
+                  <DoubleAnimation Storyboard.TargetName="Shut" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.18"/>
+                  <DoubleAnimation Storyboard.TargetName="Open" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.18"/>
+                </Storyboard></BeginStoryboard></Trigger.ExitActions>
+              </Trigger>
+              <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Bg" Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
     <!-- A small on/off switch for the microphone options. The knob slides over. -->
     <Style x:Key="Toggle" TargetType="CheckBox">
       <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
@@ -518,7 +552,7 @@
         <Border.Effect><BlurEffect Radius="4"/></Border.Effect>
       </Border>
     </Grid>
-    <Border x:Name="MediaCard" CornerRadius="14" Background="{DynamicResource Bg}" BorderBrush="{DynamicResource Line}" BorderThickness="1"
+    <Border x:Name="MediaCard" CornerRadius="14" Background="{DynamicResource MediaBg}" BorderBrush="{DynamicResource Line}" BorderThickness="1"
             ToolTip="{Binding CardTip}" ToolTipService.InitialShowDelay="900" AutomationProperties.Name="{Binding CardTip}">
       <Border.Effect>
         <DropShadowEffect BlurRadius="26" ShadowDepth="6" Direction="270" Opacity="0.30" Color="#000000"/>
@@ -599,7 +633,7 @@
     <StackPanel>
 
       <!-- Output: which device, and its volume -->
-      <Border CornerRadius="13,13,0,0" Background="{DynamicResource Hero}" Padding="0,10,0,6">
+      <Border x:Name="HeroBox" CornerRadius="13,13,0,0" Background="{DynamicResource Hero}" Padding="0,10,0,6">
         <StackPanel DataContext="{Binding Output}">
           <DockPanel Margin="12,0,10,0">
             <Button DockPanel.Dock="Right" Style="{StaticResource Round}" Command="{Binding DataContext.OpenSettings, ElementName=Panel}" ToolTip="Sound Mixer settings" AutomationProperties.Name="Sound Mixer settings">
@@ -682,9 +716,10 @@
             <Grid.ColumnDefinitions>
               <ColumnDefinition Width="46"/>
               <ColumnDefinition Width="*"/>
-              <ColumnDefinition Width="0"/>
+              <ColumnDefinition Width="Auto"/>
             </Grid.ColumnDefinitions>
             <Grid.RowDefinitions>
+              <RowDefinition Height="Auto"/>
               <RowDefinition Height="Auto"/>
               <RowDefinition Height="Auto"/>
             </Grid.RowDefinitions>
@@ -700,7 +735,27 @@
               </Button>
               <TextBlock FontSize="13.5" TextTrimming="CharacterEllipsis" Text="{Binding Name}" VerticalAlignment="Center"/>
             </DockPanel>
-            <Slider Grid.Row="1" Grid.Column="1" Style="{StaticResource Vol}" Margin="2,0,8,0" Value="{Binding Volume, Mode=TwoWay}" AutomationProperties.Name="{Binding VolumeTip}"/>
+            <Slider Grid.Row="1" Grid.Column="1" Style="{StaticResource Vol}" Margin="2,0,4,0" Value="{Binding Volume, Mode=TwoWay}" AutomationProperties.Name="{Binding VolumeTip}"/>
+            <CheckBox Grid.Row="1" Grid.Column="2" Style="{StaticResource Lock}" Margin="0,0,-6,0" IsChecked="{Binding Locked, Mode=TwoWay}" ToolTip="{Binding LockTip}" AutomationProperties.Name="{Binding LockTip}"/>
+
+            <!-- Who changed the level lately (the newest three). Windows doesn't say which app did it, so it names the
+                 apps that had the microphone open at that moment. -->
+            <Grid Grid.Row="2" Grid.Column="1" Grid.ColumnSpan="2" Margin="8,2,0,2" Visibility="Collapsed" ClipToBounds="True" sm:Reveal.Open="{Binding HasChanges}">
+              <StackPanel>
+                <ItemsControl ItemsSource="{Binding Changes}" Focusable="False">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                      <TextBlock FontSize="11.5" Foreground="{DynamicResource Mut}" TextWrapping="Wrap" Margin="0,1">
+                        <Run Text="{Binding When, Mode=OneWay}"/><Run Text="  "/><Run Text="{Binding Levels, Mode=OneWay}" Foreground="{DynamicResource Ink2}"/><Run Text="  "/><Run Text="{Binding Likely, Mode=OneWay}"/><Run Text="  "/><Run Text="{Binding Outcome, Mode=OneWay}" Foreground="{DynamicResource Accent}"/>
+                      </TextBlock>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <Button Style="{StaticResource Flat}" Padding="0,2,4,2" HorizontalAlignment="Left" Command="{Binding ClearChanges}" AutomationProperties.Name="Clear the microphone level history">
+                  <TextBlock Text="Clear" FontSize="11.5" Foreground="{DynamicResource Accent}"/>
+                </Button>
+              </StackPanel>
+            </Grid>
           </Grid>
 
           <!-- The microphone's options: the shortcut that mutes every app, and how it shows. -->
