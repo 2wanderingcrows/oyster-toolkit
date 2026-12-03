@@ -3382,6 +3382,28 @@ namespace SoundMixer
 
         static double Ease(double t) { t = Math.Max(0, Math.Min(1, t)); return 1 - Math.Pow(1 - t, 3); }
 
+        [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr h, int index);
+        [DllImport("user32.dll")] static extern int SetWindowLong(IntPtr h, int index, int value);
+        [DllImport("user32.dll")] static extern bool SetLayeredWindowAttributes(IntPtr h, int key, byte alpha, int flags);
+
+        // Windows draws text in a see-through (layered) window without ClearType, so the fade in left the words
+        // a little soft. Once the menu is fully shown it becomes an ordinary window and repaints with crisp text;
+        // a fade (in or out) makes it see-through again first, at its current opacity, so nothing blinks.
+        static void Layered(WF.ToolStripDropDown m, bool on)
+        {
+            if (m.IsDisposed || !m.IsHandleCreated) return;
+            int ex = GetWindowLong(m.Handle, -20), want = on ? ex | 0x80000 : ex & ~0x80000;
+            if (want == ex) return;
+            SetWindowLong(m.Handle, -20, want);
+            if (on) SetLayeredWindowAttributes(m.Handle, 0, (byte)Math.Round(255 * Math.Max(0.0, Math.Min(1.0, m.Opacity))), 2);
+        }
+        static void Crisp(WF.ToolStripDropDown m)
+        {
+            if (m.IsDisposed || !m.IsHandleCreated) return;
+            Layered(m, false);
+            m.Invalidate(true);
+        }
+
         static void Animate(WF.ToolStripDropDown m, bool rise)
         {
             const double OpenMs = 170, CloseMs = 120;
@@ -3395,11 +3417,12 @@ namespace SoundMixer
                 if (e.Cancel) return;
                 stop();
                 leaving = false;
+                if (MotionOn) Layered(m, true);
                 m.Opacity = MotionOn ? 0.01 : 1.0;
             };
             m.Opened += delegate
             {
-                if (m.Opacity >= 1.0) return;
+                if (m.Opacity >= 1.0) { Crisp(m); return; }
                 stop();
                 home = m.Location;
                 int lift = rise ? Px(10) : 0;
@@ -3413,7 +3436,7 @@ namespace SoundMixer
                     double p = (DateTime.UtcNow - start).TotalMilliseconds / OpenMs;
                     double k = Ease(p);
                     if (lift != 0) m.Location = new SD.Point(home.X, home.Y + (int)Math.Round(lift * (1 - k)));
-                    if (p >= 1) { stop(); m.Opacity = 1.0; return; }
+                    if (p >= 1) { stop(); m.Opacity = 1.0; Crisp(m); return; }
                     m.Opacity = Math.Max(0.01, k);
                 };
                 t.Start();
@@ -3427,6 +3450,7 @@ namespace SoundMixer
                 leaving = true;
                 stop();
                 if (rise && home != SD.Point.Empty) m.Location = home;
+                Layered(m, true);
                 double from = m.Opacity;
                 start = DateTime.UtcNow;
                 t = new WF.Timer();
