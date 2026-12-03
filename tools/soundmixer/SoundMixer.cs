@@ -4599,9 +4599,25 @@ namespace SoundMixer
                 foreach (var s in manager.GetSessions())
                 {
                     if (!string.Equals(s.SourceAppUserModelId ?? "", c.Key, StringComparison.Ordinal)) continue;
-                    if (c.Value == "toggle") Wait(s.TryTogglePlayPauseAsync(), 1500);
-                    else if (c.Value == "prev") Wait(s.TrySkipPreviousAsync(), 1500);
-                    else if (c.Value == "next") Wait(s.TrySkipNextAsync(), 1500);
+                    if (c.Value == "toggle") { Wait(s.TryTogglePlayPauseAsync(), 1500); break; }
+                    bool next = c.Value == "next";
+                    // Some pages (YouTube with a queue, say) don't tell Windows they can skip, so Windows'
+                    // own card greys the buttons out. Then press the page's own Next or Previous button.
+                    bool native = false;
+                    try
+                    {
+                        var ctl = s.GetPlaybackInfo().Controls;
+                        native = next ? ctl.IsNextEnabled : ctl.IsPreviousEnabled;
+                    }
+                    catch { }
+                    bool done = native && Wait(next ? s.TrySkipNextAsync() : s.TrySkipPreviousAsync(), 1500);
+                    if (!done)
+                    {
+                        MediaItem item = null;
+                        var known = lastList;
+                        if (known != null) item = known.FirstOrDefault(i => i.Id == c.Key);
+                        Program.Log("Media card: " + (next ? "next" : "previous") + ": " + TabJump.PressPageButton(item, next));
+                    }
                     break;
                 }
             }
@@ -4650,6 +4666,8 @@ namespace SoundMixer
                 if (item.Title.Length == 0 && item.Artist.Length == 0) continue;   // Windows doesn't show these either
                 var app = MediaApps.Get(id);
                 item.AppName = app.Name; item.Icon = app.Icon; item.Process = app.Process;
+                // In a browser, skip can work through the page's own buttons even when the page doesn't say so.
+                if (TabJump.IsBrowser(item.Process) && item.CanToggle) item.CanPrev = item.CanNext = true;
 
                 // The album art: read again only when the song changes, and only while the mixer is open.
                 string key = item.Title + "|" + item.Artist;
@@ -4666,8 +4684,11 @@ namespace SoundMixer
             foreach (var i in list)
                 sig.Append(i.Id).Append('\u0001').Append(i.Title).Append('\u0001').Append(i.Artist).Append('\u0001')
                    .Append(i.Playing).Append(i.CanPrev).Append(i.CanNext).Append(i.CanToggle).Append(i.Thumb != null ? i.Thumb.GetHashCode() : 0).Append('\u0002');
+            lastList = list;
             Post(list, sig.ToString());
         }
+
+        static volatile List<MediaItem> lastList;
 
         static ImageSource ReadThumb(global::Windows.Storage.Streams.IRandomAccessStreamReference reference)
         {
@@ -5180,6 +5201,79 @@ namespace SoundMixer
                   TToolBar = 50021, TToolTip = 50022, TDocument = 50030, TSplitButton = 50031, TWindow = 50032, TSeparator = 50038;
 
         static readonly string[] Browsers = { "msedge", "chrome", "brave", "firefox", "opera", "vivaldi" };
+
+        public static bool IsBrowser(string process) { return !string.IsNullOrEmpty(process) && Browsers.Contains(process.ToLowerInvariant()); }
+
+        // Next or previous for a page that doesn't offer it to Windows: finds the page's own button (YouTube's
+        // "Next (SHIFT+n)", for one) with UI Automation and presses it, without bringing the browser forward.
+        // That works while the playing tab is the one showing in its window. Otherwise it sends the media key.
+        public static string PressPageButton(MediaItem item, bool next)
+        {
+            try
+            {
+                if (item != null && IsBrowser(item.Process))
+                {
+                    if (automation == null) automation = CreateAutomation();
+                    string title = Normalize(item.Title);
+                    if (automation != null && title.Length >= 3)
+                        foreach (var w in BrowserWindows(item.Process.ToLowerInvariant()))
+                        {
+                            if (!Normalize(Title(w)).Contains(title.Length > 40 ? title.Substring(0, 40) : title)) continue;
+                            var button = PageButton(w, next);
+                            if (button == null) { Thread.Sleep(400); button = PageButton(w, next); } // the browser may fill in the page on first ask
+                            if (button == null) break;
+                            var inv = button.GetCurrentPattern(InvokePattern) as IUIAutomationInvokePattern;
+                            if (inv != null) { inv.Invoke(); return "pressed the page's own button."; }
+                            var legacy = button.GetCurrentPattern(LegacyPattern) as IUIAutomationLegacyIAccessiblePattern;
+                            if (legacy != null) { legacy.DoDefaultAction(); return "pressed the page's own button."; }
+                            break;
+                        }
+                }
+            }
+            catch (Exception ex) { Program.Log("Media card: the page's button didn't work (" + ex.Message + ")."); }
+            byte key = next ? (byte)0xB0 : (byte)0xB1; // VK_MEDIA_NEXT_TRACK, VK_MEDIA_PREV_TRACK
+            keybd_event(key, 0, 1, UIntPtr.Zero);
+            keybd_event(key, 0, 1 | 2, UIntPtr.Zero);
+            return "sent the media key.";
+        }
+
+        // Looks through the window, web page included, for a button named "Next..." or "Previous...".
+        static IUIAutomationElement PageButton(IntPtr window, bool next)
+        {
+            string want = next ? "next" : "previous";
+            var req = ChildrenRequest();
+            var queue = new List<IUIAutomationElement> { automation.ElementFromHandle(window) };
+            int looked = 0;
+            for (int q = 0; q < queue.Count && looked < 6000; q++)
+            {
+                IUIAutomationElementArray kids;
+                try { kids = queue[q].BuildUpdatedCache(req).GetCachedChildren(); } catch { continue; }
+                if (kids == null) continue;
+                int count = 0;
+                try { count = kids.get_Length(); } catch { }
+                for (int i = 0; i < count; i++)
+                {
+                    looked++;
+                    try
+                    {
+                        var kid = kids.GetElement(i);
+                        object t = kid.GetCachedPropertyValue(ControlTypeProperty);
+                        int type = t is int ? (int)t : 0;
+                        string name = (kid.GetCachedPropertyValue(NameProperty) as string ?? "").Trim().ToLowerInvariant();
+                        if (type == TButton || type == THyperlink)
+                        {
+                            if (name == want || name.StartsWith(want + " (") || name.StartsWith(want + " video") || name.StartsWith(want + " track") || name.StartsWith(want + " song"))
+                                return kid;
+                            continue;
+                        }
+                        if (type == TText || type == TImage || type == TEdit || type == TTabItem || type == TSlider || type == TScrollBar) continue;
+                        queue.Add(kid);
+                    }
+                    catch { }
+                }
+            }
+            return null;
+        }
         static IUIAutomation automation;
         static int busy;
 
