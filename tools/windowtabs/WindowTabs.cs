@@ -5354,6 +5354,17 @@ namespace WindowTabs
             Track(moving);
         }
 
+        // True if the pointer is inside the window, away from the edges you resize it by.
+        static bool PointerInside(IntPtr h)
+        {
+            N.POINT p;
+            N.GetCursorPos(out p);
+            var f = W.Frame(h);
+            double s = W.Scale(h);
+            int edge = (int)Math.Ceiling(8 * s), top = (int)Math.Ceiling(3 * s); // a window is grabbed near its top, so that edge is thin
+            return p.X >= f.Left + edge && p.X < f.Right - edge && p.Y >= f.Top + top && p.Y < f.Bottom - edge;
+        }
+
         // Finds what the dragged window would drop on, and shows the highlight once it has hovered long enough.
         void Track(IntPtr dragged)
         {
@@ -6948,6 +6959,33 @@ namespace WindowTabs
                 Program.Log("test: changing your mind: dragged " + W.Title(live[1]) + " " + fb + " over " + W.Title(live[0]) + " " + fa + ", highlights " + hintsBefore + " -> " + m.HintsShown + ", up when away " + upAway + ", top window at the drop point " + W.Title(N.GetAncestor(WindowAt(new Point(fa.Left + 220, fa.Top + 14)), N.GA_ROOT)));
                 Check(m.HintsShown > hintsBefore && !upAway, "the highlight goes away as soon as the window leaves the title bar");
                 Check(m.Groups.Count == 0, "letting go away from a title bar doesn't make tabs");
+
+                // A maximized window dragged away by its title bar: Windows puts it back to its own size as it leaves
+                // the top of the screen. That is still a move, so dropping it on a title bar makes tabs.
+                N.ShowWindow(live[1], N.SW_SHOWMAXIMIZED);
+                W.Focus(live[1]);
+                Pump(500);
+                if (N.IsZoomed(live[1]))
+                {
+                    var mb = W.Frame(live[1]);
+                    fa = W.Frame(live[0]);
+                    hintsBefore = m.HintsShown;
+                    Drag(new Point(mb.Left + mb.Width / 2, mb.Top + 14), new Point(fa.Left + 220, fa.Top + 14), 700, null);
+                    Pump(800);
+                    Program.Log("test: dragging a maximized window: zoomed after " + N.IsZoomed(live[1]) + ", highlights " + hintsBefore + " -> " + m.HintsShown + ", groups " + m.Groups.Count);
+                    if (N.IsZoomed(live[1]) && m.Groups.Count == 0) Program.Log("test: this desktop doesn't drag maximized windows away (Snap off?), skipped");
+                    else
+                    {
+                        Check(m.HintsShown > hintsBefore, "dragging a maximized window by its title bar over another lights it up");
+                        Check(m.Groups.Count == 1 && m.GroupOf(live[1]) != null && m.GroupOf(live[1]) == m.GroupOf(live[0]), "letting go there makes them tabs");
+                    }
+                    m.Command("ungroupall");
+                    Pump(300);
+                }
+                else Program.Log("test: couldn't maximize the test window, skipped the maximized drag");
+                if (N.IsZoomed(live[1])) N.ShowWindow(live[1], N.SW_RESTORE);
+                N.SetWindowPos(live[1], IntPtr.Zero, 540, 380, 440, 320, N.SWP_NOZORDER | N.SWP_NOACTIVATE);
+                Pump(300);
 
                 // Rescue: hide one listed window and check --rescue shows it.
                 g = m.Join(live[1], live[0]);
