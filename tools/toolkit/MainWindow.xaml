@@ -235,6 +235,9 @@
             <ItemsControl.ItemsPanel>
               <ItemsPanelTemplate><UniformGrid Columns="2"/></ItemsPanelTemplate>
             </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemContainerStyle>
+              <Style TargetType="ContentPresenter"><Setter Property="Visibility" Value="{Binding Shown, Converter={StaticResource Vis}}"/></Style>
+            </ItemsControl.ItemContainerStyle>
             <ItemsControl.ItemTemplate>
               <DataTemplate>
                 <Border x:Name="CardBg" Style="{StaticResource Card}" Margin="0,0,14,14" Padding="20,18" Opacity="{Binding CardOpacity}">
