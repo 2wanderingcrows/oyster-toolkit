@@ -81,7 +81,7 @@
               <TextBlock Text="Leanback Mode" Margin="12,0,0,0" VerticalAlignment="Center"/>
             </StackPanel>
           </RadioButton>
-          <RadioButton Style="{StaticResource Nav}" GroupName="Nav" IsChecked="{Binding IsMtj, Mode=TwoWay}" AutomationProperties.Name="Media Tab Jump">
+          <RadioButton Style="{StaticResource Nav}" GroupName="Nav" IsChecked="{Binding IsMtj, Mode=TwoWay}" AutomationProperties.Name="Media Tab Jump" Visibility="{Binding ShowMtjNav, Converter={StaticResource Vis}}">
             <StackPanel Orientation="Horizontal">
               <Image Style="{StaticResource NavIcon}" Source="{DynamicResource Icon.mediatabjump}"/>
               <TextBlock Text="Media Tab Jump" Margin="12,0,0,0" VerticalAlignment="Center"/>
@@ -1177,7 +1177,7 @@
               <Border Style="{StaticResource Row}" IsEnabled="{Binding MediaCard}">
                 <DockPanel>
                   <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" IsChecked="{Binding MediaGlow, Mode=TwoWay}" AutomationProperties.Name="Hover glow"/>
-                  <StackPanel Margin="0,0,12,0"><TextBlock Text="Hover glow" Style="{StaticResource Label}"/><TextBlock Text="A soft light around the card while your pointer is on it, the same glow as Media Tab Jump's." Style="{StaticResource Hint}" TextWrapping="Wrap"/></StackPanel>
+                  <StackPanel Margin="0,0,12,0"><TextBlock Text="Hover glow" Style="{StaticResource Label}"/><TextBlock Text="A soft light around the card while your pointer is on it. Media Tab Jump's glow on Windows' volume flyout follows these choices too." Style="{StaticResource Hint}" TextWrapping="Wrap"/></StackPanel>
                 </DockPanel>
               </Border>
               <Border Style="{StaticResource Row}" IsEnabled="{Binding GlowEnabled}">
@@ -1227,6 +1227,47 @@
                 </DockPanel>
               </Border>
             </StackPanel>
+          </Border>
+
+          <!-- Media Tab Jump's settings, here when it's installed (its own page then leaves the list). -->
+          <Border Visibility="{Binding ShowMtj, Converter={StaticResource Vis}}">
+          <StackPanel DataContext="{Binding Mtj}">
+            <TextBlock Text="Media Tab Jump" Style="{StaticResource Section}"/>
+            <Border Style="{StaticResource Card}">
+              <StackPanel>
+                <Border Style="{StaticResource RowFirst}">
+                  <DockPanel>
+                    <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" DataContext="{Binding Card}" IsChecked="{Binding IsOn, Mode=TwoWay}" AutomationProperties.Name="Media Tab Jump"/>
+                    <StackPanel Margin="0,0,12,0"><TextBlock Text="Jump from Windows' volume flyout" Style="{StaticResource CardTitle}"/><TextBlock Text="Click the now-playing card in Windows' own volume flyout to go to the tab that's playing it. Also needed for the switches below." Style="{StaticResource Hint}" TextWrapping="Wrap"/></StackPanel>
+                  </DockPanel>
+                </Border>
+                <Border Style="{StaticResource Row}">
+                  <DockPanel>
+                    <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" IsChecked="{Binding MediaKeys, Mode=TwoWay}" AutomationProperties.Name="Media keys follow what's playing"/>
+                    <StackPanel Margin="0,0,12,0"><TextBlock Text="Media keys follow what's playing" Style="{StaticResource Label}"/><TextBlock Text="Play, pause and skip go to what's playing now, or what played last, instead of whichever app Windows picks. Only the media keys are looked at; everything else you type goes straight through." Style="{StaticResource Hint}" TextWrapping="Wrap"/></StackPanel>
+                  </DockPanel>
+                </Border>
+                <Border Style="{StaticResource Row}">
+                  <DockPanel>
+                    <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" IsChecked="{Binding PauseOnHeadphones, Mode=TwoWay}" AutomationProperties.Name="Pause when headphones disconnect"/>
+                    <StackPanel Margin="0,0,12,0"><TextBlock Text="Pause when headphones disconnect" Style="{StaticResource Label}"/><TextBlock Text="Unplug or switch off your headphones and playback pauses, instead of carrying on out loud." Style="{StaticResource Hint}" TextWrapping="Wrap"/></StackPanel>
+                  </DockPanel>
+                </Border>
+                <Border Style="{StaticResource Row}">
+                  <DockPanel>
+                    <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" IsChecked="{Binding PauseOthers, Mode=TwoWay}" AutomationProperties.Name="One thing at a time"/>
+                    <StackPanel Margin="0,0,12,0"><TextBlock Text="One thing at a time" Style="{StaticResource Label}"/><TextBlock Text="When something starts playing, pause anything else that was playing." Style="{StaticResource Hint}" TextWrapping="Wrap"/></StackPanel>
+                  </DockPanel>
+                </Border>
+                <Border Style="{StaticResource Row}" Visibility="{Binding MultiScreen, Converter={StaticResource Vis}}">
+                  <DockPanel>
+                    <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" IsChecked="{Binding BringHere, Mode=TwoWay}" AutomationProperties.Name="Bring the tab to your screen"/>
+                    <StackPanel Margin="0,0,12,0"><TextBlock Text="Bring the tab to your screen" Style="{StaticResource Label}"/><TextBlock Text="If the browser is on another screen, move its window to the screen you clicked on (it stays maximized if it was). Off: jump to it where it is." Style="{StaticResource Hint}" TextWrapping="Wrap"/></StackPanel>
+                  </DockPanel>
+                </Border>
+              </StackPanel>
+            </Border>
+          </StackPanel>
           </Border>
 
           <TextBlock Text="Sliders" Style="{StaticResource Section}"/>

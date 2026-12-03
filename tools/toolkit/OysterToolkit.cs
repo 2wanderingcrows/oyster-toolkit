@@ -66,7 +66,7 @@ namespace OysterToolkit
 
     static class Program
     {
-        public const string Version = "1.64";
+        public const string Version = "1.65";
         public const string Site = "https://2wanderingcrows.github.io/oyster-toolkit/";
         public const string Repo = "https://github.com/2wanderingcrows/oyster-toolkit";
         public const string Kofi = "https://ko-fi.com/wanderingcrow";
@@ -1616,6 +1616,43 @@ namespace OysterToolkit
     // When Windows' "Animation effects" setting is off, things just appear and go.
     // ======================================================================
 
+    // Puts the tray panel next to the pointer, above (or beside) the taskbar, on whichever screen the pointer is on.
+    static class FlyoutPlace
+    {
+        [StructLayout(LayoutKind.Sequential)] struct PT { public int X, Y; }
+        [StructLayout(LayoutKind.Sequential)] struct RC { public int Left, Top, Right, Bottom; }
+        [StructLayout(LayoutKind.Sequential)] struct MI { public int cbSize; public RC rcMonitor, rcWork; public int dwFlags; }
+        [DllImport("user32.dll")] static extern bool GetCursorPos(out PT p);
+        [DllImport("user32.dll")] static extern IntPtr MonitorFromPoint(PT p, int flags);
+        [DllImport("user32.dll")] static extern bool GetMonitorInfo(IntPtr monitor, ref MI info);
+        [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out RC r);
+        [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, int flags);
+        const int MONITOR_DEFAULTTONEAREST = 2, SWP_NOSIZE = 0x1, SWP_NOZORDER = 0x4, SWP_NOACTIVATE = 0x10;
+
+        public static void Move(Window w)
+        {
+            IntPtr h = new System.Windows.Interop.WindowInteropHelper(w).Handle;
+            PT cur; RC win;
+            if (h == IntPtr.Zero || !GetCursorPos(out cur) || !GetWindowRect(h, out win)) return;
+            var mi = new MI(); mi.cbSize = Marshal.SizeOf(typeof(MI));
+            if (!GetMonitorInfo(MonitorFromPoint(cur, MONITOR_DEFAULTTONEAREST), ref mi)) return;
+            RC area = mi.rcWork, bounds = mi.rcMonitor;
+            int wd = win.Right - win.Left, ht = win.Bottom - win.Top;
+            // The panel's 6-unit inset (its shadow margin), in pixels at the size it was drawn.
+            double px = w.ActualWidth > 0 ? wd / w.ActualWidth : 1;
+            int inset = (int)Math.Round(6 * px);
+            int left = cur.X - wd / 2;
+            int top = area.Bottom - ht + inset;
+            if (area.Top > bounds.Top) top = area.Top - inset;                          // taskbar at the top
+            if (area.Left > bounds.Left) left = area.Left - inset;                      // taskbar on the left
+            if (area.Right < bounds.Right) left = area.Right - wd + inset;              // taskbar on the right
+            if (area.Left > bounds.Left || area.Right < bounds.Right) top = cur.Y - ht / 2;
+            left = Math.Max(area.Left - inset, Math.Min(left, area.Right - wd + inset));
+            top = Math.Max(area.Top - inset, Math.Min(top, area.Bottom - ht + inset));
+            SetWindowPos(h, IntPtr.Zero, left, top, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+        }
+    }
+
     static class Fx
     {
         [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool SystemParametersInfo(int action, int param, ref int value, int ini);
@@ -2244,6 +2281,10 @@ namespace OysterToolkit
             r["AccentGrad"] = Gradient(Shift(Accent, -14, 0.06), Shift(Accent, 22, -0.08));
             r["HeroGrad"] = HeroGradient();
             TonalIcons.Register(r);
+            // Tooltips: Windows 11's own tooltip colours, untinted.
+            r["TipBg"] = Brush(Dark ? "#2C2C2C" : "#F9F9F9");
+            r["TipLine"] = Brush(Dark ? "#454545" : "#E0E0E0");
+            r["TipInk"] = Brush(Dark ? "#FFFFFF" : "#1B1B1B");
             r["Good"] = Brush(Dark ? "#3DD68C" : "#16A37B");
             r["Warn"] = Brush(Dark ? "#F5B045" : "#C2410C");
             foreach (var t in ToolColors) r[t[0]] = Tool(t[0]);
@@ -3794,6 +3835,15 @@ namespace OysterToolkit
 
         public string Style { get { return Ini.Get(cfg, "GlowStyle", "Shift"); } }
 
+        // Sound Mixer's page sets the glow for both media cards.
+        public void FollowGlow(string style, double brightness, double size)
+        {
+            Put("GlowStyle", style);
+            Brightness = brightness;
+            Size = size;
+            foreach (var c in Styles) c.Mark(c.Key == Style);
+        }
+
         public bool MultiScreen { get { return shell.ScreenList.Count > 1 || BringHere; } }
         public bool BringHere
         {
@@ -4861,6 +4911,7 @@ namespace OysterToolkit
                 {
                     Put("GlowStyle", c.Key);
                     if (c.Key == "Accent") Put("GlowColor", Theme.Hex(Theme.Accent));
+                    GlowToMtj();
                 }));
             Theme.Changed += delegate
             {
@@ -4875,21 +4926,35 @@ namespace OysterToolkit
 
         public ObservableCollection<Choice> GlowStyles { get; private set; }
         public bool MediaCard { get { return Ini.Bool(cfg, "MediaCard", true); } set { Put("MediaCard", value ? "true" : "false"); } }
-        public bool MediaGlow { get { return Ini.Bool(cfg, "MediaGlow", true); } set { Put("MediaGlow", value ? "true" : "false"); } }
+        public bool MediaGlow
+        {
+            get { return Ini.Bool(cfg, "MediaGlow", true); }
+            set { Put("MediaGlow", value ? "true" : "false"); if (Mtj != null && S.MtjInstalled && Mtj.GlowOn != value) Mtj.GlowOn = value; }
+        }
         public bool GlowEnabled { get { return MediaCard && MediaGlow; } }
         public string GlowStyle { get { return Ini.Get(cfg, "GlowStyle", "Shift"); } }
         public double GlowBrightness
         {
             get { return Math.Max(10, Math.Min(150, Ini.Num(cfg, "GlowBrightness", 100))); }
-            set { Put("GlowBrightness", (Math.Round(value / 5.0) * 5).ToString("0", CultureInfo.InvariantCulture)); }
+            set { Put("GlowBrightness", (Math.Round(value / 5.0) * 5).ToString("0", CultureInfo.InvariantCulture)); GlowToMtj(); }
         }
         public string GlowBrightnessText { get { return GlowBrightness.ToString("0", CultureInfo.InvariantCulture) + "%"; } }
         public double GlowSize
         {
             get { return Math.Max(50, Math.Min(200, Ini.Num(cfg, "GlowSize", 100))); }
-            set { Put("GlowSize", (Math.Round(value / 10.0) * 10).ToString("0", CultureInfo.InvariantCulture)); }
+            set { Put("GlowSize", (Math.Round(value / 10.0) * 10).ToString("0", CultureInfo.InvariantCulture)); GlowToMtj(); }
         }
         public string GlowSizeText { get { return GlowSize.ToString("0", CultureInfo.InvariantCulture) + "%"; } }
+
+        // ---- Media Tab Jump, whose settings live on this page now (its own page only shows when Sound Mixer isn't installed).
+        // One glow look for both cards: what you pick here also goes to Media Tab Jump's glow on Windows' volume flyout.
+        public MtjVm Mtj { get; set; }
+        public bool ShowMtj { get { return S.MtjInstalled; } }
+        public void MtjChanged() { Raise("ShowMtj"); }
+        void GlowToMtj()
+        {
+            if (Mtj != null && S.MtjInstalled) Mtj.FollowGlow(GlowStyle, GlowBrightness, GlowSize);
+        }
 
         // ---- slider colours (the same list Sound Mixer knows)
 
@@ -7979,6 +8044,7 @@ namespace OysterToolkit
             Sm = new SmVm(shell);
             Focus = new FocusVm(shell);
             Sound = new SoundVm(shell);
+            Sound.Mtj = Mtj;
             WinTabs = new TabsVm(shell);
             Game = new GameVm(shell);
             Look = new LookVm(shell);
@@ -8084,8 +8150,13 @@ namespace OysterToolkit
         public string Page
         {
             get { return page; }
-            set { page = value; RaiseAll(); }
+            set { page = value == "mtj" && ShowSoundForMtj ? "sound" : value; RaiseAll(); }
         }
+
+        // With both installed, Media Tab Jump's settings sit on Sound Mixer's page and its own page leaves the list.
+        // Its page stays when Sound Mixer isn't installed, or to install Media Tab Jump.
+        bool ShowSoundForMtj { get { return shell.State != null && shell.State.SmxInstalled && shell.State.MtjInstalled; } }
+        public bool ShowMtjNav { get { return !ShowSoundForMtj; } }
 
         // The tool whose page is open (null on All tools, Profiles, Appearance and Updates), for the Install banner.
         public ToolCard PageCard
@@ -8190,6 +8261,7 @@ namespace OysterToolkit
             Sm.RaiseAll();
             Focus.RaiseAll();
             Sound.StatusChanged();
+            Sound.MtjChanged();
             Game.StatusChanged();
             RaiseAll();
         }
@@ -8247,7 +8319,8 @@ namespace OysterToolkit
         public List<ImageSource> MoreIcons { get; set; }
         public string MoreNames;
 
-        public string Tip { get { return IsMore ? MoreNames : Label + ": " + Sub; } }
+        // The tooltip is just the state or hint; the tile already shows its name.
+        public string Tip { get { if (IsMore) return MoreNames; string t = Sub; return t.Length == 0 ? Label : char.ToUpper(t[0]) + t.Substring(1); } }
         public string Aria { get { return IsMore ? "Show " + Label + ": " + MoreNames : Label + ", " + Sub; } }
         public ICommand Press { get { return new Cmd(delegate { if (IsMore) { if (OnMore != null) OnMore(); } else if (OnPress != null) { OnPress(); RaiseAll(); } else IsOn = !IsOn; }); } }
 
@@ -8410,11 +8483,7 @@ namespace OysterToolkit
             leanTile.OnPress = shell.ToggleTv; // a click switches between Leanback and desktop (it starts Leanback Mode first if it is off)
             leanTile.GetLabel = delegate { return !(S.LeanInstalled && S.LeanEnabled && S.LeanRunning && !Shell.Paused) ? "Leanback Mode" : S.Tv ? "Leanback" : "Desktop mode"; };
             Tiles.Add(leanTile);
-            Tiles.Add(MakeTile("mediatabjump", "Media Tab Jump", Glyphs.Mtj, "ToolCoral",
-                delegate { return S.MtjInstalled; },
-                delegate { return S.MtjEnabled; },
-                delegate { return S.MtjRunning ? "Edge, Chrome, Brave" : "Starting\u2026"; },
-                shell.SetMtj));
+            // Media Tab Jump has no circle: Sound Mixer's media card does its tab jump now. Its page in settings still turns it on or off.
             Tiles.Add(MakeTile("autozoom", "AutoZoom", Glyphs.Az, "ToolAmber",
                 delegate { return S.AzInstalled; },
                 delegate { return S.AzEnabled; },
@@ -9535,26 +9604,15 @@ namespace OysterToolkit
             fvm.Refresh();
 
             // Place it above the tray, next to the pointer (taskbar on any edge).
-            var cursor = WF.Cursor.Position;
-            var area = WF.Screen.FromPoint(cursor).WorkingArea;
-            var bounds = WF.Screen.FromPoint(cursor).Bounds;
-            double scale;
-            using (var g = SD.Graphics.FromHwnd(IntPtr.Zero)) scale = g.DpiX / 96.0;
+            // Everything here is worked out in the screen's own pixels, read fresh on every open, and the
+            // window is moved in those same pixels. Mixing pixels with a separately measured DPI broke after
+            // Leanback mode changed the display scaling and back: the two disagreed and the panel opened far
+            // from the tray.
             flyout.Opacity = 0;
             flyout.Left = -30000;
             flyout.Show();
             flyout.UpdateLayout();
-            double w = flyout.ActualWidth, h = flyout.ActualHeight, inset = 6;
-            double left = cursor.X / scale - w / 2;
-            double top = area.Bottom / scale - h + inset;
-            if (area.Top > bounds.Top) top = area.Top / scale - inset;                        // taskbar at the top
-            if (area.Left > bounds.Left) left = area.Left / scale - inset;                    // taskbar on the left
-            if (area.Right < bounds.Right) left = area.Right / scale - w + inset;             // taskbar on the right
-            if (area.Left > bounds.Left || area.Right < bounds.Right) top = cursor.Y / scale - h / 2;
-            left = Math.Max(area.Left / scale - inset, Math.Min(left, area.Right / scale - w + inset));
-            top = Math.Max(area.Top / scale - inset, Math.Min(top, area.Bottom / scale - h + inset));
-            flyout.Left = left;
-            flyout.Top = top;
+            FlyoutPlace.Move(flyout);
             flyout.Activate();
 
             var panel = flyout.FindName("Panel") as FrameworkElement;
