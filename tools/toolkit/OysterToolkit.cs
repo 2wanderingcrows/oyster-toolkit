@@ -8448,11 +8448,7 @@ namespace OysterToolkit
             leanTile.OnPress = shell.ToggleTv; // a click switches between Leanback and desktop (it starts Leanback Mode first if it is off)
             leanTile.GetLabel = delegate { return !(S.LeanInstalled && S.LeanEnabled && S.LeanRunning && !Shell.Paused) ? "Leanback Mode" : S.Tv ? "Leanback" : "Desktop mode"; };
             Tiles.Add(leanTile);
-            Tiles.Add(MakeTile("mediatabjump", "Media Tab Jump", Glyphs.Mtj, "ToolCoral",
-                delegate { return S.MtjInstalled; },
-                delegate { return S.MtjEnabled; },
-                delegate { return S.MtjRunning ? "Edge, Chrome, Brave" : "Starting\u2026"; },
-                shell.SetMtj));
+            // Media Tab Jump has no circle: Sound Mixer's media card does its tab jump now. Its page in settings still turns it on or off.
             Tiles.Add(MakeTile("autozoom", "AutoZoom", Glyphs.Az, "ToolAmber",
                 delegate { return S.AzInstalled; },
                 delegate { return S.AzEnabled; },

@@ -3,6 +3,7 @@
 ## 1.65
 - The tray panel opens in the right place again after switching to Leanback mode and back. It used to drift away from the tray, up and to the left, once the display scaling had changed.
 - Tray panel tooltips skip the tool's name, which is already under each circle. Hovering Desktop mode now just says "Click to lean back".
+- Media Tab Jump no longer has a circle in the tray panel, now that Sound Mixer's media card jumps to the playing tab. You can still turn it on or off from its page in settings.
 
 ## 1.64
 - Sound Mixer page: a new "Media card" section to turn the mixer's now-playing card on or off, and to choose its hover glow's colour, brightness and size.
