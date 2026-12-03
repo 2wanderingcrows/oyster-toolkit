@@ -6159,6 +6159,7 @@ namespace WindowTabs
         }
 
         [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(N.POINT p);
+        [DllImport("user32.dll", EntryPoint = "SystemParametersInfoW")] static extern bool SystemParametersInfo(int action, int param, ref int value, int ini);
         [DllImport("user32.dll")] static extern void keybd_event(byte vk, byte scan, int flags, IntPtr extra);
 
         // Presses Win+<key> (Win+Left snaps the window in front to the left half).
@@ -6658,6 +6659,11 @@ namespace WindowTabs
                         {
                             var rc = mg.Strip.Capsule;
                             int olap = 0, over = 0;
+                            // Windows only moves the window itself during a drag with "show window contents while dragging" on.
+                            int full = 1;
+                            try { SystemParametersInfo(0x26 /* SPI_GETDRAGFULLWINDOWS */, 0, ref full, 0); } catch { }
+                            int none = 0;
+                            if (full == 0) try { SystemParametersInfo(0x25 /* SPI_SETDRAGFULLWINDOWS */, 1, ref none, 0); } catch { }
                             Drag(new Point(ef.Left + 120, ef.Top + 14), new Point(rc.Left + rc.Width / 2, rc.Top + rc.Height / 2), 700, delegate
                             {
                                 if (mg.Strip == null || !mg.Strip.IsUp || m.GroupOf(echo) != null) return;
@@ -6665,6 +6671,7 @@ namespace WindowTabs
                                 olap++;
                                 if (IsAboveFor(mg.Strip.Handle, echo)) over++;
                             });
+                            if (full == 0) try { SystemParametersInfo(0x25, 0, ref none, 0); } catch { }
                             Program.Log("test: dragging a window across the tab row: " + over + " of " + olap + " steps had the tabs on top of it");
                             Check(olap > 0 && over <= 1, "a window dragged across the tab row covers it, tabs don't float over it");
                             Pump(800);
