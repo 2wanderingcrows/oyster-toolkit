@@ -66,7 +66,7 @@ namespace OysterToolkit
 
     static class Program
     {
-        public const string Version = "1.62";
+        public const string Version = "1.64";
         public const string Site = "https://2wanderingcrows.github.io/oyster-toolkit/";
         public const string Repo = "https://github.com/2wanderingcrows/oyster-toolkit";
         public const string Kofi = "https://ko-fi.com/wanderingcrow";
@@ -3722,7 +3722,7 @@ namespace OysterToolkit
         readonly Debounce save;
         public ObservableCollection<Choice> Styles { get; private set; }
 
-        static readonly string[][] StyleList =
+        internal static readonly string[][] StyleList =
         {
             new[] { "Shift", "Colour shift" }, new[] { "Accent", "Accent" }, new[] { "Sunset", "Sunset" }, new[] { "Ocean", "Ocean" }, new[] { "White", "Soft white" }
         };
@@ -3775,7 +3775,7 @@ namespace OysterToolkit
         public bool PauseOnHeadphones { get { return Ini.Bool(cfg, "PauseOnHeadphones", true); } set { Put("PauseOnHeadphones", value ? "true" : "false"); } }
         public bool PauseOthers { get { return Ini.Bool(cfg, "PauseOthers", false); } set { Put("PauseOthers", value ? "true" : "false"); } }
 
-        static Brush StyleBrush(string key)
+        internal static Brush StyleBrush(string key)
         {
             Func<string, Color> c = delegate(string h) { return Theme.Parse(h, Colors.White); };
             GradientStopCollection stops;
@@ -4855,8 +4855,41 @@ namespace OysterToolkit
                 SliderPresets.Add(new Choice(p[0], p[1], SliderSwatch(p[0]), delegate(Choice c) { Put("SliderColors", c.Key); }));
             foreach (var hex in SliderSolidList)
                 SliderSolids.Add(new Choice(hex, hex, Theme.Brush(hex), delegate(Choice c) { Put("SliderColors", c.Key); }));
-            Theme.Changed += delegate { SliderPresets[0].Swatch = SliderSwatch("Accent"); SliderPresets[0].RaiseAll(); Changed(); };
+            GlowStyles = new ObservableCollection<Choice>();
+            foreach (var g in MtjVm.StyleList)
+                GlowStyles.Add(new Choice(g[0], g[1], MtjVm.StyleBrush(g[0]), delegate(Choice c)
+                {
+                    Put("GlowStyle", c.Key);
+                    if (c.Key == "Accent") Put("GlowColor", Theme.Hex(Theme.Accent));
+                }));
+            Theme.Changed += delegate
+            {
+                SliderPresets[0].Swatch = SliderSwatch("Accent"); SliderPresets[0].RaiseAll();
+                foreach (var c in GlowStyles) if (c.Key == "Accent") { c.Swatch = MtjVm.StyleBrush("Accent"); c.RaiseAll(); }
+                if (GlowStyle == "Accent") Put("GlowColor", Theme.Hex(Theme.Accent));
+                Changed();
+            };
         }
+
+        // ---- the media card at the top of the mixer, and its hover glow (the same looks as Media Tab Jump's)
+
+        public ObservableCollection<Choice> GlowStyles { get; private set; }
+        public bool MediaCard { get { return Ini.Bool(cfg, "MediaCard", true); } set { Put("MediaCard", value ? "true" : "false"); } }
+        public bool MediaGlow { get { return Ini.Bool(cfg, "MediaGlow", true); } set { Put("MediaGlow", value ? "true" : "false"); } }
+        public bool GlowEnabled { get { return MediaCard && MediaGlow; } }
+        public string GlowStyle { get { return Ini.Get(cfg, "GlowStyle", "Shift"); } }
+        public double GlowBrightness
+        {
+            get { return Math.Max(10, Math.Min(150, Ini.Num(cfg, "GlowBrightness", 100))); }
+            set { Put("GlowBrightness", (Math.Round(value / 5.0) * 5).ToString("0", CultureInfo.InvariantCulture)); }
+        }
+        public string GlowBrightnessText { get { return GlowBrightness.ToString("0", CultureInfo.InvariantCulture) + "%"; } }
+        public double GlowSize
+        {
+            get { return Math.Max(50, Math.Min(200, Ini.Num(cfg, "GlowSize", 100))); }
+            set { Put("GlowSize", (Math.Round(value / 10.0) * 10).ToString("0", CultureInfo.InvariantCulture)); }
+        }
+        public string GlowSizeText { get { return GlowSize.ToString("0", CultureInfo.InvariantCulture) + "%"; } }
 
         // ---- slider colours (the same list Sound Mixer knows)
 
@@ -4894,6 +4927,7 @@ namespace OysterToolkit
             if (SliderPresets == null) return;
             foreach (var c in SliderPresets) c.Mark(c.Key == SliderColors);
             foreach (var c in SliderSolids) c.Mark(string.Equals(c.Key, SliderColors, StringComparison.OrdinalIgnoreCase));
+            if (GlowStyles != null) foreach (var c in GlowStyles) c.Mark(c.Key == GlowStyle);
         }
 
         public string SliderColors { get { return Ini.Get(cfg, "SliderColors", "Accent"); } }

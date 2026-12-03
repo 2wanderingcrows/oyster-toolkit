@@ -63,6 +63,13 @@ Click the Sound Mixer icon in the tray. At the top is where sound plays right no
 and its volume. Click the device name to see every output, and click one to
 switch everything to it.
 
+When something is playing, a media card sits above the mixer, like the one in
+Windows 11's volume flyout: the song or video, its picture, the app, and
+previous, play or pause, and next. With more than one player, the arrows at
+its top right switch between them. Click the card itself to go straight to the
+browser tab or window that's playing. A soft glow lights up around it while
+your pointer is on it (it stays off over the buttons).
+
 Below that is every app that's using sound. A green dot means it's playing
 right now. For each app:
 
@@ -134,6 +141,12 @@ Change all of this in the toolkit tray app (Sound page), or edit
     MicSound=true                 a soft click when it changes
     MicTrayIcon=false             a microphone icon of its own in the tray
     MicStartMuted=false           start muted each time you sign in
+    MediaCard=true                the media card above the mixer
+    MediaGlow=true                the glow around it while your pointer is on it
+    GlowStyle=Shift               Shift (colour shift), Accent, Sunset, Ocean or White
+    GlowColor=#3B6CF6             the colour GlowStyle=Accent uses
+    GlowBrightness=100            10 to 150 (percent)
+    GlowSize=100                  50 to 200 (percent)
 
 
 REMOVE
@@ -153,6 +166,13 @@ WHAT IT DOES (AND DOESN'T DO)
 - To show the moving level on each slider it reads how loud each app is right
   now, the same number Windows' mixer shows. Only while the mixer is open.
 - For the app shortcuts it looks at which app is in front when you press one.
+- The media card reads what's playing from Windows' own media controls, the
+  same list the volume flyout shows. It does this in the background, so the
+  mixer never waits on it, and if a player stops answering only the card
+  hides. When you click the card it reads your browser's tab titles with UI
+  Automation (the Windows feature screen readers use) to find the tab that's
+  playing. No browser extension, and nothing is sent anywhere. The card needs
+  Windows 10 (October 2018 update) or newer; on older PCs it doesn't show.
 - The microphone switch only turns microphones off and on in Windows. It never
   records or listens. The level on the microphone's slider is read only while
   the mixer is open. Hold to talk checks whether your shortcut's keys are held
@@ -195,5 +215,10 @@ IF IT DOESN'T WORK
 - No volume icon at all: Sound Mixer may have been closed while it was
   standing in for Windows' icon. Start it again, or turn off "Use it as the
   Windows volume icon". Uninstalling it also brings Windows' icon back.
+- The media card doesn't show: it only appears while an app shares what it's
+  playing with Windows (most browsers, Spotify, Media Player do). Check that
+  "Show what's playing" is on in the toolkit's Sound page.
+- Clicking the card brings the browser forward but not the right tab: the tab's
+  title may not match the song's title. The log says how many tabs it looked at.
 - If the installer says it "didn't stay running", Smart App Control or
   antivirus may have blocked the newly built program.

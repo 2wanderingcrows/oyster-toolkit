@@ -69,7 +69,10 @@ try {
             'MicIndicatorPlace=Top',
             'MicSound=true',
             'MicTrayIcon=false',
-            'MicStartMuted=false'
+            'MicStartMuted=false',
+            '# The media card at the top of the mixer, and its hover glow (GlowStyle: Shift, Accent, Sunset, Ocean or White).',
+            'MediaCard=true',
+            'MediaGlow=true'
         )
         [System.IO.File]::WriteAllLines($settings, $lines)
         Say '     Created settings.ini.'
@@ -146,15 +149,64 @@ try {
         [System.IO.File]::WriteAllText($micTrayDone, '')
     }
 
+    # 1.24: the media card's glow uses the look you chose for Media Tab Jump's glow. Brought over once.
+    $glowDone = Join-Path $target 'media-glow.done'
+    if (-not (Test-Path -LiteralPath $glowDone)) {
+        $mtj = Join-Path $env:LOCALAPPDATA 'MediaTabJump'
+        $mtjSettings = Join-Path $mtj 'settings.ini'
+        $carry = [ordered]@{}
+        if (Test-Path -LiteralPath $mtjSettings) {
+            foreach ($line in [System.IO.File]::ReadAllLines($mtjSettings)) {
+                $t = $line.Trim()
+                $i = $t.IndexOf('=')
+                if ($t.StartsWith('#') -or $i -le 0) { continue }
+                $k = $t.Substring(0, $i).Trim()
+                if (@('GlowStyle', 'GlowColor', 'GlowBrightness', 'GlowSize') -contains $k) { $carry[$k] = $t.Substring($i + 1).Trim() }
+            }
+        }
+        if (Test-Path -LiteralPath (Join-Path $mtj 'glow-off.txt')) { $carry['MediaGlow'] = 'false' }
+        if ($carry.Count -gt 0) {
+            $lines = [System.Collections.Generic.List[string]]::new()
+            $lines.AddRange([System.IO.File]::ReadAllLines($settings))
+            foreach ($k in $carry.Keys) {
+                $found = $false
+                for ($n = 0; $n -lt $lines.Count; $n++) {
+                    if ($lines[$n].Trim().StartsWith($k + '=')) { $lines[$n] = $k + '=' + $carry[$k]; $found = $true; break }
+                }
+                if (-not $found) { $lines.Add($k + '=' + $carry[$k]) }
+            }
+            [System.IO.File]::WriteAllLines($settings, $lines.ToArray())
+            Say '     The media card glow uses your Media Tab Jump glow settings.'
+        }
+        [System.IO.File]::WriteAllText($glowDone, '')
+    }
+
     Say '2/4  Building it with the compiler built into Windows...'
     if (Test-Path -LiteralPath $exe) { Remove-Item -LiteralPath $exe -Force }
     $cscArgs = @('/nologo', '/target:winexe', '/optimize+', "/lib:$wpf",
                  '/r:PresentationFramework.dll', '/r:PresentationCore.dll', '/r:WindowsBase.dll', '/r:System.Xaml.dll',
                  '/r:System.Xml.dll', '/r:System.Windows.Forms.dll', '/r:System.Drawing.dll', '/r:System.Core.dll',
-                 "/resource:$layout,Mixer.xaml", "/out:$exe", $source)
-    $buildOutput = & $csc @cscArgs 2>&1
-    if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $exe)) {
-        throw ("The build failed:`n" + (($buildOutput | Where-Object { $_ -match 'error' }) -join "`n"))
+                 "/resource:$layout,Mixer.xaml", "/out:$exe")
+    # First with Windows' media controls (the media card); if this PC can't build that part, without it,
+    # so everything else still works and the card just doesn't show.
+    $meta = Join-Path $env:WINDIR 'System32\WinMetadata'
+    $winrt = @((Join-Path $fw 'System.Runtime.dll'), (Join-Path $fw 'System.Runtime.InteropServices.WindowsRuntime.dll'),
+               (Join-Path $fw 'System.Threading.Tasks.dll'), (Join-Path $meta 'Windows.Foundation.winmd'),
+               (Join-Path $meta 'Windows.Media.winmd'), (Join-Path $meta 'Windows.Storage.winmd'))
+    $built = $false
+    if (@($winrt | Where-Object { -not (Test-Path -LiteralPath $_) }).Count -eq 0) {
+        $mediaArgs = $cscArgs + @('/define:MEDIACARD') + @($winrt | ForEach-Object { "/r:$_" }) + @($source)
+        $buildOutput = & $csc @mediaArgs 2>&1
+        $built = ($LASTEXITCODE -eq 0) -and (Test-Path -LiteralPath $exe)
+        if (-not $built) { Say '     Building without the media card (this PC is missing part of Windows'' media controls).' 'Yellow' }
+    }
+    if (-not $built) {
+        if (Test-Path -LiteralPath $exe) { Remove-Item -LiteralPath $exe -Force }
+        $plainArgs = $cscArgs + @($source)
+        $buildOutput = & $csc @plainArgs 2>&1
+        if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $exe)) {
+            throw ("The build failed:`n" + (($buildOutput | Where-Object { $_ -match 'error' }) -join "`n"))
+        }
     }
 
     Say '3/4  Setting it to start automatically when you sign in...'
