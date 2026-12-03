@@ -5282,6 +5282,9 @@ namespace WindowTabs
 
         void OnMoveStart(IntPtr h)
         {
+            // The size as the move starts, read first: a maximized or snapped window is put back to its own size a
+            // moment after this event, while the checks below run.
+            var startSize = W.Bounds(h).Size;
             if (Quiet) Program.Log("Move started: " + W.Title(h) + ", " + W.Bounds(h) + (N.IsZoomed(h) ? ", maximized" : ""));
             var g = GroupOf(h);
             if (g != null && g.Current != null && g.Current.H == h)
@@ -5296,7 +5299,7 @@ namespace WindowTabs
             // A whole group can be dragged too: dropping it on another window or group merges all its tabs in.
             if (g == null && !W.Tabbable(h, true, S.Exclude)) return;
             moving = h;
-            movingSize = W.Bounds(h).Size;
+            movingSize = startSize;
             NoteSnapBars();
             candidate = IntPtr.Zero;
             dragTimer.Start();
