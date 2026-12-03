@@ -2,7 +2,7 @@
 
 ## 1.24
 - New media card at the top of the mixer, like the one in Windows 11's volume flyout: the song or video that's playing, its picture, the app it's playing in, and previous, play or pause, and next. With more than one player, arrows switch between them. It hides when nothing is playing.
-- Previous and next also work on pages that don't offer them to Windows, such as a YouTube video with a queue: Sound Mixer presses the page's own button. (Windows' own card greys them out there.)
+- Previous and next also work on pages that don't offer them to Windows, such as a YouTube video with a queue: Sound Mixer presses the page's own button, even when that tab is behind another one in its window. (Windows' own card greys them out there.)
 - Click the card to go straight to the browser tab or window that's playing it (the trick from Media Tab Jump).
 - A soft glow lights up around the card while your pointer is on it, with the same colours, brightness and size choices as Media Tab Jump's glow. If you had changed those for Media Tab Jump, the card starts with your choices.
 - You can turn the card or its glow off on the Sound Mixer page of the toolkit app (Media card).
