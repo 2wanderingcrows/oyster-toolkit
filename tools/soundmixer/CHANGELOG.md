@@ -1,5 +1,8 @@
 # Sound Mixer changelog
 
+## 1.30
+- Tooltips sit just above what you're pointing at, close to it, the way Windows shows them (below it only when there's no room above).
+
 ## 1.29
 - The media card sits closer to the mixer below it, with the same small gap Windows leaves between its media card and Quick Settings.
 
