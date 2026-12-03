@@ -8284,7 +8284,8 @@ namespace OysterToolkit
         public List<ImageSource> MoreIcons { get; set; }
         public string MoreNames;
 
-        public string Tip { get { return IsMore ? MoreNames : Label + ": " + Sub; } }
+        // The tooltip is just the state or hint; the tile already shows its name.
+        public string Tip { get { if (IsMore) return MoreNames; string t = Sub; return t.Length == 0 ? Label : char.ToUpper(t[0]) + t.Substring(1); } }
         public string Aria { get { return IsMore ? "Show " + Label + ": " + MoreNames : Label + ", " + Sub; } }
         public ICommand Press { get { return new Cmd(delegate { if (IsMore) { if (OnMore != null) OnMore(); } else if (OnPress != null) { OnPress(); RaiseAll(); } else IsOn = !IsOn; }); } }
 
