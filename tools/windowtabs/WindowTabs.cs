@@ -6417,6 +6417,14 @@ namespace WindowTabs
             keybd_event(vk, 0, 2, IntPtr.Zero);
             keybd_event(0x5B, 0, 2, IntPtr.Zero);
         }
+        // Turns "show window contents while dragging" on or off; returns whether it was on before.
+        static bool FullDrag(bool on)
+        {
+            int full = 1, none = 0;
+            try { SystemParametersInfo(0x26 /* SPI_GETDRAGFULLWINDOWS */, 0, ref full, 0); } catch { }
+            try { SystemParametersInfo(0x25 /* SPI_SETDRAGFULLWINDOWS */, on ? 1 : 0, ref none, 0); } catch { }
+            return full != 0;
+        }
         static IntPtr WindowAt(Point p) { var q = new N.POINT(); q.X = p.X; q.Y = p.Y; return WindowFromPoint(q); }
 
         static bool IsAboveFor(IntPtr strip, IntPtr win)
@@ -6982,7 +6990,10 @@ namespace WindowTabs
                     var mb = W.Frame(live[1]);
                     fa = W.Frame(live[0]);
                     hintsBefore = m.HintsShown;
-                    Drag(new Point(mb.Left + mb.Width / 2, mb.Top + 14), new Point(fa.Left + 220, fa.Top + 14), 700, null);
+                    // With "show window contents while dragging" on (most PCs), the window shrinks back as the drag starts.
+                    bool fullDrag = FullDrag(true);
+                    try { Drag(new Point(mb.Left + mb.Width / 2, mb.Top + 14), new Point(fa.Left + 220, fa.Top + 14), 700, null); }
+                    finally { if (!fullDrag) FullDrag(false); }
                     Pump(800);
                     Program.Log("test: dragging a maximized window: zoomed after " + N.IsZoomed(live[1]) + ", highlights " + hintsBefore + " -> " + m.HintsShown + ", groups " + m.Groups.Count);
                     if (N.IsZoomed(live[1]) && m.Groups.Count == 0) Program.Log("test: this desktop doesn't drag maximized windows away (Snap off?), skipped");
@@ -7215,9 +7226,10 @@ namespace WindowTabs
                     bool hs = m.S.HoldShift;
                     m.S.HoldShift = true;
                     int hb = m.HintsShown;
+                    bool fullDrag = FullDrag(true);
                     keybd_event(0x10, 0, 0, IntPtr.Zero); // Shift down
                     try { Drag(new Point(eb.Right - 260, eb.Top + 12), new Point(ff.Left + 200, ff.Top + 14), 700, null); }
-                    finally { keybd_event(0x10, 0, 2, IntPtr.Zero); m.S.HoldShift = hs; }
+                    finally { keybd_event(0x10, 0, 2, IntPtr.Zero); m.S.HoldShift = hs; if (!fullDrag) FullDrag(false); }
                     Pump(1000);
                     Program.Log("test: dragging maximized Edge: zoomed after " + N.IsZoomed(edge) + ", highlights " + hb + " -> " + m.HintsShown + ", Edge grouped " + (m.GroupOf(edge) != null));
                     if (N.IsZoomed(edge) && m.GroupOf(edge) == null) Program.Log("test: Edge stayed maximized, so the drag didn't start; skipped");
