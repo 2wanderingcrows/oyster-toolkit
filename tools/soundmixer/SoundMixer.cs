@@ -516,15 +516,8 @@ namespace SoundMixer
             // A wash of the accent behind the output, fading into the panel. With the media card showing, the wash
             // starts at the top of the card instead and runs down through both, so the two read as one.
             heroTop = Mix(accent, bg, dark ? 0.80 : 0.88);
-            if (heroBrush == null)
-            {
-                heroBrush = new LinearGradientBrush(new GradientStopCollection { new GradientStop(heroTop, 0), new GradientStop(bg, 1) }, new Point(0, 0), new Point(0, 1));
-                mediaBrush = new LinearGradientBrush(new GradientStopCollection { new GradientStop(bg, 0), new GradientStop(bg, 1) }, new Point(0, 0), new Point(0, 1));
-            }
-            SetStop(heroBrush.GradientStops[1], bg, false);
+            Bg = bg;
             HeroSpan(heroSpan, false);
-            r["Hero"] = heroBrush;
-            r["MediaBg"] = mediaBrush;
             r["TipBg"] = Brush(Parse(dark ? "#2C2C2C" : "#F9F9F9", Colors.White));   // Windows 11's own tooltip colours
             r["TipLine"] = Brush(Parse(dark ? "#454545" : "#E0E0E0", Colors.Gray));
             r["TipInk"] = Brush(Parse(dark ? "#FFFFFF" : "#1B1B1B", Colors.Black));
@@ -538,33 +531,52 @@ namespace SoundMixer
         // The brushes are made once and their colours animated, so a change fades over instead of snapping.
 
         public static Color Bg = Colors.White;
-        static LinearGradientBrush heroBrush, mediaBrush;
         static Color heroTop = Colors.White;
         static double heroSpan = -1;
+        // The wash as three colours: top of the media card, where the card meets the header, and the panel.
+        static Color[] washNow, washFrom, washTo;
+        static DispatcherTimer washTimer;
+        static DateTime washStart;
 
         // How much of the wash the media card takes: 0 to 1 (its share of the card plus header height), or
-        // below 0 with no card. The colours glide over when the card comes or goes.
+        // below 0 with no card. The colours glide over when the card comes or goes. (Brushes in the app's
+        // resources are frozen, so each step puts new ones in.)
         public static void HeroSpan(double share, bool animate)
         {
             heroSpan = share;
-            if (heroBrush == null) return;
             bool card = share > 0;
             Color mid = card ? Mix(heroTop, Bg, Math.Max(0.2, Math.Min(0.85, share))) : heroTop;
-            SetStop(mediaBrush.GradientStops[0], card ? heroTop : Bg, animate);
-            SetStop(mediaBrush.GradientStops[1], card ? mid : Bg, animate);
-            SetStop(heroBrush.GradientStops[0], mid, animate);
+            var target = new[] { card ? heroTop : Bg, card ? mid : Bg, mid };
+            if (washTimer != null) washTimer.Stop();
+            if (!animate || !Motion || washNow == null) { PaintWash(target); return; }
+            washFrom = washNow; washTo = target; washStart = DateTime.UtcNow;
+            if (washTimer == null)
+            {
+                washTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(16) };
+                washTimer.Tick += delegate
+                {
+                    double p = Math.Min(1, (DateTime.UtcNow - washStart).TotalMilliseconds / 320.0);
+                    double e = p < 0.5 ? 4 * p * p * p : 1 - Math.Pow(-2 * p + 2, 3) / 2;
+                    var c = new Color[3];
+                    for (int n = 0; n < 3; n++) c[n] = Mix(washFrom[n], washTo[n], e);
+                    PaintWash(c);
+                    if (p >= 1) washTimer.Stop();
+                };
+            }
+            washTimer.Start();
         }
 
-        static void SetStop(GradientStop stop, Color c, bool animate)
+        static void PaintWash(Color[] c)
         {
-            if (!animate || !Motion)
-            {
-                stop.BeginAnimation(GradientStop.ColorProperty, null);
-                stop.Color = c;
-                return;
-            }
-            var a = new ColorAnimation(c, TimeSpan.FromMilliseconds(320)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseInOut } };
-            stop.BeginAnimation(GradientStop.ColorProperty, a);
+            washNow = c;
+            if (Application.Current == null) return;
+            var media = new LinearGradientBrush(c[0], c[1], new Point(0, 0), new Point(0, 1));
+            media.Freeze();
+            var hero = new LinearGradientBrush(c[2], Bg, new Point(0, 0), new Point(0, 1));
+            hero.Freeze();
+            var r = Application.Current.Resources;
+            r["MediaBg"] = media;
+            r["Hero"] = hero;
         }
         static string sliderStyle = "Accent";
         static bool sliderGlow;
