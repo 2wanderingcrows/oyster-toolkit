@@ -1181,8 +1181,9 @@ namespace WindowTabs
             return b;
         }
 
-        // Graphite: a soft dark grey disc with a white number and a faint light rim, sitting in the badge's corner.
-        public static string BadgeStyle = "Graphite";
+        // Oyster: a disc in the Oyster Toolkit icon's own colours (teal into blue) with a white number, the way
+        // Phone Link's badge matches its icon. Graphite (a grey disc) is kept for comparison pictures.
+        public static string BadgeStyle = "Oyster";
 
         static void DrawBadge(Graphics g, int px, int count, Color accent)
         {
@@ -1214,6 +1215,7 @@ namespace WindowTabs
                 }
                 return;
             }
+            if (BadgeStyle == "Oyster") { DrawOyster(g, px, count); return; }
             // Graphite. Windows gives a badge one small-icon square in the corner of the button, so "bigger" means
             // filling more of that square. On a dark taskbar the disc turns light with a dark number, so it stands out
             // against the bar and against dark app icons; on a light taskbar it stays dark with a white number.
@@ -1233,6 +1235,41 @@ namespace WindowTabs
                 float em = d * (count > 9 ? 0.58f : 0.74f);
                 path.AddString(s, new FontFamily("Segoe UI"), (int)FontStyle.Bold, em, new RectangleF(o, o + 0.03f * d, d, d), sf);
                 using (var b = new SolidBrush(light ? Color.FromArgb(28, 28, 32) : Color.White)) g.FillPath(b, path);
+            }
+        }
+
+        // Disc size and spot, shared by the badge styles. Windows gives a badge one small-icon square in the corner of
+        // the button, so "bigger" means filling more of that square.
+        static void BadgeDisc(int px, out float d, out float o)
+        {
+            float u = px / 16f;
+            d = (BadgeSize <= 0 ? 12.5f : BadgeSize == 1 ? 14.5f : 15.6f) * u;
+            o = px - d - (px - d) / 2f * (BadgeSize >= 2 ? 1f : 0.25f);
+            if (o < 0) o = 0;
+        }
+
+        static readonly Color OysterTeal = Color.FromArgb(0x1F, 0xA2, 0xC4), OysterBlue = Color.FromArgb(0x24, 0x59, 0xE0), OysterLight = Color.FromArgb(0x86, 0xD9, 0xEA);
+
+        static void DrawOyster(Graphics g, int px, int count)
+        {
+            float u = px / 16f, d, o;
+            BadgeDisc(px, out d, out o);
+            bool dark = DarkTaskbar();
+            // A thin ring in the taskbar's own colour keeps the disc apart from the app icon under it (like Windows' badges).
+            using (var b = new SolidBrush(dark ? Color.FromArgb(200, 28, 28, 30) : Color.FromArgb(220, 250, 250, 252)))
+                g.FillEllipse(b, o - 0.6f * u, o - 0.6f * u, d + 1.2f * u, d + 1.2f * u);
+            var r = new RectangleF(o, o, d, d);
+            using (var b = new LinearGradientBrush(new RectangleF(o - 0.5f, o - 0.5f, d + 1, d + 1), OysterTeal, OysterBlue, 45f)) g.FillEllipse(b, r);
+            // A soft light edge on the top, as on the icon's lighter shell.
+            using (var pen = new Pen(Color.FromArgb(dark ? 110 : 90, OysterLight), 0.7f * u))
+                g.DrawArc(pen, o + 0.4f * u, o + 0.4f * u, d - 0.8f * u, d - 0.8f * u, 200, 140);
+            string s = count > 9 ? "9+" : count.ToString(CultureInfo.InvariantCulture);
+            using (var path = new GraphicsPath())
+            using (var sf = new StringFormat(StringFormat.GenericTypographic) { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
+            {
+                float em = d * (count > 9 ? 0.58f : 0.74f);
+                path.AddString(s, new FontFamily("Segoe UI"), (int)FontStyle.Bold, em, new RectangleF(o, o + 0.03f * d, d, d), sf);
+                g.FillPath(Brushes.White, path);
             }
         }
 
