@@ -1,5 +1,8 @@
 # Toolkit tray app changelog
 
+## 1.71
+- The right-click menu's text uses Segoe UI, the font Windows uses for menus drawn this way, so letters sit cleanly on the pixel grid instead of looking a little chunky.
+
 ## 1.70
 - Switching between Leanback and desktop mode (or any display change) closes the tray panel and right-click menu, as Windows does with its own flyouts. Before, a panel left open could end up floating far from the tray.
 - Clicking a button, switch or slider no longer leaves a blue focus ring around it. Like Windows, the ring only shows when you move around with the keyboard.

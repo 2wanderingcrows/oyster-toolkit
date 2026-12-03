@@ -2879,7 +2879,10 @@ namespace LeanbackMode
             {
                 // 14 px text and 16 px glyphs, as in Windows' own menus. Points scale with the DPI by themselves.
                 fontScale = scale;
-                string face = Has("Segoe UI Variable Text") ? "Segoe UI Variable Text" : "Segoe UI";
+                // Segoe UI, not Segoe UI Variable: this menu is drawn with GDI, which leans on a font's hinting to fit
+                // letters to the pixel grid. Segoe UI Variable is made for Windows' newer text engine and has little
+                // hinting, so through GDI it came out chunky. Windows' own GDI menus use Segoe UI for the same reason.
+                string face = "Segoe UI";
                 textFont = new SD.Font(face, 10.5f);
                 string icons = Has("Segoe Fluent Icons") ? "Segoe Fluent Icons" : "Segoe MDL2 Assets";
                 iconFont = new SD.Font(icons, 12f);

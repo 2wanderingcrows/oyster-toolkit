@@ -1,5 +1,8 @@
 # Sound Mixer changelog
 
+## 1.31
+- The right-click menu's text uses Segoe UI, the font Windows uses for menus drawn this way, so letters sit cleanly on the pixel grid instead of looking a little chunky.
+
 ## 1.30
 - Clicking a button, switch or slider no longer leaves a blue focus ring around it. Like Windows, the ring only shows when you move around with the keyboard.
 - Tooltips sit just above what you're pointing at, close to it, the way Windows shows them (below it only when there's no room above).

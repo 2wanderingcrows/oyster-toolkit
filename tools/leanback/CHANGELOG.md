@@ -1,5 +1,8 @@
 # Leanback Mode changelog
 
+## 1.19
+- The right-click menu's text uses Segoe UI, the font Windows uses for menus drawn this way, so letters sit cleanly on the pixel grid instead of looking a little chunky.
+
 ## 1.18
 - The tray icon's right-click menu: menu text is as crisp as in Windows' own menus. It was drawn while the menu faded in, when Windows smooths text less sharply, and stayed that way; now the menu redraws its text once it is fully shown.
 
