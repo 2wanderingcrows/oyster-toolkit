@@ -34,6 +34,8 @@
 //   ShowOsd=true                  show a small panel when a shortcut changes something
 //   VolumeSound=true              play Windows' volume sound when you change the main volume, like Windows does
 //   SliderColors=Accent           slider colours: Accent, Ocean, Sunset, Aurora, Forest, Graphite or #RRGGBB
+//   SliderStyle=Standard          Standard, or AppColors: thick pill sliders, each app in its icon's colour
+//   GlassPanel=false              a frosted glass background with soft pools of colour behind the rows
 //   PreferredOutputs=             pinned outputs, best first (device ids joined with |)
 //   MicHotkey=Ctrl+Alt+M          mute or unmute every microphone (empty = no shortcut)
 //   MicMode=Toggle|HoldToTalk     press to mute and unmute, or stay muted except while you hold the shortcut
@@ -354,6 +356,7 @@ namespace SoundMixer
     {
         public bool ShowTray = true, ReplaceWindows = false, ShowMic = true, Remember = true, ScrollOnTray = true, MiddleMutes = true, Osd = true, SliderGlow = false, VolumeSound = true, KeepInView = true;
         public string SliderColors = "Accent";
+        public bool Pills, GlassPanel;
         public int ScrollStep = 2, HotkeyStep = 5;
         public string AppUp = "Ctrl+Alt+PageUp", AppDown = "Ctrl+Alt+PageDown", AppMute = "Ctrl+Alt+End", NextOutput = "Ctrl+Alt+Insert", OpenMixer = "";
         public List<string> Preferred = new List<string>();
@@ -385,6 +388,8 @@ namespace SoundMixer
             s.VolumeSound = Ini.Bool(d, "VolumeSound", true);
             s.KeepInView = Ini.Bool(d, "KeepIconInView", true);
             s.SliderColors = Ini.Get(d, "SliderColors", "Accent");
+            s.Pills = Ini.Get(d, "SliderStyle", "Standard").Equals("AppColors", StringComparison.OrdinalIgnoreCase);
+            s.GlassPanel = Ini.Bool(d, "GlassPanel", false);
             s.ScrollStep = Ini.Int(d, "ScrollStep", 2, 1, 20);
             s.HotkeyStep = Ini.Int(d, "HotkeyStep", 5, 1, 25);
             s.AppUp = Ini.Get(d, "AppVolumeUp", s.AppUp);
@@ -527,6 +532,8 @@ namespace SoundMixer
             r["Live"] = Brush(Parse("#2EB67D", Colors.Green));
             Bg = bg;
             Sliders(sliderStyle, sliderGlow, false);
+            pillCache.Clear();
+            GlassBrushes();
         }
 
         // ---- slider colours: a preset (some are two-colour gradients) or one colour, with an optional glow.
@@ -574,7 +581,9 @@ namespace SoundMixer
             if (Application.Current == null) return;
             var media = new LinearGradientBrush(c[0], c[1], new Point(0, 0), new Point(0, 1));
             media.Freeze();
-            var hero = new LinearGradientBrush(c[2], Bg, new Point(0, 0), new Point(0, 1));
+            // On glass the wash is see-through, so the pools of colour behind it still show.
+            var hero = Glass ? new LinearGradientBrush(Color.FromArgb(90, c[2].R, c[2].G, c[2].B), Color.FromArgb(0, c[2].R, c[2].G, c[2].B), new Point(0, 0), new Point(0, 1))
+                             : new LinearGradientBrush(c[2], Bg, new Point(0, 0), new Point(0, 1));
             hero.Freeze();
             var r = Application.Current.Resources;
             r["MediaBg"] = media;
@@ -655,6 +664,181 @@ namespace SoundMixer
         }
 
         public static bool SlidersDiffer(string style, bool glowOn) { return style != sliderStyle || glowOn != sliderGlow; }
+
+        // ---- the "App colours" slider style: thick pill bars, a light tint for the filled part, a deeper shade of the
+        // same colour for the rest and a dark round knob, each app in the colour of its own icon.
+
+        public static bool Pills, Glass;
+        // The colour for rows that have no icon colour of their own (the output, the microphone, grey icons).
+        public static Color SliderBase { get { Color a, b; SliderPair(sliderStyle, out a, out b); return a; } }
+
+        // Picks the slider style and the glass background. The slider style lives in the panel's own resources.
+        public static void Shape(Window w, bool pills, bool glass)
+        {
+            Pills = pills;
+            bool glassChanged = glass != Glass;
+            Glass = glass;
+            if (w != null)
+            {
+                object st = w.Resources[pills ? "VolPill" : "Vol"];
+                if (w.Resources["VolStyle"] != st) w.Resources["VolStyle"] = st;
+            }
+            if (glassChanged || Application.Current.Resources["PanelBg"] == null)
+            {
+                GlassBrushes();
+                if (washNow != null) PaintWash(washNow);
+            }
+        }
+
+        // Hue 0..360, saturation and lightness 0..1.
+        static void ToHsl(Color c, out double h, out double s, out double l)
+        {
+            double r = c.R / 255.0, g = c.G / 255.0, b = c.B / 255.0;
+            double max = Math.Max(r, Math.Max(g, b)), min = Math.Min(r, Math.Min(g, b));
+            l = (max + min) / 2;
+            double d = max - min;
+            if (d < 1e-6) { h = 0; s = 0; return; }
+            s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+            if (max == r) h = (g - b) / d + (g < b ? 6 : 0);
+            else if (max == g) h = (b - r) / d + 2;
+            else h = (r - g) / d + 4;
+            h *= 60;
+        }
+
+        static Color FromHsl(double h, double s, double l, byte alpha = 255)
+        {
+            h = ((h % 360) + 360) % 360 / 360.0;
+            s = Math.Max(0, Math.Min(1, s)); l = Math.Max(0, Math.Min(1, l));
+            Func<double, double, double, double> hue = (p, q, t) =>
+            {
+                if (t < 0) t += 1; if (t > 1) t -= 1;
+                if (t < 1 / 6.0) return p + (q - p) * 6 * t;
+                if (t < 0.5) return q;
+                if (t < 2 / 3.0) return p + (q - p) * (2 / 3.0 - t) * 6;
+                return p;
+            };
+            double q2 = l < 0.5 ? l * (1 + s) : l + s - l * s, p2 = 2 * l - q2;
+            return Color.FromArgb(alpha, (byte)Math.Round(255 * hue(p2, q2, h + 1 / 3.0)), (byte)Math.Round(255 * hue(p2, q2, h)), (byte)Math.Round(255 * hue(p2, q2, h - 1 / 3.0)));
+        }
+
+        // The four brushes of one pill slider, made from one colour: [0] the filled part (a light tint), [1] the rest
+        // of the bar (a deeper shade), [2] the knob (nearly black, in the same hue), [3] the knob's thin light ring.
+        static readonly Dictionary<string, Brush[]> pillCache = new Dictionary<string, Brush[]>();
+        public static Brush[] PillBrushes(Color c)
+        {
+            string key = c.ToString() + (Dark ? "d" : "l");
+            Brush[] hit;
+            if (pillCache.TryGetValue(key, out hit)) return hit;
+            double h, s, l;
+            ToHsl(c, out h, out s, out l);
+            double sat = Math.Max(0.38, Math.Min(0.9, s));
+            var fill = FromHsl(h, sat * 0.95, Dark ? 0.84 : 0.82);
+            var track = FromHsl(h, sat * 0.58, Dark ? 0.40 : 0.46);
+            var knob = FromHsl(h, sat * 0.55, 0.13);
+            var ring = Color.FromArgb(110, 255, 255, 255);
+            hit = new Brush[] { Brush(fill), Brush(track), Brush(knob), Brush(ring) };
+            if (pillCache.Count > 400) pillCache.Clear();
+            pillCache[key] = hit;
+            return hit;
+        }
+
+        // The main colour of an app's icon: the most common vivid hue, weighted by how vivid each pixel is. Null for
+        // an icon that is mostly grey, black or white (those rows use the slider colour instead).
+        static readonly Dictionary<ImageSource, Color?> iconColors = new Dictionary<ImageSource, Color?>();
+        public static Color? IconColor(ImageSource img)
+        {
+            var src = img as BitmapSource;
+            if (src == null) return null;
+            Color? hit;
+            if (iconColors.TryGetValue(img, out hit)) return hit;
+            hit = null;
+            try
+            {
+                var bgra = new FormatConvertedBitmap(src, PixelFormats.Bgra32, null, 0);
+                int w = bgra.PixelWidth, hgt = bgra.PixelHeight;
+                var px = new byte[w * hgt * 4];
+                bgra.CopyPixels(px, w * 4, 0);
+                const int Buckets = 24;
+                var weight = new double[Buckets];
+                var sumR = new double[Buckets]; var sumG = new double[Buckets]; var sumB = new double[Buckets];
+                int opaque = 0, vivid = 0;
+                for (int i = 0; i < px.Length; i += 4)
+                {
+                    if (px[i + 3] < 140) continue;
+                    opaque++;
+                    // CopyPixels gives premultiplied-free BGRA here (Bgra32 is straight alpha).
+                    byte b = px[i], g = px[i + 1], r = px[i + 2];
+                    int max = Math.Max(r, Math.Max(g, b)), min = Math.Min(r, Math.Min(g, b));
+                    double v = max / 255.0, sv = max == 0 ? 0 : (max - min) / (double)max;
+                    if (sv < 0.28 || v < 0.22) continue;
+                    vivid++;
+                    double hh, ss, ll;
+                    ToHsl(Color.FromRgb(r, g, b), out hh, out ss, out ll);
+                    int k = (int)(hh / (360.0 / Buckets)) % Buckets;
+                    double wt = sv * v;
+                    weight[k] += wt; sumR[k] += r * wt; sumG[k] += g * wt; sumB[k] += b * wt;
+                }
+                if (opaque > 0 && vivid >= Math.Max(6, opaque * 0.06))
+                {
+                    int best = 0; double bestW = -1;
+                    for (int k = 0; k < Buckets; k++)
+                    {
+                        // neighbours count too, so a hue that straddles two buckets isn't split
+                        double sc = weight[k] + 0.5 * (weight[(k + 1) % Buckets] + weight[(k + Buckets - 1) % Buckets]);
+                        if (sc > bestW) { bestW = sc; best = k; }
+                    }
+                    double tw = weight[best];
+                    if (tw > 0) hit = Color.FromRgb((byte)(sumR[best] / tw), (byte)(sumG[best] / tw), (byte)(sumB[best] / tw));
+                }
+            }
+            catch { hit = null; }
+            iconColors[img] = hit;
+            return hit;
+        }
+
+        // The glass background: the panel in a deep frosted shade with soft pools of colour (the accent and two hues
+        // beside it) glowing through, and every row on a see-through card with a faint light edge.
+        static void GlassBrushes()
+        {
+            var r = Application.Current.Resources;
+            if (!Glass)
+            {
+                r["PanelBg"] = r["Bg"];
+                r["RowGlass"] = Brush(Colors.Transparent);
+                r["RowGlassLine"] = Brush(Colors.Transparent);
+                r["MasterBg"] = r["Card"];
+                return;
+            }
+            double h, s, l;
+            ToHsl(Accent, out h, out s, out l);
+            double sat = Math.Max(0.45, Math.Min(0.85, s));
+            Color baseC = Dark ? FromHsl(h, 0.16, 0.11) : FromHsl(h, 0.20, 0.95);
+            var g = new DrawingGroup();
+            g.Children.Add(new GeometryDrawing(Brush(baseC), null, new RectangleGeometry(new Rect(0, 0, 1, 1))));
+            Action<double, double, double, double, Color, byte> blob = (cx, cy, rx, ry, c, a) =>
+            {
+                var rg = new RadialGradientBrush();
+                rg.GradientStops.Add(new GradientStop(Color.FromArgb(a, c.R, c.G, c.B), 0));
+                rg.GradientStops.Add(new GradientStop(Color.FromArgb((byte)(a * 0.45), c.R, c.G, c.B), 0.5));
+                rg.GradientStops.Add(new GradientStop(Color.FromArgb(0, c.R, c.G, c.B), 1));
+                rg.Freeze();
+                g.Children.Add(new GeometryDrawing(rg, null, new EllipseGeometry(new Point(cx, cy), rx, ry)));
+            };
+            byte strong = Dark ? (byte)150 : (byte)110;
+            blob(0.05, 0.10, 0.75, 0.40, FromHsl(h, sat, Dark ? 0.42 : 0.70), strong);
+            blob(0.95, 0.55, 0.70, 0.35, FromHsl(h + 150, sat * 0.8, Dark ? 0.40 : 0.72), (byte)(strong * 0.85));
+            blob(0.20, 0.95, 0.70, 0.30, FromHsl(h - 45, sat * 0.9, Dark ? 0.38 : 0.74), (byte)(strong * 0.7));
+            // the window's edge: the background has to stop exactly at the panel's corners, which a drawing over
+            // the unit square does once it is stretched to fill
+            g.ClipGeometry = new RectangleGeometry(new Rect(0, 0, 1, 1));
+            g.Freeze();
+            var db = new DrawingBrush(g) { Stretch = Stretch.Fill, ViewboxUnits = BrushMappingMode.Absolute, Viewbox = new Rect(0, 0, 1, 1) };
+            db.Freeze();
+            r["PanelBg"] = db;
+            r["RowGlass"] = Brush(Dark ? Color.FromArgb(26, 255, 255, 255) : Color.FromArgb(120, 255, 255, 255));
+            r["RowGlassLine"] = Brush(Dark ? Color.FromArgb(22, 255, 255, 255) : Color.FromArgb(150, 255, 255, 255));
+            r["MasterBg"] = Brush(Dark ? Color.FromArgb(34, 255, 255, 255) : Color.FromArgb(150, 255, 255, 255));
+        }
     }
 
     // ======================================================================
@@ -874,6 +1058,14 @@ namespace SoundMixer
 
         protected abstract void ApplyVolume(double v01);
         protected abstract void ApplyMute(bool on);
+
+        // The "App colours" slider style: the bar's colours. Apps use their icon's colour; the rest the slider colour.
+        protected virtual Color PillBase { get { return Look.SliderBase; } }
+        public Brush PillFill { get { return Look.PillBrushes(PillBase)[0]; } }
+        public Brush PillTrack { get { return Look.PillBrushes(PillBase)[1]; } }
+        public Brush PillKnob { get { return Look.PillBrushes(PillBase)[2]; } }
+        public Brush PillRing { get { return Look.PillBrushes(PillBase)[3]; } }
+        public void RaisePills() { Raise("PillFill"); Raise("PillTrack"); Raise("PillKnob"); Raise("PillRing"); }
 
         public string VolumeText { get { return volume.ToString("0", CultureInfo.InvariantCulture); } }
         public virtual Geometry Glyph { get { return Glyphs.Level(volume, muted); } }
@@ -1119,6 +1311,19 @@ namespace SoundMixer
         public bool ShowInitial { get { return Icon == null; } }
         public Brush Tint { get; set; }
         public string Initial { get; set; }
+
+        // The icon's own colour; an app without an icon has the coloured letter tile, so its colour; System sounds
+        // and grey icons get the slider colour.
+        protected override Color PillBase
+        {
+            get
+            {
+                if (Key == "#system") return base.PillBase;
+                if (Icon != null) { var c = Look.IconColor(Icon); return c.HasValue ? c.Value : base.PillBase; }
+                var t = Tint as SolidColorBrush;
+                return t != null ? t.Color : base.PillBase;
+            }
+        }
 
         public bool Playing { get { return playing; } set { if (playing == value) return; playing = value; Raise("Playing"); } }
         public bool Expanded { get { return expanded; } set { if (expanded == value) return; expanded = value; Raise("Expanded"); } }
@@ -1401,7 +1606,7 @@ namespace SoundMixer
             Listen("MicToggle", delegate { mic.Set(!mic.Muted, true); });
             Listen("MicMute", delegate { mic.Set(true, true); });
             Listen("MicUnmute", delegate { mic.Set(false, true); });
-            SystemEvents.UserPreferenceChanged += delegate { Look.FromToolkit(); tray.Redraw(); };
+            SystemEvents.UserPreferenceChanged += delegate { Look.FromToolkit(); RefreshPills(); tray.Redraw(); };
 
             SlowTick();
             if (open) Show();
@@ -1519,6 +1724,7 @@ namespace SoundMixer
                 w = (Window)XamlReader.Load(s);
             }
             Tips.Place(w.Resources[typeof(ToolTip)] as Style);
+            Look.Shape(w, Look.Pills, Look.Glass);
             w.DataContext = Vm;
             WireMedia(w);
             if (demo) return w;
@@ -1555,6 +1761,8 @@ namespace SoundMixer
             cfg = Settings.Load();
             if (!force && !kept && cfg.ShowTray && cfg.KeepInView) TrayPin.Soon();
             if (Look.SlidersDiffer(cfg.SliderColors, cfg.SliderGlow)) Look.Sliders(cfg.SliderColors, cfg.SliderGlow, !force);
+            Look.Shape(panel, cfg.Pills, cfg.GlassPanel);
+            RefreshPills();
             if (keys != null) keys.Register(cfg);
             if (mic != null) mic.Configure(cfg);
             if (guard != null) guard.Configure(cfg);
@@ -1612,9 +1820,18 @@ namespace SoundMixer
             Show();
         }
 
+        // The pill sliders' colours follow the theme and the slider colour, so rows pick them up again after a change.
+        void RefreshPills()
+        {
+            if (Vm.Output != null) Vm.Output.RaisePills();
+            Vm.Mic.RaisePills();
+            foreach (var a in Vm.Apps) a.RaisePills();
+        }
+
         public void Show()
         {
             Look.FromToolkit();
+            RefreshPills();
             ConfigureGlow();
             NowPlaying.SetOpen(true);
             Vm.Media.Alive = !NowPlaying.Stuck;
@@ -4213,6 +4430,23 @@ namespace SoundMixer
                 Look.Apply(true, Color.FromRgb(0x7C, 0x5C, 0xFF));
                 Save(root, W, Path.Combine(outDir, "mixer-dark.png"), report);
                 Save(Detach(mixer.BuildPanel()), W, Path.Combine(outDir, "mixer-dark-new.png"), report);
+
+                // The "App colours" sliders, then with the glass background, dark and light.
+                foreach (var a in vm.Apps)
+                {
+                    var ic = Look.IconColor(a.Icon);
+                    report.AppendLine("icon colour " + a.Name + ": " + (a.Icon == null ? "no icon" : ic.HasValue ? ic.Value.ToString() : "grey, uses the slider colour"));
+                }
+                Look.Shape(null, true, false);
+                Save(Detach(mixer.BuildPanel()), W, Path.Combine(outDir, "mixer-pills-dark.png"), report);
+                Look.Shape(null, true, true);
+                Save(Detach(mixer.BuildPanel()), W, Path.Combine(outDir, "mixer-glass-dark.png"), report);
+                Look.Apply(false, Color.FromRgb(0x3B, 0x6C, 0xF6));
+                Save(Detach(mixer.BuildPanel()), W, Path.Combine(outDir, "mixer-glass.png"), report);
+                Look.Shape(null, true, false);
+                Save(Detach(mixer.BuildPanel()), W, Path.Combine(outDir, "mixer-pills.png"), report);
+                Look.Shape(null, false, false);
+                Look.Apply(true, Color.FromRgb(0x7C, 0x5C, 0xFF));
 
                 Look.Apply(false, Color.FromRgb(0x16, 0xA3, 0x7B));
                 vm.Apps.Clear();

@@ -66,7 +66,7 @@ namespace OysterToolkit
 
     static class Program
     {
-        public const string Version = "1.75";
+        public const string Version = "1.77";
         public const string Site = "https://2wanderingcrows.github.io/oyster-toolkit/";
         public const string Repo = "https://github.com/2wanderingcrows/oyster-toolkit";
         public const string Kofi = "https://ko-fi.com/wanderingcrow";
@@ -5448,6 +5448,13 @@ namespace OysterToolkit
         }
 
         public string SliderColors { get { return Ini.Get(cfg, "SliderColors", "Accent"); } }
+        public bool SliderPills
+        {
+            get { return Ini.Get(cfg, "SliderStyle", "Standard").Equals("AppColors", StringComparison.OrdinalIgnoreCase); }
+            set { if (value) Put("SliderStyle", "AppColors"); }
+        }
+        public bool SliderStandard { get { return !SliderPills; } set { if (value) Put("SliderStyle", "Standard"); } }
+        public bool GlassPanel { get { return Ini.Bool(cfg, "GlassPanel", false); } set { Put("GlassPanel", value ? "true" : "false"); } }
 
         // The preview on the page: the filled part, the live level over it, and the knob's dot.
         Brush PreviewBrush(double soft)

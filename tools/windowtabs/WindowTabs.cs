@@ -2253,9 +2253,11 @@ namespace WindowTabs
         void OpenStep()
         {
             if (IsDisposed) { StopOpen(); return; }
-            double ms = openTarget == 1 ? 190 : 160;
+            // Slides down quickly and eases into place; folds away a touch slower.
+            double ms = openTarget == 1 ? 140 : 170;
             double p = Math.Min(1, (DateTime.UtcNow - openAt).TotalMilliseconds / ms);
-            open = openFrom + (openTarget - openFrom) * p;
+            double e = 1 - Math.Pow(1 - p, 3);
+            open = openFrom + (openTarget - openFrom) * e;
             if (p >= 1) { open = openTarget; StopOpen(); }
             Frame();
         }
@@ -2270,8 +2272,11 @@ namespace WindowTabs
                 facesFound = true;
                 var have = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 try { foreach (var f in FontFamily.Families) have.Add(f.Name); } catch { }
-                faceReg = have.Contains("Segoe UI Variable Text") ? "Segoe UI Variable Text" : "Segoe UI";
-                faceBold = have.Contains("Segoe UI Variable Text Semibold") ? "Segoe UI Variable Text Semibold" : have.Contains("Segoe UI Semibold") ? "Segoe UI Semibold" : null;
+                // Segoe UI, not Segoe UI Variable: these titles are drawn with GDI+, which fits letters to the pixel
+                // grid using the font's hinting. Segoe UI Variable is made for Windows' newer text engine and has
+                // little hinting, so here it came out soft. Windows' own GDI text (menus, tooltips) uses Segoe UI.
+                faceReg = "Segoe UI";
+                faceBold = have.Contains("Segoe UI Semibold") ? "Segoe UI Semibold" : null;
             }
             return semibold ? faceBold : faceReg;
         }
@@ -2328,7 +2333,9 @@ namespace WindowTabs
                 }
 
                 double gl = GlassLevel;
-                Color bg = dark ? Color.FromArgb((int)(244 - 96 * gl), 30, 31, 36) : Color.FromArgb((int)(246 - 84 * gl), 251, 251, 253);
+                // The solid row is fully opaque, so its titles can be drawn with ClearType like Windows' own text.
+                Color bg = gl <= 0 ? (dark ? Color.FromArgb(255, 30, 31, 36) : Color.FromArgb(255, 251, 251, 253))
+                                   : dark ? Color.FromArgb((int)(244 - 96 * gl), 30, 31, 36) : Color.FromArgb((int)(246 - 84 * gl), 251, 251, 253);
                 Color border = dark ? Color.FromArgb((int)(46 + 18 * gl), 255, 255, 255) : Color.FromArgb((int)(28 + 6 * gl), 0, 0, 0);
                 Color text = dark ? Color.FromArgb(225, 236, 237, 242) : Color.FromArgb(225, 24, 26, 32);
                 Color hoverBg = dark ? Color.FromArgb(26, 255, 255, 255) : Color.FromArgb(16, 0, 0, 0);
@@ -2470,15 +2477,24 @@ namespace WindowTabs
                                 lb.Blend = bl;
                                 return lb;
                             };
-                            if (dark || active && !Look.Light(accent))
+                            // ClearType, as Windows draws its own text, wherever the tab under the title is opaque (the
+                            // tab in front, and every tab on the solid row). On see-through glass ClearType can't blend
+                            // with what's behind the window, so there it stays smooth greyscale, as in Windows' own
+                            // see-through surfaces.
+                            bool opaque = active || gl <= 0;
+                            var trh = g.TextRenderingHint;
+                            g.TextRenderingHint = opaque ? TextRenderingHint.ClearTypeGridFit : TextRenderingHint.AntiAliasGridFit;
+                            if (opaque) tc = Color.FromArgb(255, tc.R, tc.G, tc.B);
+                            if (!opaque && dark)
                             {
-                                // a faint shadow one pixel down
+                                // a faint shadow one pixel down, only on glass, where busy windows can show through
                                 var st = g.Save();
                                 g.TranslateTransform(0, (float)Math.Max(1, Math.Round(s)));
                                 using (var sb = paint(Color.FromArgb(active ? 70 : 110, 0, 0, 0))) g.DrawString(title, font, sb, textRect, sf);
                                 g.Restore(st);
                             }
                             using (var b = paint(tc)) g.DrawString(title, font, b, textRect, sf);
+                            g.TextRenderingHint = trh;
                             g.PixelOffsetMode = pom;
                             g.Clip = clip;
                         }
@@ -3230,6 +3246,7 @@ namespace WindowTabs
         public bool IsUp;
         Bitmap shown; Point shownAt; double alpha; int dir; DateTime last;
         readonly System.Windows.Forms.Timer fade;
+        public Bitmap Picture { get { return shown; } } // self-test
 
         public TabTip()
         {
@@ -3259,17 +3276,25 @@ namespace WindowTabs
         // centerX, top: where the tip's top-center goes, in screen pixels. work: keeps it on screen.
         public void ShowTip(string text, int centerX, int top, Rectangle work, bool dark, double s)
         {
-            int pad = (int)(10 * s), h = (int)(28 * s), m = (int)(8 * s), maxW = (int)(520 * s);
-            using (var f = new Font("Segoe UI", (float)(12 * s), FontStyle.Regular, GraphicsUnit.Pixel))
+            // Like Windows 11's own tooltips: Segoe UI at 12 px, its colours, on an opaque card so the text gets
+            // ClearType like the rest of Windows. A long title wraps onto more lines instead of ending in dots.
+            int pad = (int)Math.Round(9 * s), vpad = (int)Math.Round(6 * s), m = (int)(8 * s), maxW = (int)(480 * s);
+            using (var f = new Font("Segoe UI", (float)Math.Round(12 * s), FontStyle.Regular, GraphicsUnit.Pixel))
+            using (var sf = new StringFormat())
             {
+                sf.Trimming = StringTrimming.Word;
                 Size sz;
-                using (var tmp = new Bitmap(1, 1)) using (var g0 = Graphics.FromImage(tmp)) sz = Size.Ceiling(g0.MeasureString(text, f));
+                using (var tmp = new Bitmap(1, 1)) using (var g0 = Graphics.FromImage(tmp))
+                {
+                    g0.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+                    sz = Size.Ceiling(g0.MeasureString(text, f, maxW - 2 * pad, sf));
+                }
                 int w = Math.Min(maxW, sz.Width + 2 * pad);
+                int h = Math.Max((int)(28 * s), sz.Height + 2 * vpad);
                 var bmp = new Bitmap(w + 2 * m, h + 2 * m, PixelFormat.Format32bppArgb);
                 using (var g = Graphics.FromImage(bmp))
                 {
                     g.SmoothingMode = SmoothingMode.AntiAlias;
-                    g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
                     g.Clear(Color.Transparent);
                     var r = new RectangleF(m, m, w, h);
                     for (int i = 1; i <= 4; i++)
@@ -3279,15 +3304,14 @@ namespace WindowTabs
                     }
                     using (var p = Look.Round(r, (float)(8 * s)))
                     {
-                        using (var b = new SolidBrush(dark ? Color.FromArgb(250, 40, 41, 47) : Color.FromArgb(252, 252, 252, 254))) g.FillPath(b, p);
-                        using (var pen = new Pen(dark ? Color.FromArgb(50, 255, 255, 255) : Color.FromArgb(30, 0, 0, 0), 1f)) g.DrawPath(pen, p);
+                        using (var b = new SolidBrush(dark ? Color.FromArgb(255, 44, 44, 44) : Color.FromArgb(255, 249, 249, 249))) g.FillPath(b, p);
+                        using (var pen = new Pen(dark ? Color.FromArgb(255, 69, 69, 69) : Color.FromArgb(255, 224, 224, 224), 1f)) g.DrawPath(pen, p);
                     }
-                    using (var sf = new StringFormat(StringFormatFlags.NoWrap))
-                    using (var b = new SolidBrush(dark ? Color.FromArgb(235, 236, 237, 242) : Color.FromArgb(235, 24, 26, 32)))
+                    g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+                    using (var b = new SolidBrush(dark ? Color.FromArgb(255, 255, 255, 255) : Color.FromArgb(255, 27, 27, 27)))
                     {
-                        sf.Trimming = StringTrimming.EllipsisCharacter;
                         sf.LineAlignment = StringAlignment.Center;
-                        g.DrawString(text, f, b, new RectangleF(r.X + pad, r.Y, r.Width - 2 * pad, r.Height), sf);
+                        g.DrawString(text, f, b, new RectangleF(m + pad, m, w - 2 * pad, h), sf);
                     }
                 }
                 if (shown != null) shown.Dispose();
@@ -4848,8 +4872,8 @@ namespace WindowTabs
                 W.Hide(from.H);
                 if (from.AppId != null) Taskbar.Badge(from.H, 0, Color.Empty);
             }
-            // Tucked-away rows (snapped windows, compact tabs) fold back to the bar quickly after a switch.
-            g.RevealUntil = DateTime.UtcNow.AddMilliseconds(g.Strip != null && g.Strip.HoverBar ? 350 : 1600);
+            // Tucked-away rows (snapped windows, compact tabs, full screen) stay down a little after a switch, then fold back.
+            g.RevealUntil = DateTime.UtcNow.AddMilliseconds(g.Strip != null && g.Strip.HoverBar ? 1200 : 1600);
             UpdateStrip(g);
             Safe(Previews);
             if (from != null) { var fp = ProxyOf(from.H); if (fp != null) fp.Invalidate(); }
@@ -5205,12 +5229,15 @@ namespace WindowTabs
             {
                 var now = DateTime.UtcNow;
                 // During a drag only the bar the pointer is near opens, so a window can be dropped on it.
-                show = now < g.RevealUntil || g.Strip.Pointed || g.DragNear;
+                // Once pointed at, the row stays down for a moment after the pointer leaves, so it doesn't vanish
+                // the instant you overshoot it.
+                if (g.Strip.Pointed) { var keep = now.AddMilliseconds(1200); if (keep > g.RevealUntil) g.RevealUntil = keep; }
+                show = now < g.RevealUntil || g.DragNear;
                 N.POINT p;
                 if (!show && N.GetCursorPos(out p) && p.X >= f.Left && p.X < f.Right && p.Y >= f.Top - 2 && p.Y <= f.Top + (int)(6 * sc))
                 {
                     if (nearTopWindow != t.H) { nearTopWindow = t.H; nearTopSince = now; }
-                    else if ((now - nearTopSince).TotalMilliseconds > 250) show = true;
+                    else if ((now - nearTopSince).TotalMilliseconds > 120) show = true;
                 }
                 else if (!show && nearTopWindow == t.H) nearTopWindow = IntPtr.Zero;
             }
@@ -6634,6 +6661,29 @@ namespace WindowTabs
                                         }
                                         zoom.Save(Path.Combine(dir, "tabs-zoom.png"), ImageFormat.Png);
                                     }
+                                }
+                                // the full-title tooltip, dark and light, with a title long enough to wrap
+                                using (var tt = new TabTip())
+                                {
+                                    var far = new Rectangle(-30000, -30000, 4000, 4000);
+                                    string longTitle = "A very long page title that goes on and on - YouTube and 39 more pages - Work - Microsoft Edge";
+                                    tt.ShowTip(longTitle, -28000, -28000, far, true, 1.0);
+                                    using (var dk = (Bitmap)tt.Picture.Clone())
+                                    {
+                                        tt.ShowTip(longTitle, -28000, -28000, far, false, 1.0);
+                                        using (var lt = (Bitmap)tt.Picture.Clone())
+                                        using (var sheet = new Bitmap(Math.Max(dk.Width, lt.Width), dk.Height + lt.Height))
+                                        {
+                                            using (var gs = Graphics.FromImage(sheet))
+                                            {
+                                                gs.Clear(Color.FromArgb(32, 32, 36));
+                                                using (var lb = new SolidBrush(Color.FromArgb(238, 238, 242))) gs.FillRectangle(lb, 0, dk.Height, sheet.Width, lt.Height);
+                                                gs.DrawImage(dk, 0, 0); gs.DrawImage(lt, 0, dk.Height);
+                                            }
+                                            sheet.Save(Path.Combine(dir, "tip.png"), ImageFormat.Png);
+                                        }
+                                    }
+                                    tt.HideTip();
                                 }
                             }
                             catch (Exception ex) { Program.Log("test: tabs picture: " + ex.Message); }

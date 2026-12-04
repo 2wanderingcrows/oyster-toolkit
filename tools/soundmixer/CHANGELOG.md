@@ -1,5 +1,9 @@
 # Sound Mixer changelog
 
+## 1.35
+- A new slider style, "App colours". Each app gets a thick pill slider in the colour of its own icon: a light tint up to the volume, a deeper shade of the same colour after it, and a big dark round knob. The volume number still shows above the knob while you point at it. The output and microphone use your slider colour. Pick it under Sound Mixer > Sliders > Style in the toolkit; the standard slider is still the default.
+- A new "Glass background" switch: the mixer turns to frosted glass with soft pools of your accent colour glowing through it, and each app sits on its own see-through card. It works with either slider style.
+
 ## 1.33
 - The Ko-fi button now says "If you're feeling generous :)", and wraps onto a second line instead of being cut off when space is tight.
 

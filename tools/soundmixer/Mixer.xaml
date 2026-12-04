@@ -168,6 +168,104 @@
       </Setter>
     </Style>
 
+    <!-- The "App colours" slider: a thick pill bar in the app's own colour (a light tint up to the volume, a deeper
+         shade after it) and a big dark round knob that sits inside the bar. The volume number shows above the knob
+         like the standard slider's. Colours come from the row (PillFill, PillTrack, PillKnob, PillRing). -->
+    <Style x:Key="PillPart" TargetType="RepeatButton">
+      <Setter Property="Focusable" Value="False"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="RepeatButton">
+            <Grid Background="Transparent">
+              <!-- Runs on under the knob to its middle, so the tint meets the knob with no gap. -->
+              <Border x:Name="F" Height="26" CornerRadius="13" Margin="0,0,-13,0" VerticalAlignment="Center" Background="{Binding PillFill}"/>
+            </Grid>
+            <ControlTemplate.Triggers>
+              <DataTrigger Binding="{Binding Muted}" Value="True"><Setter TargetName="F" Property="Background" Value="{DynamicResource Off}"/></DataTrigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style x:Key="PillKnob" TargetType="Thumb">
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Thumb">
+            <Grid Width="26" Height="26" Background="Transparent">
+              <Ellipse x:Name="Knob" Fill="{Binding PillKnob}" Stroke="{Binding PillRing}" StrokeThickness="1.25" RenderTransformOrigin="0.5,0.5">
+                <Ellipse.RenderTransform><ScaleTransform x:Name="KnobScale" ScaleX="1" ScaleY="1"/></Ellipse.RenderTransform>
+                <Ellipse.Effect><DropShadowEffect BlurRadius="6" ShadowDepth="1" Opacity="0.25"/></Ellipse.Effect>
+              </Ellipse>
+              <!-- The volume number, as on the standard slider: a 100 x 60 px area that ends at the top of the knob. -->
+              <Border x:Name="Tip" Opacity="0" IsHitTestVisible="False" VerticalAlignment="Bottom" HorizontalAlignment="Center" Margin="-37,-60,-37,26" MinWidth="34" Padding="9,4" CornerRadius="8"
+                      Background="{DynamicResource Card}" BorderBrush="{DynamicResource Line}" BorderThickness="1">
+                <Border.Effect><DropShadowEffect BlurRadius="10" ShadowDepth="2" Opacity="0.22"/></Border.Effect>
+                <Border.RenderTransform><TranslateTransform x:Name="TipMove" Y="0"/></Border.RenderTransform>
+                <TextBlock Text="{Binding VolumeText}" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource Ink}" TextAlignment="Center" Typography.NumeralAlignment="Tabular"/>
+              </Border>
+            </Grid>
+            <ControlTemplate.Triggers>
+              <DataTrigger Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType=Slider}}" Value="True">
+                <DataTrigger.EnterActions>
+                  <BeginStoryboard><Storyboard>
+                    <DoubleAnimation Storyboard.TargetName="Tip" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.14"/>
+                    <DoubleAnimation Storyboard.TargetName="TipMove" Storyboard.TargetProperty="Y" To="-8" Duration="0:0:0.18"><DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction></DoubleAnimation>
+                  </Storyboard></BeginStoryboard>
+                </DataTrigger.EnterActions>
+                <DataTrigger.ExitActions>
+                  <BeginStoryboard><Storyboard>
+                    <DoubleAnimation Storyboard.TargetName="Tip" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.16"/>
+                    <DoubleAnimation Storyboard.TargetName="TipMove" Storyboard.TargetProperty="Y" To="0" Duration="0:0:0.18"><DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction></DoubleAnimation>
+                  </Storyboard></BeginStoryboard>
+                </DataTrigger.ExitActions>
+              </DataTrigger>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Trigger.EnterActions><BeginStoryboard><Storyboard>
+                    <DoubleAnimation Storyboard.TargetName="KnobScale" Storyboard.TargetProperty="ScaleX" To="1.08" Duration="0:0:0.12"><DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction></DoubleAnimation>
+                    <DoubleAnimation Storyboard.TargetName="KnobScale" Storyboard.TargetProperty="ScaleY" To="1.08" Duration="0:0:0.12"><DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction></DoubleAnimation>
+                </Storyboard></BeginStoryboard></Trigger.EnterActions>
+                <Trigger.ExitActions><BeginStoryboard><Storyboard>
+                    <DoubleAnimation Storyboard.TargetName="KnobScale" Storyboard.TargetProperty="ScaleX" To="1" Duration="0:0:0.15"><DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction></DoubleAnimation>
+                    <DoubleAnimation Storyboard.TargetName="KnobScale" Storyboard.TargetProperty="ScaleY" To="1" Duration="0:0:0.15"><DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction></DoubleAnimation>
+                </Storyboard></BeginStoryboard></Trigger.ExitActions>
+              </Trigger>
+              <Trigger Property="IsDragging" Value="True">
+                <Trigger.EnterActions><BeginStoryboard><Storyboard>
+                    <DoubleAnimation Storyboard.TargetName="KnobScale" Storyboard.TargetProperty="ScaleX" To="0.92" Duration="0:0:0.1"><DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction></DoubleAnimation>
+                    <DoubleAnimation Storyboard.TargetName="KnobScale" Storyboard.TargetProperty="ScaleY" To="0.92" Duration="0:0:0.1"><DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction></DoubleAnimation>
+                </Storyboard></BeginStoryboard></Trigger.EnterActions>
+                <Trigger.ExitActions><BeginStoryboard><Storyboard>
+                    <DoubleAnimation Storyboard.TargetName="KnobScale" Storyboard.TargetProperty="ScaleX" To="1.08" Duration="0:0:0.12"><DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction></DoubleAnimation>
+                    <DoubleAnimation Storyboard.TargetName="KnobScale" Storyboard.TargetProperty="ScaleY" To="1.08" Duration="0:0:0.12"><DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction></DoubleAnimation>
+                </Storyboard></BeginStoryboard></Trigger.ExitActions>
+              </Trigger>
+              <DataTrigger Binding="{Binding Muted}" Value="True"><Setter TargetName="Knob" Property="Fill" Value="{DynamicResource Mut}"/></DataTrigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style x:Key="VolPill" TargetType="Slider" BasedOn="{StaticResource Vol}">
+      <Setter Property="Height" Value="34"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Slider">
+            <Grid Background="Transparent">
+              <Border x:Name="Rail" Height="26" CornerRadius="13" Background="{Binding PillTrack}" VerticalAlignment="Center"/>
+              <Track x:Name="PART_Track" VerticalAlignment="Center">
+                <Track.DecreaseRepeatButton><RepeatButton Command="Slider.DecreaseLarge" Style="{StaticResource PillPart}"/></Track.DecreaseRepeatButton>
+                <Track.IncreaseRepeatButton><RepeatButton Command="Slider.IncreaseLarge" Style="{StaticResource Empty}"/></Track.IncreaseRepeatButton>
+                <Track.Thumb><Thumb Style="{StaticResource PillKnob}"/></Track.Thumb>
+              </Track>
+            </Grid>
+            <ControlTemplate.Triggers>
+              <DataTrigger Binding="{Binding Muted}" Value="True"><Setter TargetName="Rail" Property="Background" Value="{DynamicResource Rail}"/></DataTrigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
     <!-- A round icon button (mute buttons, settings). -->
     <Style x:Key="Round" TargetType="Button">
       <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
@@ -465,7 +563,9 @@
     <!-- One row with a mute button, a slider and the number: the output, each app, the microphone. -->
     <DataTemplate x:Key="AppRow">
       <StackPanel>
-        <Grid Margin="10,3,18,3">
+        <!-- With the glass background each row sits on a see-through card (transparent otherwise). -->
+        <Border Margin="8,2,14,2" CornerRadius="14" Background="{DynamicResource RowGlass}" BorderBrush="{DynamicResource RowGlassLine}" BorderThickness="1">
+        <Grid Margin="1,0,3,0">
           <Grid.ColumnDefinitions>
             <ColumnDefinition Width="46"/>
             <ColumnDefinition Width="*"/>
@@ -503,8 +603,9 @@
             </StackPanel>
           </DockPanel>
 
-          <Slider Grid.Row="1" Grid.Column="1" Style="{StaticResource Vol}" Margin="2,0,8,0" Value="{Binding Volume, Mode=TwoWay}" AutomationProperties.Name="{Binding VolumeTip}"/>
+          <Slider Grid.Row="1" Grid.Column="1" Style="{DynamicResource VolStyle}" Margin="2,0,8,0" Value="{Binding Volume, Mode=TwoWay}" AutomationProperties.Name="{Binding VolumeTip}"/>
         </Grid>
+        </Border>
 
         <!-- Where this app plays: shown when its pill is clicked. -->
         <Border Margin="56,0,18,6" CornerRadius="10" Background="{DynamicResource Card}" BorderBrush="{DynamicResource Line}" BorderThickness="1" Padding="4"
@@ -626,7 +727,7 @@
   </Grid>
 
   <!-- Margin leaves room for the shadow. -->
-  <Border x:Name="Panel" Margin="14" CornerRadius="14" Background="{DynamicResource Bg}" BorderBrush="{DynamicResource Line}" BorderThickness="1">
+  <Border x:Name="Panel" Margin="14" CornerRadius="14" Background="{DynamicResource PanelBg}" BorderBrush="{DynamicResource Line}" BorderThickness="1">
     <Border.Effect>
       <DropShadowEffect BlurRadius="26" ShadowDepth="6" Direction="270" Opacity="0.30" Color="#000000"/>
     </Border.Effect>
@@ -735,7 +836,7 @@
               </Button>
               <TextBlock FontSize="13.5" TextTrimming="CharacterEllipsis" Text="{Binding Name}" VerticalAlignment="Center"/>
             </DockPanel>
-            <Slider Grid.Row="1" Grid.Column="1" Style="{StaticResource Vol}" Margin="2,0,4,0" Value="{Binding Volume, Mode=TwoWay}" AutomationProperties.Name="{Binding VolumeTip}"/>
+            <Slider Grid.Row="1" Grid.Column="1" Style="{DynamicResource VolStyle}" Margin="2,0,4,0" Value="{Binding Volume, Mode=TwoWay}" AutomationProperties.Name="{Binding VolumeTip}"/>
             <CheckBox Grid.Row="1" Grid.Column="2" Style="{StaticResource Lock}" Margin="0,0,-6,0" IsChecked="{Binding Locked, Mode=TwoWay}" ToolTip="{Binding LockTip}" AutomationProperties.Name="{Binding LockTip}"/>
 
             <!-- Who changed the level lately (the newest three). Windows doesn't say which app did it, so it names the
@@ -795,7 +896,7 @@
       <!-- The master volume, at the bottom next to the taskbar: a card of its own with a title and the level, so it
            doesn't read as one more app. -->
       <Border Height="1" Background="{DynamicResource Line}"/>
-      <Border DataContext="{Binding Output}" Margin="10,8,10,6" Padding="6,6,10,4" CornerRadius="12" Background="{DynamicResource Card}" BorderBrush="{DynamicResource Line}" BorderThickness="1">
+      <Border DataContext="{Binding Output}" Margin="10,8,10,6" Padding="6,6,10,4" CornerRadius="12" Background="{DynamicResource MasterBg}" BorderBrush="{DynamicResource Line}" BorderThickness="1">
         <Grid>
           <Grid.ColumnDefinitions>
             <ColumnDefinition Width="46"/>
@@ -814,7 +915,7 @@
               <Run Text="Master volume" FontSize="12.5" FontWeight="SemiBold"/><Run Text="  "/><Run Text="{Binding Name, Mode=OneWay}" FontSize="12" Foreground="{DynamicResource Mut}"/>
             </TextBlock>
           </DockPanel>
-          <Slider Grid.Row="1" Grid.Column="1" Style="{StaticResource Vol}" Margin="2,0,0,0" Value="{Binding Volume, Mode=TwoWay}" AutomationProperties.Name="{Binding VolumeTip}"/>
+          <Slider Grid.Row="1" Grid.Column="1" Style="{DynamicResource VolStyle}" Margin="2,0,0,0" Value="{Binding Volume, Mode=TwoWay}" AutomationProperties.Name="{Binding VolumeTip}"/>
         </Grid>
       </Border>
 
