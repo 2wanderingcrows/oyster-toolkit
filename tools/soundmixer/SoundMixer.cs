@@ -4648,7 +4648,6 @@ namespace SoundMixer
                 new object[] { "chrome.exe", chrome, "Google Chrome", 0.72, false, true, "" },
                 new object[] { "msedge.exe", edge, "Microsoft Edge", 0.5, false, false, "" },
                 new object[] { "spotify.exe", "", "Spotify", 0.4, false, true, "out-2" },
-                new object[] { "#system", "", "System sounds", 0.8, false, false, "" },
             };
             foreach (var a in apps)
             {
@@ -5251,6 +5250,29 @@ namespace SoundMixer
             finally { try { PropVariantClear(ref pv); } catch { } }
         }
 
+        // Rows nobody needs: Sound Mixer itself (its volume-change sound gives it a session), the other
+        // Oyster Toolkit apps, and script hosts like PowerShell, which only make sound while a helper or
+        // installer script runs in the background.
+        static readonly string[] ToolkitFolders = { "AutoZoom", "FocusGuard", "GameMode", "LeanbackMode",
+            "MediaTabJump", "SoundMixer", "StartupMinimizer", "OysterToolkit", "WindowTabs" };
+        static readonly string[] ScriptHosts = { "powershell.exe", "pwsh.exe", "cmd.exe", "conhost.exe",
+            "wscript.exe", "cscript.exe" };
+        static uint selfPid = (uint)Process.GetCurrentProcess().Id;
+
+        static bool Hidden(uint pid, string path)
+        {
+            if (pid == selfPid) return true;
+            string exe = System.IO.Path.GetFileName(path);
+            foreach (var h in ScriptHosts) if (string.Equals(exe, h, StringComparison.OrdinalIgnoreCase)) return true;
+            string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            foreach (var f in ToolkitFolders)
+            {
+                string dir = System.IO.Path.Combine(local, f) + System.IO.Path.DirectorySeparatorChar;
+                if (path.StartsWith(dir, StringComparison.OrdinalIgnoreCase)) return true;
+            }
+            return false;
+        }
+
         // Every app with sound on any output (sessions that haven't ended).
         public static List<SessionInfo> Sessions(List<DeviceInfo> outputs)
         {
@@ -5287,12 +5309,14 @@ namespace SoundMixer
                             string inst;
                             c.GetSessionInstanceIdentifier(out inst);
                             s.Instance = inst ?? "";
-                            if (s.System) { s.Key = "#system"; s.Name = "System sounds"; }
+                            // System sounds stays with Windows' own mixer; Max asked not to see it here.
+                            if (s.System) continue;
                             else
                             {
                                 if (s.Pid == 0) continue;
                                 s.Path = Procs.ImagePath(s.Pid);
                                 if (s.Path.Length == 0) continue; // the app has closed
+                                if (Hidden(s.Pid, s.Path)) continue;
                                 s.Key = System.IO.Path.GetFileName(s.Path).ToLowerInvariant();
                                 // Store apps (and the helpers they start, like the WebView2 behind Microsoft Teams) go by
                                 // their app, as Windows' volume mixer lists them. Settings is left out there, so here too.
