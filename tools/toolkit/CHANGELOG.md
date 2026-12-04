@@ -1,5 +1,18 @@
 # Toolkit tray app changelog
 
+## 1.75
+- Dragging the round toggles in the tray panel works now. Before, the drag stopped the moment it began, so nothing moved. The circle you pick up follows the pointer, the others slide out of its way, and it glides into its new place when you let go. The panel remembers the order.
+- Right-click a toggle (or press the menu key) for a menu like Windows' Quick Settings: Go to settings, Turn off or on, Restart, Remove from panel and Check for updates, plus shortcuts for that tool:
+  - Sound Mixer: pick the output, Mute all sound, open the mixer, Windows sound settings.
+  - Microphone: mute or unmute, Lock mic level, Microphone history, Windows sound settings.
+  - Leanback: Switch to Leanback mode or Back to desktop, the controller mouse on or off, Open AntiMicroX.
+  - Window Tabs: Ungroup all windows, Group taskbar buttons.
+  - AutoZoom: add the app you were just using, Pause for 1 hour.
+  - Focus Guard: Pause for 15 minutes or 1 hour.
+  - Game Mode: its modes, to turn one on or off.
+- A paused tool shows grey with the time it comes back on; click it, or Resume in its menu, to bring it back sooner. The pause lasts through a restart of the toolkit.
+- A toggle you remove from the panel moves to the "more" list, with an Add button to put it back.
+
 ## 1.73
 - The tray panel's background now matches Sound Mixer's: the same soft wash of your accent colour at the top, fading into the same panel colour. Change the accent or switch light and dark, and both panels follow together.
 

@@ -8,8 +8,13 @@ One icon in the system tray for the whole toolkit.
 - **Click the icon** for quick switches: a Leanback card with a Lean back (or Desktop) button,
   and a round toggle for each installed tool: Leanback Mode, the controller mouse, Media Tab Jump, AutoZoom, Focus Guard, Sound Mixer, Window Tabs, a Microphone toggle that mutes and unmutes your
   microphone in every app (through Sound Mixer) and Game Mode. Each one glows in its own colour when it's on; the microphone is green while it works and red, with a slash, while it's muted.
-  Drag a toggle to move it; the panel remembers the order. Tools you haven't installed fold into one
-  "more" circle: click it for the list, with an Install button for each. At the bottom are
+  Drag a toggle to move it; the panel remembers the order. **Right-click a toggle** for its menu, as in
+  Windows' Quick Settings: Go to settings, Turn off, Restart, Remove from panel, Check for updates, plus
+  shortcuts for that tool (Sound Mixer's output and Mute all sound, the microphone's level lock and
+  history, Back to desktop and the controller mouse, Ungroup all windows, Add the app you were using to
+  AutoZoom, Pause AutoZoom or Focus Guard for a while, Game Mode's modes). Tools you haven't installed,
+  and ones you removed from the panel, fold into one "more" circle: click it for the list, with an
+  Install (or Add) button for each. At the bottom are
   **Turn off all** and **Pause 1 hour**. Once you've saved profiles, they're at the top: click one to
   switch to it. Quit is in the right-click menu.
 - **Open settings** for a page per tool:
