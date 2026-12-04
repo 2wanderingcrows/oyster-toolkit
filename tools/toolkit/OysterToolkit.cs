@@ -66,7 +66,7 @@ namespace OysterToolkit
 
     static class Program
     {
-        public const string Version = "1.74";
+        public const string Version = "1.75";
         public const string Site = "https://2wanderingcrows.github.io/oyster-toolkit/";
         public const string Repo = "https://github.com/2wanderingcrows/oyster-toolkit";
         public const string Kofi = "https://ko-fi.com/wanderingcrow";
@@ -4640,6 +4640,19 @@ namespace OysterToolkit
             return new[] { 2, 0 };
         }
 
+        public bool Has(string proc)
+        {
+            foreach (var a in Apps) if (a.ProcName.Equals(proc, StringComparison.OrdinalIgnoreCase)) return true;
+            return false;
+        }
+
+        // From the panel's right-click menu: the app you were just using, at its usual levels.
+        public void AddRunning(string proc)
+        {
+            int[] lv = PresetLevels(proc);
+            Add(proc, FriendlyName(proc), lv[0], lv[1]);
+        }
+
         void Add(string proc, string name, int max, int normal)
         {
             foreach (var a in Apps) if (a.ProcName.Equals(proc, StringComparison.OrdinalIgnoreCase)) return;
@@ -8769,6 +8782,7 @@ namespace OysterToolkit
         public string Id { get; set; }
         string label;
         public string Label { get { return GetLabel != null ? GetLabel() : label; } set { label = value; } }
+        public string BaseLabel { get { return label; } } // the tool's own name, whatever the tile says right now
         public Func<string> GetLabel;
         public string GlyphData, ColorKey;
         public bool IsMore { get; set; }
@@ -8823,26 +8837,32 @@ namespace OysterToolkit
     }
 
     // A tool that isn't installed, in the panel's "More tools" list.
+    // Or an installed one you took out of the panel (right-click, Remove from panel): its button puts it back.
     class MoreRow : Obs
     {
         public ToolCard Card;
         public Action OpenPage;
-        public string Name { get { return Card.Name; } }
-        public string Blurb { get { return Card.Blurb; } }
-        public ImageSource Icon { get { return Card.Icon; } }
-        public ICommand Install { get { return Card.Install; } }
-        public string InstallText { get { return Card.InstallText; } }
-        public string InstallName { get { return Card.InstallName; } }
-        public bool CanInstall { get { return Card.CanInstall && !Card.Installing; } }
+        public Tile Hidden;      // set for a tool taken out of the panel
+        public Action AddBack;
+        public string Name { get { return Hidden != null ? Hidden.BaseLabel : Card.Name; } }
+        public string Blurb { get { return Hidden != null ? "Not in the panel" : Card.Blurb; } }
+        public ImageSource Icon { get { return Hidden != null ? Hidden.Icon : Card.Icon; } }
+        public ICommand Install { get { return Hidden != null ? new Cmd(AddBack) : Card.Install; } }
+        public string InstallText { get { return Hidden != null ? "Add" : Card.InstallText; } }
+        public string InstallName { get { return Hidden != null ? "Add " + Name + " to the panel" : Card.InstallName; } }
+        public bool CanInstall { get { return Hidden != null || (Card.CanInstall && !Card.Installing); } }
         public ICommand Open { get { return new Cmd(OpenPage); } }
     }
 
-    // Drag a round toggle to move it. The others slide out of the way, and the order is saved when you let go.
+    // Drag a round toggle to move it. The circle follows the pointer, the others slide out of the way, and the
+    // order is saved when you let go (the circle then glides into its new place).
     static class TileDrag
     {
+        public static bool Active; // mid-drag: the panel doesn't rebuild its circles under the pointer
+
         public static void Attach(ItemsControl grid, FlyoutVm vm)
         {
-            Point start = new Point();
+            Point start = new Point(), grab = new Point();
             Tile pressed = null;
             bool dragging = false;
 
@@ -8860,18 +8880,30 @@ namespace OysterToolkit
                 if (pressed == null) return;
                 if (e.LeftButton != MouseButtonState.Pressed) { End(grid, vm, ref pressed, ref dragging); return; }
                 var p = e.GetPosition(grid);
+                var c = Container(grid, pressed);
+                var panel = c == null ? null : VisualTreeHelper.GetParent(c) as Panel;
+                if (c == null || panel == null) return;
                 if (!dragging)
                 {
                     if (Math.Abs(p.X - start.X) < 6 && Math.Abs(p.Y - start.Y) < 6) return;
                     dragging = true;
+                    Active = true;
                     pressed.IsDragging = true;
-                    grid.CaptureMouse(); // the button lets go, so no click when you drop it
+                    // Where in the circle it was picked up, so it stays under the pointer at that spot.
+                    var at = e.GetPosition(panel);
+                    var off = VisualTreeHelper.GetOffset(c);
+                    var tt0 = Translate(c);
+                    grab = new Point(at.X - off.X - tt0.X, at.Y - off.Y - tt0.Y);
+                    Panel.SetZIndex(c, 10);
+                    // The button had the mouse; taking it means no click when it's dropped. The button's
+                    // "lost capture" bubbles up here too, and must not end the drag (it did, so nothing moved).
+                    grid.CaptureMouse();
                 }
                 e.Handled = true;
                 int to = SlotAt(grid, vm, p);
                 int from = vm.PanelTiles.IndexOf(pressed);
-                if (to < 0 || from < 0 || to == from) return;
-                Move(grid, vm, from, to);
+                if (to >= 0 && from >= 0 && to != from) Move(grid, vm, from, to, pressed);
+                Follow(grid, c, panel, e.GetPosition(panel), grab);
             };
 
             grid.PreviewMouseLeftButtonUp += delegate(object s, MouseButtonEventArgs e)
@@ -8879,7 +8911,34 @@ namespace OysterToolkit
                 if (dragging) e.Handled = true;
                 End(grid, vm, ref pressed, ref dragging);
             };
-            grid.LostMouseCapture += delegate { End(grid, vm, ref pressed, ref dragging); };
+            grid.LostMouseCapture += delegate(object s, MouseEventArgs e)
+            {
+                if (e.OriginalSource != grid) return; // a tile's button letting go, not the panel
+                End(grid, vm, ref pressed, ref dragging);
+            };
+        }
+
+        static UIElement Container(ItemsControl grid, Tile t) { return grid.ItemContainerGenerator.ContainerFromItem(t) as UIElement; }
+
+        static TranslateTransform Translate(UIElement c)
+        {
+            var tt = c.RenderTransform as TranslateTransform;
+            if (tt == null || tt.IsFrozen) { tt = new TranslateTransform(); c.RenderTransform = tt; }
+            return tt;
+        }
+
+        // Keeps the picked-up circle under the pointer, inside the panel.
+        static void Follow(ItemsControl grid, UIElement c, Panel panel, Point at, Point grab)
+        {
+            var tt = Translate(c);
+            tt.BeginAnimation(TranslateTransform.XProperty, null);
+            tt.BeginAnimation(TranslateTransform.YProperty, null);
+            var off = VisualTreeHelper.GetOffset(c);
+            var size = c.RenderSize;
+            double x = Math.Max(0, Math.Min(panel.ActualWidth - size.Width, at.X - grab.X));
+            double y = Math.Max(0, Math.Min(panel.ActualHeight - size.Height, at.Y - grab.Y));
+            tt.X = x - off.X;
+            tt.Y = y - off.Y;
         }
 
         static void End(ItemsControl grid, FlyoutVm vm, ref Tile pressed, ref bool dragging)
@@ -8889,8 +8948,29 @@ namespace OysterToolkit
             pressed = null;
             dragging = false;
             if (!was || t == null) return;
+            Active = false;
             t.IsDragging = false;
             if (grid.IsMouseCaptured) grid.ReleaseMouseCapture();
+            // Glide into its slot.
+            var c = Container(grid, t);
+            if (c != null)
+            {
+                var tt = Translate(c);
+                double x = tt.X, y = tt.Y;
+                tt.BeginAnimation(TranslateTransform.XProperty, null);
+                tt.BeginAnimation(TranslateTransform.YProperty, null);
+                tt.X = 0; tt.Y = 0;
+                var el = c;
+                if (Theme.Animate && Fx.On && (Math.Abs(x) > 0.5 || Math.Abs(y) > 0.5))
+                {
+                    var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+                    var ax = new DoubleAnimation(x, 0, TimeSpan.FromMilliseconds(200)) { EasingFunction = ease };
+                    ax.Completed += delegate { if (!Active) Panel.SetZIndex(el, 0); };
+                    tt.BeginAnimation(TranslateTransform.XProperty, ax);
+                    tt.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(y, 0, TimeSpan.FromMilliseconds(200)) { EasingFunction = ease });
+                }
+                else Panel.SetZIndex(c, 0);
+            }
             vm.SaveOrder();
         }
 
@@ -8910,13 +8990,13 @@ namespace OysterToolkit
             return Math.Min(count - 1, r * cols + c);
         }
 
-        static void Move(ItemsControl grid, FlyoutVm vm, int from, int to)
+        static void Move(ItemsControl grid, FlyoutVm vm, int from, int to, Tile held)
         {
             // Where everything is now (mid-slide included), so each circle glides on from there.
             var before = new Dictionary<Tile, Point>();
             foreach (var t in vm.PanelTiles)
             {
-                var c = grid.ItemContainerGenerator.ContainerFromItem(t) as UIElement;
+                var c = Container(grid, t);
                 if (c != null) before[t] = c.TranslatePoint(new Point(0, 0), grid);
             }
             vm.PanelTiles.Move(from, to);
@@ -8924,11 +9004,11 @@ namespace OysterToolkit
             bool animate = Theme.Animate && Fx.On;
             foreach (var t in vm.PanelTiles)
             {
-                var c = grid.ItemContainerGenerator.ContainerFromItem(t) as UIElement;
+                if (t == held) continue; // that one follows the pointer
+                var c = Container(grid, t);
                 Point was;
                 if (c == null || !before.TryGetValue(t, out was)) continue;
-                var tt = c.RenderTransform as TranslateTransform;
-                if (tt == null || tt.IsFrozen) { tt = new TranslateTransform(); c.RenderTransform = tt; }
+                var tt = Translate(c);
                 tt.BeginAnimation(TranslateTransform.XProperty, null);
                 tt.BeginAnimation(TranslateTransform.YProperty, null);
                 tt.X = 0; tt.Y = 0;
@@ -8939,6 +9019,50 @@ namespace OysterToolkit
                 tt.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(dx, 0, TimeSpan.FromMilliseconds(220)) { EasingFunction = ease });
                 tt.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(dy, 0, TimeSpan.FromMilliseconds(220)) { EasingFunction = ease });
             }
+        }
+    }
+
+    // The app you were using before you clicked the tray icon: the topmost ordinary window that isn't ours or
+    // part of Windows' shell (clicking the icon makes the taskbar the active window, so that can't be asked).
+    static class AppBehind
+    {
+        delegate bool EnumProc(IntPtr h, IntPtr l);
+        [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc f, IntPtr l);
+        [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+        [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
+        [DllImport("user32.dll")] static extern int GetWindowTextLength(IntPtr h);
+        [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr h, uint cmd);
+        [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr h, int i);
+        [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+        [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h, int attr, out int value, int size);
+
+        public static string Find()
+        {
+            if (Shell.Demo) return "Discord";
+            string found = null;
+            uint me = (uint)Process.GetCurrentProcess().Id;
+            try
+            {
+                EnumWindows(delegate(IntPtr h, IntPtr l)
+                {
+                    if (!IsWindowVisible(h) || IsIconic(h) || GetWindowTextLength(h) == 0) return true;
+                    if (GetWindow(h, 4) != IntPtr.Zero) return true; // owned: a dialog or a pop-up
+                    int ex = GetWindowLong(h, -20);
+                    if ((ex & 0x80) != 0 || (ex & 0x08000000) != 0) return true; // tool windows, no-activate windows
+                    int cloaked;
+                    if (DwmGetWindowAttribute(h, 14, out cloaked, 4) == 0 && cloaked != 0) return true; // on another desktop
+                    uint pid;
+                    GetWindowThreadProcessId(h, out pid);
+                    if (pid == 0 || pid == me) return true;
+                    string proc = null;
+                    try { using (var p = Process.GetProcessById((int)pid)) proc = p.ProcessName; } catch { }
+                    if (proc == null || AzVm.NotApps.Contains(proc)) return true;
+                    found = proc;
+                    return false;
+                }, IntPtr.Zero);
+            }
+            catch { }
+            return found;
         }
     }
 
@@ -9046,6 +9170,21 @@ namespace OysterToolkit
             game.SetOn = delegate(bool on) { if (on) shell.GameModeOn(shell.Vm.Game.HotkeyMode); else shell.GameModeOff(); };
             Tiles.Add(game);
 
+            // A tool paused from its right-click menu shows grey with the time it comes back; a click turns it back on.
+            foreach (var tile in Tiles)
+            {
+                if (tile.Id != "autozoom" && tile.Id != "focusguard") continue;
+                string id = tile.Id;
+                var sub = tile.GetSub;
+                var on = tile.GetOn;
+                tile.GetSub = delegate
+                {
+                    DateTime until;
+                    return shell.ToolPausedUntil(id, out until) && !Shell.Paused ? "Paused until " + until.ToString("t", CultureInfo.CurrentCulture) : sub();
+                };
+                tile.GetOn = delegate { DateTime until; return !shell.ToolPausedUntil(id, out until) && on(); };
+            }
+
             more = new Tile { Id = "more", IsMore = true, Label = "More", OnMore = delegate { MoreOpen = true; } };
             more.MoreIcons = new List<ImageSource>();
             PanelTiles = new ObservableCollection<Tile>();
@@ -9059,6 +9198,8 @@ namespace OysterToolkit
                 foreach (var id in saved) foreach (var t in Tiles) if (t.Id == id.Trim() && !mine.Contains(t)) mine.Add(t);
                 foreach (var t in Tiles) if (!mine.Contains(t)) mine.Add(t);
                 order = mine;
+                foreach (var id in Ini.Get(Ini.Read(P.Settings), "PanelHidden", "").Split(','))
+                    if (id.Trim().Length > 0) hidden.Add(id.Trim());
             }
         }
 
@@ -9079,7 +9220,7 @@ namespace OysterToolkit
         string PanelKey()
         {
             var sb = new StringBuilder();
-            foreach (var t in order) if (t.Installed) sb.Append(t.Id).Append(',');
+            foreach (var t in order) if (t.Installed) sb.Append(hidden.Contains(t.Id) ? "-" : "").Append(t.Id).Append(',');
             sb.Append('|');
             foreach (var c in shell.Vm.Tools) if (!c.Installed) sb.Append(c.Id).Append(',');
             return sb.ToString();
@@ -9088,14 +9229,24 @@ namespace OysterToolkit
         // Puts the circles back in step with what's installed; leaves them alone when nothing changed (or mid-drag).
         void RebuildPanel()
         {
+            if (TileDrag.Active) return;
             string key = PanelKey();
             if (key == panelKey) return;
             panelKey = key;
             PanelTiles.Clear();
-            foreach (var t in order) if (t.Installed) PanelTiles.Add(t);
+            foreach (var t in order) if (t.Installed && !hidden.Contains(t.Id)) PanelTiles.Add(t);
             MoreTools.Clear();
             var names = new List<string>();
             more.MoreIcons = new List<ImageSource>();
+            // Tools you took out of the panel come first, each with an Add button.
+            foreach (var t in order)
+            {
+                if (!t.Installed || !hidden.Contains(t.Id)) continue;
+                var tile = t;
+                MoreTools.Add(new MoreRow { Hidden = tile, AddBack = delegate { AddToPanel(tile); }, OpenPage = delegate { shell.ShowSettings(PageFor(tile.Id)); } });
+                names.Add(tile.BaseLabel);
+                if (more.MoreIcons.Count < 3) more.MoreIcons.Add(tile.GreyIcon);
+            }
             foreach (var c in shell.Vm.Tools)
             {
                 if (c.Installed) continue;
@@ -9114,6 +9265,39 @@ namespace OysterToolkit
                 PanelTiles.Add(more);
             }
             else MoreOpen = false;
+        }
+
+        // ---- taking a circle out of the panel, and putting it back (PanelHidden=id,id in settings.ini)
+
+        readonly HashSet<string> hidden = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        public static string PageFor(string id)
+        {
+            if (id == "mic") return "mic";
+            string page;
+            return pages.TryGetValue(id, out page) ? page : null;
+        }
+
+        public void RemoveFromPanel(Tile t)
+        {
+            if (t == null || t.IsMore || !hidden.Add(t.Id)) return;
+            SaveHidden();
+            Refresh();
+        }
+
+        public void AddToPanel(Tile t)
+        {
+            if (t == null || !hidden.Remove(t.Id)) return;
+            SaveHidden();
+            Refresh();
+            if (MoreTools.Count == 0) MoreOpen = false;
+        }
+
+        void SaveHidden()
+        {
+            Log.Write("panel: hidden " + (hidden.Count == 0 ? "none" : string.Join(",", hidden)));
+            if (Shell.Demo) return;
+            Ini.Update(P.Settings, Ini.Pairs("PanelHidden", string.Join(",", hidden)));
         }
 
         // After a drag: remember the new order (tools that aren't installed keep their places after it).
@@ -9364,47 +9548,14 @@ namespace OysterToolkit
             gmModesStamp = Stamp(P.GmModes);
             vm.Profiles.Load();
             LoadAllOff();
+            LoadToolPauses();
             Leanback.ShowOwnIcon(false); // one tray icon for everything
 
             trayMenu = new WF.ContextMenuStrip();
-            var updateItem = new WF.ToolStripMenuItem("Check for updates", null, delegate
-            {
-                if (Updater.State == "ready") { Updater.UpdateNow(); return; }
-                notifyWhenFound = true;
-                Updater.CheckNow();
-            }) { Tag = "\uE895" };
-            // "Check for updates" keeps the menu open: the row reads "Checking" with dots that fill in, then
-            // "Update now" (click to apply) or "Up to date". A found update also gets a Windows notification.
-            bool keepMenu = false;
-            trayMenu.ItemClicked += delegate(object src, WF.ToolStripItemClickedEventArgs ic) { keepMenu = ic.ClickedItem == updateItem && Updater.State != "ready"; };
-            trayMenu.Closing += delegate(object src, WF.ToolStripDropDownClosingEventArgs ce)
-            {
-                if (ce.CloseReason == WF.ToolStripDropDownCloseReason.ItemClicked && keepMenu) ce.Cancel = true;
-                keepMenu = false;
-            };
-            int dots = 0;
-            var dotTick = new WF.Timer { Interval = 380 };
-            Action showUpdateRow = delegate
-            {
-                bool busy = Updater.State == "checking" || Updater.State == "updating";
-                string text = Updater.State == "ready" ? "Update now"
-                    : Updater.State == "checking" ? "Checking" + new string('.', dots)
-                    : Updater.State == "updating" ? "Updating" + new string('.', dots)
-                    : (Updater.State == "current" && DateTime.Now - Updater.LastCheck < TimeSpan.FromSeconds(8)) ? "Up to date"
-                    : Updater.State == "error" && DateTime.Now - Updater.LastCheck < TimeSpan.FromSeconds(8) ? "Couldn't check, try again"
-                    : "Check for updates";
-                if (updateItem.Text != text) updateItem.Text = text;
-                updateItem.AccessibleDescription = Updater.State == "ready" ? "dot" : "";
-                if (updateItem.Enabled == busy) updateItem.Enabled = !busy;
-                if (busy && trayMenu.Visible) { if (!dotTick.Enabled) dotTick.Start(); }
-                else { dotTick.Stop(); dots = 0; }
-            };
-            dotTick.Tick += delegate { dots = (dots + 1) % 4; showUpdateRow(); };
-            trayMenu.Opened += delegate { showUpdateRow(); };
-            trayMenu.Closed += delegate { dotTick.Stop(); dots = 0; };
+            Action showUpdateRow;
+            var updateItem = UpdateRow(trayMenu, out showUpdateRow);
             Updater.Changed += delegate
             {
-                if (trayMenu.Visible) showUpdateRow();
                 if (Updater.State == "checking") return;
                 if (notifyWhenFound && Updater.State == "ready" && tray != null)
                     tray.ShowBalloonTip(8000, "Update ready", Updater.PendingText + ". Click to update now.", WF.ToolTipIcon.None);
@@ -9521,6 +9672,55 @@ namespace OysterToolkit
 
             if (showSettings) ShowSettings(Program.StartPage);
             if (Program.StartProfile != null) vm.Profiles.SwitchTo(Program.StartProfile);
+        }
+
+        // "Check for updates" keeps its menu open: the row reads "Checking" with dots that fill in, then
+        // "Update now" (click to apply) or "Up to date". A found update also gets a Windows notification.
+        WF.ToolStripMenuItem UpdateRow(WF.ContextMenuStrip menu, out Action show)
+        {
+            var updateItem = new WF.ToolStripMenuItem("Check for updates", null, delegate
+            {
+                if (Updater.State == "ready") { Updater.UpdateNow(); return; }
+                notifyWhenFound = true;
+                Updater.CheckNow();
+            }) { Tag = "\uE895" };
+            bool keepMenu = false;
+            menu.ItemClicked += delegate(object src, WF.ToolStripItemClickedEventArgs ic) { keepMenu = ic.ClickedItem == updateItem && Updater.State != "ready"; };
+            menu.Closing += delegate(object src, WF.ToolStripDropDownClosingEventArgs ce)
+            {
+                if (ce.CloseReason == WF.ToolStripDropDownCloseReason.ItemClicked && keepMenu) ce.Cancel = true;
+                keepMenu = false;
+            };
+            int dots = 0;
+            var dotTick = new WF.Timer { Interval = 380 };
+            Action showUpdateRow = null;
+            showUpdateRow = delegate
+            {
+                bool busy = Updater.State == "checking" || Updater.State == "updating";
+                string text = Updater.State == "ready" ? "Update now"
+                    : Updater.State == "checking" ? "Checking" + new string('.', dots)
+                    : Updater.State == "updating" ? "Updating" + new string('.', dots)
+                    : (Updater.State == "current" && DateTime.Now - Updater.LastCheck < TimeSpan.FromSeconds(8)) ? "Up to date"
+                    : Updater.State == "error" && DateTime.Now - Updater.LastCheck < TimeSpan.FromSeconds(8) ? "Couldn't check, try again"
+                    : "Check for updates";
+                if (updateItem.Text != text) updateItem.Text = text;
+                updateItem.AccessibleDescription = Updater.State == "ready" ? "dot" : "";
+                if (updateItem.Enabled == busy) updateItem.Enabled = !busy;
+                if (busy && menu.Visible) { if (!dotTick.Enabled) dotTick.Start(); }
+                else { dotTick.Stop(); dots = 0; }
+            };
+            dotTick.Tick += delegate { dots = (dots + 1) % 4; showUpdateRow(); };
+            menu.Opened += delegate { showUpdateRow(); };
+            menu.Closed += delegate { dotTick.Stop(); dots = 0; };
+            Action changed = null;
+            changed = delegate
+            {
+                if (menu.IsDisposed) { Updater.Changed -= changed; dotTick.Dispose(); return; }
+                if (menu.Visible) showUpdateRow();
+            };
+            Updater.Changed += changed;
+            show = showUpdateRow;
+            return updateItem;
         }
 
         // A tray menu only closes when you click elsewhere if some window of ours is in front first.
@@ -9730,6 +9930,7 @@ namespace OysterToolkit
         public void SetAz(bool on)
         {
             if (Paused) Resume();
+            ClearToolPause("autozoom");
             Startup.SetRun(Az.RunName, on);
             Log.Write("AutoZoom turned " + (on ? "on" : "off"));
             Procs.Background(delegate { if (on) Az.Start(); else Az.Stop(); }, Refresh);
@@ -9747,6 +9948,7 @@ namespace OysterToolkit
         public void SetFocusGuard(bool on)
         {
             if (Paused) Resume();
+            ClearToolPause("focusguard");
             Startup.SetRun(Fg.RunName, on);
             Log.Write("Focus Guard turned " + (on ? "on" : "off"));
             Procs.Background(delegate { if (on) Fg.Start(); else Fg.Stop(); }, Refresh);
@@ -9949,6 +10151,377 @@ namespace OysterToolkit
             Application.Current.Shutdown();
         }
 
+        // ---- right-click a circle in the panel: what that tool can do, like Windows' Quick Settings tiles.
+        // The menu is the same native Windows 11 menu as the tray icon's.
+
+        WF.ContextMenuStrip tileMenu;
+        WF.ToolStripMenuItem tileUpdateItem;
+        Action tileUpdateShow;
+        string appBehind; // the app you were in when the panel opened (for AutoZoom's "Add")
+        public bool TileMenuOpen { get { return tileMenu != null && tileMenu.Visible; } }
+
+        public void ShowTileMenu(Tile t, SD.Point at)
+        {
+            if (t == null || t.IsMore) return;
+            BuildTileMenu(t);
+            ModernMenuRenderer.ShowFitted(tileMenu, at);
+        }
+
+        // The self-test's look at each menu: its rows, in order ("-" for a line, "[x]" for a checked row).
+        public string TileMenuText(Tile t)
+        {
+            if (appBehind == null) appBehind = AppBehind.Find();
+            BuildTileMenu(t);
+            var parts = new List<string>();
+            foreach (WF.ToolStripItem it in tileMenu.Items)
+            {
+                var mi = it as WF.ToolStripMenuItem;
+                if (mi == null) { parts.Add("-"); continue; }
+                string row = (mi.Checked ? "[x] " : "") + mi.Text;
+                if (mi.HasDropDownItems)
+                {
+                    var subs = new List<string>();
+                    foreach (WF.ToolStripItem si in mi.DropDownItems) subs.Add(((si is WF.ToolStripMenuItem && ((WF.ToolStripMenuItem)si).Checked) ? "[x] " : "") + si.Text);
+                    row += " > (" + string.Join(", ", subs) + ")";
+                }
+                parts.Add(row);
+            }
+            return string.Join(" | ", parts);
+        }
+
+        void BuildTileMenu(Tile t)
+        {
+            if (tileMenu == null)
+            {
+                tileMenu = new WF.ContextMenuStrip();
+                tileUpdateItem = UpdateRow(tileMenu, out tileUpdateShow);
+                ModernMenuRenderer.Style(tileMenu, true);
+                tileMenu.Closed += delegate(object s, WF.ToolStripDropDownClosedEventArgs e)
+                {
+                    // Back to the panel after a pick; a click on another app closes the panel too.
+                    if (flyout == null || !flyout.IsVisible || flyout.IsActive) return;
+                    if (e.CloseReason == WF.ToolStripDropDownCloseReason.AppFocusChange) HideFlyout();
+                    else flyout.Activate();
+                };
+            }
+            if (tileMenu.Visible) tileMenu.Close();
+            var old = new List<WF.ToolStripItem>();
+            foreach (WF.ToolStripItem it in tileMenu.Items) if (it != tileUpdateItem) old.Add(it);
+            tileMenu.Items.Clear();
+            foreach (var it in old) it.Dispose();
+            Fx.Off = !Theme.Motion;
+            ModernMenuRenderer.Motion = Theme.Motion;
+            FillTileMenu(t);
+            tileUpdateShow();
+        }
+
+        static WF.ToolStripMenuItem Row(string text, string glyph, Action click)
+        {
+            var i = new WF.ToolStripMenuItem(text, null, delegate { click(); });
+            if (glyph != null) i.Tag = glyph;
+            return i;
+        }
+
+        WF.ToolStripMenuItem Sub(string text, string glyph)
+        {
+            var i = new WF.ToolStripMenuItem(text) { Tag = glyph };
+            ModernMenuRenderer.Style(i.DropDown, false);
+            return i;
+        }
+
+        void FillTileMenu(Tile t)
+        {
+            var m = tileMenu.Items;
+            var s = State;
+            string id = t.Id;
+            string time = "t";
+            DateTime until;
+            switch (id)
+            {
+                case "leanback":
+                    if (s.LeanEnabled && s.LeanRunning && !Paused)
+                        m.Add(Row(s.Tv ? "Back to desktop" : "Switch to Leanback mode", "\uE8AB", ToggleTv));
+                    if (s.AmxInstalled)
+                    {
+                        var mouse = Row("Controller mouse", "\uE962", delegate { SetMouse(!State.AmxEnabled); });
+                        mouse.Checked = s.AmxEnabled;
+                        m.Add(mouse);
+                        m.Add(Row("Open AntiMicroX", "\uE8A7", delegate { Procs.Start(Amx.Exe, "--profile \"" + Amx.Profile + "\""); }));
+                    }
+                    break;
+
+                case "soundmixer":
+                    if (s.SmxRunning && !Paused)
+                    {
+                        if (vm.Sound.Outputs.Count > 0)
+                        {
+                            var outs = Sub("Output", "\uE7F5");
+                            foreach (var o in vm.Sound.Outputs)
+                            {
+                                var so = o;
+                                var item = Row(so.Detail.Length > 0 ? so.Name + " (" + so.Detail + ")" : so.Name, null, delegate { so.Use.Execute(null); });
+                                item.Checked = so.IsDefault;
+                                outs.DropDownItems.Add(item);
+                            }
+                            m.Add(outs);
+                        }
+                        bool muted = Ini.Bool(s.SmxStatus, "Muted", false);
+                        m.Add(Row(muted ? "Unmute all sound" : "Mute all sound", muted ? "\uE767" : "\uE74F", MuteKey));
+                        m.Add(Row("Open the mixer", "\uE9E9", Smx.Open));
+                    }
+                    m.Add(Row("Windows sound settings", "\uE8A7", delegate { Procs.Open("ms-settings:sound"); }));
+                    break;
+
+                case "mic":
+                    if (s.SmxEnabled && s.SmxRunning && !Paused)
+                        m.Add(Row(s.MicMuted ? "Unmute microphone" : "Mute microphone", s.MicMuted ? "\uE720" : "\uEC54", delegate { SetMicMuted(!State.MicMuted); }));
+                    var lockRow = Row("Lock mic level", "\uE72E", delegate { vm.Sound.MicLock = !vm.Sound.MicLock; vm.Sound.Flush(); });
+                    lockRow.Checked = vm.Sound.MicLock;
+                    m.Add(lockRow);
+                    m.Add(Row("Microphone history", "\uE81C", delegate { ShowSettings("mic"); }));
+                    m.Add(Row("Windows sound settings", "\uE8A7", delegate { Procs.Open("ms-settings:sound"); }));
+                    break;
+
+                case "windowtabs":
+                    if (s.WtRunning && !Paused)
+                        m.Add(Row("Ungroup all windows", "\uE8E6", delegate { vm.WinTabs.UngroupAll.Execute(null); }));
+                    var groups = Row("Group taskbar buttons", "\uE902", delegate { vm.WinTabs.TaskbarGroups = !vm.WinTabs.TaskbarGroups; vm.WinTabs.Flush(); });
+                    groups.Checked = vm.WinTabs.TaskbarGroups;
+                    m.Add(groups);
+                    break;
+
+                case "autozoom":
+                    if (appBehind != null)
+                    {
+                        string proc = appBehind, name = AzVm.FriendlyName(appBehind);
+                        if (vm.Az.Has(proc)) m.Add(Row("Change " + name + "'s zoom", "\uE71E", delegate { ShowSettings("az"); }));
+                        else m.Add(Row("Add " + name + " to AutoZoom", "\uE710", delegate { vm.Az.AddRunning(proc); vm.Az.Flush(); }));
+                    }
+                    if (ToolPausedUntil(id, out until)) m.Add(Row("Paused until " + until.ToString(time, CultureInfo.CurrentCulture) + ", resume now", "\uE768", delegate { ResumeTool("autozoom"); }));
+                    else if (s.AzEnabled && s.AzRunning && !Paused) m.Add(Row("Pause for 1 hour", "\uE769", delegate { PauseTool("autozoom", 60); }));
+                    break;
+
+                case "focusguard":
+                    if (ToolPausedUntil(id, out until)) m.Add(Row("Paused until " + until.ToString(time, CultureInfo.CurrentCulture) + ", resume now", "\uE768", delegate { ResumeTool("focusguard"); }));
+                    else if (s.FgEnabled && s.FgRunning && !Paused)
+                    {
+                        m.Add(Row("Pause for 15 minutes", "\uE769", delegate { PauseTool("focusguard", 15); }));
+                        m.Add(Row("Pause for 1 hour", "\uE769", delegate { PauseTool("focusguard", 60); }));
+                    }
+                    break;
+
+                case "gamemode":
+                    bool gmOk = s.GmEnabled && !Paused;
+                    foreach (var row in vm.Game.Rows)
+                    {
+                        var r = row;
+                        var item = Row(r.Name, null, delegate { if (r.IsActive) GameModeOff(); else GameModeOn(r.Name); });
+                        item.Checked = r.IsActive;
+                        item.Enabled = gmOk;
+                        m.Add(item);
+                    }
+                    break;
+            }
+
+            if (m.Count > 0) m.Add(new WF.ToolStripSeparator());
+            string page = FlyoutVm.PageFor(id);
+            m.Add(Row(id == "mic" ? "Microphone settings" : id == "gamemode" ? "Edit modes" : "Go to settings", "\uE713", delegate { ShowSettings(page); }));
+            if (id != "mic")
+            {
+                bool on = ToolEnabled(id);
+                m.Add(Row(on ? "Turn off " + t.BaseLabel : "Turn on " + t.BaseLabel, "\uE7E8", delegate { SetTool(id, !ToolEnabled(id)); }));
+                if (on && ToolRunning(id) && !Paused) m.Add(Row("Restart " + t.BaseLabel, "\uE72C", delegate { RestartTool(id); }));
+            }
+            m.Add(new WF.ToolStripSeparator());
+            m.Add(Row("Remove from panel", "\uE77A", delegate { fvm.RemoveFromPanel(t); }));
+            m.Add(tileUpdateItem);
+        }
+
+        // Windows' own mute key: mutes (or unmutes) the speakers every app plays through, with Windows' volume pop-up.
+        [DllImport("user32.dll")] static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
+        void MuteKey()
+        {
+            if (Demo) return;
+            keybd_event(0xAD, 0, 0, UIntPtr.Zero);
+            keybd_event(0xAD, 0, 2, UIntPtr.Zero);
+            Procs.Background(delegate { Thread.Sleep(400); }, Refresh);
+        }
+
+        bool ToolEnabled(string id)
+        {
+            var s = State;
+            switch (id)
+            {
+                case "leanback": return s.LeanEnabled;
+                case "autozoom": return s.AzEnabled;
+                case "focusguard": return s.FgEnabled;
+                case "soundmixer": return s.SmxEnabled;
+                case "windowtabs": return s.WtEnabled;
+                case "gamemode": return s.GmEnabled;
+            }
+            return false;
+        }
+
+        bool ToolRunning(string id)
+        {
+            var s = State;
+            switch (id)
+            {
+                case "leanback": return s.LeanRunning;
+                case "autozoom": return s.AzRunning;
+                case "focusguard": return s.FgRunning;
+                case "soundmixer": return s.SmxRunning;
+                case "windowtabs": return s.WtRunning;
+                case "gamemode": return s.GmRunning;
+            }
+            return false;
+        }
+
+        void SetTool(string id, bool on)
+        {
+            switch (id)
+            {
+                case "leanback": SetLeanback(on); break;
+                case "autozoom": SetAz(on); break;
+                case "focusguard": SetFocusGuard(on); break;
+                case "soundmixer": SetSoundMixer(on); break;
+                case "windowtabs": SetWindowTabs(on); break;
+                case "gamemode": SetGameMode(on); break;
+            }
+        }
+
+        static Action StopFor(string id)
+        {
+            switch (id)
+            {
+                case "leanback": return Leanback.Exit;
+                case "autozoom": return Az.Stop;
+                case "focusguard": return Fg.Stop;
+                case "soundmixer": return Smx.Stop;
+                case "windowtabs": return Wt.Stop;
+                case "gamemode": return Gm.Stop;
+            }
+            return null;
+        }
+
+        static Action StartFor(string id)
+        {
+            switch (id)
+            {
+                case "leanback": return Leanback.Start;
+                case "autozoom": return Az.Start;
+                case "focusguard": return Fg.Start;
+                case "soundmixer": return Smx.Start;
+                case "windowtabs": return Wt.Start;
+                case "gamemode": return Gm.Start;
+            }
+            return null;
+        }
+
+        // Stops the tool and starts it again. Each tool's own lock keeps a quick second click from overlapping.
+        public void RestartTool(string id)
+        {
+            var stop = StopFor(id);
+            var start = StartFor(id);
+            if (stop == null || start == null) return;
+            Log.Write("restarting " + id);
+            Procs.Background(delegate { stop(); Thread.Sleep(250); start(); }, Refresh);
+            Refresh();
+        }
+
+        // ---- pausing one tool for a while (AutoZoom, Focus Guard). Its startup entry stays on; the time is kept
+        // in settings.ini (ToolPause=id@yyyy-MM-ddTHH:mm:ss;...) so a restart of the toolkit keeps it paused.
+
+        readonly Dictionary<string, DateTime> toolPauses = new Dictionary<string, DateTime>();
+        DispatcherTimer toolPauseTimer;
+
+        public bool ToolPausedUntil(string id, out DateTime until)
+        {
+            return toolPauses.TryGetValue(id, out until) && until > DateTime.Now;
+        }
+
+        public void PauseTool(string id, int minutes)
+        {
+            var stop = StopFor(id);
+            if (stop == null) return;
+            toolPauses[id] = DateTime.Now.AddMinutes(minutes);
+            Log.Write(id + " paused until " + toolPauses[id].ToString("HH:mm", CultureInfo.InvariantCulture));
+            SaveToolPauses();
+            WatchToolPauses();
+            Procs.Background(delegate { stop(); }, Refresh);
+            Refresh();
+        }
+
+        public void ResumeTool(string id)
+        {
+            if (!toolPauses.Remove(id)) return;
+            Log.Write(id + " resumed");
+            SaveToolPauses();
+            if (!ToolEnabled(id)) { Refresh(); return; }
+            if (Paused)
+            {
+                // The whole toolkit is paused: it comes back with everything else.
+                string key = id == "autozoom" ? "az" : id == "focusguard" ? "fg" : null;
+                if (key != null && !pausedWhat.Contains(key)) pausedWhat.Add(key);
+                Refresh();
+                return;
+            }
+            var start = StartFor(id);
+            if (start != null) Procs.Background(delegate { start(); }, Refresh);
+            Refresh();
+        }
+
+        // Turning a tool on by hand ends its pause.
+        void ClearToolPause(string id)
+        {
+            if (toolPauses.Remove(id)) SaveToolPauses();
+        }
+
+        void SaveToolPauses()
+        {
+            if (Demo) return;
+            var parts = new List<string>();
+            foreach (var kv in toolPauses) parts.Add(kv.Key + "@" + kv.Value.ToString("yyyy-MM-ddTHH:mm:ss", CultureInfo.InvariantCulture));
+            Ini.Update(P.Settings, Ini.Pairs("ToolPause", string.Join(";", parts)));
+        }
+
+        void LoadToolPauses()
+        {
+            if (Demo) return;
+            foreach (var part in Ini.Get(Ini.Read(P.Settings), "ToolPause", "").Split(';'))
+            {
+                int at = part.IndexOf('@');
+                if (at <= 0) continue;
+                DateTime when;
+                if (!DateTime.TryParseExact(part.Substring(at + 1), "yyyy-MM-ddTHH:mm:ss", CultureInfo.InvariantCulture, DateTimeStyles.None, out when)) continue;
+                string id = part.Substring(0, at);
+                if (StopFor(id) == null) continue;
+                toolPauses[id] = when;
+                // Still paused: Windows may have started it at sign-in, so stop it again.
+                if (when > DateTime.Now) { var stop = StopFor(id); Procs.Background(delegate { stop(); }, Refresh); }
+            }
+            if (toolPauses.Count > 0) WatchToolPauses();
+        }
+
+        void WatchToolPauses()
+        {
+            if (toolPauseTimer == null)
+            {
+                toolPauseTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(10) };
+                toolPauseTimer.Tick += delegate { ResumeDue(); if (toolPauses.Count == 0) toolPauseTimer.Stop(); };
+            }
+            toolPauseTimer.Start();
+            // Once now too, so a pause that ran out while the toolkit was closed ends straight away.
+            Application.Current.Dispatcher.BeginInvoke(new Action(ResumeDue));
+        }
+
+        void ResumeDue()
+        {
+            var due = new List<string>();
+            foreach (var kv in toolPauses) if (kv.Value <= DateTime.Now) due.Add(kv.Key);
+            foreach (var id in due) ResumeTool(id);
+        }
+
         // ---- windows
 
         public Window BuildMain()
@@ -10082,15 +10655,40 @@ namespace OysterToolkit
         {
             var w = (Window)Ui.LoadXaml("Flyout.xaml");
             w.DataContext = fvm;
-            w.Deactivated += delegate { HideFlyout(); };
+            w.Deactivated += delegate { if (!TileMenuOpen) HideFlyout(); };
             w.PreviewKeyDown += delegate(object s, KeyEventArgs e)
             {
+                // The menu key, or Shift+F10, on a circle opens its right-click menu.
+                if (e.Key == Key.Apps || (e.SystemKey == Key.F10 && Keyboard.Modifiers == ModifierKeys.Shift))
+                {
+                    var fe = Keyboard.FocusedElement as FrameworkElement;
+                    var tile = fe != null ? fe.DataContext as Tile : null;
+                    if (tile != null && !tile.IsMore)
+                    {
+                        var pt = fe.PointToScreen(new Point(fe.ActualWidth / 2, fe.ActualHeight / 2));
+                        ShowTileMenu(tile, new SD.Point((int)pt.X, (int)pt.Y));
+                        e.Handled = true;
+                    }
+                    return;
+                }
                 if (e.Key != Key.Escape) return;
                 if (fvm.MoreOpen) fvm.MoreOpen = false; else HideFlyout();
                 e.Handled = true;
             };
             var grid = w.FindName("TileGrid") as ItemsControl;
-            if (grid != null) TileDrag.Attach(grid, fvm);
+            if (grid != null)
+            {
+                TileDrag.Attach(grid, fvm);
+                // Right-click a circle for its menu. The menu opens where you clicked, in screen pixels.
+                grid.PreviewMouseRightButtonUp += delegate(object s, MouseButtonEventArgs e)
+                {
+                    var fe = e.OriginalSource as FrameworkElement;
+                    var tile = fe != null ? fe.DataContext as Tile : null;
+                    if (tile == null || tile.IsMore || TileDrag.Active) return;
+                    e.Handled = true;
+                    ShowTileMenu(tile, WF.Cursor.Position);
+                };
+            }
 
             // "N more": the list of tools that aren't installed slides in over the circles, and back out.
             var sheet = w.FindName("MoreSheet") as FrameworkElement;
@@ -10136,6 +10734,7 @@ namespace OysterToolkit
         {
             if (flyout != null && flyout.IsVisible && !flyoutClosing) { HideFlyout(); return; }
             if ((DateTime.Now - flyoutHidden).TotalMilliseconds < 300) return; // the click that just closed it
+            appBehind = AppBehind.Find();
             if (flyout == null) flyout = BuildFlyout();
             fvm.MoreOpen = false; // always opens on the circles
             Refresh();
@@ -10532,6 +11131,21 @@ namespace OysterToolkit
                 Save(flyMore, 360, Path.Combine(outDir, "tray-menu-more-list.png"), report);
                 shell.Fvm.MoreOpen = false;
                 shell.State.FgInstalled = shell.State.WtInstalled = shell.State.GmInstalled = true;
+                shell.Fvm.Refresh();
+
+                // Right-click menus: every circle's rows, and a circle taken out of the panel shows in the list with Add.
+                foreach (var t in shell.Fvm.Tiles) report.AppendLine("tile menu " + t.Id + ": " + shell.TileMenuText(t));
+                Tile wtTile = null;
+                foreach (var t in shell.Fvm.Tiles) if (t.Id == "windowtabs") wtTile = t;
+                var flyHidden = Detach(shell.BuildFlyout());
+                shell.Fvm.RemoveFromPanel(wtTile);
+                if (shell.Fvm.PanelTiles.Contains(wtTile)) { report.AppendLine("FAILED: Remove from panel left Window Tabs in the panel"); rc |= 1; }
+                Save(flyHidden, 360, Path.Combine(outDir, "tray-menu-hidden.png"), report);
+                shell.Fvm.MoreOpen = true;
+                Save(flyHidden, 360, Path.Combine(outDir, "tray-menu-hidden-list.png"), report);
+                shell.Fvm.AddToPanel(wtTile);
+                if (!shell.Fvm.PanelTiles.Contains(wtTile)) { report.AppendLine("FAILED: Add didn't put Window Tabs back in the panel"); rc |= 1; }
+                shell.Fvm.MoreOpen = false;
                 shell.Fvm.Refresh();
 
                 // The picture on the website: All tools with the tray menu beside it.
