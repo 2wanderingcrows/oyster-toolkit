@@ -913,7 +913,7 @@ static class OysterGlyphs
     }
 
     // From the 24-unit grid to pixels: a plain scale, or for a glyph with hints, fitted to the square (a margin of
-    // 1 px for every 32) and centred, with its key edges moved onto whole pixels and the rest stretched to suit.
+    // 1 px for every 64) and centred, with its key edges moved onto whole pixels and the rest stretched to suit.
     public class Map
     {
         float s, ox, oy;
@@ -927,7 +927,7 @@ static class OysterGlyphs
             if (o.Length < 3) return new Map(size / 24f);
             var h = (float[][])o[2];
             float[] b = h[0];
-            int pad = size / 32;
+            int pad = size / 64;
             var m = new Map((size - 2 * pad) / (b[2] - b[0]));
             m.ox = pad - b[0] * m.s;
             m.oy = (float)System.Math.Round((size - (b[3] - b[1]) * m.s) / 2) - b[1] * m.s;
