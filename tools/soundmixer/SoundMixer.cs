@@ -3551,8 +3551,8 @@ namespace SoundMixer
             menu.Items.Add(new WF.ToolStripMenuItem("Windows volume mixer", null, delegate { MixerVm.Open("ms-settings:apps-volume", "sndvol.exe"); }) { Tag = "\uE8D6" });
             menu.Items.Add(new WF.ToolStripSeparator());
             menu.Items.Add(new WF.ToolStripMenuItem("Check for updates", null, delegate { OysterUpdates.Open(); }) { Tag = "\uE895" });
-            var kofi = new WF.ToolStripMenuItem("Support on Ko-fi", null, delegate { MixerVm.Open("https://ko-fi.com/wanderingcrow", null); }) { Tag = "\uEB51" };
-            kofi.ToolTipText = "If you\u2019re feeling generous, anything is appreciated!";
+            var kofi = new WF.ToolStripMenuItem("If you're feeling generous :)", null, delegate { MixerVm.Open("https://ko-fi.com/wanderingcrow", null); }) { Tag = "\uEB51" };
+            kofi.ToolTipText = "Support on Ko-fi";
             menu.Items.Add(kofi);
             menu.Items.Add(new WF.ToolStripMenuItem("Quit Sound Mixer", null, delegate { SystemIcon.Apply(false); owner.Quit(); }) { Tag = "\uE711" });
             ModernMenuRenderer.Style(menu, true);
