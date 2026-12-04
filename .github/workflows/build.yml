@@ -145,7 +145,7 @@ jobs:
           $p = Start-Process -FilePath $exe -ArgumentList '--selftest', "`"$shots`"" -Wait -PassThru
           Get-Content (Join-Path $shots 'selftest.txt') -ErrorAction SilentlyContinue
           # The pictures as text, so they can be read from the log too.
-          foreach ($f in 'mixer.png', 'mixer-media-glow.png', 'mixer-dark.png') {
+          foreach ($f in 'mixer.png', 'mixer-media-glow.png', 'mixer-dark.png', 'mixer-pills.png', 'mixer-pills-dark.png', 'mixer-glass.png', 'mixer-glass-dark.png') {
             $png = Join-Path $shots $f
             if (Test-Path $png) { Write-Host "PNG-BEGIN $f"; [Convert]::ToBase64String([IO.File]::ReadAllBytes($png)) -split '(.{4000})' | Where-Object { $_ } | ForEach-Object { Write-Host "PNG: $_" }; Write-Host "PNG-END $f" }
           }
@@ -160,7 +160,7 @@ jobs:
           Get-Content (Join-Path $dir 'selftest.txt') -ErrorAction SilentlyContinue
           Write-Host '--- log ---'
           Get-Content (Join-Path $dir 'log.txt') -ErrorAction SilentlyContinue
-          foreach ($f in @('badges.png', 'taskbar-1.png', 'taskbar-2.png', 'taskbar-hover.png', 'taskbar-3a.png', 'taskbar-3b.png', 'picker.png', 'newtab.png', 'tabs.png', 'tabs-zoom.png')) {
+          foreach ($f in @('badges.png', 'taskbar-1.png', 'taskbar-2.png', 'taskbar-hover.png', 'taskbar-3a.png', 'taskbar-3b.png', 'picker.png', 'newtab.png', 'tabs.png', 'tabs-zoom.png', 'tip.png')) {
             $png = Join-Path $dir $f
             if (Test-Path $png) { Write-Host "PNG-BEGIN $f"; [Convert]::ToBase64String([IO.File]::ReadAllBytes($png)) -split '(.{4000})' | Where-Object { $_ } | ForEach-Object { Write-Host "PNG: $_" }; Write-Host "PNG-END $f" }
           }

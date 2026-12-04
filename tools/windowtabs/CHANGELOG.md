@@ -1,5 +1,10 @@
 # Window Tabs changelog
 
+## 1.22
+- Sharper tab titles. They're now drawn in Segoe UI, the font Windows uses for this kind of text, instead of Segoe UI Variable, which came out soft. On the tab in front, and on every tab when glass is off, titles use ClearType like the rest of Windows, and the faint shadow under them is gone. See-through glass tabs keep smooth greyscale text, as Windows' own see-through surfaces do.
+- The tooltip with a tab's full title is crisper too: Windows 11's tooltip colours, ClearType text, and a long title wraps onto a second line instead of ending in dots.
+- In compact mode, and on full-screen or snapped windows, the tabs slide down faster when you point at the top edge and stay down a little longer after the pointer leaves or you switch tabs. Folding back up is slower and smoother.
+
 ## 1.21
 - You can now group a maximized or snapped window by dragging it onto another window's title bar. Before, the drag was ignored: as Windows shrank the window back to its own size, Window Tabs took it for a resize and stopped watching. The same goes for a window dragged onto a screen with different scaling.
 

@@ -1276,8 +1276,46 @@
           <TextBlock Text="Sliders" Style="{StaticResource Section}"/>
           <Border Style="{StaticResource Card}">
             <StackPanel>
-              <!-- A live preview of a slider in the chosen colours. -->
+              <!-- The slider style: Windows' own thin slider, or thick pills in each app's icon colour. -->
               <Border Style="{StaticResource RowFirst}">
+                <DockPanel>
+                  <Border DockPanel.Dock="Right" Style="{StaticResource SegmentBox}" VerticalAlignment="Center">
+                    <StackPanel Orientation="Horizontal">
+                      <RadioButton Style="{StaticResource Seg}" GroupName="SliderStyle" Content="Standard" IsChecked="{Binding SliderStandard, Mode=TwoWay}"/>
+                      <RadioButton Style="{StaticResource Seg}" GroupName="SliderStyle" Content="App colours" IsChecked="{Binding SliderPills, Mode=TwoWay}"/>
+                    </StackPanel>
+                  </Border>
+                  <StackPanel Margin="0,0,16,0"><TextBlock Text="Style" Style="{StaticResource CardTitle}"/><TextBlock Text="App colours: thick pill sliders, each app's in the colour of its icon." Style="{StaticResource Hint}" TextWrapping="Wrap"/></StackPanel>
+                </DockPanel>
+              </Border>
+              <!-- A preview of the pill sliders, in a few apps' colours. -->
+              <Border Style="{StaticResource Row}" Visibility="{Binding SliderPills, Converter={StaticResource Vis}}">
+                <StackPanel Margin="4,2,4,2" AutomationProperties.Name="Preview">
+                  <Grid Height="22" Margin="0,3">
+                    <Border CornerRadius="11" Background="#3E9E60"/>
+                    <Border CornerRadius="11" Background="#B9F3CE" Width="200" HorizontalAlignment="Left"/>
+                    <Ellipse Width="22" Height="22" Fill="#132F1D" Stroke="#6EFFFFFF" StrokeThickness="1" HorizontalAlignment="Left" Margin="178,0,0,0"/>
+                  </Grid>
+                  <Grid Height="22" Margin="0,3">
+                    <Border CornerRadius="11" Background="#3B73A0"/>
+                    <Border CornerRadius="11" Background="#B7D9F5" Width="120" HorizontalAlignment="Left"/>
+                    <Ellipse Width="22" Height="22" Fill="#132330" Stroke="#6EFFFFFF" StrokeThickness="1" HorizontalAlignment="Left" Margin="98,0,0,0"/>
+                  </Grid>
+                  <Grid Height="22" Margin="0,3">
+                    <Border CornerRadius="11" Background="#A75534"/>
+                    <Border CornerRadius="11" Background="#F9C7B3" Width="260" HorizontalAlignment="Left"/>
+                    <Ellipse Width="22" Height="22" Fill="#321A11" Stroke="#6EFFFFFF" StrokeThickness="1" HorizontalAlignment="Left" Margin="238,0,0,0"/>
+                  </Grid>
+                </StackPanel>
+              </Border>
+              <Border Style="{StaticResource Row}">
+                <DockPanel>
+                  <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" IsChecked="{Binding GlassPanel, Mode=TwoWay}" AutomationProperties.Name="Glass background"/>
+                  <StackPanel Margin="0,0,12,0"><TextBlock Text="Glass background" Style="{StaticResource CardTitle}"/><TextBlock Text="The mixer turns to frosted glass with soft colour glowing through, and each app sits on its own see-through card." Style="{StaticResource Hint}" TextWrapping="Wrap"/></StackPanel>
+                </DockPanel>
+              </Border>
+              <!-- A live preview of a slider in the chosen colours. -->
+              <Border Style="{StaticResource Row}" Visibility="{Binding SliderStandard, Converter={StaticResource Vis}}">
                 <Grid Height="34" Margin="4,0,4,0" AutomationProperties.Name="Preview">
                   <Border Height="6" CornerRadius="3" Background="{DynamicResource Line}" VerticalAlignment="Center"/>
                   <Grid Height="6" Width="230" HorizontalAlignment="Left" VerticalAlignment="Center">
