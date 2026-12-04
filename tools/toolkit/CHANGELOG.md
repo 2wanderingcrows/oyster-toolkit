@@ -3,6 +3,10 @@
 ## 1.79
 - Sound Mixer's Sliders section has a Style choice (Standard or App colours, thick pill sliders in each app's icon colour) and a Glass background switch, with a preview.
 
+- The oyster icon is much sharper in the notification area and on the taskbar. Each size is drawn for itself with its edges on whole pixels, and the app now asks Windows for the real display scale, so the icon is no longer stretched (and blurred) after the scale changes, such as when you switch to Leanback mode.
+- The pearl is shiny: a soft glow lit from the upper left and a bright glint, and it now sits inside the shell.
+- On the taskbar the oyster fills its square like Edge's icon and sits centred.
+
 ## 1.78
 - The panel header counts the circles you can see lit, so it no longer says "All 7 tools on" while Game Mode (or any other circle) is off. It now reads, for example, "6 of 7 tools on", and updates as you switch them.
 

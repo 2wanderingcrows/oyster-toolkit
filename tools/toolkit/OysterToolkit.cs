@@ -66,7 +66,7 @@ namespace OysterToolkit
 
     static class Program
     {
-        public const string Version = "1.79";
+        public const string Version = "1.80";
         public const string Site = "https://2wanderingcrows.github.io/oyster-toolkit/";
         public const string Repo = "https://github.com/2wanderingcrows/oyster-toolkit";
         public const string Kofi = "https://ko-fi.com/wanderingcrow";
@@ -3115,6 +3115,7 @@ namespace OysterToolkit
                     var c = role == 'w' ? SD.Color.White : role == 'a' ? t[3] : role == 'l' ? t[0] : role == 'm' ? t[1] : t[2];
                     var n = new List<double>();
                     foreach (Match m in Regex.Matches(data, @"-?(\d+\.?\d*|\.\d+)")) n.Add(double.Parse(m.Value, CultureInfo.InvariantCulture));
+                    if (role == 'p') { AddPearl(group, n[0], n[1], n[2], c); continue; }
                     if (data[0] == 'O')
                         group.Children.Add(new GeometryDrawing(Solid(c), null, new EllipseGeometry(new Point(n[0], n[1]), n[2], n[2])));
                     else if (data[0] == 'P')
@@ -3130,6 +3131,27 @@ namespace OysterToolkit
             var img = new DrawingImage(group);
             img.Freeze();
             return img;
+        }
+
+        // The oyster's pearl, shiny: the same light and glint as OysterGlyphs.Pearl (numbers from scripts/icons.py).
+        static void AddPearl(DrawingGroup group, double cx, double cy, double r, SD.Color c)
+        {
+            var t = OysterGlyphs.PearlTones(c);
+            var focus = new Point(cx - 0.38 * r, cy - 0.42 * r);
+            var light = new RadialGradientBrush { MappingMode = BrushMappingMode.Absolute, Center = focus, GradientOrigin = focus, RadiusX = 1.6 * r, RadiusY = 1.6 * r };
+            light.GradientStops.Add(new GradientStop(Color.FromRgb(t[0].R, t[0].G, t[0].B), 0));
+            light.GradientStops.Add(new GradientStop(Color.FromRgb(t[1].R, t[1].G, t[1].B), 0.5));
+            light.GradientStops.Add(new GradientStop(Color.FromRgb(t[2].R, t[2].G, t[2].B), 1));
+            light.Freeze();
+            group.Children.Add(new GeometryDrawing(light, null, new EllipseGeometry(new Point(cx, cy), r, r)));
+            var glint = new RadialGradientBrush();
+            glint.GradientStops.Add(new GradientStop(Colors.White, 0.45));
+            glint.GradientStops.Add(new GradientStop(Color.FromArgb(0, 255, 255, 255), 1));
+            glint.Freeze();
+            var gc = new Point(cx - 0.4 * r, cy - 0.4 * r);
+            var shape = new EllipseGeometry(gc, 0.36 * r * 1.12, 0.26 * r * 1.12) { Transform = new RotateTransform(-38, gc.X, gc.Y) };
+            shape.Freeze();
+            group.Children.Add(new GeometryDrawing(glint, null, shape));
         }
     }
 
@@ -9518,6 +9540,9 @@ namespace OysterToolkit
         readonly List<string> pausedWhat = new List<string>();
         SD.Icon currentIcon;
         bool lastTv;
+        int lastTraySize;
+        IntPtr winHwnd, winBig, winSmall;
+        uint winDpi;
 
         public Shell(bool demo)
         {
@@ -9886,6 +9911,10 @@ namespace OysterToolkit
 
             if (Paused && DateTime.Now >= PausedUntil) Resume();
             vm.Profiles.Check();
+
+            // The display scale can change while we run (Leanback mode does it): redraw the icons for the new size.
+            if (tray != null && TrayIconSize() != lastTraySize) UpdateIcon();
+            if (main != null && main.IsVisible) SetWindowIcons(main);
 
             string key = s.Key() + Paused + IsAllOff;
             if (key == lastKey) return;
@@ -10536,8 +10565,7 @@ namespace OysterToolkit
         {
             var w = (Window)Ui.LoadXaml("MainWindow.xaml");
             w.DataContext = vm;
-            w.Icon = IconImage();
-            w.SourceInitialized += delegate { Theme.Dress(w); };
+            w.SourceInitialized += delegate { Theme.Dress(w); SetWindowIcons(w); };
             Ui.AnimatePages(w, vm);
             WireThanks(w);
             // Sound Mixer's page: the microphone section folds open and closed.
@@ -10867,7 +10895,8 @@ namespace OysterToolkit
         {
             if (tray == null) return;
             if (dotTimer != null && dotTimer.IsEnabled) StepDot();
-            int size = WF.SystemInformation.SmallIconSize.Width;
+            int size = TrayIconSize();
+            lastTraySize = size;
             var bmp = DrawIcon(size, Theme.Icon, Paused ? Color.FromRgb(0x8A, 0x8A, 0x96) : Theme.Accent, State.Tv, Theme.TaskbarDark());
             if (dotAlpha > 0.01) DrawBadge(bmp, dotKind, dotAlpha);
             IntPtr h = bmp.GetHicon();
@@ -10952,21 +10981,78 @@ namespace OysterToolkit
             return 0;
         }
 
-        ImageSource IconImage()
+        // ---- crisp icons at the real display scale
+
+        // The app is DPI aware for the scale it started at, so once Leanback mode (or Windows) changes the scale,
+        // SystemInformation still reports the old icon sizes and Windows stretches the icons it is given, which
+        // blurs them. So ask the taskbar and the window's screen for their real scale, and draw every icon at
+        // exactly the size Windows shows it.
+        const int SmCxSmIcon = 49, WmSetIcon = 0x80;
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindow(string cls, string title);
+        [DllImport("user32.dll")] static extern uint GetDpiForWindow(IntPtr h);
+        [DllImport("user32.dll")] static extern int GetSystemMetricsForDpi(int index, uint dpi);
+        [DllImport("user32.dll")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
+        [DllImport("user32.dll")] static extern IntPtr MonitorFromWindow(IntPtr h, int flags);
+        [DllImport("shcore.dll")] static extern int GetDpiForMonitor(IntPtr monitor, int type, out uint x, out uint y);
+        [DllImport("user32.dll", EntryPoint = "SendMessageW")] static extern IntPtr SendIconMessage(IntPtr h, int msg, IntPtr w, IntPtr l);
+
+        static uint TaskbarDpi()
         {
-            using (var bmp = DrawAppIcon(64))
+            try
             {
-                var ms = new MemoryStream();
-                bmp.Save(ms, SD.Imaging.ImageFormat.Png);
-                ms.Position = 0;
-                var img = new BitmapImage();
-                img.BeginInit();
-                img.StreamSource = ms;
-                img.CacheOption = BitmapCacheOption.OnLoad;
-                img.EndInit();
-                img.Freeze();
-                return img;
+                var bar = FindWindow("Shell_TrayWnd", null);
+                if (bar != IntPtr.Zero) return GetDpiForWindow(bar);
             }
+            catch (Exception) { }
+            return 0;
+        }
+
+        // The scale of the screen a window is on, as a per-monitor aware app would see it.
+        static uint ScreenDpi(IntPtr hwnd)
+        {
+            try
+            {
+                IntPtr old = SetThreadDpiAwarenessContext(new IntPtr(-4)); // per monitor v2
+                try
+                {
+                    uint x, y;
+                    if (GetDpiForMonitor(MonitorFromWindow(hwnd, 2), 0, out x, out y) == 0 && x > 0) return x;
+                }
+                finally { if (old != IntPtr.Zero) SetThreadDpiAwarenessContext(old); }
+            }
+            catch (Exception) { }
+            return TaskbarDpi();
+        }
+
+        static int SmallIconFor(uint dpi)
+        {
+            try { if (dpi > 0) { int s = GetSystemMetricsForDpi(SmCxSmIcon, dpi); if (s > 0) return s; } }
+            catch (Exception) { }
+            return WF.SystemInformation.SmallIconSize.Width;
+        }
+
+        // The notification area's icon size right now: 16 at 100%, 20 at 125%, 24 at 150%, 28 at 175%, ...
+        public static int TrayIconSize() { return SmallIconFor(TaskbarDpi()); }
+
+        // The window's taskbar button and title bar icons, drawn for the screen's scale (the taskbar shows 24 px
+        // per 100%, the title bar the small icon size), so neither is stretched from another size.
+        void SetWindowIcons(Window w)
+        {
+            var h = new System.Windows.Interop.WindowInteropHelper(w).Handle;
+            if (h == IntPtr.Zero) return;
+            uint dpi = ScreenDpi(h);
+            if (h == winHwnd && dpi == winDpi) return;
+            winHwnd = h;
+            winDpi = dpi;
+            IntPtr big, small;
+            using (var b = DrawAppIcon((int)Math.Round(24 * (dpi > 0 ? dpi : 96) / 96.0))) big = b.GetHicon();
+            using (var b = DrawAppIcon(SmallIconFor(dpi))) small = b.GetHicon();
+            SendIconMessage(h, WmSetIcon, new IntPtr(1), big);
+            SendIconMessage(h, WmSetIcon, IntPtr.Zero, small);
+            if (winBig != IntPtr.Zero) DestroyIcon(winBig);
+            if (winSmall != IntPtr.Zero) DestroyIcon(winSmall);
+            winBig = big;
+            winSmall = small;
         }
 
         static SD.Color Gdi(Color c) { return SD.Color.FromArgb(c.A, c.R, c.G, c.B); }
@@ -10987,6 +11073,9 @@ namespace OysterToolkit
         // Mode: a TV (filled, accent) in Leanback mode, a monitor outline in desktop mode.
         public static SD.Bitmap DrawIcon(int size, string style, Color accent, bool tv, bool darkTaskbar)
         {
+            // Drawn for this exact size, fitted and on whole pixels (see OysterGlyphs.Draw), with the shiny pearl.
+            if (style != "Dot" && style != "Mode")
+                return OysterGlyphs.Draw("oyster", size, Paused ? OysterGlyphs.Tones(SD.Color.FromArgb(0x8A, 0x8A, 0x96)) : null, darkTaskbar);
             var bmp = new SD.Bitmap(size, size, SD.Imaging.PixelFormat.Format32bppArgb);
             using (var g = SD.Graphics.FromImage(bmp))
             {
@@ -11010,11 +11099,6 @@ namespace OysterToolkit
                         if (tv) { g.DrawLine(pen, 4.5f * s, 14.2f * s, 11.5f * s, 14.2f * s); }
                         else { g.DrawLine(pen, 8 * s, 12 * s, 8 * s, 14 * s); g.DrawLine(pen, 5 * s, 14.3f * s, 11 * s, 14.3f * s); }
                     }
-                }
-                else
-                {
-                    g.PixelOffsetMode = SD.Drawing2D.PixelOffsetMode.HighQuality;
-                    OysterGlyphs.Paint(g, "oyster", size / 24f, Paused ? OysterGlyphs.Tones(SD.Color.FromArgb(0x8A, 0x8A, 0x96)) : OysterGlyphs.Tones("oyster"));
                 }
             }
             return bmp;
@@ -11162,6 +11246,29 @@ namespace OysterToolkit
 
                 foreach (var style in new[] { "Oyster", "Dot", "Mode" })
                     using (var bmp = Shell.DrawIcon(64, style, Theme.Accent, true, true)) bmp.Save(Path.Combine(outDir, "icon-" + style.ToLowerInvariant() + ".png"));
+                // The oyster at each size Windows shows it (tray and taskbar, 100% to 200%), on a dark and a light
+                // taskbar, each drawn for its own size.
+                {
+                    int[] sizes = { 16, 20, 24, 28, 32, 36, 42, 48 };
+                    int w = 8;
+                    foreach (int px in sizes) w += px + 8;
+                    using (var sheet = new SD.Bitmap(w, 2 * (48 + 8) + 8))
+                    {
+                        using (var g = SD.Graphics.FromImage(sheet))
+                        {
+                            g.Clear(SD.Color.FromArgb(0x20, 0x20, 0x20));
+                            using (var light = new SD.SolidBrush(SD.Color.FromArgb(0xEE, 0xEE, 0xEE))) g.FillRectangle(light, 0, 48 + 12, w, 48 + 12);
+                            int x = 8;
+                            foreach (int px in sizes)
+                            {
+                                using (var bmp = OysterGlyphs.Draw("oyster", px, null, true)) g.DrawImageUnscaled(bmp, x, 8 + (48 - px) / 2);
+                                using (var bmp = OysterGlyphs.Draw("oyster", px, null, false)) g.DrawImageUnscaled(bmp, x, 48 + 16 + (48 - px) / 2);
+                                x += px + 8;
+                            }
+                        }
+                        sheet.Save(Path.Combine(outDir, "icon-oyster-sizes.png"));
+                    }
+                }
                 // The whole icon set at tray sizes, on light and dark taskbars, to check the drawing.
                 foreach (var id in new[] { "oyster", "leanback", "mediatabjump", "autozoom", "startupminimizer", "focusguard", "soundmixer", "windowtabs", "gamemode" })
                     foreach (int px in new[] { 16, 24, 64 })
@@ -11488,10 +11595,11 @@ namespace OysterToolkit
 // colour (deep, mid, light) with no tile behind it. The same shapes are in site/assets/icons/*.svg.
 static class OysterGlyphs
 {
-    // id -> { int[] tones (light, mid, deep, accent as 0xRRGGBB), string[] parts ("role|data") }
+    // id -> { int[] tones (light, mid, deep, accent as 0xRRGGBB), string[] parts ("role|data"), and optionally
+    // float[][] hints { bounds x0 y0 x1 y1, x edges, y edges } for crisp small renders (see Map) }
     static readonly System.Collections.Generic.Dictionary<string, object[]> Table = new System.Collections.Generic.Dictionary<string, object[]>
     {
-            { "oyster", new object[] { new int[] { 0x86D9EA, 0x1FA2C4, 0x2459E0, 0xFFE2BD }, new string[] { "d|M2 13.2C2 12.7 2.4 12.4 2.9 12.4H21.1C21.6 12.4 22 12.7 22 13.2C21.4 18 17.2 21 12 21C6.8 21 2.6 18 2 13.2Z", "m|M2.4 10.8C2.2 6.4 6 2.6 11.2 2.1C15 1.7 18.4 2.8 19.6 4.4C19.9 4.9 19.7 5.5 19.1 5.7L3.6 11.6C3 11.8 2.4 11.4 2.4 10.8Z", "a|O 14.2 9.6 3.3", "w|O 13.2 8.6 1" } } },
+            { "oyster", new object[] { new int[] { 0x86D9EA, 0x1FA2C4, 0x2459E0, 0xFFE2BD }, new string[] { "m|M2.4 10.8C2.2 6.4 6 2.6 11.2 2.1C15 1.7 18.4 2.8 19.6 4.4C19.9 4.9 19.7 5.5 19.1 5.7L3.6 11.6C3 11.8 2.4 11.4 2.4 10.8Z", "p|O 14.2 10.3 3.4", "d|M2 13.2C2 12.7 2.4 12.4 2.9 12.4H21.1C21.6 12.4 22 12.7 22 13.2C21.4 18 17.2 21 12 21C6.8 21 2.6 18 2 13.2Z" }, new float[][] { new float[] { 2f, 2.02f, 22f, 21f }, new float[] { 10.8f, 17.6f }, new float[] { 6.9f, 12.4f } } } },
             { "leanback", new object[] { new int[] { 0xA9C2FF, 0x4F86FF, 0x3B3FD8, 0xA9C2FF }, new string[] { "m|M7 6.5H17C20.1 6.5 22.1 9.1 22.4 12.6L22.8 16.8C23 19.2 20.2 20.4 18.6 18.7L16.3 16.2H7.7L5.4 18.7C3.8 20.4 1 19.2 1.2 16.8L1.6 12.6C1.9 9.1 3.9 6.5 7 6.5Z", "l|M5.9 9.4H8.1V11.3H10V13.5H8.1V15.4H5.9V13.5H4V11.3H5.9Z", "d|O 16.4 10.6 1.5", "d|O 18.9 13.4 1.5" } } },
             { "mediatabjump", new object[] { new int[] { 0xFFD0B8, 0xFF7A59, 0xE23B6E, 0xFFD0B8 }, new string[] { "d|M3.4 7L4.5 4.2C4.7 3.7 5.2 3.4 5.7 3.4H11.3C11.8 3.4 12.3 3.7 12.5 4.2L13.6 7Z", "m|M2 8.8C2 7.7 2.9 6.8 4 6.8H20C21.1 6.8 22 7.7 22 8.8V18.4C22 19.5 21.1 20.4 20 20.4H4C2.9 20.4 2 19.5 2 18.4Z", "l|M10 10.3C10 9.6 10.7 9.2 11.3 9.6L15.9 12.6C16.4 12.9 16.4 13.7 15.9 14L11.3 17C10.7 17.4 10 17 10 16.3Z" } } },
             { "autozoom", new object[] { new int[] { 0xFFE7A3, 0xFFB938, 0xE8710C, 0xFFE7A3 }, new string[] { "d|M15.2 13.4L21.6 19.8C22.4 20.6 22.4 21.8 21.6 22.6C20.8 23.4 19.6 23.4 18.8 22.6L12.4 16.2Z", "m|O 9.8 9.8 8.2", "l|O 9.8 9.8 5.6", "d|M8.8 6.8H10.8V8.8H12.8V10.8H10.8V12.8H8.8V10.8H6.8V8.8H8.8Z" } } },
@@ -11514,7 +11622,7 @@ static class OysterGlyphs
 
     public static bool Has(string id) { return Table.ContainsKey(id); }
 
-    // The parts of a glyph, each "role|data": role d deep, m mid, l light, a accent, w white; data is
+    // The parts of a glyph, each "role|data": role d deep, m mid, l light, a accent, w white, p pearl; data is
     // absolute M L H V C Z path data, "O cx cy r" for a circle or "P x y x y ... width" for a round line.
     public static string[] PartsOf(string id) { return (string[])Table[id][1]; }
 
@@ -11538,44 +11646,195 @@ static class OysterGlyphs
         return System.Drawing.Color.FromArgb(255, (int)(a.R + (b.R - a.R) * f), (int)(a.G + (b.G - a.G) * f), (int)(a.B + (b.B - a.B) * f));
     }
 
-    // A tool's icon as a square bitmap. tones: null for the tool's own colours.
+    // A tool's icon as a square bitmap. tones: null for the tool's own colours. It's drawn 8 times larger
+    // (4 or 2 times for big sizes) and averaged down, so each edge pixel gets exactly the share of colour it
+    // covers; a glyph with hints is also fitted to the square and has its key edges on whole pixels.
     public static System.Drawing.Bitmap Draw(string id, int size, System.Drawing.Color[] tones, bool darkTaskbar)
     {
-        var bmp = new System.Drawing.Bitmap(size, size, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
-        using (var g = System.Drawing.Graphics.FromImage(bmp))
+        int k = size <= 64 ? 8 : size <= 128 ? 4 : 2;
+        using (var big = new System.Drawing.Bitmap(size * k, size * k, System.Drawing.Imaging.PixelFormat.Format32bppPArgb))
         {
-            g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-            g.PixelOffsetMode = System.Drawing.Drawing2D.PixelOffsetMode.HighQuality;
-            g.Clear(System.Drawing.Color.Transparent);
-            if (id == "soundmixer") PaintMixer(g, size / 24f, 0.6f, false, darkTaskbar);
-            else Paint(g, id, size / 24f, tones ?? Tones(id));
+            using (var g = System.Drawing.Graphics.FromImage(big))
+            {
+                g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+                g.PixelOffsetMode = System.Drawing.Drawing2D.PixelOffsetMode.HighQuality;
+                g.Clear(System.Drawing.Color.Transparent);
+                g.ScaleTransform(k, k);
+                if (id == "soundmixer") PaintMixer(g, size / 24f, 0.6f, false, darkTaskbar);
+                else Paint(g, id, Map.For(id, size), tones ?? Tones(id));
+            }
+            return Shrink(big, k);
         }
-        return bmp;
+    }
+
+    // Averages each k x k block of a premultiplied bitmap into one pixel.
+    static System.Drawing.Bitmap Shrink(System.Drawing.Bitmap big, int k)
+    {
+        int n = big.Width / k, kk = k * k;
+        var bd = big.LockBits(new System.Drawing.Rectangle(0, 0, big.Width, big.Height), System.Drawing.Imaging.ImageLockMode.ReadOnly, System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
+        int stride = bd.Stride;
+        var src = new byte[stride * big.Height];
+        System.Runtime.InteropServices.Marshal.Copy(bd.Scan0, src, 0, src.Length);
+        big.UnlockBits(bd);
+        var small = new System.Drawing.Bitmap(n, n, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+        var sd = small.LockBits(new System.Drawing.Rectangle(0, 0, n, n), System.Drawing.Imaging.ImageLockMode.WriteOnly, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+        var dst = new byte[sd.Stride * n];
+        for (int y = 0; y < n; y++)
+            for (int x = 0; x < n; x++)
+            {
+                int b = 0, gr = 0, r = 0, a = 0;
+                for (int j = 0; j < k; j++)
+                {
+                    int p = (y * k + j) * stride + x * k * 4;
+                    for (int i = 0; i < k; i++, p += 4) { b += src[p]; gr += src[p + 1]; r += src[p + 2]; a += src[p + 3]; }
+                }
+                if (a == 0) continue;
+                int o = y * sd.Stride + x * 4;
+                dst[o] = (byte)System.Math.Min(255, (b * 255 + a / 2) / a);
+                dst[o + 1] = (byte)System.Math.Min(255, (gr * 255 + a / 2) / a);
+                dst[o + 2] = (byte)System.Math.Min(255, (r * 255 + a / 2) / a);
+                dst[o + 3] = (byte)((a + kk / 2) / kk);
+            }
+        System.Runtime.InteropServices.Marshal.Copy(dst, 0, sd.Scan0, dst.Length);
+        small.UnlockBits(sd);
+        return small;
+    }
+
+    // From the 24-unit grid to pixels: a plain scale, or for a glyph with hints, fitted to the square (a margin of
+    // 1 px for every 24) and centred, with its key edges moved onto whole pixels and the rest stretched to suit.
+    public class Map
+    {
+        float s, ox, oy;
+        float[] xu, xp, yu, yp;
+        public Map(float scale) { s = scale; }
+        public float Scale { get { return s; } }
+
+        public static Map For(string id, int size)
+        {
+            var o = Table[id];
+            if (o.Length < 3) return new Map(size / 24f);
+            var h = (float[][])o[2];
+            float[] b = h[0];
+            int pad = System.Math.Max(1, (int)System.Math.Round(size / 24.0));
+            var m = new Map((size - 2 * pad) / (b[2] - b[0]));
+            m.ox = pad - b[0] * m.s;
+            m.oy = (float)System.Math.Round((size - (b[3] - b[1]) * m.s) / 2) - b[1] * m.s;
+            Snap(m.ox, m.s, b[0], b[2], h[1], out m.xu, out m.xp);
+            Snap(m.oy, m.s, b[1], b[3], h[2], out m.yu, out m.yp);
+            return m;
+        }
+
+        static void Snap(float off, float s, float lo, float hi, float[] keys, out float[] u, out float[] p)
+        {
+            var all = new System.Collections.Generic.SortedSet<float>(keys);
+            all.Add(lo); all.Add(hi);
+            u = new float[all.Count]; p = new float[all.Count];
+            int i = 0;
+            float last = float.MinValue;
+            foreach (float v in all)
+            {
+                float px = (float)System.Math.Round(v * s + off);
+                if (px < last) px = last;
+                u[i] = v; p[i] = px; last = px; i++;
+            }
+        }
+
+        public float X(float v) { return xu == null ? v * s + ox : Through(xu, xp, v); }
+        public float Y(float v) { return yu == null ? v * s + oy : Through(yu, yp, v); }
+
+        static float Through(float[] u, float[] p, float v)
+        {
+            int i = 0;
+            while (i < u.Length - 2 && v > u[i + 1]) i++;
+            return p[i] + (v - u[i]) * (p[i + 1] - p[i]) / (u[i + 1] - u[i]);
+        }
     }
 
     public static void Paint(System.Drawing.Graphics g, string id, float s, System.Drawing.Color[] tones)
+    {
+        Paint(g, id, new Map(s), tones);
+    }
+
+    public static void Paint(System.Drawing.Graphics g, string id, Map m, System.Drawing.Color[] tones)
     {
         foreach (string part in (string[])Table[id][1])
         {
             char role = part[0];
             string data = part.Substring(2);
-            var c = role == 'w' ? System.Drawing.Color.White : role == 'a' ? tones[3] : role == 'l' ? tones[0] : role == 'm' ? tones[1] : tones[2];
+            var c = role == 'w' ? System.Drawing.Color.White : role == 'a' || role == 'p' ? tones[3] : role == 'l' ? tones[0] : role == 'm' ? tones[1] : tones[2];
             var n = Numbers(data);
             if (data[0] == 'O')
-                using (var b = new System.Drawing.SolidBrush(c)) g.FillEllipse(b, (n[0] - n[2]) * s, (n[1] - n[2]) * s, 2 * n[2] * s, 2 * n[2] * s);
+            {
+                float l = m.X(n[0] - n[2]), r = m.X(n[0] + n[2]), t = m.Y(n[1] - n[2]), b = m.Y(n[1] + n[2]);
+                if (role == 'p') Pearl(g, (l + r) / 2, (t + b) / 2, (r - l + b - t) / 4, c);
+                else using (var br = new System.Drawing.SolidBrush(c)) g.FillEllipse(br, l, t, r - l, b - t);
+            }
             else if (data[0] == 'P')
-                using (var pen = new System.Drawing.Pen(c, n[n.Count - 1] * s))
+                using (var pen = new System.Drawing.Pen(c, n[n.Count - 1] * m.Scale))
                 {
                     pen.StartCap = pen.EndCap = System.Drawing.Drawing2D.LineCap.Round;
                     pen.LineJoin = System.Drawing.Drawing2D.LineJoin.Round;
                     var pts = new System.Drawing.PointF[(n.Count - 1) / 2];
-                    for (int i = 0; i < pts.Length; i++) pts[i] = new System.Drawing.PointF(n[2 * i] * s, n[2 * i + 1] * s);
+                    for (int i = 0; i < pts.Length; i++) pts[i] = new System.Drawing.PointF(m.X(n[2 * i]), m.Y(n[2 * i + 1]));
                     g.DrawLines(pen, pts);
                 }
             else
-                using (var path = Path(data, s))
-                using (var b = new System.Drawing.SolidBrush(c)) g.FillPath(b, path);
+                using (var path = Path(data, m))
+                using (var br = new System.Drawing.SolidBrush(c)) g.FillPath(br, path);
         }
+    }
+
+    // Highlight, body and edge colours of a pearl in colour c.
+    public static System.Drawing.Color[] PearlTones(System.Drawing.Color c)
+    {
+        return new[] { Mix(c, System.Drawing.Color.White, 0.5f), c, Mix(c, System.Drawing.Color.FromArgb(0xA0, 0x64, 0x3A), 0.55f) };
+    }
+
+    // The pearl, lit from the upper left: a soft gradient from a pale centre to a warmer edge, and a white glint.
+    // When the pearl is only a few pixels across the glint sits on one whole pixel, so it stays a clean bright dot.
+    static void Pearl(System.Drawing.Graphics g, float cx, float cy, float r, System.Drawing.Color c)
+    {
+        var t = PearlTones(c);
+        float fx = cx + -0.38f * r, fy = cy + -0.42f * r, fr = 1.6f * r;
+        var state = g.Save();
+        using (var disc = new System.Drawing.Drawing2D.GraphicsPath())
+        {
+            disc.AddEllipse(cx - r, cy - r, 2 * r, 2 * r);
+            using (var light = new System.Drawing.Drawing2D.GraphicsPath())
+            {
+                light.AddEllipse(fx - fr, fy - fr, 2 * fr, 2 * fr);
+                using (var br = new System.Drawing.Drawing2D.PathGradientBrush(light))
+                {
+                    br.CenterPoint = new System.Drawing.PointF(fx, fy);
+                    var blend = new System.Drawing.Drawing2D.ColorBlend(3);
+                    blend.Colors = new[] { t[2], t[1], t[0] };
+                    blend.Positions = new[] { 0f, 0.5f, 1f };
+                    br.InterpolationColors = blend;
+                    g.FillPath(br, disc);
+                }
+            }
+            g.SetClip(disc, System.Drawing.Drawing2D.CombineMode.Intersect);
+        }
+        float gx = cx + -0.4f * r, gy = cy + -0.4f * r, rx = 0.36f * r, ry = 0.26f * r;
+        if (r < 4) { gx = (float)System.Math.Floor(gx) + 0.5f; gy = (float)System.Math.Floor(gy) + 0.5f; rx = 0.62f; ry = 0.55f; }
+        g.TranslateTransform(gx, gy);
+        g.RotateTransform(-38f);
+        using (var glint = new System.Drawing.Drawing2D.GraphicsPath())
+        {
+            glint.AddEllipse(-rx * 1.12f, -ry * 1.12f, rx * 2.24f, ry * 2.24f);
+            using (var br = new System.Drawing.Drawing2D.PathGradientBrush(glint))
+            {
+                br.CenterPoint = new System.Drawing.PointF(0, 0);
+                br.CenterColor = System.Drawing.Color.White;
+                br.SurroundColors = new[] { System.Drawing.Color.FromArgb(0, 255, 255, 255) };
+                var fade = new System.Drawing.Drawing2D.Blend(3);
+                fade.Factors = new[] { 0f, 1f, 1f };
+                fade.Positions = new[] { 0f, 0.55f, 1f };
+                br.Blend = fade;
+                g.FillPath(br, glint);
+            }
+        }
+        g.Restore(state);
     }
 
     // Sound Mixer: three faders whose knobs follow the volume, staggered like a real mixer. Solid, thick
@@ -11619,8 +11878,8 @@ static class OysterGlyphs
         return list;
     }
 
-    // Absolute M L H V C Z path data, scaled by s.
-    static System.Drawing.Drawing2D.GraphicsPath Path(string data, float s)
+    // Absolute M L H V C Z path data, through a Map.
+    static System.Drawing.Drawing2D.GraphicsPath Path(string data, Map t)
     {
         var p = new System.Drawing.Drawing2D.GraphicsPath();
         float x = 0, y = 0, sx = 0, sy = 0;
@@ -11630,14 +11889,14 @@ static class OysterGlyphs
             var n = Numbers(m.Value.Substring(1));
             switch (cmd)
             {
-                case 'M': p.StartFigure(); x = sx = n[0]; y = sy = n[1]; for (int i = 2; i + 1 < n.Count; i += 2) { p.AddLine(x * s, y * s, n[i] * s, n[i + 1] * s); x = n[i]; y = n[i + 1]; } break;
-                case 'L': for (int i = 0; i + 1 < n.Count; i += 2) { p.AddLine(x * s, y * s, n[i] * s, n[i + 1] * s); x = n[i]; y = n[i + 1]; } break;
-                case 'H': foreach (float v in n) { p.AddLine(x * s, y * s, v * s, y * s); x = v; } break;
-                case 'V': foreach (float v in n) { p.AddLine(x * s, y * s, x * s, v * s); y = v; } break;
+                case 'M': p.StartFigure(); x = sx = n[0]; y = sy = n[1]; for (int i = 2; i + 1 < n.Count; i += 2) { p.AddLine(t.X(x), t.Y(y), t.X(n[i]), t.Y(n[i + 1])); x = n[i]; y = n[i + 1]; } break;
+                case 'L': for (int i = 0; i + 1 < n.Count; i += 2) { p.AddLine(t.X(x), t.Y(y), t.X(n[i]), t.Y(n[i + 1])); x = n[i]; y = n[i + 1]; } break;
+                case 'H': foreach (float v in n) { p.AddLine(t.X(x), t.Y(y), t.X(v), t.Y(y)); x = v; } break;
+                case 'V': foreach (float v in n) { p.AddLine(t.X(x), t.Y(y), t.X(x), t.Y(v)); y = v; } break;
                 case 'C':
                     for (int i = 0; i + 5 < n.Count; i += 6)
                     {
-                        p.AddBezier(x * s, y * s, n[i] * s, n[i + 1] * s, n[i + 2] * s, n[i + 3] * s, n[i + 4] * s, n[i + 5] * s);
+                        p.AddBezier(t.X(x), t.Y(y), t.X(n[i]), t.Y(n[i + 1]), t.X(n[i + 2]), t.Y(n[i + 3]), t.X(n[i + 4]), t.Y(n[i + 5]));
                         x = n[i + 4]; y = n[i + 5];
                     }
                     break;
@@ -11647,10 +11906,11 @@ static class OysterGlyphs
         return p;
     }
 
-    // A .ico holding a PNG image for every size Windows asks for.
+    // A .ico holding a PNG image for every size Windows asks for, at every display scale up to 300%, each drawn for
+    // its own size so Windows never has to stretch one.
     public static void WriteIco(string file, System.Func<int, System.Drawing.Bitmap> draw)
     {
-        int[] sizes = { 16, 20, 24, 32, 40, 48, 64, 256 };
+        int[] sizes = { 16, 20, 24, 28, 30, 32, 36, 40, 42, 48, 56, 60, 64, 72, 80, 96, 128, 256 };
         var images = new System.Collections.Generic.List<byte[]>();
         foreach (int size in sizes)
             using (var bmp = draw(size))
