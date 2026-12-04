@@ -1,5 +1,8 @@
 # Sound Mixer changelog
 
+## 1.34
+- The Ko-fi button says "Support on Ko-fi" again, and "If you're feeling generous :)" appears when you point at it. The text can no longer be clipped at the edge.
+
 ## 1.33
 - The Ko-fi button now says "If you're feeling generous :)", and wraps onto a second line instead of being cut off when space is tight.
 
