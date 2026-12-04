@@ -2253,10 +2253,10 @@ namespace WindowTabs
         void OpenStep()
         {
             if (IsDisposed) { StopOpen(); return; }
-            // Slides down quickly and eases into place; folds away a touch slower.
-            double ms = openTarget == 1 ? 140 : 170;
+            // Slides down quickly and eases into place; folds back up slower, easing in and out so it glides away.
+            double ms = openTarget == 1 ? 140 : 300;
             double p = Math.Min(1, (DateTime.UtcNow - openAt).TotalMilliseconds / ms);
-            double e = 1 - Math.Pow(1 - p, 3);
+            double e = openTarget == 1 ? 1 - Math.Pow(1 - p, 3) : p < 0.5 ? 4 * p * p * p : 1 - Math.Pow(-2 * p + 2, 3) / 2;
             open = openFrom + (openTarget - openFrom) * e;
             if (p >= 1) { open = openTarget; StopOpen(); }
             Frame();
