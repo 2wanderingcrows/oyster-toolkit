@@ -4188,6 +4188,7 @@ namespace WindowTabs
         IntPtr moving, candidate, detached, movingGroup; // movingGroup: a tabbed window being dragged or resized
         DateTime candidateSince;
         Size movingSize;
+        DateTime sizeWaitSince = DateTime.MinValue; // a size change seen while the window was still away from the pointer
         Point grab;
         readonly Dictionary<IntPtr, DateTime> fresh = new Dictionary<IntPtr, DateTime>();
         readonly HashSet<IntPtr> known = new HashSet<IntPtr>(); // windows that existed before (never "new", even when shown again)
@@ -5327,6 +5328,7 @@ namespace WindowTabs
             if (g == null && !W.Tabbable(h, true, S.Exclude)) return;
             moving = h;
             movingSize = startSize;
+            sizeWaitSince = DateTime.MinValue;
             NoteSnapBars();
             candidate = IntPtr.Zero;
             dragTimer.Start();
@@ -5385,9 +5387,21 @@ namespace WindowTabs
                 // Dragging a maximized or snapped window away puts it back to its own size (and a window changes size
                 // as it crosses to a screen with other scaling). That is still a move: the pointer stays well inside
                 // the window, on its title bar. A resize keeps the pointer on an edge, and that cancels the drag here.
-                if (Quiet) Program.Log("Size changed during the move: " + movingSize + " -> " + size + ", pointer inside " + PointerInside(moving));
-                if (PointerInside(moving)) movingSize = size;
-                else { dragTimer.Stop(); hint.HideHint(); moving = IntPtr.Zero; DragHover(); return; }
+                // Windows puts the size back first, at the window's old restored spot, and only then moves it under
+                // the pointer, so this tick can catch it far from the pointer. Only a pointer on the window's edge
+                // means a resize; a pointer well away from the window means it hasn't caught up yet, so look again
+                // on the next ticks (for a short while) before deciding.
+                bool inside = PointerInside(moving), onEdge = !inside && PointerNearEdge(moving);
+                if (Quiet && (inside || onEdge || sizeWaitSince == DateTime.MinValue))
+                    Program.Log("Size changed during the move: " + movingSize + " -> " + size + ", pointer " + (inside ? "inside" : onEdge ? "on the edge" : "away from the window, waiting"));
+                if (inside) { movingSize = size; sizeWaitSince = DateTime.MinValue; }
+                else if (!onEdge && (sizeWaitSince == DateTime.MinValue || (DateTime.UtcNow - sizeWaitSince).TotalMilliseconds < 600))
+                {
+                    if (sizeWaitSince == DateTime.MinValue) sizeWaitSince = DateTime.UtcNow;
+                    hint.HideHint();
+                    return;
+                }
+                else { sizeWaitSince = DateTime.MinValue; dragTimer.Stop(); hint.HideHint(); moving = IntPtr.Zero; DragHover(); return; }
             }
             DragHover();
             Track(moving);
@@ -5402,6 +5416,17 @@ namespace WindowTabs
             double s = W.Scale(h);
             int edge = (int)Math.Ceiling(8 * s), top = (int)Math.Ceiling(3 * s); // a window is grabbed near its top, so that edge is thin
             return p.X >= f.Left + edge && p.X < f.Right - edge && p.Y >= f.Top + top && p.Y < f.Bottom - edge;
+        }
+
+        // True if the pointer is on (or just outside) one of the window's edges, where a resize grabs it.
+        static bool PointerNearEdge(IntPtr h)
+        {
+            N.POINT p;
+            N.GetCursorPos(out p);
+            var f = W.Frame(h);
+            int pad = (int)Math.Ceiling(16 * W.Scale(h));
+            f.Inflate(pad, pad);
+            return f.Contains(p.X, p.Y);
         }
 
         // Finds what the dragged window would drop on, and shows the highlight once it has hovered long enough.
