@@ -1,5 +1,8 @@
 # Sound Mixer changelog
 
+## 1.32
+- Tooltips appear a little sooner (about half a second after you point at something, instead of nearly a second).
+
 ## 1.31
 - The right-click menu's text uses Segoe UI, the font Windows uses for menus drawn this way, so letters sit cleanly on the pixel grid instead of looking a little chunky.
 
