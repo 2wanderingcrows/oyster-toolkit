@@ -16,7 +16,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 
-# Roles: d deep, m mid, l light, a accent (the pearl), w white.
+# Roles: d deep, m mid, l light, a accent, w white, p the pearl (a circle in the accent colour, drawn shiny:
+# a soft gradient lit from the upper left and a white glint).
 # A part is a path ("M..Z", absolute M L H V C Z only), a circle ("O cx cy r"),
 # or a round-capped line through points ("P x y x y ... width").
 GLYPHS = {
@@ -24,11 +25,13 @@ GLYPHS = {
         "name": "Oyster Toolkit",
         "hue": ["#86D9EA", "#1FA2C4", "#2459E0"], "accent": "#FFE2BD",
         "parts": [
-            ("d", "M2 13.2C2 12.7 2.4 12.4 2.9 12.4H21.1C21.6 12.4 22 12.7 22 13.2C21.4 18 17.2 21 12 21C6.8 21 2.6 18 2 13.2Z"),
             ("m", "M2.4 10.8C2.2 6.4 6 2.6 11.2 2.1C15 1.7 18.4 2.8 19.6 4.4C19.9 4.9 19.7 5.5 19.1 5.7L3.6 11.6C3 11.8 2.4 11.4 2.4 10.8Z"),
-            ("a", "O 14.2 9.6 3.3"),
-            ("w", "O 13.2 8.6 1"),
+            ("p", "O 14.2 10.3 3.4"),
+            ("d", "M2 13.2C2 12.7 2.4 12.4 2.9 12.4H21.1C21.6 12.4 22 12.7 22 13.2C21.4 18 17.2 21 12 21C6.8 21 2.6 18 2 13.2Z"),
         ],
+        # Small renders fill the square (as Windows' own app icons do) and land these edges on whole pixels:
+        # the pearl's sides and top, and the bowl's flat rim.
+        "hints": {"x": [10.8, 17.6], "y": [6.9, 12.4]},
     },
     "leanback": {
         "name": "Leanback Mode",
@@ -210,13 +213,96 @@ END = "// </oyster-glyphs>"
 def colour(role, g):
     if role == "w":
         return "#FFFFFF"
-    if role == "a":
+    if role in "ap":
         return g.get("accent", g["hue"][0])
     return {"d": g["hue"][2], "m": g["hue"][1], "l": g["hue"][0]}[role]
 
 
+def mix(a, b, f):
+    a, b = [int(a[i:i + 2], 16) for i in (1, 3, 5)], [int(b[i:i + 2], 16) for i in (1, 3, 5)]
+    return "#" + "".join("%02X" % int(a[i] + (b[i] - a[i]) * f) for i in range(3))
+
+
+# The pearl's light: these numbers are mirrored in OysterGlyphs.Pearl (C#) and TonalIcons (WPF).
+PEARL_LIGHT = (-0.38, -0.42, 1.6)      # gradient centre (x, y) and radius, in pearl radii from its centre
+PEARL_GLINT = (-0.4, -0.4, 0.36, 0.26, -38)  # glint centre (x, y), solid radii (in pearl radii; it fades out to 1.12 times) and tilt
+
+
+def pearl_tones(c):
+    """Highlight, body and edge colours of a pearl in colour c."""
+    return mix(c, "#FFFFFF", 0.5), c, mix(c, "#A0643A", 0.55)
+
+
+def r2(v):
+    return ("%.2f" % v).rstrip("0").rstrip(".")
+
+
+def svg_pearl(cx, cy, r, c):
+    hi, mid, lo = pearl_tones(c)
+    fx, fy, fr = PEARL_LIGHT
+    gx, gy, rx, ry, tilt = PEARL_GLINT
+    return (f'<defs><radialGradient id="pearl" gradientUnits="userSpaceOnUse" cx="{r2(cx + fx * r)}" cy="{r2(cy + fy * r)}" '
+            f'r="{r2(fr * r)}"><stop offset="0" stop-color="{hi}"/><stop offset=".5" stop-color="{mid}"/>'
+            f'<stop offset="1" stop-color="{lo}"/></radialGradient><radialGradient id="glint"><stop offset=".45" '
+            'stop-color="#FFF"/><stop offset="1" stop-color="#FFF" stop-opacity="0"/></radialGradient></defs>'
+            f'<circle cx="{r2(cx)}" cy="{r2(cy)}" r="{r2(r)}" fill="url(#pearl)"/>'
+            f'<ellipse cx="{r2(cx + gx * r)}" cy="{r2(cy + gy * r)}" rx="{r2(rx * r * 1.12)}" ry="{r2(ry * r * 1.12)}" '
+            f'transform="rotate({tilt} {r2(cx + gx * r)} {r2(cy + gy * r)})" fill="url(#glint)"/>')
+
+
+def outline(data):
+    """Points along a path (curves sampled), for its bounds."""
+    import re
+    pts, x, y, sx, sy = [], 0.0, 0.0, 0.0, 0.0
+    for m in re.finditer(r"[MLHVCZ][^MLHVCZ]*", data):
+        c = m.group()[0]
+        n = [float(v) for v in re.findall(r"-?(?:\d+\.?\d*|\.\d+)", m.group()[1:])]
+        if c in "ML":
+            for i in range(0, len(n) - 1, 2):
+                x, y = n[i], n[i + 1]
+                pts.append((x, y))
+            if c == "M":
+                sx, sy = n[0], n[1]
+        elif c == "H":
+            for v in n:
+                x = v
+                pts.append((x, y))
+        elif c == "V":
+            for v in n:
+                y = v
+                pts.append((x, y))
+        elif c == "C":
+            for i in range(0, len(n) - 5, 6):
+                p = [(x, y), (n[i], n[i + 1]), (n[i + 2], n[i + 3]), (n[i + 4], n[i + 5])]
+                for k in range(1, 33):
+                    t = k / 32
+                    w = ((1 - t) ** 3, 3 * (1 - t) ** 2 * t, 3 * (1 - t) * t * t, t ** 3)
+                    pts.append((sum(w[j] * p[j][0] for j in range(4)), sum(w[j] * p[j][1] for j in range(4))))
+                x, y = p[3]
+        elif c == "Z":
+            x, y = sx, sy
+    return pts
+
+
+def bounds(g):
+    xs, ys = [], []
+    for _, data in g["parts"]:
+        if data.startswith("O "):
+            cx, cy, r = map(float, data[2:].split())
+            xs += [cx - r, cx + r]
+            ys += [cy - r, cy + r]
+        else:
+            for x, y in outline(data):
+                xs.append(x)
+                ys.append(y)
+    return min(xs), min(ys), max(xs), max(ys)
+
+
 def svg_part(role, data, g):
     c = colour(role, g)
+    if role == "p":
+        x, y, r = map(float, data[2:].split())
+        return svg_pearl(x, y, r, c)
     if data.startswith("O "):
         x, y, r = data[2:].split()
         return f'<circle cx="{x}" cy="{y}" r="{r}" fill="{c}"/>'
@@ -260,7 +346,13 @@ def cs_block():
     for gid, g in GLYPHS.items():
         parts = ", ".join(cs_str(r + "|" + d) for r, d in g["parts"])
         tones = ", ".join(hexint(h) for h in g["hue"] + [g.get("accent", g["hue"][0])])
-        entries.append(f'            {{ {cs_str(gid)}, new object[] {{ new int[] {{ {tones} }}, new string[] {{ {parts} }} }} }},')
+        hint = ""
+        if "hints" in g:
+            fl = lambda vs: ", ".join(r2(v) + "f" for v in vs)
+            h = g["hints"]
+            hint = (f", new float[][] {{ new float[] {{ {fl(bounds(g))} }}, new float[] {{ {fl(h['x'])} }}, "
+                    f"new float[] {{ {fl(h['y'])} }} }}")
+        entries.append(f'            {{ {cs_str(gid)}, new object[] {{ new int[] {{ {tones} }}, new string[] {{ {parts} }}{hint} }} }},')
     table = "\n".join(entries)
     xs = ", ".join(f"{x}f" for x in MIXER_XS)
     return f"""{BEGIN}
@@ -268,7 +360,8 @@ def cs_block():
 // colour (deep, mid, light) with no tile behind it. The same shapes are in site/assets/icons/*.svg.
 static class OysterGlyphs
 {{
-    // id -> {{ int[] tones (light, mid, deep, accent as 0xRRGGBB), string[] parts ("role|data") }}
+    // id -> {{ int[] tones (light, mid, deep, accent as 0xRRGGBB), string[] parts ("role|data"), and optionally
+    // float[][] hints {{ bounds x0 y0 x1 y1, x edges, y edges }} for crisp small renders (see Map) }}
     static readonly System.Collections.Generic.Dictionary<string, object[]> Table = new System.Collections.Generic.Dictionary<string, object[]>
     {{
 {table}
@@ -276,7 +369,7 @@ static class OysterGlyphs
 
     public static bool Has(string id) {{ return Table.ContainsKey(id); }}
 
-    // The parts of a glyph, each "role|data": role d deep, m mid, l light, a accent, w white; data is
+    // The parts of a glyph, each "role|data": role d deep, m mid, l light, a accent, w white, p pearl; data is
     // absolute M L H V C Z path data, "O cx cy r" for a circle or "P x y x y ... width" for a round line.
     public static string[] PartsOf(string id) {{ return (string[])Table[id][1]; }}
 
@@ -300,44 +393,195 @@ static class OysterGlyphs
         return System.Drawing.Color.FromArgb(255, (int)(a.R + (b.R - a.R) * f), (int)(a.G + (b.G - a.G) * f), (int)(a.B + (b.B - a.B) * f));
     }}
 
-    // A tool's icon as a square bitmap. tones: null for the tool's own colours.
+    // A tool's icon as a square bitmap. tones: null for the tool's own colours. It's drawn 8 times larger
+    // (4 or 2 times for big sizes) and averaged down, so each edge pixel gets exactly the share of colour it
+    // covers; a glyph with hints is also fitted to the square and has its key edges on whole pixels.
     public static System.Drawing.Bitmap Draw(string id, int size, System.Drawing.Color[] tones, bool darkTaskbar)
     {{
-        var bmp = new System.Drawing.Bitmap(size, size, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
-        using (var g = System.Drawing.Graphics.FromImage(bmp))
+        int k = size <= 64 ? 8 : size <= 128 ? 4 : 2;
+        using (var big = new System.Drawing.Bitmap(size * k, size * k, System.Drawing.Imaging.PixelFormat.Format32bppPArgb))
         {{
-            g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-            g.PixelOffsetMode = System.Drawing.Drawing2D.PixelOffsetMode.HighQuality;
-            g.Clear(System.Drawing.Color.Transparent);
-            if (id == "soundmixer") PaintMixer(g, size / 24f, 0.6f, false, darkTaskbar);
-            else Paint(g, id, size / 24f, tones ?? Tones(id));
+            using (var g = System.Drawing.Graphics.FromImage(big))
+            {{
+                g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+                g.PixelOffsetMode = System.Drawing.Drawing2D.PixelOffsetMode.HighQuality;
+                g.Clear(System.Drawing.Color.Transparent);
+                g.ScaleTransform(k, k);
+                if (id == "soundmixer") PaintMixer(g, size / 24f, 0.6f, false, darkTaskbar);
+                else Paint(g, id, Map.For(id, size), tones ?? Tones(id));
+            }}
+            return Shrink(big, k);
         }}
-        return bmp;
+    }}
+
+    // Averages each k x k block of a premultiplied bitmap into one pixel.
+    static System.Drawing.Bitmap Shrink(System.Drawing.Bitmap big, int k)
+    {{
+        int n = big.Width / k, kk = k * k;
+        var bd = big.LockBits(new System.Drawing.Rectangle(0, 0, big.Width, big.Height), System.Drawing.Imaging.ImageLockMode.ReadOnly, System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
+        int stride = bd.Stride;
+        var src = new byte[stride * big.Height];
+        System.Runtime.InteropServices.Marshal.Copy(bd.Scan0, src, 0, src.Length);
+        big.UnlockBits(bd);
+        var small = new System.Drawing.Bitmap(n, n, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+        var sd = small.LockBits(new System.Drawing.Rectangle(0, 0, n, n), System.Drawing.Imaging.ImageLockMode.WriteOnly, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+        var dst = new byte[sd.Stride * n];
+        for (int y = 0; y < n; y++)
+            for (int x = 0; x < n; x++)
+            {{
+                int b = 0, gr = 0, r = 0, a = 0;
+                for (int j = 0; j < k; j++)
+                {{
+                    int p = (y * k + j) * stride + x * k * 4;
+                    for (int i = 0; i < k; i++, p += 4) {{ b += src[p]; gr += src[p + 1]; r += src[p + 2]; a += src[p + 3]; }}
+                }}
+                if (a == 0) continue;
+                int o = y * sd.Stride + x * 4;
+                dst[o] = (byte)System.Math.Min(255, (b * 255 + a / 2) / a);
+                dst[o + 1] = (byte)System.Math.Min(255, (gr * 255 + a / 2) / a);
+                dst[o + 2] = (byte)System.Math.Min(255, (r * 255 + a / 2) / a);
+                dst[o + 3] = (byte)((a + kk / 2) / kk);
+            }}
+        System.Runtime.InteropServices.Marshal.Copy(dst, 0, sd.Scan0, dst.Length);
+        small.UnlockBits(sd);
+        return small;
+    }}
+
+    // From the 24-unit grid to pixels: a plain scale, or for a glyph with hints, fitted to the square (a margin of
+    // 1 px for every 24) and centred, with its key edges moved onto whole pixels and the rest stretched to suit.
+    public class Map
+    {{
+        float s, ox, oy;
+        float[] xu, xp, yu, yp;
+        public Map(float scale) {{ s = scale; }}
+        public float Scale {{ get {{ return s; }} }}
+
+        public static Map For(string id, int size)
+        {{
+            var o = Table[id];
+            if (o.Length < 3) return new Map(size / 24f);
+            var h = (float[][])o[2];
+            float[] b = h[0];
+            int pad = System.Math.Max(1, (int)System.Math.Round(size / 24.0));
+            var m = new Map((size - 2 * pad) / (b[2] - b[0]));
+            m.ox = pad - b[0] * m.s;
+            m.oy = (float)System.Math.Round((size - (b[3] - b[1]) * m.s) / 2) - b[1] * m.s;
+            Snap(m.ox, m.s, b[0], b[2], h[1], out m.xu, out m.xp);
+            Snap(m.oy, m.s, b[1], b[3], h[2], out m.yu, out m.yp);
+            return m;
+        }}
+
+        static void Snap(float off, float s, float lo, float hi, float[] keys, out float[] u, out float[] p)
+        {{
+            var all = new System.Collections.Generic.SortedSet<float>(keys);
+            all.Add(lo); all.Add(hi);
+            u = new float[all.Count]; p = new float[all.Count];
+            int i = 0;
+            float last = float.MinValue;
+            foreach (float v in all)
+            {{
+                float px = (float)System.Math.Round(v * s + off);
+                if (px < last) px = last;
+                u[i] = v; p[i] = px; last = px; i++;
+            }}
+        }}
+
+        public float X(float v) {{ return xu == null ? v * s + ox : Through(xu, xp, v); }}
+        public float Y(float v) {{ return yu == null ? v * s + oy : Through(yu, yp, v); }}
+
+        static float Through(float[] u, float[] p, float v)
+        {{
+            int i = 0;
+            while (i < u.Length - 2 && v > u[i + 1]) i++;
+            return p[i] + (v - u[i]) * (p[i + 1] - p[i]) / (u[i + 1] - u[i]);
+        }}
     }}
 
     public static void Paint(System.Drawing.Graphics g, string id, float s, System.Drawing.Color[] tones)
+    {{
+        Paint(g, id, new Map(s), tones);
+    }}
+
+    public static void Paint(System.Drawing.Graphics g, string id, Map m, System.Drawing.Color[] tones)
     {{
         foreach (string part in (string[])Table[id][1])
         {{
             char role = part[0];
             string data = part.Substring(2);
-            var c = role == 'w' ? System.Drawing.Color.White : role == 'a' ? tones[3] : role == 'l' ? tones[0] : role == 'm' ? tones[1] : tones[2];
+            var c = role == 'w' ? System.Drawing.Color.White : role == 'a' || role == 'p' ? tones[3] : role == 'l' ? tones[0] : role == 'm' ? tones[1] : tones[2];
             var n = Numbers(data);
             if (data[0] == 'O')
-                using (var b = new System.Drawing.SolidBrush(c)) g.FillEllipse(b, (n[0] - n[2]) * s, (n[1] - n[2]) * s, 2 * n[2] * s, 2 * n[2] * s);
+            {{
+                float l = m.X(n[0] - n[2]), r = m.X(n[0] + n[2]), t = m.Y(n[1] - n[2]), b = m.Y(n[1] + n[2]);
+                if (role == 'p') Pearl(g, (l + r) / 2, (t + b) / 2, (r - l + b - t) / 4, c);
+                else using (var br = new System.Drawing.SolidBrush(c)) g.FillEllipse(br, l, t, r - l, b - t);
+            }}
             else if (data[0] == 'P')
-                using (var pen = new System.Drawing.Pen(c, n[n.Count - 1] * s))
+                using (var pen = new System.Drawing.Pen(c, n[n.Count - 1] * m.Scale))
                 {{
                     pen.StartCap = pen.EndCap = System.Drawing.Drawing2D.LineCap.Round;
                     pen.LineJoin = System.Drawing.Drawing2D.LineJoin.Round;
                     var pts = new System.Drawing.PointF[(n.Count - 1) / 2];
-                    for (int i = 0; i < pts.Length; i++) pts[i] = new System.Drawing.PointF(n[2 * i] * s, n[2 * i + 1] * s);
+                    for (int i = 0; i < pts.Length; i++) pts[i] = new System.Drawing.PointF(m.X(n[2 * i]), m.Y(n[2 * i + 1]));
                     g.DrawLines(pen, pts);
                 }}
             else
-                using (var path = Path(data, s))
-                using (var b = new System.Drawing.SolidBrush(c)) g.FillPath(b, path);
+                using (var path = Path(data, m))
+                using (var br = new System.Drawing.SolidBrush(c)) g.FillPath(br, path);
         }}
+    }}
+
+    // Highlight, body and edge colours of a pearl in colour c.
+    public static System.Drawing.Color[] PearlTones(System.Drawing.Color c)
+    {{
+        return new[] {{ Mix(c, System.Drawing.Color.White, 0.5f), c, Mix(c, System.Drawing.Color.FromArgb(0xA0, 0x64, 0x3A), 0.55f) }};
+    }}
+
+    // The pearl, lit from the upper left: a soft gradient from a pale centre to a warmer edge, and a white glint.
+    // When the pearl is only a few pixels across the glint sits on one whole pixel, so it stays a clean bright dot.
+    static void Pearl(System.Drawing.Graphics g, float cx, float cy, float r, System.Drawing.Color c)
+    {{
+        var t = PearlTones(c);
+        float fx = cx + {PEARL_LIGHT[0]}f * r, fy = cy + {PEARL_LIGHT[1]}f * r, fr = {PEARL_LIGHT[2]}f * r;
+        var state = g.Save();
+        using (var disc = new System.Drawing.Drawing2D.GraphicsPath())
+        {{
+            disc.AddEllipse(cx - r, cy - r, 2 * r, 2 * r);
+            using (var light = new System.Drawing.Drawing2D.GraphicsPath())
+            {{
+                light.AddEllipse(fx - fr, fy - fr, 2 * fr, 2 * fr);
+                using (var br = new System.Drawing.Drawing2D.PathGradientBrush(light))
+                {{
+                    br.CenterPoint = new System.Drawing.PointF(fx, fy);
+                    var blend = new System.Drawing.Drawing2D.ColorBlend(3);
+                    blend.Colors = new[] {{ t[2], t[1], t[0] }};
+                    blend.Positions = new[] {{ 0f, 0.5f, 1f }};
+                    br.InterpolationColors = blend;
+                    g.FillPath(br, disc);
+                }}
+            }}
+            g.SetClip(disc, System.Drawing.Drawing2D.CombineMode.Intersect);
+        }}
+        float gx = cx + {PEARL_GLINT[0]}f * r, gy = cy + {PEARL_GLINT[1]}f * r, rx = {PEARL_GLINT[2]}f * r, ry = {PEARL_GLINT[3]}f * r;
+        if (r < 4) {{ gx = (float)System.Math.Floor(gx) + 0.5f; gy = (float)System.Math.Floor(gy) + 0.5f; rx = 0.62f; ry = 0.55f; }}
+        g.TranslateTransform(gx, gy);
+        g.RotateTransform({PEARL_GLINT[4]}f);
+        using (var glint = new System.Drawing.Drawing2D.GraphicsPath())
+        {{
+            glint.AddEllipse(-rx * 1.12f, -ry * 1.12f, rx * 2.24f, ry * 2.24f);
+            using (var br = new System.Drawing.Drawing2D.PathGradientBrush(glint))
+            {{
+                br.CenterPoint = new System.Drawing.PointF(0, 0);
+                br.CenterColor = System.Drawing.Color.White;
+                br.SurroundColors = new[] {{ System.Drawing.Color.FromArgb(0, 255, 255, 255) }};
+                var fade = new System.Drawing.Drawing2D.Blend(3);
+                fade.Factors = new[] {{ 0f, 1f, 1f }};
+                fade.Positions = new[] {{ 0f, 0.55f, 1f }};
+                br.Blend = fade;
+                g.FillPath(br, glint);
+            }}
+        }}
+        g.Restore(state);
     }}
 
     // Sound Mixer: three faders whose knobs follow the volume, staggered like a real mixer. Solid, thick
@@ -381,8 +625,8 @@ static class OysterGlyphs
         return list;
     }}
 
-    // Absolute M L H V C Z path data, scaled by s.
-    static System.Drawing.Drawing2D.GraphicsPath Path(string data, float s)
+    // Absolute M L H V C Z path data, through a Map.
+    static System.Drawing.Drawing2D.GraphicsPath Path(string data, Map m)
     {{
         var p = new System.Drawing.Drawing2D.GraphicsPath();
         float x = 0, y = 0, sx = 0, sy = 0;
@@ -392,14 +636,14 @@ static class OysterGlyphs
             var n = Numbers(m.Value.Substring(1));
             switch (cmd)
             {{
-                case 'M': p.StartFigure(); x = sx = n[0]; y = sy = n[1]; for (int i = 2; i + 1 < n.Count; i += 2) {{ p.AddLine(x * s, y * s, n[i] * s, n[i + 1] * s); x = n[i]; y = n[i + 1]; }} break;
-                case 'L': for (int i = 0; i + 1 < n.Count; i += 2) {{ p.AddLine(x * s, y * s, n[i] * s, n[i + 1] * s); x = n[i]; y = n[i + 1]; }} break;
-                case 'H': foreach (float v in n) {{ p.AddLine(x * s, y * s, v * s, y * s); x = v; }} break;
-                case 'V': foreach (float v in n) {{ p.AddLine(x * s, y * s, x * s, v * s); y = v; }} break;
+                case 'M': p.StartFigure(); x = sx = n[0]; y = sy = n[1]; for (int i = 2; i + 1 < n.Count; i += 2) {{ p.AddLine(m.X(x), m.Y(y), m.X(n[i]), m.Y(n[i + 1])); x = n[i]; y = n[i + 1]; }} break;
+                case 'L': for (int i = 0; i + 1 < n.Count; i += 2) {{ p.AddLine(m.X(x), m.Y(y), m.X(n[i]), m.Y(n[i + 1])); x = n[i]; y = n[i + 1]; }} break;
+                case 'H': foreach (float v in n) {{ p.AddLine(m.X(x), m.Y(y), m.X(v), m.Y(y)); x = v; }} break;
+                case 'V': foreach (float v in n) {{ p.AddLine(m.X(x), m.Y(y), m.X(x), m.Y(v)); y = v; }} break;
                 case 'C':
                     for (int i = 0; i + 5 < n.Count; i += 6)
                     {{
-                        p.AddBezier(x * s, y * s, n[i] * s, n[i + 1] * s, n[i + 2] * s, n[i + 3] * s, n[i + 4] * s, n[i + 5] * s);
+                        p.AddBezier(m.X(x), m.Y(y), m.X(n[i]), m.Y(n[i + 1]), m.X(n[i + 2]), m.Y(n[i + 3]), m.X(n[i + 4]), m.Y(n[i + 5]));
                         x = n[i + 4]; y = n[i + 5];
                     }}
                     break;
@@ -409,10 +653,11 @@ static class OysterGlyphs
         return p;
     }}
 
-    // A .ico holding a PNG image for every size Windows asks for.
+    // A .ico holding a PNG image for every size Windows asks for, at every display scale up to 300%, each drawn for
+    // its own size so Windows never has to stretch one.
     public static void WriteIco(string file, System.Func<int, System.Drawing.Bitmap> draw)
     {{
-        int[] sizes = {{ 16, 20, 24, 32, 40, 48, 64, 256 }};
+        int[] sizes = {{ 16, 20, 24, 28, 30, 32, 36, 40, 42, 48, 56, 60, 64, 72, 80, 96, 128, 256 }};
         var images = new System.Collections.Generic.List<byte[]>();
         foreach (int size in sizes)
             using (var bmp = draw(size))

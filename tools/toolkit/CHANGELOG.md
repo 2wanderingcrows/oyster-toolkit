@@ -1,5 +1,10 @@
 # Toolkit tray app changelog
 
+## 1.79
+- The oyster icon is much sharper in the notification area and on the taskbar. Each size is drawn for itself with its edges on whole pixels, and the app now asks Windows for the real display scale, so the icon is no longer stretched (and blurred) after the scale changes, such as when you switch to Leanback mode.
+- The pearl is shiny: a soft glow lit from the upper left and a bright glint, and it now sits inside the shell.
+- On the taskbar the oyster fills its square like Edge's icon and sits centred.
+
 ## 1.76
 - The Ko-fi button says "Support on Ko-fi" again, and "If you're feeling generous :)" appears when you point at it. The text can no longer be clipped at the edge.
 
