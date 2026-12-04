@@ -1,5 +1,8 @@
 # Sound Mixer changelog
 
+## 1.37
+- The app list no longer shows rows you don't need: Sound Mixer itself (it showed up after playing its volume-change sound), the other Oyster Toolkit apps, PowerShell and other script windows that only make a sound while a background script runs, and System sounds. System sounds is still in Windows' own mixer (the "Windows mixer" link at the bottom).
+
 ## 1.36
 - Tooltips in the right-click menus (such as the Ko-fi one) now look like the other tooltips: Windows 11 colours and rounded corners, just above the item, after half a second. They were the old yellow box.
 
