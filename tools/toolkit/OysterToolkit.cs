@@ -66,7 +66,7 @@ namespace OysterToolkit
 
     static class Program
     {
-        public const string Version = "1.77";
+        public const string Version = "1.79";
         public const string Site = "https://2wanderingcrows.github.io/oyster-toolkit/";
         public const string Repo = "https://github.com/2wanderingcrows/oyster-toolkit";
         public const string Kofi = "https://ko-fi.com/wanderingcrow";
@@ -9467,7 +9467,8 @@ namespace OysterToolkit
                 if (Shell.Paused) return "Paused until " + Shell.PausedUntil.ToString("t", CultureInfo.CurrentCulture);
                 if (shell.IsAllOff) return "All tools are off";
                 int installed = 0, on = 0;
-                foreach (var t in shell.Vm.Tools) { if (!t.Installed || t.Folded) continue; installed++; if (t.GetOn()) on++; }
+                // Count the circles, so the line agrees with what you see lit (Game Mode is on only while one of its modes is).
+                foreach (var t in Tiles) { if (!t.Installed) continue; installed++; if (t.IsOn) on++; }
                 string text = installed == 0 ? "No tools installed" : on == installed ? (on == 1 ? "1 tool on" : "All " + on + " tools on") : on + " of " + installed + " tools on";
                 string profile = shell.Vm.Profiles.ActiveName;
                 return string.IsNullOrEmpty(profile) ? text : text + ", " + profile;

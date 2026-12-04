@@ -1,7 +1,10 @@
 # Toolkit tray app changelog
 
-## 1.77
+## 1.79
 - Sound Mixer's Sliders section has a Style choice (Standard or App colours, thick pill sliders in each app's icon colour) and a Glass background switch, with a preview.
+
+## 1.78
+- The panel header counts the circles you can see lit, so it no longer says "All 7 tools on" while Game Mode (or any other circle) is off. It now reads, for example, "6 of 7 tools on", and updates as you switch them.
 
 ## 1.76
 - The Ko-fi button says "Support on Ko-fi" again, and "If you're feeling generous :)" appears when you point at it. The text can no longer be clipped at the edge.
