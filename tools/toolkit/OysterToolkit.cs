@@ -1737,7 +1737,15 @@ namespace OysterToolkit
             if (el == null || !(InputManager.Current.MostRecentInputDevice is MouseDevice || InputManager.Current.MostRecentInputDevice is StylusDevice)) return;
             el.Dispatcher.BeginInvoke(new Action(delegate
             {
-                if (!el.IsKeyboardFocusWithin || Keyboard.FocusedElement is TextBox) return;
+                if (Keyboard.FocusedElement is TextBox) return;
+                // Forget it as the window's remembered focus too, even when the click hid the window (a panel circle
+                // that switches Leanback mode): otherwise WPF hands it the keyboard focus, and the ring, the next
+                // time the window opens.
+                var scope = FocusManager.GetFocusScope(el);
+                var remembered = scope == null ? null : FocusManager.GetFocusedElement(scope) as DependencyObject;
+                if (remembered != null && (remembered == el || (remembered is Visual && ((Visual)remembered).IsDescendantOf(el))))
+                    FocusManager.SetFocusedElement(scope, null);
+                if (!el.IsKeyboardFocusWithin) return;
                 var w = Window.GetWindow(el); // the window keeps the keyboard (Esc still closes it), the button just loses the ring
                 if (w == null || !w.Focus()) Keyboard.ClearFocus();
             }), System.Windows.Threading.DispatcherPriority.Input);
@@ -10904,7 +10912,10 @@ namespace OysterToolkit
             flyout.Show();
             flyout.UpdateLayout();
             FlyoutPlace.Move(flyout);
+            // It opens from a click on the tray icon, so no circle starts with the keyboard focus ring.
+            FocusManager.SetFocusedElement(flyout, null);
             flyout.Activate();
+            flyout.Focus();
 
             var panel = flyout.FindName("Panel") as FrameworkElement;
             var slide = panel != null ? panel.RenderTransform as TranslateTransform : null;

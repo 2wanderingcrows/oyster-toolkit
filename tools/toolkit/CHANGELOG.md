@@ -3,6 +3,7 @@
 ## 1.83
 - The taskbar now really shows the new oyster after an update. Windows kept drawing its saved copy of the old icon; the app now tells Windows to read the icon again the first time each new version starts.
 - The oyster also fills the larger icon sizes edge to edge, which Windows shrinks for the taskbar, so it matches Edge's size there too.
+- A circle in the tray panel no longer keeps a white ring after you click it (for example Desktop mode, which closes the panel while it switches). The ring is only for moving around with the keyboard, as in Windows.
 
 ## 1.82
 - The oyster on the taskbar is now the same size as Edge's icon: it fills its square edge to edge.
