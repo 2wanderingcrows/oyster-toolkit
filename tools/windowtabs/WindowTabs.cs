@@ -4188,6 +4188,7 @@ namespace WindowTabs
         IntPtr moving, candidate, detached, movingGroup; // movingGroup: a tabbed window being dragged or resized
         DateTime candidateSince;
         Size movingSize;
+        bool movingByBar; // the move started on the title bar (or the window was maximized), so it can't be a resize
         DateTime sizeWaitSince = DateTime.MinValue; // a size change seen while the window was still away from the pointer
         Point grab;
         readonly Dictionary<IntPtr, DateTime> fresh = new Dictionary<IntPtr, DateTime>();
@@ -5313,6 +5314,9 @@ namespace WindowTabs
             // The size as the move starts, read first: a maximized or snapped window is put back to its own size a
             // moment after this event, while the checks below run.
             var startSize = W.Bounds(h).Size;
+            // A maximized window has no edges to resize it by, and a pointer well inside the window as the move starts
+            // is on its title bar: either way this is a move, and later size changes are Windows restoring the window.
+            bool byBar = N.IsZoomed(h) || PointerInside(h);
             if (Quiet) Program.Log("Move started: " + W.Title(h) + ", " + W.Bounds(h) + (N.IsZoomed(h) ? ", maximized" : ""));
             var g = GroupOf(h);
             if (g != null && g.Current != null && g.Current.H == h)
@@ -5328,6 +5332,7 @@ namespace WindowTabs
             if (g == null && !W.Tabbable(h, true, S.Exclude)) return;
             moving = h;
             movingSize = startSize;
+            movingByBar = byBar;
             sizeWaitSince = DateTime.MinValue;
             NoteSnapBars();
             candidate = IntPtr.Zero;
@@ -5391,9 +5396,13 @@ namespace WindowTabs
                 // the pointer, so this tick can catch it far from the pointer. Only a pointer on the window's edge
                 // means a resize; a pointer well away from the window means it hasn't caught up yet, so look again
                 // on the next ticks (for a short while) before deciding.
-                bool inside = PointerInside(moving), onEdge = !inside && PointerNearEdge(moving);
+                bool inside = movingByBar || PointerInside(moving), onEdge = !inside && PointerNearEdge(moving);
                 if (Quiet && (inside || onEdge || sizeWaitSince == DateTime.MinValue))
-                    Program.Log("Size changed during the move: " + movingSize + " -> " + size + ", pointer " + (inside ? "inside" : onEdge ? "on the edge" : "away from the window, waiting"));
+                {
+                    N.POINT cp; N.GetCursorPos(out cp);
+                    Program.Log("Size changed during the move: " + movingSize + " -> " + size + ", frame " + W.Frame(moving) + ", pointer " + cp.X + "," + cp.Y +
+                        (movingByBar ? ", started on the title bar" : inside ? ", inside" : onEdge ? ", on the edge" : ", away from the window, waiting"));
+                }
                 if (inside) { movingSize = size; sizeWaitSince = DateTime.MinValue; }
                 else if (!onEdge && (sizeWaitSince == DateTime.MinValue || (DateTime.UtcNow - sizeWaitSince).TotalMilliseconds < 600))
                 {
