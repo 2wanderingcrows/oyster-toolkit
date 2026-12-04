@@ -1091,7 +1091,7 @@ static class OysterGlyphs
     }
 
     // Absolute M L H V C Z path data, through a Map.
-    static System.Drawing.Drawing2D.GraphicsPath Path(string data, Map m)
+    static System.Drawing.Drawing2D.GraphicsPath Path(string data, Map t)
     {
         var p = new System.Drawing.Drawing2D.GraphicsPath();
         float x = 0, y = 0, sx = 0, sy = 0;
@@ -1101,14 +1101,14 @@ static class OysterGlyphs
             var n = Numbers(m.Value.Substring(1));
             switch (cmd)
             {
-                case 'M': p.StartFigure(); x = sx = n[0]; y = sy = n[1]; for (int i = 2; i + 1 < n.Count; i += 2) { p.AddLine(m.X(x), m.Y(y), m.X(n[i]), m.Y(n[i + 1])); x = n[i]; y = n[i + 1]; } break;
-                case 'L': for (int i = 0; i + 1 < n.Count; i += 2) { p.AddLine(m.X(x), m.Y(y), m.X(n[i]), m.Y(n[i + 1])); x = n[i]; y = n[i + 1]; } break;
-                case 'H': foreach (float v in n) { p.AddLine(m.X(x), m.Y(y), m.X(v), m.Y(y)); x = v; } break;
-                case 'V': foreach (float v in n) { p.AddLine(m.X(x), m.Y(y), m.X(x), m.Y(v)); y = v; } break;
+                case 'M': p.StartFigure(); x = sx = n[0]; y = sy = n[1]; for (int i = 2; i + 1 < n.Count; i += 2) { p.AddLine(t.X(x), t.Y(y), t.X(n[i]), t.Y(n[i + 1])); x = n[i]; y = n[i + 1]; } break;
+                case 'L': for (int i = 0; i + 1 < n.Count; i += 2) { p.AddLine(t.X(x), t.Y(y), t.X(n[i]), t.Y(n[i + 1])); x = n[i]; y = n[i + 1]; } break;
+                case 'H': foreach (float v in n) { p.AddLine(t.X(x), t.Y(y), t.X(v), t.Y(y)); x = v; } break;
+                case 'V': foreach (float v in n) { p.AddLine(t.X(x), t.Y(y), t.X(x), t.Y(v)); y = v; } break;
                 case 'C':
                     for (int i = 0; i + 5 < n.Count; i += 6)
                     {
-                        p.AddBezier(m.X(x), m.Y(y), m.X(n[i]), m.Y(n[i + 1]), m.X(n[i + 2]), m.Y(n[i + 3]), m.X(n[i + 4]), m.Y(n[i + 5]));
+                        p.AddBezier(t.X(x), t.Y(y), t.X(n[i]), t.Y(n[i + 1]), t.X(n[i + 2]), t.Y(n[i + 3]), t.X(n[i + 4]), t.Y(n[i + 5]));
                         x = n[i + 4]; y = n[i + 5];
                     }
                     break;
