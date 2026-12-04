@@ -1,9 +1,13 @@
 # Toolkit tray app changelog
 
+## 1.83
+- The taskbar now really shows the new oyster after an update. Windows kept drawing its saved copy of the old icon; the app now tells Windows to read the icon again the first time each new version starts.
+- The oyster also fills the larger icon sizes edge to edge, which Windows shrinks for the taskbar, so it matches Edge's size there too.
+- A circle in the tray panel no longer keeps a white ring after you click it (for example Desktop mode, which closes the panel while it switches). The ring is only for moving around with the keyboard, as in Windows.
+
 ## 1.82
 - The oyster on the taskbar is now the same size as Edge's icon: it fills its square edge to edge.
 - The pearl is bigger and clearly shiny at taskbar size: a brighter highlight, a deeper edge, and a white glint you can see at a glance.
-- After an update Windows is asked to refresh its icon cache, so a pinned taskbar button picks up the new oyster instead of showing the old one.
 
 ## 1.81
 - Tooltips in the right-click menus (such as the Ko-fi one) now look like the other tooltips: Windows 11 colours and rounded corners, just above the item, after half a second. They were the old yellow box.

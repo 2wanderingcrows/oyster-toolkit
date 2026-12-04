@@ -66,7 +66,7 @@ namespace OysterToolkit
 
     static class Program
     {
-        public const string Version = "1.82";
+        public const string Version = "1.83";
         public const string Site = "https://2wanderingcrows.github.io/oyster-toolkit/";
         public const string Repo = "https://github.com/2wanderingcrows/oyster-toolkit";
         public const string Kofi = "https://ko-fi.com/wanderingcrow";
@@ -107,6 +107,7 @@ namespace OysterToolkit
             try
             {
                 Legacy.CopySettings(); // from Windows Unlocked Toolkit, the toolkit's old name
+                IconCache.RefreshIfNew();
                 // WPF draws through DirectX, which NVIDIA's overlay mistakes for a game starting ("Press Alt+' to open
                 // NVIDIA Overlay"). With an NVIDIA driver installed, draw on the CPU instead; these windows are small.
                 try
@@ -291,6 +292,33 @@ namespace OysterToolkit
             Registry.CurrentUser.DeleteSubKeyTree(UninstallRoot + Name, false);
             Log.Write("Settings > Apps now lists Oyster Toolkit");
             return true;
+        }
+    }
+
+    // Windows' taskbar keeps its own copy of each program's icon and went on drawing the old oyster after an
+    // update, even though the new exe and its window had the new one. Once per version, before any window opens,
+    // tell the shell that the exe and its Start menu shortcut changed, so it reads the icon again.
+    static class IconCache
+    {
+        [DllImport("shell32.dll", CharSet = CharSet.Unicode)] static extern void SHChangeNotify(int eventId, int flags, string item1, IntPtr item2);
+        const int UpdateItem = 0x2000, AssocChanged = 0x08000000, PathW = 0x0005, Flush = 0x1000;
+
+        public static void RefreshIfNew()
+        {
+            try
+            {
+                string stamp = Path.Combine(P.Data, "icon-version.txt");
+                if (File.Exists(stamp) && File.ReadAllText(stamp).Trim() == Program.Version) return;
+                string exe = Process.GetCurrentProcess().MainModule.FileName;
+                string link = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), "Oyster Toolkit.lnk");
+                SHChangeNotify(UpdateItem, PathW | Flush, exe, IntPtr.Zero);
+                if (File.Exists(link)) SHChangeNotify(UpdateItem, PathW | Flush, link, IntPtr.Zero);
+                SHChangeNotify(AssocChanged, Flush, null, IntPtr.Zero);
+                Directory.CreateDirectory(P.Data);
+                File.WriteAllText(stamp, Program.Version);
+                Log.Write("asked Windows to refresh its copy of the app icon (" + Program.Version + ")");
+            }
+            catch (Exception ex) { Log.Write("icon refresh: " + ex.Message); }
         }
     }
 
@@ -1709,7 +1737,15 @@ namespace OysterToolkit
             if (el == null || !(InputManager.Current.MostRecentInputDevice is MouseDevice || InputManager.Current.MostRecentInputDevice is StylusDevice)) return;
             el.Dispatcher.BeginInvoke(new Action(delegate
             {
-                if (!el.IsKeyboardFocusWithin || Keyboard.FocusedElement is TextBox) return;
+                if (Keyboard.FocusedElement is TextBox) return;
+                // Forget it as the window's remembered focus too, even when the click hid the window (a panel circle
+                // that switches Leanback mode): otherwise WPF hands it the keyboard focus, and the ring, the next
+                // time the window opens.
+                var scope = FocusManager.GetFocusScope(el);
+                var remembered = scope == null ? null : FocusManager.GetFocusedElement(scope) as DependencyObject;
+                if (remembered != null && (remembered == el || (remembered is Visual && ((Visual)remembered).IsDescendantOf(el))))
+                    FocusManager.SetFocusedElement(scope, null);
+                if (!el.IsKeyboardFocusWithin) return;
                 var w = Window.GetWindow(el); // the window keeps the keyboard (Esc still closes it), the button just loses the ring
                 if (w == null || !w.Focus()) Keyboard.ClearFocus();
             }), System.Windows.Threading.DispatcherPriority.Input);
@@ -10876,7 +10912,10 @@ namespace OysterToolkit
             flyout.Show();
             flyout.UpdateLayout();
             FlyoutPlace.Move(flyout);
+            // It opens from a click on the tray icon, so no circle starts with the keyboard focus ring.
+            FocusManager.SetFocusedElement(flyout, null);
             flyout.Activate();
+            flyout.Focus();
 
             var panel = flyout.FindName("Panel") as FrameworkElement;
             var slide = panel != null ? panel.RenderTransform as TranslateTransform : null;
@@ -11791,7 +11830,7 @@ static class OysterGlyphs
     }
 
     // From the 24-unit grid to pixels: a plain scale, or for a glyph with hints, fitted to the square (a margin of
-    // 1 px for every 32) and centred, with its key edges moved onto whole pixels and the rest stretched to suit.
+    // 1 px for every 64) and centred, with its key edges moved onto whole pixels and the rest stretched to suit.
     public class Map
     {
         float s, ox, oy;
@@ -11805,7 +11844,7 @@ static class OysterGlyphs
             if (o.Length < 3) return new Map(size / 24f);
             var h = (float[][])o[2];
             float[] b = h[0];
-            int pad = size / 32;
+            int pad = size / 64;
             var m = new Map((size - 2 * pad) / (b[2] - b[0]));
             m.ox = pad - b[0] * m.s;
             m.oy = (float)System.Math.Round((size - (b[3] - b[1]) * m.s) / 2) - b[1] * m.s;
