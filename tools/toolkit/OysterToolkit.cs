@@ -66,7 +66,7 @@ namespace OysterToolkit
 
     static class Program
     {
-        public const string Version = "1.80";
+        public const string Version = "1.81";
         public const string Site = "https://2wanderingcrows.github.io/oyster-toolkit/";
         public const string Repo = "https://github.com/2wanderingcrows/oyster-toolkit";
         public const string Kofi = "https://ko-fi.com/wanderingcrow";
@@ -1996,6 +1996,7 @@ namespace OysterToolkit
             m.DropShadowEnabled = true;
             m.HandleCreated += delegate { Frame(m); };
             m.Opening += delegate { Dress(m); Measure(m); };
+            m.Closed += delegate { HideTip(); };
             Animate(m, m is WF.ContextMenuStrip);
         }
 
@@ -2062,6 +2063,94 @@ namespace OysterToolkit
                 iconFont = new SD.Font(icons, 12f);
                 arrowFont = new SD.Font(icons, 9f);
             }
+        }
+
+        // ---- tooltips: drawn here in Windows 11's own tooltip look (WinForms would show the old yellow box)
+        sealed class TipForm : WF.Form
+        {
+            public string Text2 = "";
+            public TipForm()
+            {
+                FormBorderStyle = WF.FormBorderStyle.None; ShowInTaskbar = false; StartPosition = WF.FormStartPosition.Manual; TopMost = true;
+                SetStyle(WF.ControlStyles.OptimizedDoubleBuffer | WF.ControlStyles.AllPaintingInWmPaint | WF.ControlStyles.UserPaint, true);
+            }
+            protected override bool ShowWithoutActivation { get { return true; } }
+            protected override WF.CreateParams CreateParams { get { var cp = base.CreateParams; cp.ExStyle |= 0x08000000 | 0x80 | 0x20; return cp; } }
+            protected override void OnPaint(WF.PaintEventArgs e)
+            {
+                var g = e.Graphics;
+                g.Clear(dark ? SD.Color.FromArgb(0x2C, 0x2C, 0x2C) : SD.Color.FromArgb(0xF9, 0xF9, 0xF9));
+                using (var pen = new SD.Pen(dark ? SD.Color.FromArgb(0x45, 0x45, 0x45) : SD.Color.FromArgb(0xE0, 0xE0, 0xE0)))
+                    g.DrawRectangle(pen, 0, 0, Width - 1, Height - 1);
+                var ink = dark ? SD.Color.White : SD.Color.FromArgb(0x1B, 0x1B, 0x1B);
+                var box = new SD.Rectangle(Px(9), Px(5), Width - Px(18), Height - Px(10));
+                WF.TextRenderer.DrawText(g, Text2, tipFont, box, ink, WF.TextFormatFlags.WordBreak | WF.TextFormatFlags.NoPadding | WF.TextFormatFlags.Left | WF.TextFormatFlags.Top);
+            }
+        }
+
+        static TipForm tipForm;
+        static WF.Timer tipTimer;
+        static WF.ToolStripItem tipItem;
+        static SD.Font tipFont;
+        static readonly HashSet<WF.ToolStripItem> tipHooked = new HashSet<WF.ToolStripItem>();
+
+        static void HookTips(WF.ToolStripDropDown m)
+        {
+            m.ShowItemToolTips = false;
+            foreach (WF.ToolStripItem it in m.Items)
+            {
+                if (!tipHooked.Add(it)) continue;
+                it.MouseEnter += TipEnter;
+                it.MouseLeave += delegate { HideTip(); };
+                it.MouseDown += delegate { HideTip(); };
+            }
+        }
+
+        static void TipEnter(object sender, EventArgs e)
+        {
+            var it = sender as WF.ToolStripItem;
+            HideTip();
+            if (it == null || string.IsNullOrEmpty(it.ToolTipText)) return;
+            tipItem = it;
+            if (tipTimer == null)
+            {
+                tipTimer = new WF.Timer { Interval = 500 };
+                tipTimer.Tick += delegate { tipTimer.Stop(); ShowTip(); };
+            }
+            tipTimer.Stop();
+            tipTimer.Start();
+        }
+
+        static void HideTip()
+        {
+            if (tipTimer != null) tipTimer.Stop();
+            tipItem = null;
+            if (tipForm != null && tipForm.Visible) tipForm.Hide();
+        }
+
+        static void ShowTip()
+        {
+            var it = tipItem;
+            if (it == null || it.Owner == null || !it.Owner.Visible || !it.Selected) return;
+            try
+            {
+                ReadLook();
+                if (tipFont == null || tipFont.Size != 9f) tipFont = new SD.Font("Segoe UI", 9f);
+                if (tipForm == null) { tipForm = new TipForm(); var h = tipForm.Handle; try { int r = 3; DwmSetWindowAttribute(h, 33, ref r, 4); } catch { } }
+                tipForm.Text2 = it.ToolTipText;
+                var text = WF.TextRenderer.MeasureText(it.ToolTipText, tipFont, new SD.Size(Px(304), 0), WF.TextFormatFlags.WordBreak | WF.TextFormatFlags.NoPadding);
+                var size = new SD.Size(text.Width + Px(18), text.Height + Px(10));
+                var r2 = it.Owner.RectangleToScreen(it.Bounds);
+                var wa = WF.Screen.FromRectangle(r2).WorkingArea;
+                int gap = Px(6);
+                int x = r2.Left + (r2.Width - size.Width) / 2, y = r2.Top - size.Height - gap;
+                if (y < wa.Top) y = r2.Bottom + gap;
+                x = Math.Max(wa.Left, Math.Min(x, wa.Right - size.Width));
+                tipForm.SetBounds(x, y, size.Width, size.Height);
+                tipForm.Invalidate();
+                if (!tipForm.Visible) tipForm.Show();
+            }
+            catch { }
         }
 
         static bool Has(string face)
@@ -2132,6 +2221,7 @@ namespace OysterToolkit
 
         static void Dress(WF.ToolStripDropDown m)
         {
+            HookTips(m);
             ReadLook();
             if (m.IsHandleCreated) Frame(m);
             gutters[m] = Gutter(m);

@@ -1,5 +1,8 @@
 # Leanback Mode changelog
 
+## 1.22
+- Tooltips in the right-click menus (such as the Ko-fi one) now look like the other tooltips: Windows 11 colours and rounded corners, just above the item, after half a second. They were the old yellow box.
+
 ## 1.21
 - The Ko-fi button says "Support on Ko-fi" again, and "If you're feeling generous :)" appears when you point at it. The text can no longer be clipped at the edge.
 

@@ -1,5 +1,8 @@
 # Toolkit tray app changelog
 
+## 1.81
+- Tooltips in the right-click menus (such as the Ko-fi one) now look like the other tooltips: Windows 11 colours and rounded corners, just above the item, after half a second. They were the old yellow box.
+
 ## 1.80
 - Sound Mixer's Sliders section has a Style choice (Standard or App colours, thick pill sliders in each app's icon colour) and a Glass background switch, with a preview.
 
