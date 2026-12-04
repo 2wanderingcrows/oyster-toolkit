@@ -1136,7 +1136,7 @@ static class OysterGlyphs
     // float[][] hints { bounds x0 y0 x1 y1, x edges, y edges } for crisp small renders (see Map) }
     static readonly System.Collections.Generic.Dictionary<string, object[]> Table = new System.Collections.Generic.Dictionary<string, object[]>
     {
-            { "oyster", new object[] { new int[] { 0x86D9EA, 0x1FA2C4, 0x2459E0, 0xFFE2BD }, new string[] { "m|M2.4 10.8C2.2 6.4 6 2.6 11.2 2.1C15 1.7 18.4 2.8 19.6 4.4C19.9 4.9 19.7 5.5 19.1 5.7L3.6 11.6C3 11.8 2.4 11.4 2.4 10.8Z", "p|O 14.2 10.3 3.4", "d|M2 13.2C2 12.7 2.4 12.4 2.9 12.4H21.1C21.6 12.4 22 12.7 22 13.2C21.4 18 17.2 21 12 21C6.8 21 2.6 18 2 13.2Z" }, new float[][] { new float[] { 2f, 2.02f, 22f, 21f }, new float[] { 10.8f, 17.6f }, new float[] { 6.9f, 12.4f } } } },
+            { "oyster", new object[] { new int[] { 0x86D9EA, 0x1FA2C4, 0x2459E0, 0xFFE2BD }, new string[] { "m|M2.4 10.8C2.2 6.4 6 2.6 11.2 2.1C15 1.7 18.4 2.8 19.6 4.4C19.9 4.9 19.7 5.5 19.1 5.7L3.6 11.6C3 11.8 2.4 11.4 2.4 10.8Z", "p|O 14.2 10.1 3.8", "d|M2 13.2C2 12.7 2.4 12.4 2.9 12.4H21.1C21.6 12.4 22 12.7 22 13.2C21.4 18 17.2 21 12 21C6.8 21 2.6 18 2 13.2Z" }, new float[][] { new float[] { 2f, 2.02f, 22f, 21f }, new float[] { 10.4f, 18f }, new float[] { 6.3f, 12.4f } } } },
             { "leanback", new object[] { new int[] { 0xA9C2FF, 0x4F86FF, 0x3B3FD8, 0xA9C2FF }, new string[] { "m|M7 6.5H17C20.1 6.5 22.1 9.1 22.4 12.6L22.8 16.8C23 19.2 20.2 20.4 18.6 18.7L16.3 16.2H7.7L5.4 18.7C3.8 20.4 1 19.2 1.2 16.8L1.6 12.6C1.9 9.1 3.9 6.5 7 6.5Z", "l|M5.9 9.4H8.1V11.3H10V13.5H8.1V15.4H5.9V13.5H4V11.3H5.9Z", "d|O 16.4 10.6 1.5", "d|O 18.9 13.4 1.5" } } },
             { "mediatabjump", new object[] { new int[] { 0xFFD0B8, 0xFF7A59, 0xE23B6E, 0xFFD0B8 }, new string[] { "d|M3.4 7L4.5 4.2C4.7 3.7 5.2 3.4 5.7 3.4H11.3C11.8 3.4 12.3 3.7 12.5 4.2L13.6 7Z", "m|M2 8.8C2 7.7 2.9 6.8 4 6.8H20C21.1 6.8 22 7.7 22 8.8V18.4C22 19.5 21.1 20.4 20 20.4H4C2.9 20.4 2 19.5 2 18.4Z", "l|M10 10.3C10 9.6 10.7 9.2 11.3 9.6L15.9 12.6C16.4 12.9 16.4 13.7 15.9 14L11.3 17C10.7 17.4 10 17 10 16.3Z" } } },
             { "autozoom", new object[] { new int[] { 0xFFE7A3, 0xFFB938, 0xE8710C, 0xFFE7A3 }, new string[] { "d|M15.2 13.4L21.6 19.8C22.4 20.6 22.4 21.8 21.6 22.6C20.8 23.4 19.6 23.4 18.8 22.6L12.4 16.2Z", "m|O 9.8 9.8 8.2", "l|O 9.8 9.8 5.6", "d|M8.8 6.8H10.8V8.8H12.8V10.8H10.8V12.8H8.8V10.8H6.8V8.8H8.8Z" } } },
@@ -1238,7 +1238,7 @@ static class OysterGlyphs
     }
 
     // From the 24-unit grid to pixels: a plain scale, or for a glyph with hints, fitted to the square (a margin of
-    // 1 px for every 24) and centred, with its key edges moved onto whole pixels and the rest stretched to suit.
+    // 1 px for every 32) and centred, with its key edges moved onto whole pixels and the rest stretched to suit.
     public class Map
     {
         float s, ox, oy;
@@ -1252,7 +1252,7 @@ static class OysterGlyphs
             if (o.Length < 3) return new Map(size / 24f);
             var h = (float[][])o[2];
             float[] b = h[0];
-            int pad = System.Math.Max(1, (int)System.Math.Round(size / 24.0));
+            int pad = size / 32;
             var m = new Map((size - 2 * pad) / (b[2] - b[0]));
             m.ox = pad - b[0] * m.s;
             m.oy = (float)System.Math.Round((size - (b[3] - b[1]) * m.s) / 2) - b[1] * m.s;
@@ -1324,11 +1324,11 @@ static class OysterGlyphs
     // Highlight, body and edge colours of a pearl in colour c.
     public static System.Drawing.Color[] PearlTones(System.Drawing.Color c)
     {
-        return new[] { Mix(c, System.Drawing.Color.White, 0.5f), c, Mix(c, System.Drawing.Color.FromArgb(0xA0, 0x64, 0x3A), 0.55f) };
+        return new[] { Mix(c, System.Drawing.Color.White, 0.75f), c, Mix(c, System.Drawing.Color.FromArgb(0x96, 0x5A, 0x32), 0.75f) };
     }
 
     // The pearl, lit from the upper left: a soft gradient from a pale centre to a warmer edge, and a white glint.
-    // When the pearl is only a few pixels across the glint sits on one whole pixel, so it stays a clean bright dot.
+    // When the pearl is only a few pixels across the glint is a clean bright block of about 2 x 2 whole pixels.
     static void Pearl(System.Drawing.Graphics g, float cx, float cy, float r, System.Drawing.Color c)
     {
         var t = PearlTones(c);
@@ -1345,15 +1345,15 @@ static class OysterGlyphs
                     br.CenterPoint = new System.Drawing.PointF(fx, fy);
                     var blend = new System.Drawing.Drawing2D.ColorBlend(3);
                     blend.Colors = new[] { t[2], t[1], t[0] };
-                    blend.Positions = new[] { 0f, 0.5f, 1f };
+                    blend.Positions = new[] { 0f, 0.6f, 1f };
                     br.InterpolationColors = blend;
                     g.FillPath(br, disc);
                 }
             }
             g.SetClip(disc, System.Drawing.Drawing2D.CombineMode.Intersect);
         }
-        float gx = cx + -0.4f * r, gy = cy + -0.4f * r, rx = 0.36f * r, ry = 0.26f * r;
-        if (r < 4) { gx = (float)System.Math.Floor(gx) + 0.5f; gy = (float)System.Math.Floor(gy) + 0.5f; rx = 0.62f; ry = 0.55f; }
+        float gx = cx + -0.38f * r, gy = cy + -0.38f * r, rx = 0.42f * r, ry = 0.3f * r;
+        if (r < 5) { gx = (float)System.Math.Round(gx); gy = (float)System.Math.Round(gy); rx = System.Math.Max(rx, 1f); ry = System.Math.Max(ry, 0.75f); }
         g.TranslateTransform(gx, gy);
         g.RotateTransform(-38f);
         using (var glint = new System.Drawing.Drawing2D.GraphicsPath())

@@ -26,12 +26,12 @@ GLYPHS = {
         "hue": ["#86D9EA", "#1FA2C4", "#2459E0"], "accent": "#FFE2BD",
         "parts": [
             ("m", "M2.4 10.8C2.2 6.4 6 2.6 11.2 2.1C15 1.7 18.4 2.8 19.6 4.4C19.9 4.9 19.7 5.5 19.1 5.7L3.6 11.6C3 11.8 2.4 11.4 2.4 10.8Z"),
-            ("p", "O 14.2 10.3 3.4"),
+            ("p", "O 14.2 10.1 3.8"),
             ("d", "M2 13.2C2 12.7 2.4 12.4 2.9 12.4H21.1C21.6 12.4 22 12.7 22 13.2C21.4 18 17.2 21 12 21C6.8 21 2.6 18 2 13.2Z"),
         ],
-        # Small renders fill the square (as Windows' own app icons do) and land these edges on whole pixels:
+        # Small renders fill the square edge to edge (as Edge's and Windows' own app icons do) and land these edges on whole pixels:
         # the pearl's sides and top, and the bowl's flat rim.
-        "hints": {"x": [10.8, 17.6], "y": [6.9, 12.4]},
+        "hints": {"x": [10.4, 18.0], "y": [6.3, 12.4]},
     },
     "leanback": {
         "name": "Leanback Mode",
@@ -225,12 +225,12 @@ def mix(a, b, f):
 
 # The pearl's light: these numbers are mirrored in OysterGlyphs.Pearl (C#) and TonalIcons (WPF).
 PEARL_LIGHT = (-0.38, -0.42, 1.6)      # gradient centre (x, y) and radius, in pearl radii from its centre
-PEARL_GLINT = (-0.4, -0.4, 0.36, 0.26, -38)  # glint centre (x, y), solid radii (in pearl radii; it fades out to 1.12 times) and tilt
+PEARL_GLINT = (-0.38, -0.38, 0.42, 0.3, -38)  # glint centre (x, y), solid radii (in pearl radii; it fades out to 1.12 times) and tilt
 
 
 def pearl_tones(c):
     """Highlight, body and edge colours of a pearl in colour c."""
-    return mix(c, "#FFFFFF", 0.5), c, mix(c, "#A0643A", 0.55)
+    return mix(c, "#FFFFFF", 0.75), c, mix(c, "#965A32", 0.75)
 
 
 def r2(v):
@@ -242,7 +242,7 @@ def svg_pearl(cx, cy, r, c):
     fx, fy, fr = PEARL_LIGHT
     gx, gy, rx, ry, tilt = PEARL_GLINT
     return (f'<defs><radialGradient id="pearl" gradientUnits="userSpaceOnUse" cx="{r2(cx + fx * r)}" cy="{r2(cy + fy * r)}" '
-            f'r="{r2(fr * r)}"><stop offset="0" stop-color="{hi}"/><stop offset=".5" stop-color="{mid}"/>'
+            f'r="{r2(fr * r)}"><stop offset="0" stop-color="{hi}"/><stop offset=".4" stop-color="{mid}"/>'
             f'<stop offset="1" stop-color="{lo}"/></radialGradient><radialGradient id="glint"><stop offset=".45" '
             'stop-color="#FFF"/><stop offset="1" stop-color="#FFF" stop-opacity="0"/></radialGradient></defs>'
             f'<circle cx="{r2(cx)}" cy="{r2(cy)}" r="{r2(r)}" fill="url(#pearl)"/>'
@@ -448,7 +448,7 @@ static class OysterGlyphs
     }}
 
     // From the 24-unit grid to pixels: a plain scale, or for a glyph with hints, fitted to the square (a margin of
-    // 1 px for every 24) and centred, with its key edges moved onto whole pixels and the rest stretched to suit.
+    // 1 px for every 32) and centred, with its key edges moved onto whole pixels and the rest stretched to suit.
     public class Map
     {{
         float s, ox, oy;
@@ -462,7 +462,7 @@ static class OysterGlyphs
             if (o.Length < 3) return new Map(size / 24f);
             var h = (float[][])o[2];
             float[] b = h[0];
-            int pad = System.Math.Max(1, (int)System.Math.Round(size / 24.0));
+            int pad = size / 32;
             var m = new Map((size - 2 * pad) / (b[2] - b[0]));
             m.ox = pad - b[0] * m.s;
             m.oy = (float)System.Math.Round((size - (b[3] - b[1]) * m.s) / 2) - b[1] * m.s;
@@ -534,11 +534,11 @@ static class OysterGlyphs
     // Highlight, body and edge colours of a pearl in colour c.
     public static System.Drawing.Color[] PearlTones(System.Drawing.Color c)
     {{
-        return new[] {{ Mix(c, System.Drawing.Color.White, 0.5f), c, Mix(c, System.Drawing.Color.FromArgb(0xA0, 0x64, 0x3A), 0.55f) }};
+        return new[] {{ Mix(c, System.Drawing.Color.White, 0.75f), c, Mix(c, System.Drawing.Color.FromArgb(0x96, 0x5A, 0x32), 0.75f) }};
     }}
 
     // The pearl, lit from the upper left: a soft gradient from a pale centre to a warmer edge, and a white glint.
-    // When the pearl is only a few pixels across the glint sits on one whole pixel, so it stays a clean bright dot.
+    // When the pearl is only a few pixels across the glint is a clean bright block of about 2 x 2 whole pixels.
     static void Pearl(System.Drawing.Graphics g, float cx, float cy, float r, System.Drawing.Color c)
     {{
         var t = PearlTones(c);
@@ -555,7 +555,7 @@ static class OysterGlyphs
                     br.CenterPoint = new System.Drawing.PointF(fx, fy);
                     var blend = new System.Drawing.Drawing2D.ColorBlend(3);
                     blend.Colors = new[] {{ t[2], t[1], t[0] }};
-                    blend.Positions = new[] {{ 0f, 0.5f, 1f }};
+                    blend.Positions = new[] {{ 0f, 0.6f, 1f }};
                     br.InterpolationColors = blend;
                     g.FillPath(br, disc);
                 }}
@@ -563,7 +563,7 @@ static class OysterGlyphs
             g.SetClip(disc, System.Drawing.Drawing2D.CombineMode.Intersect);
         }}
         float gx = cx + {PEARL_GLINT[0]}f * r, gy = cy + {PEARL_GLINT[1]}f * r, rx = {PEARL_GLINT[2]}f * r, ry = {PEARL_GLINT[3]}f * r;
-        if (r < 4) {{ gx = (float)System.Math.Floor(gx) + 0.5f; gy = (float)System.Math.Floor(gy) + 0.5f; rx = 0.62f; ry = 0.55f; }}
+        if (r < 5) {{ gx = (float)System.Math.Round(gx); gy = (float)System.Math.Round(gy); rx = System.Math.Max(rx, 1f); ry = System.Math.Max(ry, 0.75f); }}
         g.TranslateTransform(gx, gy);
         g.RotateTransform({PEARL_GLINT[4]}f);
         using (var glint = new System.Drawing.Drawing2D.GraphicsPath())
