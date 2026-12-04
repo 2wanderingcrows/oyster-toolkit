@@ -1,5 +1,8 @@
 # Media Tab Jump changelog
 
+## 7.7
+- Clicking what's playing now works when it's in a browser window that Window Tabs has hidden behind another tab in a group. Window Tabs switches the group to that window, then Media Tab Jump picks the tab as usual.
+
 ## 7.6
 - Part of Oyster Toolkit now, the new name for Windows Unlocked Toolkit. Your settings, and whether it's turned on or off, carry over.
 
