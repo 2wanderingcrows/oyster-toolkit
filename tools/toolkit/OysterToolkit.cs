@@ -66,7 +66,7 @@ namespace OysterToolkit
 
     static class Program
     {
-        public const string Version = "1.72";
+        public const string Version = "1.73";
         public const string Site = "https://2wanderingcrows.github.io/oyster-toolkit/";
         public const string Repo = "https://github.com/2wanderingcrows/oyster-toolkit";
         public const string Kofi = "https://ko-fi.com/wanderingcrow";
@@ -2641,6 +2641,7 @@ namespace OysterToolkit
             r["AccentText"] = Brush(Dark ? Mix(Accent, Colors.White, 0.35) : Luma(Accent) > 0.55 ? Mix(Accent, Colors.Black, 0.35) : Accent);
             r["AccentGrad"] = Gradient(Shift(Accent, -14, 0.06), Shift(Accent, 22, -0.08));
             r["HeroGrad"] = HeroGradient();
+            FlyoutWash(r);
             TonalIcons.Register(r);
             // Tooltips: Windows 11's own tooltip colours, untinted.
             r["TipBg"] = Brush(Dark ? "#2C2C2C" : "#F9F9F9");
@@ -2650,6 +2651,23 @@ namespace OysterToolkit
             r["Warn"] = Brush(Dark ? "#F5B045" : "#C2410C");
             foreach (var t in ToolColors) r[t[0]] = Tool(t[0]);
             if (Changed != null) Changed();
+        }
+
+        // The tray panel's background is Sound Mixer's own: its panel colour, with the same wash of the accent
+        // running down from the top through the header and fading into the panel. Both apps work it out from
+        // the same Theme and Accent settings with the same numbers (Look.Apply in SoundMixer.cs), so the two
+        // panels always match, and both follow any change to them straight away. Keep the numbers in step.
+        static void FlyoutWash(ResourceDictionary r)
+        {
+            Color bg = Parse(Dark ? "#232329" : "#FBFBFD", Colors.White);
+            Color top = Mix(Accent, bg, Dark ? 0.80 : 0.88);
+            r["FlyoutBg"] = Brush(bg);
+            // Sound Mixer's wash covers its header, about 59 px from the panel's top edge; past that the
+            // brush keeps its last colour, so the rest of the panel is plain.
+            var g = new LinearGradientBrush(top, bg, new Point(0, 0), new Point(0, 59));
+            g.MappingMode = BrushMappingMode.Absolute;
+            g.Freeze();
+            r["FlyoutWash"] = g;
         }
 
         // The big banner on the home page: the accent, deepened toward the corner.

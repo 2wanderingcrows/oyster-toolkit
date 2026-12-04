@@ -1,5 +1,8 @@
 # Toolkit tray app changelog
 
+## 1.73
+- The tray panel's background now matches Sound Mixer's: the same soft wash of your accent colour at the top, fading into the same panel colour. Change the accent or switch light and dark, and both panels follow together.
+
 ## 1.72
 - Tooltips appear a little sooner (about half a second after you point at something, instead of nearly a second).
 

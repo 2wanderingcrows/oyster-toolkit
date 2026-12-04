@@ -65,8 +65,8 @@
     </Style>
   </Window.Resources>
 
-  <!-- Margin leaves room for the shadow. -->
-  <Border x:Name="Panel" Margin="14" CornerRadius="16" Background="{DynamicResource BgPage}" BorderBrush="{DynamicResource Line}" BorderThickness="1">
+  <!-- Margin leaves room for the shadow. The background matches Sound Mixer's panel and its accent wash. -->
+  <Border x:Name="Panel" Margin="14" CornerRadius="16" Background="{DynamicResource FlyoutWash}" BorderBrush="{DynamicResource Line}" BorderThickness="1">
     <Border.Effect>
       <DropShadowEffect BlurRadius="24" ShadowDepth="6" Direction="270" Opacity="0.32" Color="#000000"/>
     </Border.Effect>
@@ -292,7 +292,7 @@
         </StackPanel>
 
         <!-- Tools that aren't installed yet: opens from the "more" circle and covers the home view. -->
-        <Border x:Name="MoreSheet" Background="{DynamicResource BgPage}" CornerRadius="0,0,15,15" Visibility="Collapsed" Height="{Binding ActualHeight, ElementName=Home}">
+        <Border x:Name="MoreSheet" Background="{DynamicResource FlyoutBg}" CornerRadius="0,0,15,15" Visibility="Collapsed" Height="{Binding ActualHeight, ElementName=Home}">
           <Border.RenderTransform><TranslateTransform x:Name="MoreSlide" X="0"/></Border.RenderTransform>
           <DockPanel>
             <DockPanel DockPanel.Dock="Top" Margin="8,0,12,2">

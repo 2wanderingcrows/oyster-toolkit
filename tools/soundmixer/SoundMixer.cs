@@ -516,6 +516,7 @@ namespace SoundMixer
             r["AccentInk"] = Brush(Luma(accent) > 0.62 ? Color.FromRgb(0x1B, 0x1B, 0x21) : Colors.White);
             // A wash of the accent behind the output, fading into the panel. With the media card showing, the wash
             // starts at the top of the card instead and runs down through both, so the two read as one.
+            // The toolkit's tray panel draws the same wash (Theme.FlyoutWash in OysterToolkit.cs): keep the numbers in step.
             heroTop = Mix(accent, bg, dark ? 0.80 : 0.88);
             Bg = bg;
             HeroSpan(heroSpan, false);
