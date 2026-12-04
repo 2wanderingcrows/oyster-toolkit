@@ -1,5 +1,8 @@
 # Toolkit tray app changelog
 
+## 1.74
+- The Ko-fi button now says "If you're feeling generous :)", and wraps onto a second line instead of being cut off when space is tight.
+
 ## 1.73
 - The tray panel's background now matches Sound Mixer's: the same soft wash of your accent colour at the top, fading into the same panel colour. Change the accent or switch light and dark, and both panels follow together.
 
