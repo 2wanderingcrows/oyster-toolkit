@@ -7136,7 +7136,7 @@ namespace WindowTabs
                             // Media Tab Jump asks the same way about a tab hidden behind another, then brings it forward.
                             var behind = tg.Tabs[tg.Active == 0 ? 1 : 0];
                             int isTab = Program.Ask("istab\t" + behind.H.ToInt64().ToString(CultureInfo.InvariantCulture), 8000);
-                            int notTab = Program.Ask("istab\t" + c.ToInt64().ToString(CultureInfo.InvariantCulture), 8000);
+                            int notTab = Program.Ask("istab\t" + N.FindWindow(null, Host.Title).ToInt64().ToString(CultureInfo.InvariantCulture), 8000);
                             int shown = Program.Ask("show\t" + behind.H.ToInt64().ToString(CultureInfo.InvariantCulture), 8000);
                             Pump(500);
                             Program.Log("test: Media Tab Jump asks: istab " + isTab + ", not a tab " + notTab + ", show " + shown + ", visible " + N.IsWindowVisible(behind.H));
