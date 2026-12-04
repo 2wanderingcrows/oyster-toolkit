@@ -91,7 +91,7 @@
             </ControlTemplate>
           </Button.Template>
         </Button>
-        <Button DockPanel.Dock="Right" Command="{Binding OpenKofi}" Width="36" Height="36" ToolTip="If you're feeling generous :)" AutomationProperties.Name="If you're feeling generous :)" Focusable="True">
+        <Button DockPanel.Dock="Right" Command="{Binding OpenKofi}" Width="36" Height="36" ToolTip="If you're feeling generous :)" AutomationProperties.Name="Support on Ko-fi" Focusable="True">
           <Button.Template>
             <ControlTemplate TargetType="Button">
               <Border x:Name="Bg" CornerRadius="8" Background="Transparent">

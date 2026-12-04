@@ -3,6 +3,9 @@
 ## 1.77
 - Sound Mixer's Sliders section has a Style choice (Standard or App colours, thick pill sliders in each app's icon colour) and a Glass background switch, with a preview.
 
+## 1.76
+- The Ko-fi button says "Support on Ko-fi" again, and "If you're feeling generous :)" appears when you point at it. The text can no longer be clipped at the edge.
+
 ## 1.75
 - Dragging the round toggles in the tray panel works now. Before, the drag stopped the moment it began, so nothing moved. The circle you pick up follows the pointer, the others slide out of its way, and it glides into its new place when you let go. The panel remembers the order.
 - Right-click a toggle (or press the menu key) for a menu like Windows' Quick Settings: Go to settings, Turn off or on, Restart, Remove from panel and Check for updates, plus shortcuts for that tool:
