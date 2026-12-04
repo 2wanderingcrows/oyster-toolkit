@@ -247,8 +247,7 @@ tracking.
 
 ## Support
 
-If you're feeling generous, anything is appreciated!
-[Support on Ko-fi](https://ko-fi.com/wanderingcrow)
+[If you're feeling generous :)](https://ko-fi.com/wanderingcrow)
 
 ## License
 

@@ -217,9 +217,9 @@
     <Setter Property="FontSize" Value="12.5"/>
     <Setter Property="FontWeight" Value="SemiBold"/>
     <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
-    <Setter Property="ToolTip" Value="If you&#x2019;re feeling generous, anything is appreciated!"/>
+    <Setter Property="ToolTip" Value="Support on Ko-fi"/>
     <Setter Property="ToolTipService.ShowDuration" Value="12000"/>
-    <Setter Property="AutomationProperties.Name" Value="Support on Ko-fi"/>
+    <Setter Property="AutomationProperties.Name" Value="If you're feeling generous :)"/>
     <Setter Property="Template">
       <Setter.Value>
         <ControlTemplate TargetType="Button">
@@ -228,7 +228,7 @@
             <StackPanel Orientation="Horizontal">
               <Path Width="14" Height="14" Stretch="Uniform" Fill="#E5568A" Stroke="#E5568A" StrokeThickness="1.8" StrokeLineJoin="Round"
                     Data="M 12,20.5 C 5,15.5 3,12 3,8.8 A 4.3,4.3 0 0 1 12,6.6 A 4.3,4.3 0 0 1 21,8.8 C 21,12 19,15.5 12,20.5 Z"/>
-              <TextBlock Text="Support on Ko-fi" Margin="8,0,0,0" VerticalAlignment="Center" Foreground="{TemplateBinding Foreground}"/>
+              <TextBlock Text="If you're feeling generous :)" TextWrapping="Wrap" MaxWidth="170" Margin="8,0,0,0" VerticalAlignment="Center" Foreground="{TemplateBinding Foreground}"/>
             </StackPanel>
           </Border>
           <ControlTemplate.Triggers>

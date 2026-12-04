@@ -1,5 +1,8 @@
 # Sound Mixer changelog
 
+## 1.33
+- The Ko-fi button now says "If you're feeling generous :)", and wraps onto a second line instead of being cut off when space is tight.
+
 ## 1.32
 - Tooltips appear a little sooner (about half a second after you point at something, instead of nearly a second).
 

@@ -1,5 +1,8 @@
 # Leanback Mode changelog
 
+## 1.20
+- The Ko-fi button now says "If you're feeling generous :)", and wraps onto a second line instead of being cut off when space is tight.
+
 ## 1.19
 - The right-click menu's text uses Segoe UI, the font Windows uses for menus drawn this way, so letters sit cleanly on the pixel grid instead of looking a little chunky.
 

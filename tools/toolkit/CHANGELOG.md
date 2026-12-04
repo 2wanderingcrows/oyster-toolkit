@@ -13,6 +13,9 @@
 - A paused tool shows grey with the time it comes back on; click it, or Resume in its menu, to bring it back sooner. The pause lasts through a restart of the toolkit.
 - A toggle you remove from the panel moves to the "more" list, with an Add button to put it back.
 
+## 1.74
+- The Ko-fi button now says "If you're feeling generous :)", and wraps onto a second line instead of being cut off when space is tight.
+
 ## 1.73
 - The tray panel's background now matches Sound Mixer's: the same soft wash of your accent colour at the top, fading into the same panel colour. Change the accent or switch light and dark, and both panels follow together.
 
