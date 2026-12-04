@@ -1,5 +1,8 @@
 # Toolkit tray app changelog
 
+## 1.83
+- The Sound Mixer page has a new Hidden apps card: the apps you hid from the mixer, each with a Show button to put it back in the list.
+
 ## 1.82
 - The oyster on the taskbar is now the same size as Edge's icon: it fills its square edge to edge.
 - The pearl is bigger and clearly shiny at taskbar size: a brighter highlight, a deeper edge, and a white glint you can see at a glance.

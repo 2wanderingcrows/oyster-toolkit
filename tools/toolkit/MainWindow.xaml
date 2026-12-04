@@ -1436,6 +1436,41 @@
               </Border>
             </StackPanel>
           </Border>
+          <!-- Apps hidden from the mixer's list, each with a Show button. -->
+          <Border Style="{StaticResource Card}">
+            <StackPanel>
+              <Border Style="{StaticResource RowFirst}">
+                <StackPanel>
+                  <TextBlock Text="Hidden apps" Style="{StaticResource CardTitle}"/>
+                  <TextBlock Text="Right-click an app in the mixer and choose Hide from mixer to leave it out of the list. It keeps playing at the volume it has." Style="{StaticResource Hint}" TextWrapping="Wrap"/>
+                </StackPanel>
+              </Border>
+              <ItemsControl ItemsSource="{Binding HiddenApps}" Focusable="False">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate>
+                    <Border Style="{StaticResource Row}">
+                      <DockPanel>
+                        <Button DockPanel.Dock="Right" Style="{StaticResource Secondary}" Content="Show" Command="{Binding Show}" VerticalAlignment="Center" Margin="16,0,0,0" AutomationProperties.Name="{Binding ShowName}"/>
+                        <Border Width="36" Height="36" CornerRadius="10" Background="{Binding Tile}" VerticalAlignment="Center">
+                          <Grid>
+                            <TextBlock Text="{Binding Mono}" Foreground="#FFFFFF" FontWeight="Bold" FontSize="14" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="{Binding NoIcon, Converter={StaticResource Vis}}"/>
+                            <Image Source="{Binding AppIcon}" Width="30" Height="30" RenderOptions.BitmapScalingMode="HighQuality"/>
+                          </Grid>
+                        </Border>
+                        <StackPanel Margin="12,0,0,0" VerticalAlignment="Center">
+                          <TextBlock Text="{Binding NameText}" Style="{StaticResource Label}" TextWrapping="Wrap"/>
+                          <TextBlock Text="{Binding Meta}" Style="{StaticResource Hint}" Margin="0" TextWrapping="Wrap"/>
+                        </StackPanel>
+                      </DockPanel>
+                    </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+              <Border Style="{StaticResource Row}" Visibility="{Binding NoHiddenApps, Converter={StaticResource Vis}}">
+                <TextBlock Text="None hidden." Style="{StaticResource Hint}"/>
+              </Border>
+            </StackPanel>
+          </Border>
           <!-- The microphone (it was the Mic Mute tool): folded away until you open it, so the page stays calm. -->
           <Button Command="{Binding ToggleMic}" FocusVisualStyle="{x:Null}" Margin="0,0,0,16" AutomationProperties.Name="Microphone settings">
             <Button.Template>

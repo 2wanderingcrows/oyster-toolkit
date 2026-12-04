@@ -116,6 +116,11 @@ the level changed, from what to what, the app that likely did it, and
 whether the lock put it back. The toolkit's Sound page shows the same history,
 lets you set the level to keep, and can turn the history off.
 
+Hide an app you never adjust: right-click it in the mixer and choose Hide
+from mixer. It keeps playing at the volume it has; it just isn't listed. To
+bring it back, right-click any app and choose Show with its name, or press
+Show beside it under Hidden apps on the toolkit's Sound page.
+
 On the tray icon: scroll to change the volume, middle-click to mute, right-click
 for Windows' sound settings.
 
