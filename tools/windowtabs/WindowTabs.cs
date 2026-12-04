@@ -3716,6 +3716,7 @@ namespace WindowTabs
         [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
         static extern int SHCreateItemFromParsingName(string path, IntPtr bc, ref Guid riid, [MarshalAs(UnmanagedType.Interface)] out IShellItemImageFactory f);
         [DllImport("gdi32.dll")] static extern int GetObject(IntPtr h, int size, IntPtr buffer);
+        [DllImport("gdi32.dll")] static extern int GetDIBits(IntPtr dc, IntPtr bmp, uint start, uint lines, IntPtr bits, IntPtr bmi, uint usage);
         static Guid IidFactory = new Guid("bcc18b79-ba16-442f-80c4-8a59c30c463b");
 
         public const int IconPx = 48; // fetched once at this size, drawn smaller
@@ -3752,25 +3753,36 @@ namespace WindowTabs
         // A 32-bit bitmap from Windows, keeping its see-through edges (Image.FromHbitmap drops them).
         internal static Bitmap WithAlpha(IntPtr hb)
         {
-            // Asked for with room for a whole DIBSECTION: with less, Windows returns only the BITMAP part, the
-            // header below is missing, and a bottom-up bitmap (what the shell hands out) came out upside down.
-            int bsz = Marshal.SizeOf(typeof(BITMAP)), room = bsz + 128;
-            IntPtr buf = Marshal.AllocHGlobal(room);
+            // The pixels are copied out with GetDIBits, asking for top-down rows. Reading them in place meant
+            // guessing which way up the bitmap is stored, and Windows doesn't say reliably (GetObject reports a
+            // positive height either way), so some icons came out upside down.
+            int bsz = Marshal.SizeOf(typeof(BITMAP));
+            IntPtr buf = Marshal.AllocHGlobal(bsz), bmi = Marshal.AllocHGlobal(44), px = IntPtr.Zero, dc = IntPtr.Zero;
             try
             {
-                int got = GetObject(hb, room, buf);
+                GetObject(hb, bsz, buf);
                 var bm = (BITMAP)Marshal.PtrToStructure(buf, typeof(BITMAP));
-                if (bm.bmBitsPixel != 32 || bm.bmBits == IntPtr.Zero) return Image.FromHbitmap(hb);
-                bool bottomUp = got >= bsz + 12 && Marshal.ReadInt32(buf, bsz + 8) > 0;
-                using (var wrap = new Bitmap(bm.bmWidth, bm.bmHeight, bm.bmWidthBytes, PixelFormat.Format32bppPArgb, bm.bmBits))
+                if (bm.bmBitsPixel != 32 || bm.bmWidth <= 0 || bm.bmHeight <= 0) return Image.FromHbitmap(hb);
+                int w = bm.bmWidth, h = bm.bmHeight;
+                for (int i = 0; i < 44; i++) Marshal.WriteByte(bmi, i, 0);
+                Marshal.WriteInt32(bmi, 0, 40); Marshal.WriteInt32(bmi, 4, w); Marshal.WriteInt32(bmi, 8, -h); // negative: top row first
+                Marshal.WriteInt16(bmi, 12, 1); Marshal.WriteInt16(bmi, 14, 32);
+                px = Marshal.AllocHGlobal(w * h * 4);
+                dc = N.GetDC(IntPtr.Zero);
+                if (GetDIBits(dc, hb, 0, (uint)h, px, bmi, 0) != h) return Image.FromHbitmap(hb);
+                using (var wrap = new Bitmap(w, h, w * 4, PixelFormat.Format32bppPArgb, px))
                 {
-                    var copy = new Bitmap(bm.bmWidth, bm.bmHeight, PixelFormat.Format32bppArgb);
-                    using (var g = Graphics.FromImage(copy)) { g.Clear(Color.Transparent); g.DrawImage(wrap, 0, 0, bm.bmWidth, bm.bmHeight); }
-                    if (bottomUp) copy.RotateFlip(RotateFlipType.RotateNoneFlipY);
+                    var copy = new Bitmap(w, h, PixelFormat.Format32bppArgb);
+                    using (var g = Graphics.FromImage(copy)) { g.Clear(Color.Transparent); g.DrawImageUnscaled(wrap, 0, 0); }
                     return copy;
                 }
             }
-            finally { Marshal.FreeHGlobal(buf); }
+            finally
+            {
+                if (dc != IntPtr.Zero) N.ReleaseDC(IntPtr.Zero, dc);
+                if (px != IntPtr.Zero) Marshal.FreeHGlobal(px);
+                Marshal.FreeHGlobal(bmi); Marshal.FreeHGlobal(buf);
+            }
         }
 
         // ---- the apps opened with "+" lately (newest first)
@@ -6541,6 +6553,25 @@ namespace WindowTabs
             finally { Marshal.FreeHGlobal(bmi); }
         }
 
+        // The PNG frame of this size from an .ico file (System.Drawing's Icon can't read PNG frames).
+        static Bitmap IcoFrame(string path, int size)
+        {
+            try
+            {
+                var b = File.ReadAllBytes(path);
+                int n = BitConverter.ToInt16(b, 4);
+                for (int i = 0; i < n; i++)
+                {
+                    int e = 6 + 16 * i;
+                    if ((b[e] == 0 ? 256 : b[e]) != size) continue;
+                    int len = BitConverter.ToInt32(b, e + 8), off = BitConverter.ToInt32(b, e + 12);
+                    using (var ms = new MemoryStream(b, off, len)) using (var img = Image.FromStream(ms)) return new Bitmap(img);
+                }
+            }
+            catch { }
+            return null;
+        }
+
         static void Check(bool ok, string what)
         {
             report.AppendLine((ok ? "PASS  " : "FAIL  ") + what);
@@ -6700,8 +6731,9 @@ namespace WindowTabs
                         string icd = Path.Combine(dir, "icons");
                         string[] icf = Directory.Exists(icd) ? Directory.GetFiles(icd, "*.ico") : new string[0];
                         bool iconsOk = icf.Length >= 2;
-                        foreach (var f in icf) using (var ico = new Icon(f, 32, 32)) using (var bm = ico.ToBitmap())
+                        foreach (var f in icf) using (var bm = IcoFrame(f, 32))
                         {
+                            if (bm == null) { iconsOk = false; continue; }
                             int ink = 0;
                             for (int y = 0; y < bm.Height; y++) for (int x = 0; x < bm.Width; x++) if (bm.GetPixel(x, y).A > 128) ink++;
                             Program.Log("test: menu icon " + Path.GetFileName(f) + ": " + ink + " of " + (bm.Width * bm.Height) + " pixels drawn");
