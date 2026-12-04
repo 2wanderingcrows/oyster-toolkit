@@ -145,6 +145,9 @@ try {
     $lnk.Description = 'Settings for Oyster Toolkit'
     $lnk.Save()
     Write-Info 'added to the Start menu'
+    # Windows keeps a cache of program icons, so a pinned taskbar button or the Start menu could go on showing the
+    # old oyster after an update. Ask it to refresh its icons (no window opens).
+    try { Start-Process -FilePath (Join-Path $env:SystemRoot 'System32\ie4uinit.exe') -ArgumentList '-show' -WindowStyle Hidden -ErrorAction Stop } catch { }
 
     if ($NoStart) {
         Write-Step 'Not starting it now (-NoStart); it starts at your next sign-in.'
