@@ -1,5 +1,9 @@
 # Toolkit tray app changelog
 
+## 1.96
+- Buttons, switches and circles no longer keep a border after you click them, also when the click closes the panel or opens another window. As in Windows, the border only shows when you move around with Tab or the arrow keys. The setup app and the Updates window work the same way.
+- Long names on the settings pages wrap onto a second line instead of being cut off with "...".
+
 ## 1.95
 - The Focus Guard circle in the tray panel is now your focus mode. A click goes Off, Work, Study, Deep focus and back to Off, like the Leanback circle, and the circle lights up while a mode blocks. Right-click picks a mode directly or starts a timer.
 - The Focus Guard page is rebuilt around the blocker: pick a mode in the banner, tick the block lists each mode uses, edit any list (search, add, take off, copy, put back), add apps, and make your own modes and lists. The timer and the typing guard have their own sections further down.
