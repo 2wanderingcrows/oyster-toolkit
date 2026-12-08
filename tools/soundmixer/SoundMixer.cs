@@ -515,6 +515,21 @@ namespace SoundMixer
 
         public static double Luma(Color c) { return (0.2126 * c.R + 0.7152 * c.G + 0.0722 * c.B) / 255.0; }
 
+        // Text colours that read (WCAG contrast, 4.5 to 1 is the bar for text), as in the tray app's Theme.
+        static double Lin(byte v) { double s = v / 255.0; return s <= 0.03928 ? s / 12.92 : Math.Pow((s + 0.055) / 1.055, 2.4); }
+        static double Luminance(Color c) { return 0.2126 * Lin(c.R) + 0.7152 * Lin(c.G) + 0.0722 * Lin(c.B); }
+        static double Contrast(Color a, Color b)
+        {
+            double la = Luminance(a), lb = Luminance(b);
+            return (Math.Max(la, lb) + 0.05) / (Math.Min(la, lb) + 0.05);
+        }
+        static Color Readable(Color fg, Color bg, double need)
+        {
+            Color to = Luminance(bg) > 0.18 ? Colors.Black : Colors.White;
+            for (int i = 0; i < 40 && Contrast(fg, bg) < need; i++) fg = Mix(fg, to, 0.05);
+            return fg;
+        }
+
         public static Color Mix(Color a, Color b, double t)
         {
             return Color.FromRgb((byte)(a.R + (b.R - a.R) * t), (byte)(a.G + (b.G - a.G) * t), (byte)(a.B + (b.B - a.B) * t));
@@ -543,6 +558,20 @@ namespace SoundMixer
             string[] light = { "#FBFBFD", "#FFFFFF", "#E4E4EB", "#1B1B21", "#3B3B45", "#6B6B76", "#EEEEF3", "#C4C4CE", "#E7E7EE", "#F0F0F5" };
             string[] darkc = { "#232329", "#2C2C33", "#3A3A43", "#F2F2F5", "#D2D2DA", "#9C9CA8", "#35353D", "#5A5A63", "#3A3A42", "#303037" };
             for (int i = 0; i < keys.Length; i++) r[keys[i]] = Brush(Parse(dark ? darkc[i] : light[i], Colors.Magenta));
+            // Muted and accent-coloured text read on every surface they sit on (the soft grey of chips, cards, the
+            // panel, and the glass look's tinted panel), in both themes and with any accent.
+            Color[] surfaces = { Parse(dark ? darkc[0] : light[0], Colors.White), Parse(dark ? darkc[1] : light[1], Colors.White), Parse(dark ? darkc[6] : light[6], Colors.White) };
+            Func<Color, Color> legible = delegate(Color c) { foreach (var bgc in surfaces) c = Readable(c, bgc, 5.0); return c; };
+            r["Mut"] = Brush(legible(((SolidColorBrush)r["Mut"]).Color));
+            r["Ink2"] = Brush(legible(((SolidColorBrush)r["Ink2"]).Color));
+            r["AccentText"] = Brush(legible(dark ? Mix(accent, Colors.White, 0.35) : accent));
+            // WPF's built-in control styles colour their text with Windows' classic system colours, which stay black
+            // in the dark theme: point them at the theme's own, so text in any control follows light and dark.
+            var ink = (SolidColorBrush)r["Ink"]; var mut = (SolidColorBrush)r["Mut"];
+            r[SystemColors.ControlTextBrushKey] = ink; r[SystemColors.WindowTextBrushKey] = ink; r[SystemColors.MenuTextBrushKey] = ink;
+            r[SystemColors.InfoTextBrushKey] = ink; r[SystemColors.GrayTextBrushKey] = mut;
+            r[SystemColors.ControlTextColorKey] = ink.Color; r[SystemColors.WindowTextColorKey] = ink.Color; r[SystemColors.MenuTextColorKey] = ink.Color;
+            r[SystemColors.InfoTextColorKey] = ink.Color; r[SystemColors.GrayTextColorKey] = mut.Color;
             Color bg = Parse(dark ? darkc[0] : light[0], Colors.White);
             r["Accent"] = Brush(accent);
             r["AccentSoft"] = Brush(Mix(accent, bg, dark ? 0.55 : 0.62));
@@ -1373,7 +1402,7 @@ namespace SoundMixer
                 return n.Length > 0 ? n : "Other output";
             }
         }
-        public Brush RouteInk { get { return (Brush)Application.Current.Resources[routeId.Length == 0 ? "Mut" : "Accent"]; } }
+        public Brush RouteInk { get { return (Brush)Application.Current.Resources[routeId.Length == 0 ? "Mut" : "AccentText"]; } }
         public string RouteTip { get { return Name + " plays on " + (routeId.Length == 0 ? "the default output" : RouteText) + ". Change"; } }
         public string RouteHeading { get { return "Play " + Name + " on"; } }
 
@@ -4745,6 +4774,138 @@ namespace SoundMixer
     // Self-test (CI): draws the panel with sample data and tries the audio parts
     // ======================================================================
 
+    // ======================================================================
+    // Legibility check for the self-test. After a picture is drawn, every piece of text in it is checked against
+    // what is really behind it in that picture (the pixels, so cards, gradients, images and wash all count), in
+    // whatever theme it was drawn in. Text that doesn't stand out enough is listed and fails the test. This is what
+    // catches text that keeps one colour while the theme changes (dark text on the dark theme, and so on).
+    // The bar is the usual one for screens (WCAG AA): 4.5 to 1 for text, 3 to 1 for large text and icons.
+    // The same helper is in the tray app and in Sound Mixer.
+    // ======================================================================
+    static class Legibility
+    {
+        public static readonly List<string> Problems = new List<string>();
+        public static int Checked;
+        static Vector origin;
+
+        public static void Check(FrameworkElement root, BitmapSource bmp, string picture, Color behind)
+        {
+            try
+            {
+                var src = bmp.Format == PixelFormats.Pbgra32 ? bmp : new FormatConvertedBitmap(bmp, PixelFormats.Pbgra32, null, 0);
+                int w = src.PixelWidth, h = src.PixelHeight;
+                var px = new byte[w * h * 4];
+                src.CopyPixels(px, w * 4, 0);
+                double scale = bmp.DpiX > 0 ? bmp.DpiX / 96.0 : 2;
+                // The picture includes the root's own margin (a panel's shadow), so text sits that much further in.
+                origin = VisualTreeHelper.GetOffset(root);
+                var seen = new HashSet<string>();
+                Walk(root, root, 1.0, px, w, h, scale, picture, behind, seen);
+            }
+            catch (Exception ex) { Problems.Add(picture + ": couldn't check text (" + ex.Message + ")"); }
+        }
+
+        static void Walk(DependencyObject d, FrameworkElement root, double opacity, byte[] px, int w, int h, double scale, string picture, Color behind, HashSet<string> seen)
+        {
+            var ui = d as UIElement;
+            if (ui != null)
+            {
+                if (ui.Visibility != Visibility.Visible) return;
+                opacity *= ui.Opacity;
+                if (opacity < 0.1) return;
+                if (!ui.IsEnabled) return;   // switched-off controls are dimmed on purpose
+            }
+            var tb = d as TextBlock;
+            if (tb != null) Test(tb, root, opacity, px, w, h, scale, picture, behind, seen);
+            int n = VisualTreeHelper.GetChildrenCount(d);
+            for (int i = 0; i < n; i++) Walk(VisualTreeHelper.GetChild(d, i), root, opacity, px, w, h, scale, picture, behind, seen);
+        }
+
+        static void Test(TextBlock tb, FrameworkElement root, double opacity, byte[] px, int w, int h, double scale, string picture, Color behind, HashSet<string> seen)
+        {
+            string text = tb.Text;
+            if (string.IsNullOrEmpty(text) || text.Trim().Length == 0 || tb.ActualWidth < 1 || tb.ActualHeight < 1) return;
+            var fgBrush = tb.Foreground as SolidColorBrush;
+            if (fgBrush == null) return;   // gradient text: not used for reading
+            Rect r;
+            try { r = tb.TransformToAncestor(root).TransformBounds(new Rect(0, 0, tb.ActualWidth, tb.ActualHeight)); }
+            catch { return; }
+            r.Offset(origin);
+            int x0 = Math.Max(0, (int)Math.Floor(r.Left * scale)), y0 = Math.Max(0, (int)Math.Floor(r.Top * scale));
+            int x1 = Math.Min(w, (int)Math.Ceiling(r.Right * scale)), y1 = Math.Min(h, (int)Math.Ceiling(r.Bottom * scale));
+            if (x1 - x0 < 2 || y1 - y0 < 2) return;
+
+            Color f = fgBrush.Color;
+            double a = f.A / 255.0 * fgBrush.Opacity * opacity;
+
+            // What's behind the text: the most common colour in its box, leaving out the letters themselves (pixels
+            // in the text's own colour), so a bold letter on a small gradient tile can't pass for its background.
+            var counts = new Dictionary<int, int>();
+            var sums = new Dictionary<int, double[]>();
+            int best = -1, bestCount = 0;
+            for (int y = y0; y < y1; y++)
+                for (int x = x0; x < x1; x++)
+                {
+                    Color c = Pixel(px, w, x, y, behind);
+                    if (a > 0.9 && Math.Abs(c.R - f.R) + Math.Abs(c.G - f.G) + Math.Abs(c.B - f.B) <= 24) continue;
+                    int key = (c.R >> 4) << 8 | (c.G >> 4) << 4 | (c.B >> 4);
+                    int k; counts.TryGetValue(key, out k); counts[key] = ++k;
+                    double[] s; if (!sums.TryGetValue(key, out s)) { s = new double[3]; sums[key] = s; }
+                    s[0] += c.R; s[1] += c.G; s[2] += c.B;
+                    if (k > bestCount) { bestCount = k; best = key; }
+                }
+            Color bg;
+            if (best < 0) bg = f;   // nothing but the text's own colour: it can't be told apart
+            else { var sb = sums[best]; bg = Color.FromRgb((byte)(sb[0] / bestCount), (byte)(sb[1] / bestCount), (byte)(sb[2] / bestCount)); }
+            Color fg = Color.FromRgb((byte)(bg.R + (f.R - bg.R) * a), (byte)(bg.G + (f.G - bg.G) * a), (byte)(bg.B + (f.B - bg.B) * a));
+
+            // Text that something else covers (a sheet sliding over it) isn't drawn in its colour anywhere: skip it.
+            bool drawn = false;
+            for (int y = y0; y < y1 && !drawn; y++)
+                for (int x = x0; x < x1 && !drawn; x++)
+                {
+                    Color c = Pixel(px, w, x, y, behind);
+                    if (Math.Abs(c.R - fg.R) + Math.Abs(c.G - fg.G) + Math.Abs(c.B - fg.B) <= 48) drawn = true;
+                }
+            if (!drawn) return;
+
+            Checked++;
+            double ratio = Ratio(fg, bg);
+            double size = tb.FontSize;
+            bool icon = tb.FontFamily != null && (tb.FontFamily.Source.IndexOf("Icons", StringComparison.OrdinalIgnoreCase) >= 0 || tb.FontFamily.Source.IndexOf("MDL2", StringComparison.OrdinalIgnoreCase) >= 0);
+            // A one- or two-letter monogram on an app's tile works as an icon, like the initials Windows shows for a contact.
+            bool mono = text.Trim().Length <= 2;
+            bool large = icon || mono || size >= 24 || (size >= 18.66 && tb.FontWeight.ToOpenTypeWeight() >= 600);
+            double need = large ? 3.0 : 4.5;
+            if (ratio >= need) return;
+            string shown = text.Length > 40 ? text.Substring(0, 40) : text;
+            string what = picture + ": \"" + shown.Replace("\n", " ") + "\" " + Hex(fg) + " on " + Hex(bg) + ", " + ratio.ToString("0.00", CultureInfo.InvariantCulture) + ":1 (needs " + need.ToString("0.0", CultureInfo.InvariantCulture) + ")";
+            if (seen.Add(shown + Hex(fg) + Hex(bg))) Problems.Add(what);
+        }
+
+        static Color Pixel(byte[] px, int w, int x, int y, Color behind)
+        {
+            int i = (y * w + x) * 4;
+            double a = px[i + 3] / 255.0;
+            // Premultiplied: what shows through is laid over the window's own background.
+            return Color.FromRgb((byte)Math.Min(255, px[i + 2] + behind.R * (1 - a)), (byte)Math.Min(255, px[i + 1] + behind.G * (1 - a)), (byte)Math.Min(255, px[i] + behind.B * (1 - a)));
+        }
+
+        static double Lum(Color c)
+        {
+            Func<byte, double> ch = delegate(byte v) { double s = v / 255.0; return s <= 0.03928 ? s / 12.92 : Math.Pow((s + 0.055) / 1.055, 2.4); };
+            return 0.2126 * ch(c.R) + 0.7152 * ch(c.G) + 0.0722 * ch(c.B);
+        }
+
+        public static double Ratio(Color a, Color b)
+        {
+            double la = Lum(a), lb = Lum(b);
+            return (Math.Max(la, lb) + 0.05) / (Math.Min(la, lb) + 0.05);
+        }
+
+        static string Hex(Color c) { return "#" + c.R.ToString("X2") + c.G.ToString("X2") + c.B.ToString("X2"); }
+    }
+
     static class SelfTest
     {
         class Collector : TraceListener
@@ -4896,6 +5057,13 @@ namespace SoundMixer
                 report.AppendLine("FAILED: " + ex);
                 rc = 1;
             }
+            report.AppendLine("legibility: checked " + Legibility.Checked + " pieces of text in light and dark");
+            if (Legibility.Problems.Count > 0)
+            {
+                report.AppendLine("FAILED: text that's hard to read against what's behind it:");
+                foreach (var line in Legibility.Problems) report.AppendLine("  " + line);
+                rc = 1;
+            }
             if (errors.Count > 0)
             {
                 report.AppendLine("Binding problems:");
@@ -5040,6 +5208,8 @@ namespace SoundMixer
             int width = (int)Math.Ceiling(width0), height = (int)Math.Ceiling(root.DesiredSize.Height);
             var rtb = new RenderTargetBitmap(Math.Max(1, width * 2), Math.Max(1, height * 2), 192, 192, PixelFormats.Pbgra32);
             rtb.Render(root);
+            var behind = Application.Current.Resources["Bg"] as SolidColorBrush;
+            Legibility.Check(root, rtb, Path.GetFileName(file), behind != null ? behind.Color : Colors.White);
             var enc = new PngBitmapEncoder();
             enc.Frames.Add(BitmapFrame.Create(rtb));
             using (var f = File.Create(file)) enc.Save(f);

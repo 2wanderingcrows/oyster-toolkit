@@ -213,7 +213,7 @@
 
   <!-- Ko-fi support link: a soft pink pill, a little brighter on hover -->
   <Style x:Key="KofiLink" TargetType="Button">
-    <Setter Property="Foreground" Value="#D4487C"/>
+    <Setter Property="Foreground" Value="{DynamicResource KofiInk}"/>
     <Setter Property="FontSize" Value="12.5"/>
     <Setter Property="FontWeight" Value="SemiBold"/>
     <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
