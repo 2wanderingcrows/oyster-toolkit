@@ -13405,7 +13405,9 @@ function Undo-Now {
                 }
                 Theme.Mode = "Light"; Theme.AccentKey = "#3B6CF6"; Theme.Apply();
 
-                // The picture on the website: All tools with the tray menu beside it.
+                // The picture on the website: All tools with the tray menu beside it, with every circle on.
+                Defender.RealTime = true; Defender.BackAt = DateTime.MinValue;
+                Privacy.Find("location").Allowed = true;
                 shell.Vm.Page = "home";
                 SaveSite(Detach(shell.BuildMain()), Detach(shell.BuildFlyout()), Path.Combine(outDir, "site-toolkit.png"), report);
 

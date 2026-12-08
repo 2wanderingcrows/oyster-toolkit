@@ -18,9 +18,9 @@
         "Monitor and TV? Only the screen you pick gets bigger",
         "Xbox, PlayStation, Switch Pro, 8BitDo and generic Bluetooth or 2.4 GHz pads"
       ],
-      "image": "assets/leanback.svg",
-      "alt": "A TV showing large, couch-friendly Windows tiles and a big pointer, with a game controller in front of it",
-      "mockup": true,
+      "image": "assets/leanback.png",
+      "alt": "The Leanback Mode page in the toolkit, with the Leanback screen picked, and the controller's round quick menu on top with Sound selected",
+      "mockup": false,
       "accent": "#5b5bff"
     },
     "mediatabjump": {
@@ -35,9 +35,9 @@
         "Play, pause and skip work like always",
         "No browser extension, nothing to sign in to"
       ],
-      "image": "assets/mediatabjump.svg",
-      "alt": "The Windows volume flyout with a glowing now-playing card, and an arrow to the browser tab that is playing",
-      "mockup": true,
+      "image": "assets/mediatabjump.png",
+      "alt": "Media Tab Jump's switches on the Sound Mixer page, and Sound Mixer's now-playing card with its soft glow",
+      "mockup": false,
       "accent": "#f2552c"
     },
     "autozoom": {
@@ -51,9 +51,9 @@
         "Ready-made levels for popular apps, or click any window to add it",
         "Only presses the app's own zoom keys, never reads the screen"
       ],
-      "image": "assets/autozoom.svg",
-      "alt": "The same app shown twice: maximized with larger text, and in a smaller window with text sized to fit",
-      "mockup": true,
+      "image": "assets/autozoom.png",
+      "alt": "The AutoZoom page: a zoom level per screen, and Claude set to +4 maximized and +1 when not",
+      "mockup": false,
       "accent": "#d98e04"
     },
     "focusguard": {
@@ -66,27 +66,27 @@
         "Windows that open by themselves **wait behind yours** while you type",
         "Never records what you type, and never goes online"
       ],
-      "image": "assets/focusguard.svg",
-      "alt": "A text editor stays in front while a chat window waits behind it, its taskbar button flashing",
+      "image": "assets/focusguard.png",
+      "alt": "The Focus Guard page: a Pomodoro focus round with 17:42 left, and sites blocked 2 times so far",
       "accent": "#7b4dff",
-      "mockup": true
+      "mockup": false
     },
     "windowtabs": {
       "tagline": "Any windows, together as tabs.",
       "problem": "Chat, music and notes in three windows you keep hunting for. Drag them together and they become tabs, like in a browser.",
       "bullets": [
         "**Drag a window onto another's title bar** to make tabs",
-        "One window and one taskbar button per group",
+        "One window and one taskbar button per group, with a count of its tabs",
         "Switch with a click, the scroll wheel or Win+Alt+PageDown",
-        "Pull a tab off the row to take it back out",
-        "**Save a group** and reopen it in one go",
-        "Keep apps together: they join each other whenever they open",
-        "A color per group, light and dark tabs",
+        "**The + button opens any app** straight into the group",
+        "Store apps like Calculator, Photos and Settings work too",
+        "Right-click the taskbar button to pick a tab, ungroup or save the group",
+        "**Save a group** and reopen it in one go, or keep its apps together whenever they open",
         "Beta: built and tested on Windows, not yet with every app"
       ],
-      "image": "assets/windowtabs.svg",
-      "alt": "A notes window with a row of three tabs floating above it, and one taskbar button for the group",
-      "mockup": true,
+      "image": "assets/windowtabs.png",
+      "alt": "The Window Tabs page: two groups of tabs open, and saved groups called Morning and Music and chat",
+      "mockup": false,
       "accent": "#6366f1"
     },
     "gamemode": {
@@ -100,24 +100,25 @@
         "Windows, sound, anti-cheat and the app you're using are never touched",
         "Switch to a paused app and it wakes up; if anything goes wrong, everything wakes"
       ],
-      "image": "assets/gamemode.svg",
-      "alt": "A game fills the screen while a note at the top says Gaming on, 5 apps paused, 2.1 GB freed",
-      "mockup": true,
+      "image": "assets/gamemode.png",
+      "alt": "The Game Mode page: Gaming is on, 3 apps paused, 2 calmed and 2.1 GB freed",
+      "mockup": false,
       "accent": "#16a34a"
     },
     "toolkit": {
       "tagline": "Every tool behind one tray icon.",
       "problem": "Every tool behind one tray icon, with quick switches and a settings page for each.",
       "bullets": [
+        "**A Control Center in the tray**: a circle for each tool, drag to reorder, right-click for more",
         "One click between Leanback and desktop mode",
+        "**Privacy and security**: location, camera and Microsoft Defender switches in one place",
         "**Profiles**: switch your Desk, Couch or Work setup in one click",
         "Controller speed, buttons and key combos without config files",
-        "Glow colours and AutoZoom levels with live preview",
-        "Light or dark, thirteen accent colours or your own, a tinted or see-through window, three icon styles",
-        "Pause everything for an hour"
+        "Light or dark, thirteen accent colours or your own, a tinted or see-through window",
+        "Pause everything for an hour, or just one tool"
       ],
-      "image": "assets/toolkit.png",
-      "alt": "The toolkit's settings window on All tools, with a greeting banner and a coloured card for each tool, next to the tray menu with profile buttons, a Leanback mode card and a switch for each tool",
+      "image": "assets/privacy.png",
+      "alt": "The toolkit's Privacy and security page, with the tray panel of round switches beside it",
       "mockup": false,
       "accent": "#3b6cf6"
     },
@@ -131,9 +132,9 @@
         "Works with web apps from Edge and Chrome, and apps that start themselves",
         "Minimizes again if an app pops itself back up"
       ],
-      "image": "assets/startupminimizer.svg",
-      "alt": "A list of startup apps, each set to open as usual, minimized, or later",
-      "mockup": true,
+      "image": "assets/startupminimizer.png",
+      "alt": "The Startup Minimizer page: Discord opens later and minimized, Steam minimized, Docker Desktop later",
+      "mockup": false,
       "accent": "#16a37b"
     },
     "soundmixer": {
@@ -141,16 +142,17 @@
       "problem": "Music too loud, call too quiet, game on the wrong speakers. Set each app's volume and output in one click from the tray, and mute your mic everywhere with one shortcut.",
       "bullets": [
         "**A slider for every app**, with a live level so you see what's making noise",
-        "**Send any app to other speakers or headphones**",
-        "Switch where all sound plays in one click",
-        "**Shortcuts for the app in front**: louder, quieter, mute",
-        "Scroll on the tray icon for volume, middle-click to mute",
-        "Apps get back their volume every time they start playing",
+        "**Send any app to other speakers or headphones**, or switch where all sound plays",
+        "**What's playing on top**, with play, pause and skip; click it to jump to its tab",
+        "**Lock your mic level** so apps can't turn it down, and see which one tried",
+        "Slim sliders, or thick pills in each app's own colour, on frosted glass if you like",
+        "Right-click an app you never touch to hide it from the list",
+        "**Shortcuts for the app in front**, and scroll on the tray icon for volume",
         "Pin your headphones or TV to switch to them when they connect",
         "**One shortcut mutes your microphone** in every app, with a pill on screen while it's off, or hold to talk"
       ],
       "image": "assets/soundmixer.png",
-      "alt": "The Sound Mixer panel: the output and its volume at the top, then a slider for each app, with Spotify set to play on headphones",
+      "alt": "Sound Mixer three ways: standard sliders, App colours pill sliders, and dark glass, each with the now-playing card on top",
       "mockup": false,
       "accent": "#0e8fa3"
     }

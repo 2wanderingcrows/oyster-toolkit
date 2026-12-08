@@ -12,6 +12,8 @@ their next update and keep your settings.
 **[Install](#install)** ·
 [Releases](https://github.com/2wanderingcrows/oyster-toolkit/releases)
 
+<img src="site/assets/toolkit.png" alt="The toolkit's settings window on All tools, next to the tray panel with a round switch for each tool">
+
 ## Tools
 
 You don't need the whole toolkit. Every tool has an **Install just this** link, so pick only the ones you want.
@@ -103,12 +105,13 @@ Music too loud, call too quiet, game on the wrong speakers. Set each app's volum
 
 - **A slider for every app**, with a live level so you see what's making noise
 - **Send any app to other speakers or headphones**, or switch where all sound plays
-- **What's playing on top**, with play, pause and skip like Windows' volume flyout; click it to jump to the tab that's playing
-- **Shortcuts for the app in front**: Ctrl+Alt+PageUp, PageDown and End
-- Scroll on the tray icon for volume, middle-click to mute
-- Apps get back their volume every time they start playing
+- **What's playing on top**, with play, pause and skip; click it to jump to its tab
+- **Lock your mic level** so apps can't turn it down, and see which one tried
+- Slim sliders, or thick pills in each app's own colour, on frosted glass if you like
+- Right-click an app you never touch to hide it from the list
+- **Shortcuts for the app in front**, and scroll on the tray icon for volume
 - Pin your headphones or TV to switch to them when they connect
-- **Ctrl+Alt+M mutes your microphone** in every app, with a small pill on screen while it's off, or hold to talk
+- **One shortcut mutes your microphone** in every app, with a pill on screen while it's off, or hold to talk
 
 [More about Sound Mixer](tools/soundmixer) · [Install just this](https://2wanderingcrows.github.io/oyster-toolkit/install-soundmixer.cmd)
 </details>
@@ -119,9 +122,11 @@ Music too loud, call too quiet, game on the wrong speakers. Set each app's volum
 Chat, music and notes in three windows you keep hunting for. Drag them together and they become tabs, like in a browser.
 
 - **Drag a window onto another's title bar** to make tabs
-- One window and one taskbar button per group
+- One window and one taskbar button per group, with a count of its tabs
 - Switch with a click, the scroll wheel or Win+Alt+PageDown
-- Pull a tab off the row to take it back out
+- **The + button opens any app** straight into the group
+- Store apps like Calculator, Photos and Settings work too
+- Right-click the taskbar button to pick a tab, ungroup or save the group
 - **Save a group** and reopen it in one go, or keep its apps together whenever they open
 
 [More about Window Tabs](tools/windowtabs) · [Install just this](https://2wanderingcrows.github.io/oyster-toolkit/install-windowtabs.cmd)
@@ -147,12 +152,13 @@ Browsers, chat and sync apps sit on memory and CPU while you play. Press one sho
 
 Every tool behind one tray icon, with quick switches and a settings page for each.
 
+- **A Control Center in the tray**: a circle for each tool, drag to reorder, right-click for more
 - One click between Leanback and desktop mode
+- **Privacy and security**: location, camera and Microsoft Defender switches in one place
 - **Profiles**: switch your Desk, Couch or Work setup in one click
 - Controller speed, buttons and key combos without config files
-- Glow colours and AutoZoom levels with live preview
-- Light or dark, thirteen accent colours or your own, a tinted or see-through window, three icon styles
-- Pause everything for an hour
+- Light or dark, thirteen accent colours or your own, a tinted or see-through window
+- Pause everything for an hour, or just one tool
 
 [More about Tray app](tools/toolkit) · [Install just this](https://2wanderingcrows.github.io/oyster-toolkit/install-toolkit.cmd)
 </details>
