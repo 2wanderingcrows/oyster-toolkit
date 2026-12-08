@@ -69,7 +69,7 @@ namespace OysterToolkit
 
     static class Program
     {
-        public const string Version = "1.91";
+        public const string Version = "1.92";
         public const string Site = "https://2wanderingcrows.github.io/oyster-toolkit/";
         public const string Repo = "https://github.com/2wanderingcrows/oyster-toolkit";
         public const string Kofi = "https://ko-fi.com/wanderingcrow";
@@ -1710,11 +1710,22 @@ namespace OysterToolkit
         [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, int flags);
         const int MONITOR_DEFAULTTONEAREST = 2, SWP_NOSIZE = 0x1, SWP_NOZORDER = 0x4, SWP_NOACTIVATE = 0x10;
 
+        [StructLayout(LayoutKind.Sequential)] struct WINDOWPOS { public IntPtr hwnd, hwndInsertAfter; public int x, y, cx, cy; public int flags; }
+        const int SWP_NOMOVE = 0x2, WM_WINDOWPOSCHANGING = 0x46;
+
         public static void Move(Window w)
         {
+            PT cur;
+            if (GetCursorPos(out cur)) MoveAt(w, cur.X, cur.Y);
+        }
+
+        // Places the panel as if the tray icon were clicked at (x, y), in screen pixels. The self-test calls it directly.
+        public static void MoveAt(Window w, int x, int y)
+        {
             IntPtr h = new System.Windows.Interop.WindowInteropHelper(w).Handle;
-            PT cur; RC win;
-            if (h == IntPtr.Zero || !GetCursorPos(out cur) || !GetWindowRect(h, out win)) return;
+            PT cur; cur.X = x; cur.Y = y;
+            RC win;
+            if (h == IntPtr.Zero || !GetWindowRect(h, out win)) return;
             var mi = new MI(); mi.cbSize = Marshal.SizeOf(typeof(MI));
             if (!GetMonitorInfo(MonitorFromPoint(cur, MONITOR_DEFAULTTONEAREST), ref mi)) return;
             RC area = mi.rcWork, bounds = mi.rcMonitor;
@@ -1730,32 +1741,84 @@ namespace OysterToolkit
             if (area.Left > bounds.Left || area.Right < bounds.Right) top = cur.Y - ht / 2;
             left = Math.Max(area.Left - inset, Math.Min(left, area.Right - wd + inset));
             top = Math.Max(area.Top - inset, Math.Min(top, area.Bottom - ht + inset));
-            SetWindowPos(h, IntPtr.Zero, left, top, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
-            // Remember which edge sits against the taskbar, so a change of size keeps it there (see Keep).
+            // Remember which edge sits against the taskbar, so a change of size keeps it there (see Hook).
             edge = area.Top > bounds.Top ? 1 : area.Left > bounds.Left || area.Right < bounds.Right ? 2 : 0;
             line = edge == 0 ? top + ht : edge == 1 ? top : top + ht / 2;
             work = area; placedInset = inset; placed = h;
+            SetWindowPos(h, IntPtr.Zero, left, top, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
         }
 
         static IntPtr placed;
         static int edge, line, placedInset;  // edge: 0 taskbar below, 1 above, 2 at the side (then 'line' is the middle)
         static RC work;
 
+        // Where the top goes for a given height, so the edge next to the taskbar stays put and the panel stays on the screen.
+        static int TopFor(int ht)
+        {
+            int top = edge == 0 ? line - ht : edge == 1 ? line : line - ht / 2;
+            return Math.Max(work.Top - placedInset, Math.Min(top, work.Bottom - ht + placedInset));
+        }
+
         // The panel grows and shrinks with what's in it (circles added or taken out, a row more or less). The window
-        // grows from its top-left corner, so without this the panel drifted up off the taskbar when it shrank, or ran
-        // under it when it grew. Like Windows' Quick Settings, the edge next to the taskbar stays where it is and the
-        // panel grows away from it. Runs as the size changes, before the new size is drawn, so it never jumps.
+        // grows from its top-left corner, so without this it drifted up off the taskbar when it shrank, or ran under
+        // it when it grew. Like Windows' Quick Settings, the edge next to the taskbar stays where it is and the panel
+        // grows away from it.
+        // This has to happen in the same step as the resize. Tray 1.90 moved it from SizeChanged, but WPF raises
+        // SizeChanged before it resizes a SizeToContent window, so the move saw the old size, did nothing, and the
+        // panel then grew down under the taskbar. Here, every resize Windows is asked to make (by WPF's layout or
+        // anything else) gets the matching position written into the same request: one move, no in-between frame.
+        public static IntPtr Hook(IntPtr h, int msg, IntPtr wp, IntPtr lp, ref bool handled)
+        {
+            if (msg != WM_WINDOWPOSCHANGING || h != placed || lp == IntPtr.Zero) return IntPtr.Zero;
+            var pos = (WINDOWPOS)Marshal.PtrToStructure(lp, typeof(WINDOWPOS));
+            if ((pos.flags & SWP_NOSIZE) != 0) return IntPtr.Zero;
+            RC win;
+            if (!GetWindowRect(h, out win)) return IntPtr.Zero;
+            if (win.Right < work.Left || win.Left > work.Right) return IntPtr.Zero;   // not placed yet (it opens off-screen, then moves)
+            int top = TopFor(pos.cy);
+            int left = (pos.flags & SWP_NOMOVE) != 0 ? win.Left : pos.x;
+            if (top == ((pos.flags & SWP_NOMOVE) != 0 ? win.Top : pos.y)) return IntPtr.Zero;
+            pos.x = left; pos.y = top; pos.flags &= ~SWP_NOMOVE;
+            Marshal.StructureToPtr(pos, lp, false);
+            return IntPtr.Zero;
+        }
+
+        // A second look once layout has settled, in case a size change ever reached the window without passing through Hook.
         public static void Keep(Window w)
         {
             IntPtr h = new System.Windows.Interop.WindowInteropHelper(w).Handle;
             RC win;
             if (h == IntPtr.Zero || h != placed || !GetWindowRect(h, out win)) return;
-            if (win.Right < work.Left || win.Left > work.Right) return;   // not placed yet (it opens off-screen, then moves)
-            int ht = win.Bottom - win.Top;
-            int top = edge == 0 ? line - ht : edge == 1 ? line : line - ht / 2;
-            top = Math.Max(work.Top - placedInset, Math.Min(top, work.Bottom - ht + placedInset));
+            if (win.Right < work.Left || win.Left > work.Right) return;
+            int top = TopFor(win.Bottom - win.Top);
             if (top == win.Top) return;
             SetWindowPos(h, IntPtr.Zero, win.Left, top, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+        }
+
+        // For the self-test: the panel's edge on the taskbar side, and where it should be.
+        public static bool Check(Window w, out string why)
+        {
+            why = null;
+            IntPtr h = new System.Windows.Interop.WindowInteropHelper(w).Handle;
+            RC win;
+            if (h == IntPtr.Zero || h != placed || !GetWindowRect(h, out win)) { why = "panel not placed"; return false; }
+            int ht = win.Bottom - win.Top;
+            int want = TopFor(ht);
+            bool inside = win.Bottom <= work.Bottom + placedInset && win.Top >= work.Top - placedInset;
+            if (win.Top != want || !inside)
+            {
+                why = "top " + win.Top + " (wanted " + want + "), bottom " + win.Bottom + ", work area " + work.Top + ".." + work.Bottom + ", height " + ht;
+                return false;
+            }
+            why = "top " + win.Top + ", bottom " + win.Bottom + ", height " + ht + ", work area bottom " + work.Bottom;
+            return true;
+        }
+
+        public static int Height(Window w)
+        {
+            IntPtr h = new System.Windows.Interop.WindowInteropHelper(w).Handle;
+            RC win;
+            return h != IntPtr.Zero && GetWindowRect(h, out win) ? win.Bottom - win.Top : 0;
         }
 
         public static void Forget() { placed = IntPtr.Zero; }
@@ -12665,7 +12728,16 @@ function Undo-Now {
             var w = (Window)Ui.LoadXaml("Flyout.xaml");
             w.DataContext = fvm;
             w.Deactivated += delegate { if (!TileMenuOpen) HideFlyout(); };
-            w.SizeChanged += delegate { if (w.IsVisible) FlyoutPlace.Keep(w); };
+            // Keeps the edge next to the taskbar in place whenever the panel's size changes (see FlyoutPlace.Hook).
+            w.SourceInitialized += delegate
+            {
+                var src = System.Windows.Interop.HwndSource.FromHwnd(new System.Windows.Interop.WindowInteropHelper(w).Handle);
+                if (src != null) src.AddHook(FlyoutPlace.Hook);
+            };
+            w.SizeChanged += delegate
+            {
+                w.Dispatcher.BeginInvoke(new Action(delegate { if (w.IsVisible) FlyoutPlace.Keep(w); }), System.Windows.Threading.DispatcherPriority.Loaded);
+            };
             w.PreviewKeyDown += delegate(object s, KeyEventArgs e)
             {
                 // The menu key, or Shift+F10, on a circle opens its right-click menu.
@@ -13361,6 +13433,7 @@ function Undo-Now {
                 if (!shell.Fvm.PanelTiles.Contains(wtTile)) { report.AppendLine("FAILED: Add didn't put Window Tabs back in the panel"); rc |= 1; }
                 shell.Fvm.MoreOpen = false;
                 shell.Fvm.Refresh();
+                rc |= CheckPanelPlace(shell, report);
 
                 // Every page and every view of the tray panel again in the dark theme (with a lighter accent too), so
                 // the legibility check reads all text in both themes. Fresh windows, since a theme change only reaches
@@ -13518,6 +13591,66 @@ function Undo-Now {
 
             report.AppendLine(bad.Count == 0 ? "layout round trip OK" : "layout round trip FAILED: " + string.Join("; ", bad));
             return bad.Count == 0 ? 0 : 1;
+        }
+
+        // The real tray panel, on screen above the taskbar: taking circles out of it and adding them back (from the
+        // "more" list too, as Max did when the Defender circle overlapped the taskbar) changes its number of rows. After
+        // every change, the edge next to the taskbar must stay where it was, inside the work area.
+        static int CheckPanelPlace(Shell shell, StringBuilder report)
+        {
+            int rc = 0;
+            var w = shell.BuildFlyout();
+            try
+            {
+                w.ShowActivated = false;
+                w.Left = -30000;
+                w.Show();
+                w.UpdateLayout();
+                Ui.Settle();
+                var wa = WF.Screen.PrimaryScreen.WorkingArea;
+                FlyoutPlace.MoveAt(w, wa.Right - 200, wa.Bottom - 4);
+                Ui.Pump(250);
+                string why;
+                Func<string, bool> check = delegate(string step)
+                {
+                    Ui.Settle();
+                    Ui.Pump(250);
+                    bool ok = FlyoutPlace.Check(w, out why);
+                    report.AppendLine((ok ? "panel place " : "FAILED: panel place ") + step + ": " + why);
+                    if (!ok) rc |= 1;
+                    return ok;
+                };
+                check("opened");
+                int first = FlyoutPlace.Height(w);
+                bool grew = false, shrank = false;
+                var taken = new List<Tile>();
+                foreach (var t in new List<Tile>(shell.Fvm.PanelTiles))
+                {
+                    if (t.IsMore || taken.Count >= 5) continue;
+                    int before = FlyoutPlace.Height(w);
+                    shell.Fvm.RemoveFromPanel(t);
+                    taken.Add(t);
+                    check("without " + t.Id);
+                    if (FlyoutPlace.Height(w) < before) shrank = true;
+                }
+                // Back in from the "more" list, the way the panel does it, then back to the circles.
+                shell.Fvm.MoreOpen = true;
+                check("more list open");
+                foreach (var t in taken)
+                {
+                    int before = FlyoutPlace.Height(w);
+                    shell.Fvm.AddToPanel(t);
+                    check("added " + t.Id + " from the list");
+                    if (FlyoutPlace.Height(w) > before) grew = true;
+                }
+                shell.Fvm.MoreOpen = false;
+                check("back to the circles");
+                if (FlyoutPlace.Height(w) != first) { report.AppendLine("FAILED: panel place: height " + FlyoutPlace.Height(w) + " after adding everything back, was " + first); rc |= 1; }
+                if (!grew || !shrank) { report.AppendLine("FAILED: panel place: the test never changed the panel's number of rows (grew " + grew + ", shrank " + shrank + ")"); rc |= 1; }
+            }
+            catch (Exception ex) { report.AppendLine("FAILED: panel place: " + ex.Message); rc |= 1; }
+            finally { w.Close(); }
+            return rc;
         }
 
         // Takes a window's content out so it can be laid out at its full height (windows are limited to the screen).
