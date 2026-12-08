@@ -117,7 +117,7 @@
         "Light or dark, thirteen accent colours or your own, a tinted or see-through window",
         "Pause everything for an hour, or just one tool"
       ],
-      "image": "assets/toolkit.png",
+      "image": "assets/privacy.png",
       "alt": "The toolkit's Privacy and security page, with the tray panel of round switches beside it",
       "mockup": false,
       "accent": "#3b6cf6"
