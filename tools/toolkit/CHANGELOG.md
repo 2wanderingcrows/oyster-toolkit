@@ -1,5 +1,9 @@
 # Toolkit tray app changelog
 
+## 1.92
+- Adding a circle to the tray panel (from the "more" list or anywhere else) no longer pushes the panel down behind the taskbar. The panel now grows upward, away from the taskbar, in the same instant it gets bigger, so it never overlaps the taskbar or jumps. The 1.90 fix only caught some size changes.
+- The self-test now opens the real panel above the taskbar, takes circles out and adds them back from the "more" list, and fails if the panel ever leaves its place against the taskbar.
+
 ## 1.91
 - The Support on Ko-fi pill no longer covers "Updates and about" when the settings window is short. The tool list now scrolls on its own while the Ko-fi pill stays pinned at the bottom of the sidebar.
 
