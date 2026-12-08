@@ -4809,7 +4809,11 @@ namespace SoundMixer
             int x1 = Math.Min(w, (int)Math.Ceiling(r.Right * scale)), y1 = Math.Min(h, (int)Math.Ceiling(r.Bottom * scale));
             if (x1 - x0 < 2 || y1 - y0 < 2) return;
 
-            // What's behind the text: the most common colour in its box (the letters only cover a small part of it).
+            Color f = fgBrush.Color;
+            double a = f.A / 255.0 * fgBrush.Opacity * opacity;
+
+            // What's behind the text: the most common colour in its box, leaving out the letters themselves (pixels
+            // in the text's own colour), so a bold letter on a small gradient tile can't pass for its background.
             var counts = new Dictionary<int, int>();
             var sums = new Dictionary<int, double[]>();
             int best = -1, bestCount = 0;
@@ -4817,16 +4821,16 @@ namespace SoundMixer
                 for (int x = x0; x < x1; x++)
                 {
                     Color c = Pixel(px, w, x, y, behind);
-                    int key = (c.R >> 3) << 10 | (c.G >> 3) << 5 | (c.B >> 3);
+                    if (a > 0.9 && Math.Abs(c.R - f.R) + Math.Abs(c.G - f.G) + Math.Abs(c.B - f.B) <= 24) continue;
+                    int key = (c.R >> 4) << 8 | (c.G >> 4) << 4 | (c.B >> 4);
                     int k; counts.TryGetValue(key, out k); counts[key] = ++k;
                     double[] s; if (!sums.TryGetValue(key, out s)) { s = new double[3]; sums[key] = s; }
                     s[0] += c.R; s[1] += c.G; s[2] += c.B;
                     if (k > bestCount) { bestCount = k; best = key; }
                 }
-            var sb = sums[best];
-            Color bg = Color.FromRgb((byte)(sb[0] / bestCount), (byte)(sb[1] / bestCount), (byte)(sb[2] / bestCount));
-            Color f = fgBrush.Color;
-            double a = f.A / 255.0 * fgBrush.Opacity * opacity;
+            Color bg;
+            if (best < 0) bg = f;   // nothing but the text's own colour: it can't be told apart
+            else { var sb = sums[best]; bg = Color.FromRgb((byte)(sb[0] / bestCount), (byte)(sb[1] / bestCount), (byte)(sb[2] / bestCount)); }
             Color fg = Color.FromRgb((byte)(bg.R + (f.R - bg.R) * a), (byte)(bg.G + (f.G - bg.G) * a), (byte)(bg.B + (f.B - bg.B) * a));
 
             // Text that something else covers (a sheet sliding over it) isn't drawn in its colour anywhere: skip it.
@@ -4843,7 +4847,9 @@ namespace SoundMixer
             double ratio = Ratio(fg, bg);
             double size = tb.FontSize;
             bool icon = tb.FontFamily != null && (tb.FontFamily.Source.IndexOf("Icons", StringComparison.OrdinalIgnoreCase) >= 0 || tb.FontFamily.Source.IndexOf("MDL2", StringComparison.OrdinalIgnoreCase) >= 0);
-            bool large = icon || size >= 24 || (size >= 18.66 && tb.FontWeight.ToOpenTypeWeight() >= 600);
+            // A one- or two-letter monogram on an app's tile works as an icon, like the initials Windows shows for a contact.
+            bool mono = text.Trim().Length <= 2;
+            bool large = icon || mono || size >= 24 || (size >= 18.66 && tb.FontWeight.ToOpenTypeWeight() >= 600);
             double need = large ? 3.0 : 4.5;
             if (ratio >= need) return;
             string shown = text.Length > 40 ? text.Substring(0, 40) : text;

@@ -2714,6 +2714,51 @@ namespace OysterToolkit
 
         public static double Luma(Color c) { return (0.2126 * c.R + 0.7152 * c.G + 0.0722 * c.B) / 255.0; }
 
+        // ---- legible colours. Contrast is the usual screen measure (WCAG): 4.5 to 1 is the bar for text,
+        // 3 to 1 for large text and icons. The self-test checks every piece of text against it (Legibility).
+
+        static double Lin(byte v) { double s = v / 255.0; return s <= 0.03928 ? s / 12.92 : Math.Pow((s + 0.055) / 1.055, 2.4); }
+        public static double Luminance(Color c) { return 0.2126 * Lin(c.R) + 0.7152 * Lin(c.G) + 0.0722 * Lin(c.B); }
+        public static double Contrast(Color a, Color b)
+        {
+            double la = Luminance(a), lb = Luminance(b);
+            return (Math.Max(la, lb) + 0.05) / (Math.Min(la, lb) + 0.05);
+        }
+
+        // A text colour moved away from its background (darker on light ones, lighter on dark ones), just far
+        // enough to read at 'need' to 1. Colours that already read well come back unchanged.
+        public static Color Readable(Color fg, Color bg, double need)
+        {
+            Color to = Luminance(bg) > 0.18 ? Colors.Black : Colors.White;
+            for (int i = 0; i < 40 && Contrast(fg, bg) < need; i++) fg = Mix(fg, to, 0.05);
+            return fg;
+        }
+
+        // A background deepened just enough for white text on it to read at 'need' to 1.
+        public static Color WhiteOn(Color bg, double need)
+        {
+            byte a = bg.A;
+            for (int i = 0; i < 40 && Contrast(Colors.White, bg) < need; i++) bg = Mix(bg, Colors.Black, 0.04);
+            return Color.FromArgb(a, bg.R, bg.G, bg.B);
+        }
+
+        // The same for a whole brush (a colour or a gradient), for banners and tiles with white text on them.
+        public static Brush ForWhite(Brush b, double need)
+        {
+            var solid = b as SolidColorBrush;
+            if (solid != null) return Brush(WhiteOn(solid.Color, need));
+            var lin = b as LinearGradientBrush;
+            if (lin == null) return b;
+            var g = lin.Clone();
+            foreach (var stop in g.GradientStops) stop.Color = WhiteOn(stop.Color, need);
+            g.Freeze();
+            return g;
+        }
+
+        // Banners (the big coloured cards at the top of pages) carry white text, and lighter white chips and
+        // buttons on top of that, so they're deepened a little more than plain text needs.
+        public const double HeroContrast = 5.5;
+
         public static SolidColorBrush Brush(Color c) { var b = new SolidColorBrush(c); b.Freeze(); return b; }
         public static SolidColorBrush Brush(string hex) { return Brush(Parse(hex, Colors.Magenta)); }
 
@@ -2791,6 +2836,9 @@ namespace OysterToolkit
             Dark = Mode == "Dark" || (Mode == "System" && SystemDark());
             Accent = AccentFor(AccentKey);
             if (Dark && Luma(Accent) < 0.18) Accent = Mix(Accent, Colors.White, 0.3); // keep dark accents visible on dark
+            // White text sits on the accent (buttons, selected chips): deepen it just enough to read, unless it's so
+            // light that it takes dark text instead.
+            if (Luma(Accent) <= 0.62) Accent = WhiteOn(Accent, 4.6);
             var r = Application.Current.Resources;
             string[] keys = { "BgPage", "BgWin", "BgSide", "BgCard", "Line", "Ink", "Ink2", "Mut", "Soft", "Off" };
             string[] light = { "#FAFAFC", "#F3F3F7", "#F3F3F7", "#FFFFFF", "#E4E4EC", "#17171D", "#3A3A46", "#6A6A78", "#ECECF2", "#C6C6D0" };
@@ -2812,7 +2860,7 @@ namespace OysterToolkit
             r["AccentSoft"] = Brush(Mix(card, Accent, Dark ? 0.22 : 0.12));
             r["AccentText"] = Brush(Dark ? Mix(Accent, Colors.White, 0.35) : Luma(Accent) > 0.55 ? Mix(Accent, Colors.Black, 0.35) : Accent);
             r["AccentGrad"] = Gradient(Shift(Accent, -14, 0.06), Shift(Accent, 22, -0.08));
-            r["HeroGrad"] = HeroGradient();
+            r["HeroGrad"] = ForWhite(HeroGradient(), HeroContrast);
             FlyoutWash(r);
             TonalIcons.Register(r);
             // Tooltips: Windows 11's own tooltip colours, untinted.
@@ -2822,6 +2870,22 @@ namespace OysterToolkit
             r["Good"] = Brush(Dark ? "#3DD68C" : "#16A37B");
             r["Warn"] = Brush(Dark ? "#F5B045" : "#C2410C");
             foreach (var t in ToolColors) r[t[0]] = Tool(t[0]);
+            r["HeroTeal"] = ForWhite(Tool("ToolTeal"), HeroContrast);
+            // Every text colour reads on the surfaces it sits on, in both themes and with any accent and tint: muted
+            // text on the soft grey of switches and chips, accent text, warnings, the Ko-fi link on its pink pill.
+            Color soft = ((SolidColorBrush)r["Soft"]).Color, cardC = ((SolidColorBrush)r["BgCard"]).Color, side = ((SolidColorBrush)r["BgSide"]).Color;
+            Func<string, Color, Color> legible = delegate(string key, Color c)
+            {
+                foreach (var bg in new[] { soft, cardC, side, ((SolidColorBrush)r["BgPage"]).Color }) c = Readable(c, bg, 5.0);
+                r[key] = Brush(c);
+                return c;
+            };
+            legible("Mut", ((SolidColorBrush)r["Mut"]).Color);
+            legible("Ink2", ((SolidColorBrush)r["Ink2"]).Color);
+            legible("AccentText", ((SolidColorBrush)r["AccentText"]).Color);
+            legible("Warn", ((SolidColorBrush)r["Warn"]).Color);
+            legible("Good", ((SolidColorBrush)r["Good"]).Color);
+            r["KofiInk"] = Brush(Readable(Parse(Dark ? "#F27AA6" : "#D4487C", Colors.HotPink), Mix(side, Parse("#E5568A", Colors.HotPink), 0.16), 4.8));
             ThemeSystemText(r, (SolidColorBrush)r["Ink"], (SolidColorBrush)r["Mut"]);
             if (Changed != null) Changed();
         }
@@ -3655,7 +3719,8 @@ namespace OysterToolkit
         public bool Running { get { return S.LeanInstalled; } }
         bool Tv { get { return S.Tv; } }
 
-        public Brush HeroBrush
+        public Brush HeroBrush { get { return Theme.ForWhite(HeroBase, Theme.HeroContrast); } }
+        Brush HeroBase
         {
             get
             {
@@ -4563,7 +4628,7 @@ namespace OysterToolkit
         public int Normal { get { var o = Own; return o != null ? o[1] : normal; } set { Change(1, value); } }
 
         public bool HasOwn { get { return Own != null; } }
-        public double LevelOpacity { get { return owner.Editing.Length > 0 && Own == null ? 0.55 : 1.0; } }
+        public double LevelOpacity { get { return owner.Editing.Length > 0 && Own == null ? 0.85 : 1.0; } }
 
         public string Meta
         {
@@ -5060,7 +5125,8 @@ namespace OysterToolkit
             int h = 0;
             foreach (char c in key.ToLowerInvariant()) h = (h * 31 + c) & 0x7FFFFFFF;
             var t = Tiles[h % Tiles.Length];
-            return Theme.Gradient(Theme.Parse(t[0], Colors.Gray), Theme.Parse(t[1], Colors.Black));
+            // A white initial sits on it: deepened as far as it needs to read (3 to 1, as for an icon).
+            return Theme.Gradient(Theme.WhiteOn(Theme.Parse(t[0], Colors.Gray), 3.2), Theme.WhiteOn(Theme.Parse(t[1], Colors.Black), 3.2));
         }
 
         // "^Google Keep$" -> "Google Keep" (for showing a title pattern)
@@ -7466,7 +7532,8 @@ namespace OysterToolkit
             }
         }
 
-        public Brush HeroBrush
+        public Brush HeroBrush { get { return Theme.ForWhite(HeroBase, Theme.HeroContrast); } }
+        Brush HeroBase
         {
             get
             {
@@ -8064,7 +8131,8 @@ namespace OysterToolkit
                 return TabsOpen + " windows are tabs right now. Pull a tab down off its row to take it out.";
             }
         }
-        public Brush HeroBrush
+        public Brush HeroBrush { get { return Theme.ForWhite(HeroBase, Theme.HeroContrast); } }
+        Brush HeroBase
         {
             get
             {
@@ -8842,7 +8910,8 @@ namespace OysterToolkit
             }
         }
         public string HeroCta { get { return On ? "Turn off" : "Turn on " + HotkeyMode; } }
-        public Brush HeroBrush
+        public Brush HeroBrush { get { return Theme.ForWhite(HeroBase, Theme.HeroContrast); } }
+        Brush HeroBase
         {
             get
             {
@@ -11165,7 +11234,8 @@ function Undo-Now {
         public ObservableCollection<ProfileRow> ProfileRows { get { return shell.Vm.Profiles.Rows; } }
         public bool HasProfiles { get { return shell.Vm.Profiles.HasProfiles; } }
 
-        public Brush HeroBrush
+        public Brush HeroBrush { get { return Theme.ForWhite(HeroBase, Theme.HeroContrast); } }
+        Brush HeroBase
         {
             get
             {
@@ -13074,7 +13144,11 @@ function Undo-Now {
             int x1 = Math.Min(w, (int)Math.Ceiling(r.Right * scale)), y1 = Math.Min(h, (int)Math.Ceiling(r.Bottom * scale));
             if (x1 - x0 < 2 || y1 - y0 < 2) return;
 
-            // What's behind the text: the most common colour in its box (the letters only cover a small part of it).
+            Color f = fgBrush.Color;
+            double a = f.A / 255.0 * fgBrush.Opacity * opacity;
+
+            // What's behind the text: the most common colour in its box, leaving out the letters themselves (pixels
+            // in the text's own colour), so a bold letter on a small gradient tile can't pass for its background.
             var counts = new Dictionary<int, int>();
             var sums = new Dictionary<int, double[]>();
             int best = -1, bestCount = 0;
@@ -13082,16 +13156,16 @@ function Undo-Now {
                 for (int x = x0; x < x1; x++)
                 {
                     Color c = Pixel(px, w, x, y, behind);
-                    int key = (c.R >> 3) << 10 | (c.G >> 3) << 5 | (c.B >> 3);
+                    if (a > 0.9 && Math.Abs(c.R - f.R) + Math.Abs(c.G - f.G) + Math.Abs(c.B - f.B) <= 24) continue;
+                    int key = (c.R >> 4) << 8 | (c.G >> 4) << 4 | (c.B >> 4);
                     int k; counts.TryGetValue(key, out k); counts[key] = ++k;
                     double[] s; if (!sums.TryGetValue(key, out s)) { s = new double[3]; sums[key] = s; }
                     s[0] += c.R; s[1] += c.G; s[2] += c.B;
                     if (k > bestCount) { bestCount = k; best = key; }
                 }
-            var sb = sums[best];
-            Color bg = Color.FromRgb((byte)(sb[0] / bestCount), (byte)(sb[1] / bestCount), (byte)(sb[2] / bestCount));
-            Color f = fgBrush.Color;
-            double a = f.A / 255.0 * fgBrush.Opacity * opacity;
+            Color bg;
+            if (best < 0) bg = f;   // nothing but the text's own colour: it can't be told apart
+            else { var sb = sums[best]; bg = Color.FromRgb((byte)(sb[0] / bestCount), (byte)(sb[1] / bestCount), (byte)(sb[2] / bestCount)); }
             Color fg = Color.FromRgb((byte)(bg.R + (f.R - bg.R) * a), (byte)(bg.G + (f.G - bg.G) * a), (byte)(bg.B + (f.B - bg.B) * a));
 
             // Text that something else covers (a sheet sliding over it) isn't drawn in its colour anywhere: skip it.
@@ -13108,7 +13182,9 @@ function Undo-Now {
             double ratio = Ratio(fg, bg);
             double size = tb.FontSize;
             bool icon = tb.FontFamily != null && (tb.FontFamily.Source.IndexOf("Icons", StringComparison.OrdinalIgnoreCase) >= 0 || tb.FontFamily.Source.IndexOf("MDL2", StringComparison.OrdinalIgnoreCase) >= 0);
-            bool large = icon || size >= 24 || (size >= 18.66 && tb.FontWeight.ToOpenTypeWeight() >= 600);
+            // A one- or two-letter monogram on an app's tile works as an icon, like the initials Windows shows for a contact.
+            bool mono = text.Trim().Length <= 2;
+            bool large = icon || mono || size >= 24 || (size >= 18.66 && tb.FontWeight.ToOpenTypeWeight() >= 600);
             double need = large ? 3.0 : 4.5;
             if (ratio >= need) return;
             string shown = text.Length > 40 ? text.Substring(0, 40) : text;

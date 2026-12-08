@@ -1234,7 +1234,7 @@
           </DockPanel>
           <TextBlock Text="A volume for every app, right in the tray. Send any app to other speakers or headphones, switch where all sound plays in one click, and mute your microphone in every app with one shortcut." Style="{StaticResource Lede}" Margin="0,6,0,20"/>
           <TextBlock Text="{Binding Problem}" Style="{StaticResource Hint}" Foreground="{DynamicResource Warn}" Margin="0,0,0,14" Visibility="{Binding HasProblem, Converter={StaticResource Vis}}"/>
-          <Border CornerRadius="14" Margin="0,0,0,16" Padding="26,26,26,26" Background="{DynamicResource ToolTeal}">
+          <Border CornerRadius="14" Margin="0,0,0,16" Padding="26,26,26,26" Background="{DynamicResource HeroTeal}">
             <DockPanel>
               <Button DockPanel.Dock="Right" Style="{StaticResource Secondary}" Content="Open the mixer" Command="{Binding OpenMixer}" IsEnabled="{Binding CanOpen}" VerticalAlignment="Center" MinWidth="130"/>
               <Border Width="52" Height="52" CornerRadius="26" Background="#33FFFFFF" VerticalAlignment="Center">
@@ -1721,7 +1721,7 @@
                       <ItemsControl.ItemTemplate>
                         <DataTemplate>
                           <DockPanel Margin="0,4">
-                            <TextBlock DockPanel.Dock="Right" Text="{Binding Outcome}" Style="{StaticResource Hint}" Foreground="{DynamicResource Accent}" Margin="12,0,0,0" VerticalAlignment="Center"/>
+                            <TextBlock DockPanel.Dock="Right" Text="{Binding Outcome}" Style="{StaticResource Hint}" Foreground="{DynamicResource AccentText}" Margin="12,0,0,0" VerticalAlignment="Center"/>
                             <TextBlock DockPanel.Dock="Left" Text="{Binding When}" Style="{StaticResource Hint}" Width="128" VerticalAlignment="Center" TextWrapping="Wrap"/>
                             <TextBlock TextWrapping="Wrap" VerticalAlignment="Center"><Run Text="{Binding Levels, Mode=OneWay}" FontWeight="SemiBold"/><Run Text="  "/><Run Text="{Binding Likely, Mode=OneWay}" Foreground="{DynamicResource Mut}"/></TextBlock>
                           </DockPanel>
@@ -2559,7 +2559,7 @@
                   <StackPanel VerticalAlignment="Center">
                     <TextBlock Text="Shortcuts" Style="{StaticResource Label}"/>
                     <TextBlock Text="A desktop icon in this mode's colour that turns it on and off." Style="{StaticResource Hint}" TextWrapping="Wrap"/>
-                    <TextBlock Text="{Binding HotkeyBadge}" Style="{StaticResource Hint}" Foreground="{DynamicResource Accent}" Visibility="{Binding SelectedIsHotkey, Converter={StaticResource Vis}}"/>
+                    <TextBlock Text="{Binding HotkeyBadge}" Style="{StaticResource Hint}" Foreground="{DynamicResource AccentText}" Visibility="{Binding SelectedIsHotkey, Converter={StaticResource Vis}}"/>
                   </StackPanel>
                 </DockPanel>
               </Border>
