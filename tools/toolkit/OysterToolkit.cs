@@ -13099,6 +13099,7 @@ function Undo-Now {
     {
         public static readonly List<string> Problems = new List<string>();
         public static int Checked;
+        static Vector origin;
 
         public static void Check(FrameworkElement root, BitmapSource bmp, string picture, Color behind)
         {
@@ -13108,7 +13109,9 @@ function Undo-Now {
                 int w = src.PixelWidth, h = src.PixelHeight;
                 var px = new byte[w * h * 4];
                 src.CopyPixels(px, w * 4, 0);
-                double scale = root.ActualWidth > 0 ? w / root.ActualWidth : 2;
+                double scale = bmp.DpiX > 0 ? bmp.DpiX / 96.0 : 2;
+                // The picture includes the root's own margin (a panel's shadow), so text sits that much further in.
+                origin = VisualTreeHelper.GetOffset(root);
                 var seen = new HashSet<string>();
                 Walk(root, root, 1.0, px, w, h, scale, picture, behind, seen);
             }
@@ -13140,6 +13143,7 @@ function Undo-Now {
             Rect r;
             try { r = tb.TransformToAncestor(root).TransformBounds(new Rect(0, 0, tb.ActualWidth, tb.ActualHeight)); }
             catch { return; }
+            r.Offset(origin);
             int x0 = Math.Max(0, (int)Math.Floor(r.Left * scale)), y0 = Math.Max(0, (int)Math.Floor(r.Top * scale));
             int x1 = Math.Min(w, (int)Math.Ceiling(r.Right * scale)), y1 = Math.Min(h, (int)Math.Ceiling(r.Bottom * scale));
             if (x1 - x0 < 2 || y1 - y0 < 2) return;

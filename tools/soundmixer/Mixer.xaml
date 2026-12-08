@@ -847,13 +847,13 @@
                   <ItemsControl.ItemTemplate>
                     <DataTemplate>
                       <TextBlock FontSize="11.5" Foreground="{DynamicResource Mut}" TextWrapping="Wrap" Margin="0,1">
-                        <Run Text="{Binding When, Mode=OneWay}"/><Run Text="  "/><Run Text="{Binding Levels, Mode=OneWay}" Foreground="{DynamicResource Ink2}"/><Run Text="  "/><Run Text="{Binding Likely, Mode=OneWay}"/><Run Text="  "/><Run Text="{Binding Outcome, Mode=OneWay}" Foreground="{DynamicResource Accent}"/>
+                        <Run Text="{Binding When, Mode=OneWay}"/><Run Text="  "/><Run Text="{Binding Levels, Mode=OneWay}" Foreground="{DynamicResource Ink2}"/><Run Text="  "/><Run Text="{Binding Likely, Mode=OneWay}"/><Run Text="  "/><Run Text="{Binding Outcome, Mode=OneWay}" Foreground="{DynamicResource AccentText}"/>
                       </TextBlock>
                     </DataTemplate>
                   </ItemsControl.ItemTemplate>
                 </ItemsControl>
                 <Button Style="{StaticResource Flat}" Padding="0,2,4,2" HorizontalAlignment="Left" Command="{Binding ClearChanges}" AutomationProperties.Name="Clear the microphone level history">
-                  <TextBlock Text="Clear" FontSize="11.5" Foreground="{DynamicResource Accent}"/>
+                  <TextBlock Text="Clear" FontSize="11.5" Foreground="{DynamicResource AccentText}"/>
                 </Button>
               </StackPanel>
             </Grid>
@@ -886,7 +886,7 @@
                 <TextBlock Text="Microphone icon in the tray" FontSize="12.5" VerticalAlignment="Center"/>
               </DockPanel>
               <Button Style="{StaticResource Flat}" Padding="0,5,4,3" HorizontalAlignment="Left" Command="{Binding MoreSettings}" AutomationProperties.Name="Change the shortcut and more in settings">
-                <TextBlock Text="Change the shortcut and more" FontSize="12" Foreground="{DynamicResource Accent}"/>
+                <TextBlock Text="Change the shortcut and more" FontSize="12" Foreground="{DynamicResource AccentText}"/>
               </Button>
             </StackPanel>
           </Border>

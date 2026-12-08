@@ -515,6 +515,21 @@ namespace SoundMixer
 
         public static double Luma(Color c) { return (0.2126 * c.R + 0.7152 * c.G + 0.0722 * c.B) / 255.0; }
 
+        // Text colours that read (WCAG contrast, 4.5 to 1 is the bar for text), as in the tray app's Theme.
+        static double Lin(byte v) { double s = v / 255.0; return s <= 0.03928 ? s / 12.92 : Math.Pow((s + 0.055) / 1.055, 2.4); }
+        static double Luminance(Color c) { return 0.2126 * Lin(c.R) + 0.7152 * Lin(c.G) + 0.0722 * Lin(c.B); }
+        static double Contrast(Color a, Color b)
+        {
+            double la = Luminance(a), lb = Luminance(b);
+            return (Math.Max(la, lb) + 0.05) / (Math.Min(la, lb) + 0.05);
+        }
+        static Color Readable(Color fg, Color bg, double need)
+        {
+            Color to = Luminance(bg) > 0.18 ? Colors.Black : Colors.White;
+            for (int i = 0; i < 40 && Contrast(fg, bg) < need; i++) fg = Mix(fg, to, 0.05);
+            return fg;
+        }
+
         public static Color Mix(Color a, Color b, double t)
         {
             return Color.FromRgb((byte)(a.R + (b.R - a.R) * t), (byte)(a.G + (b.G - a.G) * t), (byte)(a.B + (b.B - a.B) * t));
@@ -543,6 +558,13 @@ namespace SoundMixer
             string[] light = { "#FBFBFD", "#FFFFFF", "#E4E4EB", "#1B1B21", "#3B3B45", "#6B6B76", "#EEEEF3", "#C4C4CE", "#E7E7EE", "#F0F0F5" };
             string[] darkc = { "#232329", "#2C2C33", "#3A3A43", "#F2F2F5", "#D2D2DA", "#9C9CA8", "#35353D", "#5A5A63", "#3A3A42", "#303037" };
             for (int i = 0; i < keys.Length; i++) r[keys[i]] = Brush(Parse(dark ? darkc[i] : light[i], Colors.Magenta));
+            // Muted and accent-coloured text read on every surface they sit on (the soft grey of chips, cards, the
+            // panel, and the glass look's tinted panel), in both themes and with any accent.
+            Color[] surfaces = { Parse(dark ? darkc[0] : light[0], Colors.White), Parse(dark ? darkc[1] : light[1], Colors.White), Parse(dark ? darkc[6] : light[6], Colors.White) };
+            Func<Color, Color> legible = delegate(Color c) { foreach (var bgc in surfaces) c = Readable(c, bgc, 5.0); return c; };
+            r["Mut"] = Brush(legible(((SolidColorBrush)r["Mut"]).Color));
+            r["Ink2"] = Brush(legible(((SolidColorBrush)r["Ink2"]).Color));
+            r["AccentText"] = Brush(legible(dark ? Mix(accent, Colors.White, 0.35) : accent));
             // WPF's built-in control styles colour their text with Windows' classic system colours, which stay black
             // in the dark theme: point them at the theme's own, so text in any control follows light and dark.
             var ink = (SolidColorBrush)r["Ink"]; var mut = (SolidColorBrush)r["Mut"];
@@ -1380,7 +1402,7 @@ namespace SoundMixer
                 return n.Length > 0 ? n : "Other output";
             }
         }
-        public Brush RouteInk { get { return (Brush)Application.Current.Resources[routeId.Length == 0 ? "Mut" : "Accent"]; } }
+        public Brush RouteInk { get { return (Brush)Application.Current.Resources[routeId.Length == 0 ? "Mut" : "AccentText"]; } }
         public string RouteTip { get { return Name + " plays on " + (routeId.Length == 0 ? "the default output" : RouteText) + ". Change"; } }
         public string RouteHeading { get { return "Play " + Name + " on"; } }
 
@@ -4764,6 +4786,7 @@ namespace SoundMixer
     {
         public static readonly List<string> Problems = new List<string>();
         public static int Checked;
+        static Vector origin;
 
         public static void Check(FrameworkElement root, BitmapSource bmp, string picture, Color behind)
         {
@@ -4773,7 +4796,9 @@ namespace SoundMixer
                 int w = src.PixelWidth, h = src.PixelHeight;
                 var px = new byte[w * h * 4];
                 src.CopyPixels(px, w * 4, 0);
-                double scale = root.ActualWidth > 0 ? w / root.ActualWidth : 2;
+                double scale = bmp.DpiX > 0 ? bmp.DpiX / 96.0 : 2;
+                // The picture includes the root's own margin (a panel's shadow), so text sits that much further in.
+                origin = VisualTreeHelper.GetOffset(root);
                 var seen = new HashSet<string>();
                 Walk(root, root, 1.0, px, w, h, scale, picture, behind, seen);
             }
@@ -4805,6 +4830,7 @@ namespace SoundMixer
             Rect r;
             try { r = tb.TransformToAncestor(root).TransformBounds(new Rect(0, 0, tb.ActualWidth, tb.ActualHeight)); }
             catch { return; }
+            r.Offset(origin);
             int x0 = Math.Max(0, (int)Math.Floor(r.Left * scale)), y0 = Math.Max(0, (int)Math.Floor(r.Top * scale));
             int x1 = Math.Min(w, (int)Math.Ceiling(r.Right * scale)), y1 = Math.Min(h, (int)Math.Ceiling(r.Bottom * scale));
             if (x1 - x0 < 2 || y1 - y0 < 2) return;
