@@ -83,15 +83,15 @@ Sign in and a dozen apps throw their windows at you. Pick which ones open minimi
 </details>
 
 <details>
-<summary><img src="site/assets/icons/focusguard.svg" width="20" height="20" alt=""> <b>Focus Guard</b>: windows stop jumping in front while you type.</summary>
+<summary><img src="site/assets/icons/focusguard.svg" width="20" height="20" alt=""> <b>Focus Guard</b>: block distractions, work in Pomodoro rounds, and keep windows from jumping in front.</summary>
 
-You're halfway through a sentence and some app grabs the focus, and your words land in the wrong window. Focus Guard keeps you where you are.
+One more video, one quick look at chat, and the afternoon is gone. Focus Guard keeps your attention on your work.
 
+- **Focus sessions** block the websites and apps you pick, in every major browser
+- A built-in **Pomodoro timer**, with a gentle chime for each break
+- **Lock** a session so it can't be stopped early, even after a restart
 - Windows that open by themselves **wait behind yours** while you type
-- Their taskbar button flashes, so you can go there when ready
-- Clicks, Alt+Tab, Enter and shortcuts always go through
-- **Always allow** or **never in front**, per app
-- Never records what you type
+- Never records what you type, and never goes online
 
 [More about Focus Guard](tools/focusguard) · [Install just this](https://2wanderingcrows.github.io/oyster-toolkit/install-focusguard.cmd)
 </details>

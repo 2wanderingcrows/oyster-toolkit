@@ -1,8 +1,8 @@
 {
   "id": "focusguard",
   "name": "Focus Guard",
-  "version": "1.1",
-  "summary": "Stops windows from jumping in front of you while you type. They wait behind yours with a flashing taskbar button.",
+  "version": "2.0",
+  "summary": "Keeps you on your work: blocks distracting sites and apps during focus sessions, runs a Pomodoro timer, and stops windows jumping in front while you type.",
   "install": "Install.ps1",
   "uninstall": "Uninstall.ps1",
   "detect": "%LOCALAPPDATA%\\FocusGuard\\FocusGuard.exe",
