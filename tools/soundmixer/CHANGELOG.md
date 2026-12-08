@@ -1,5 +1,9 @@
 # Sound Mixer changelog
 
+## 1.42
+- Buttons no longer keep a coloured border after you click them. Before, a button that opened another window or closed the mixer (like "Windows mixer") showed the border again the next time the mixer opened. Now a mouse click never gives a button the keyboard focus, so there's nothing to come back. As in Windows, the border only shows when you move around with Tab or the arrow keys.
+- Long names wrap onto a second line instead of being cut off with "...", like a microphone called "HyperX Cloud III Wireless".
+
 ## 1.41
 - When your speakers or headphones are muted, the tray icon shows a small x in its corner, like Windows' own speaker icon. It changes the moment you mute or unmute, from the keyboard, Windows' sound flyout, another app or the mixer.
 - The tray icon is a little sharper at every display scale.

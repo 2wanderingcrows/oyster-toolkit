@@ -3625,6 +3625,309 @@ namespace SoundMixer
     //   - opens centred over the clicked icon, 12 px above the taskbar, rising and fading in
     // Every size is in 96-dpi pixels, scaled to the screen's DPI, and the menu is always kept on screen.
     // ======================================================================
+    // ======================================================================
+    // The focus ring is for the keyboard only, as in Windows 11. A button, switch or slider pressed with the mouse,
+    // pen or touch never takes the keyboard focus: the window keeps it instead. So a button's "keyboard focused" look
+    // never shows after a click, and WPF has nothing to hand the focus (and the ring) back to the next time the
+    // window is activated or opened, even when the click itself hid the window or opened another app (the old fix
+    // took the focus away after the click, which was too late in those two cases). A hidden window also forgets
+    // what had the focus, and re-reads where the pointer is when it shows again, so no hover shade stays behind.
+    // Tab and the arrow keys still move the focus, with the ring. Text boxes, lists and menus behave as before.
+    // The same helper is in the tray app, Sound Mixer, the setup app and the updater: keep them in step.
+    // ======================================================================
+    static class FocusRing
+    {
+        static bool done;
+        static readonly System.Windows.DependencyProperty HookedProperty = System.Windows.DependencyProperty.RegisterAttached(
+            "FocusRingHooked", typeof(bool), typeof(FocusRing), new System.Windows.PropertyMetadata(false));
+
+        public static void Install()
+        {
+            if (done) return;
+            done = true;
+            System.Windows.EventManager.RegisterClassHandler(typeof(System.Windows.UIElement), System.Windows.Input.Keyboard.PreviewGotKeyboardFocusEvent,
+                new System.Windows.Input.KeyboardFocusChangedEventHandler(OnPreviewFocus), true);
+            System.Windows.EventManager.RegisterClassHandler(typeof(System.Windows.Window), System.Windows.FrameworkElement.LoadedEvent,
+                new System.Windows.RoutedEventHandler(OnWindowLoaded), true);
+        }
+
+        // Controls whose pressed or hovered look is all they need from the pointer. Anything else (text boxes, lists,
+        // menus, combo boxes) still takes the focus on a click, because it needs the keyboard afterwards.
+        static bool PointerOnly(object o)
+        {
+            return o is System.Windows.Controls.Primitives.ButtonBase || o is System.Windows.Controls.Slider
+                || o is System.Windows.Controls.Primitives.Thumb || o is System.Windows.Controls.Primitives.ScrollBar
+                || o is System.Windows.Controls.ScrollViewer;
+        }
+
+        static bool PointerPressed()
+        {
+            var dev = System.Windows.Input.InputManager.Current.MostRecentInputDevice;
+            if (!(dev is System.Windows.Input.MouseDevice || dev is System.Windows.Input.StylusDevice)) return false;
+            return System.Windows.Input.Mouse.LeftButton == System.Windows.Input.MouseButtonState.Pressed
+                || System.Windows.Input.Mouse.RightButton == System.Windows.Input.MouseButtonState.Pressed
+                || System.Windows.Input.Mouse.MiddleButton == System.Windows.Input.MouseButtonState.Pressed;
+        }
+
+        static void OnPreviewFocus(object sender, System.Windows.Input.KeyboardFocusChangedEventArgs e)
+        {
+            // The event tunnels from the window down to the control: act once, at the control itself.
+            if (!ReferenceEquals(sender, e.NewFocus) || !PointerOnly(e.NewFocus) || !PointerPressed()) return;
+            e.Handled = true;   // the control doesn't take the focus, so it can't show (or later get back) the ring
+            var w = System.Windows.Window.GetWindow((System.Windows.DependencyObject)e.NewFocus);
+            var old = e.OldFocus as System.Windows.DependencyObject;
+            if (w == null || old == null || old == w) return;
+            // Whatever had the focus before (a text box, or a button reached with Tab) gives it up, as on Windows:
+            // the text box saves what was typed, and the ring goes away. Just after this press, not during it.
+            w.Dispatcher.BeginInvoke(new Action(delegate
+            {
+                if (!w.IsActive || !w.IsKeyboardFocusWithin || w.IsKeyboardFocused) return;
+                if (!w.Focus()) System.Windows.Input.Keyboard.ClearFocus();
+            }), System.Windows.Threading.DispatcherPriority.Send);
+        }
+
+        static void OnWindowLoaded(object sender, System.Windows.RoutedEventArgs e)
+        {
+            var w = sender as System.Windows.Window;
+            if (w == null || (bool)w.GetValue(HookedProperty)) return;
+            w.SetValue(HookedProperty, true);
+            w.IsVisibleChanged += delegate
+            {
+                if (!w.IsVisible)
+                {
+                    // Opening again starts fresh, like a Windows flyout: nothing is focused, nothing has the ring.
+                    System.Windows.Input.FocusManager.SetFocusedElement(w, null);
+                    return;
+                }
+                w.Dispatcher.BeginInvoke(new Action(delegate { System.Windows.Input.Mouse.Synchronize(); }), System.Windows.Threading.DispatcherPriority.Input);
+            };
+        }
+
+        // ------------------------------------------------------------------
+        // For the self-test. Really presses the mouse on every button in a window that's on screen, and lets go away
+        // from it (so nothing is clicked), then hides the window and shows it again, the way a click that opens
+        // another app or closes the panel does. No control may have the keyboard focus afterwards, and every one must
+        // look exactly as it did before it was touched: no ring, border or hover shade left behind. Then Tab must
+        // still give a control the focus, for the keyboard.
+        // ------------------------------------------------------------------
+        public static bool SelfTest(System.Windows.Window w, string name, System.Text.StringBuilder report, int limit, Func<System.Windows.Controls.Primitives.ButtonBase, bool> skip)
+        {
+            bool ok = true;
+            int pressed = 0, looked = 0;
+            try
+            {
+                Install();
+                w.Topmost = true;
+                w.ShowActivated = true;
+                if (!w.IsVisible) w.Show();
+                Front(w);
+                Pump(400);
+                var screen = new System.Windows.Rect(0, 0, GetSystemMetrics(0), GetSystemMetrics(1));
+                var park = new System.Windows.Point(screen.Right - 3, screen.Bottom - 3);
+                if (new System.Windows.Rect(w.Left, w.Top, w.ActualWidth, w.ActualHeight).Contains(park)) park = new System.Windows.Point(3, screen.Bottom - 3);
+                SetCursorPos((int)park.X, (int)park.Y);
+                Pump(300);
+
+                var all = new System.Collections.Generic.List<System.Windows.Controls.Primitives.ButtonBase>();
+                Collect(w, w, screen, all, skip);
+                var before = new System.Collections.Generic.List<byte[]>();
+                foreach (var b in all) before.Add(Snap(b));
+
+                for (int i = 0; i < all.Count && pressed < limit; i++)
+                {
+                    var b = all[i];
+                    if (!b.IsVisible || !b.IsEnabled) continue;
+                    var c = b.PointToScreen(new System.Windows.Point(b.ActualWidth / 2, b.ActualHeight / 2));
+                    Front(w);
+                    SetCursorPos((int)c.X, (int)c.Y);
+                    Pump(60);
+                    Press(true);
+                    Pump(80);
+                    bool held = b.IsKeyboardFocusWithin;
+                    SetCursorPos((int)park.X, (int)park.Y);
+                    Pump(60);
+                    Press(false);
+                    Pump(60);
+                    pressed++;
+                    if (held || b.IsKeyboardFocusWithin)
+                    {
+                        ok = false;
+                        report.AppendLine("FAILED: " + name + ": " + Describe(b) + " took the keyboard focus from a mouse press");
+                    }
+                }
+
+                // The click that opens another app or hides the panel, then opening it again.
+                w.Hide();
+                Pump(150);
+                w.Show();
+                Front(w);
+                SetCursorPos((int)park.X, (int)park.Y);
+                Pump(500);
+                var fe = System.Windows.Input.Keyboard.FocusedElement as System.Windows.DependencyObject;
+                if (fe != null && fe != w && PointerOnly(fe))
+                {
+                    ok = false;
+                    report.AppendLine("FAILED: " + name + ": " + Describe(fe) + " got the keyboard focus back when the window opened again");
+                }
+                for (int i = 0; i < all.Count; i++)
+                {
+                    var b = all[i];
+                    if (!b.IsVisible) continue;
+                    looked++;
+                    if (b.IsKeyboardFocusWithin)
+                    {
+                        ok = false;
+                        report.AppendLine("FAILED: " + name + ": " + Describe(b) + " has the keyboard focus after reopening");
+                    }
+                    int diff = Diff(before[i], Snap(b));
+                    int area = Math.Max(1, (int)(Math.Ceiling(b.ActualWidth) * Math.Ceiling(b.ActualHeight)));
+                    if (diff > Math.Max(12, area / 100))
+                    {
+                        ok = false;
+                        report.AppendLine("FAILED: " + name + ": " + Describe(b) + " looks different after a press and reopening (" + diff + " pixels: a border, ring or shade stayed)");
+                    }
+                }
+
+                // The keyboard still gets the ring.
+                Front(w);
+                Pump(100);
+                Key(0x09);
+                Pump(250);
+                var kf = System.Windows.Input.Keyboard.FocusedElement as System.Windows.DependencyObject;
+                bool tab = kf != null && kf != w && kf is System.Windows.Media.Visual && w.IsAncestorOf((System.Windows.Media.Visual)kf);
+                if (!tab)
+                {
+                    ok = false;
+                    report.AppendLine("FAILED: " + name + ": Tab didn't move the keyboard focus to a control");
+                }
+                report.AppendLine("focus ring " + name + ": pressed " + pressed + " of " + all.Count + " buttons, compared " + looked + ", Tab " + (tab ? "reaches " + Describe(kf) : "does nothing") + (ok ? ", OK" : ""));
+                if (pressed == 0) { ok = false; report.AppendLine("FAILED: " + name + ": no button on screen to press"); }
+            }
+            catch (Exception ex)
+            {
+                ok = false;
+                report.AppendLine("FAILED: " + name + ": focus ring test: " + ex.Message);
+            }
+            finally
+            {
+                try { w.Hide(); } catch { }
+            }
+            return ok;
+        }
+
+        static void Collect(System.Windows.DependencyObject d, System.Windows.Window w, System.Windows.Rect screen, System.Collections.Generic.List<System.Windows.Controls.Primitives.ButtonBase> list, Func<System.Windows.Controls.Primitives.ButtonBase, bool> skip)
+        {
+            var ui = d as System.Windows.UIElement;
+            if (ui != null && (ui.Visibility != System.Windows.Visibility.Visible || !ui.IsEnabled || !ui.IsHitTestVisible)) return;
+            if (d is System.Windows.Controls.Slider || d is System.Windows.Controls.Primitives.ScrollBar) return;   // their parts repeat while held
+            var b = d as System.Windows.Controls.Primitives.ButtonBase;
+            if (b != null && skip != null && skip(b)) return;
+            if (b != null && !(b is System.Windows.Controls.Primitives.RepeatButton) && b.ActualWidth >= 8 && b.ActualHeight >= 8)
+            {
+                try
+                {
+                    var mid = new System.Windows.Point(b.ActualWidth / 2, b.ActualHeight / 2);
+                    var c = b.PointToScreen(mid);
+                    var hit = System.Windows.Media.VisualTreeHelper.HitTest(w, b.TranslatePoint(mid, w));
+                    var v = hit == null ? null : hit.VisualHit;
+                    if (screen.Contains(c) && v != null && (v == b || b.IsAncestorOf(v))) { list.Add(b); return; }
+                }
+                catch { }
+            }
+            int n = System.Windows.Media.VisualTreeHelper.GetChildrenCount(d);
+            for (int i = 0; i < n; i++) Collect(System.Windows.Media.VisualTreeHelper.GetChild(d, i), w, screen, list, skip);
+        }
+
+        static byte[] Snap(System.Windows.FrameworkElement el)
+        {
+            int pw = Math.Max(1, (int)Math.Ceiling(el.ActualWidth)), ph = Math.Max(1, (int)Math.Ceiling(el.ActualHeight));
+            var dv = new System.Windows.Media.DrawingVisual();
+            using (var dc = dv.RenderOpen())
+                dc.DrawRectangle(new System.Windows.Media.VisualBrush(el) { Stretch = System.Windows.Media.Stretch.None, AlignmentX = System.Windows.Media.AlignmentX.Left, AlignmentY = System.Windows.Media.AlignmentY.Top },
+                    null, new System.Windows.Rect(0, 0, pw, ph));
+            var rtb = new System.Windows.Media.Imaging.RenderTargetBitmap(pw, ph, 96, 96, System.Windows.Media.PixelFormats.Pbgra32);
+            rtb.Render(dv);
+            var px = new byte[pw * ph * 4];
+            rtb.CopyPixels(px, pw * 4, 0);
+            return px;
+        }
+
+        static int Diff(byte[] a, byte[] b)
+        {
+            if (a.Length != b.Length) return int.MaxValue / 2;
+            int n = 0;
+            for (int i = 0; i < a.Length; i += 4)
+                if (Math.Abs(a[i] - b[i]) > 40 || Math.Abs(a[i + 1] - b[i + 1]) > 40 || Math.Abs(a[i + 2] - b[i + 2]) > 40 || Math.Abs(a[i + 3] - b[i + 3]) > 40) n++;
+            return n;
+        }
+
+        static string Describe(object o)
+        {
+            var fe = o as System.Windows.FrameworkElement;
+            string what = o == null ? "nothing" : o.GetType().Name;
+            if (fe == null) return what;
+            string label = System.Windows.Automation.AutomationProperties.GetName(fe);
+            if (string.IsNullOrEmpty(label))
+            {
+                var cc = fe as System.Windows.Controls.ContentControl;
+                if (cc != null && cc.Content is string) label = (string)cc.Content;
+                else
+                {
+                    var tb = FirstText(fe);
+                    if (tb != null) label = tb.Text;
+                }
+            }
+            if (string.IsNullOrEmpty(label) && fe.ToolTip is string) label = (string)fe.ToolTip;
+            if (!string.IsNullOrEmpty(fe.Name)) what += " " + fe.Name;
+            return string.IsNullOrEmpty(label) ? what : what + " \"" + label + "\"";
+        }
+
+        static System.Windows.Controls.TextBlock FirstText(System.Windows.DependencyObject d)
+        {
+            var tb = d as System.Windows.Controls.TextBlock;
+            if (tb != null && !string.IsNullOrEmpty(tb.Text)) return tb;
+            int n = System.Windows.Media.VisualTreeHelper.GetChildrenCount(d);
+            for (int i = 0; i < n; i++) { var r = FirstText(System.Windows.Media.VisualTreeHelper.GetChild(d, i)); if (r != null) return r; }
+            return null;
+        }
+
+        static void Front(System.Windows.Window w)
+        {
+            try
+            {
+                var h = new System.Windows.Interop.WindowInteropHelper(w).Handle;
+                if (GetForegroundWindow() != h)
+                {
+                    // A key tap first lets this process bring its window to the front (Windows' foreground rule).
+                    keybd_event(0x12, 0, 0, UIntPtr.Zero);
+                    keybd_event(0x12, 0, 2, UIntPtr.Zero);
+                    SetForegroundWindow(h);
+                }
+                w.Activate();
+            }
+            catch { }
+        }
+
+        static void Pump(int ms)
+        {
+            var frame = new System.Windows.Threading.DispatcherFrame();
+            var t = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(ms) };
+            t.Tick += delegate { t.Stop(); frame.Continue = false; };
+            t.Start();
+            System.Windows.Threading.Dispatcher.PushFrame(frame);
+        }
+
+        static void Press(bool down) { mouse_event(down ? 2u : 4u, 0, 0, 0, UIntPtr.Zero); }
+        static void Key(byte vk) { keybd_event(vk, 0, 0, UIntPtr.Zero); keybd_event(vk, 0, 2, UIntPtr.Zero); }
+
+        [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
+        [System.Runtime.InteropServices.DllImport("user32.dll")] static extern void mouse_event(uint flags, int dx, int dy, int data, UIntPtr extra);
+        [System.Runtime.InteropServices.DllImport("user32.dll")] static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
+        [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
+        [System.Runtime.InteropServices.DllImport("user32.dll")] static extern int GetSystemMetrics(int i);
+        [System.Runtime.InteropServices.DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+    }
+
     // Tooltips the way Windows shows them: after a short pause (also when moving from one control to the next, so they
     // don't pop up all the time), and always in the same place: centred just above the control, as Windows does (below when there's no room).
     static class Tips
@@ -3636,21 +3939,7 @@ namespace SoundMixer
             done = true;
             try { ToolTipService.InitialShowDelayProperty.OverrideMetadata(typeof(FrameworkElement), new FrameworkPropertyMetadata(500)); } catch { }
             try { ToolTipService.BetweenShowDelayProperty.OverrideMetadata(typeof(FrameworkElement), new FrameworkPropertyMetadata(0)); } catch { }
-            // Like Windows, the focus ring is for the keyboard: a button or slider used with the mouse doesn't keep it.
-            EventManager.RegisterClassHandler(typeof(System.Windows.Controls.Primitives.ButtonBase), System.Windows.Controls.Primitives.ButtonBase.ClickEvent, new RoutedEventHandler(DropMouseFocus), true);
-            EventManager.RegisterClassHandler(typeof(Slider), UIElement.PreviewMouseLeftButtonUpEvent, new MouseButtonEventHandler(delegate(object s, MouseButtonEventArgs e) { DropMouseFocus(s, e); }), true);
-        }
-
-        static void DropMouseFocus(object sender, RoutedEventArgs e)
-        {
-            var el = sender as UIElement;
-            if (el == null || !(InputManager.Current.MostRecentInputDevice is MouseDevice || InputManager.Current.MostRecentInputDevice is StylusDevice)) return;
-            el.Dispatcher.BeginInvoke(new Action(delegate
-            {
-                if (!el.IsKeyboardFocusWithin || Keyboard.FocusedElement is TextBox) return;
-                var w = Window.GetWindow(el); // the window keeps the keyboard (Esc still closes it), the button just loses the ring
-                if (w == null || !w.Focus()) Keyboard.ClearFocus();
-            }), System.Windows.Threading.DispatcherPriority.Input);
+            FocusRing.Install();   // the focus ring is for the keyboard only
         }
 
         public static void Place(Style st)
@@ -4728,7 +5017,7 @@ namespace SoundMixer
             Grid.SetColumn(stack, 1);
             title.FontSize = 13.5;
             title.FontWeight = FontWeights.SemiBold;
-            title.TextTrimming = TextTrimming.CharacterEllipsis;
+            title.TextWrapping = TextWrapping.Wrap;
             title.SetResourceReference(TextBlock.ForegroundProperty, "Ink");
             stack.Children.Add(title);
 
@@ -4990,6 +5279,13 @@ namespace SoundMixer
 
                 SaveSite(root, Path.Combine(outDir, "site-soundmixer.png"), report);
 
+                // No button keeps a focus ring, border or shade after a mouse press, then hiding and showing the panel
+                // (a click on "Windows mixer" opens another app, and the panel hides).
+                var live = mixer.BuildPanel();
+                live.WindowStartupLocation = WindowStartupLocation.Manual; live.Left = 16; live.Top = 16;
+                if (!FocusRing.SelfTest(live, "Sound Mixer", report, 40, null)) rc = 1;
+                live.Close();
+
                 // Dark. (A drawn panel only follows a theme change while it's in a window, so draw a new one too.)
                 Look.Apply(true, Color.FromRgb(0x7C, 0x5C, 0xFF));
                 Save(root, W, Path.Combine(outDir, "mixer-dark.png"), report);
@@ -5169,7 +5465,7 @@ namespace SoundMixer
                 row.BuildRoutes(vm.Devices.ToList());
                 vm.Apps.Add(row);
             }
-            vm.Mic.Name = "Microphone \u00B7 USB Audio";
+            vm.Mic.Name = "Microphone \u00B7 HyperX Cloud III Wireless";
             vm.Mic.Load(0.8, false);
             vm.Mic.Peak = 0.25;
             vm.SetMic(true, true);
