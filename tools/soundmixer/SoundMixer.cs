@@ -5306,7 +5306,7 @@ namespace SoundMixer
                     if (w != null && w.Id == "selftest") known++;
                     if (cl.IndexOf("audio", StringComparison.OrdinalIgnoreCase) >= 0) sb.Append("audio process " + (w != null ? "recognised" : "NOT recognised") + "; ");
                 }
-                sb.Append(known + " of " + helpers + " helper processes recognised; window app id: " + WebApps.WindowAumid(a));
+                sb.Append(known + " of " + helpers + " helper processes recognised; window app id: " + WebApps.WindowAumid(a) + "; windows: " + WebApps.Describe(a));
             }
             catch (Exception ex) { sb.Append("error: " + ex.Message); }
             finally
@@ -6794,6 +6794,27 @@ namespace SoundMixer
                 return true;
             }, IntPtr.Zero);
             return id;
+        }
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder sb, int max);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder sb, int max);
+
+        // For the self-test: the copy's top-level windows, with their class, title and app id.
+        public static string Describe(App a)
+        {
+            var sb = new StringBuilder();
+            int n = 0;
+            EnumWindows(delegate(IntPtr h, IntPtr p)
+            {
+                uint pid;
+                GetWindowThreadProcessId(h, out pid);
+                if (Procs.CommandLine(pid).IndexOf(a.Profile, StringComparison.OrdinalIgnoreCase) < 0) return true;
+                var c = new StringBuilder(128); GetClassName(h, c, 128);
+                var t = new StringBuilder(128); GetWindowText(h, t, 128);
+                if (n++ < 8) sb.Append("[" + c + " '" + t + "' " + (IsWindowVisible(h) ? "visible" : "hidden") + " id=" + Shortcut.WindowAumid(h) + "] ");
+                return true;
+            }, IntPtr.Zero);
+            return n + " " + sb;
         }
 
         // Moves the web app back into its browser: its shortcuts go back as they were, and its folder goes
