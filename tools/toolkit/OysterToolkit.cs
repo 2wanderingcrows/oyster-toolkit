@@ -13043,7 +13043,9 @@ function Undo-Now {
                 shell.Fvm.MoreOpen = false;
                 shell.Fvm.Refresh();
 
-                // The picture on the website: All tools with the tray menu beside it.
+                // The picture on the website: All tools with the tray menu beside it, with every circle on.
+                Defender.RealTime = true; Defender.BackAt = DateTime.MinValue;
+                Privacy.Find("location").Allowed = true;
                 shell.Vm.Page = "home";
                 SaveSite(Detach(shell.BuildMain()), Detach(shell.BuildFlyout()), Path.Combine(outDir, "site-toolkit.png"), report);
 

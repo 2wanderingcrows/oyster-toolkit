@@ -18,9 +18,9 @@
         "Monitor and TV? Only the screen you pick gets bigger",
         "Xbox, PlayStation, Switch Pro, 8BitDo and generic Bluetooth or 2.4 GHz pads"
       ],
-      "image": "assets/leanback.svg",
-      "alt": "A TV showing large, couch-friendly Windows tiles and a big pointer, with a game controller in front of it",
-      "mockup": true,
+      "image": "assets/leanback.png",
+      "alt": "The Leanback Mode page in the toolkit, with the Leanback screen picked, and the controller's round quick menu on top with Sound selected",
+      "mockup": false,
       "accent": "#5b5bff"
     },
     "mediatabjump": {
@@ -35,9 +35,9 @@
         "Play, pause and skip work like always",
         "No browser extension, nothing to sign in to"
       ],
-      "image": "assets/mediatabjump.svg",
-      "alt": "The Windows volume flyout with a glowing now-playing card, and an arrow to the browser tab that is playing",
-      "mockup": true,
+      "image": "assets/mediatabjump.png",
+      "alt": "Media Tab Jump's switches on the Sound Mixer page, and Sound Mixer's now-playing card with its soft glow",
+      "mockup": false,
       "accent": "#f2552c"
     },
     "autozoom": {
@@ -51,9 +51,9 @@
         "Ready-made levels for popular apps, or click any window to add it",
         "Only presses the app's own zoom keys, never reads the screen"
       ],
-      "image": "assets/autozoom.svg",
-      "alt": "The same app shown twice: maximized with larger text, and in a smaller window with text sized to fit",
-      "mockup": true,
+      "image": "assets/autozoom.png",
+      "alt": "The AutoZoom page: a zoom level per screen, and Claude set to +4 maximized and +1 when not",
+      "mockup": false,
       "accent": "#d98e04"
     },
     "focusguard": {
@@ -66,10 +66,10 @@
         "Windows that open by themselves **wait behind yours** while you type",
         "Never records what you type, and never goes online"
       ],
-      "image": "assets/focusguard.svg",
-      "alt": "A text editor stays in front while a chat window waits behind it, its taskbar button flashing",
+      "image": "assets/focusguard.png",
+      "alt": "The Focus Guard page in the toolkit",
       "accent": "#7b4dff",
-      "mockup": true
+      "mockup": false
     },
     "windowtabs": {
       "tagline": "Any windows, together as tabs.",
@@ -84,9 +84,9 @@
         "**Save a group** and reopen it in one go, or keep its apps together whenever they open",
         "Beta: built and tested on Windows, not yet with every app"
       ],
-      "image": "assets/windowtabs.svg",
-      "alt": "A notes window with a row of three tabs floating above it, and one taskbar button for the group",
-      "mockup": true,
+      "image": "assets/windowtabs.png",
+      "alt": "The Window Tabs page: two groups of tabs open, and saved groups called Morning and Music and chat",
+      "mockup": false,
       "accent": "#6366f1"
     },
     "gamemode": {
@@ -100,9 +100,9 @@
         "Windows, sound, anti-cheat and the app you're using are never touched",
         "Switch to a paused app and it wakes up; if anything goes wrong, everything wakes"
       ],
-      "image": "assets/gamemode.svg",
-      "alt": "A game fills the screen while a note at the top says Gaming on, 5 apps paused, 2.1 GB freed",
-      "mockup": true,
+      "image": "assets/gamemode.png",
+      "alt": "The Game Mode page: Gaming is on, 3 apps paused, 2 calmed and 2.1 GB freed",
+      "mockup": false,
       "accent": "#16a34a"
     },
     "toolkit": {
@@ -111,13 +111,14 @@
       "bullets": [
         "**A Control Center in the tray**: a circle for each tool, drag to reorder, right-click for more",
         "One click between Leanback and desktop mode",
+        "**Privacy and security**: location, camera and Microsoft Defender switches in one place",
         "**Profiles**: switch your Desk, Couch or Work setup in one click",
         "Controller speed, buttons and key combos without config files",
         "Light or dark, thirteen accent colours or your own, a tinted or see-through window",
         "Pause everything for an hour, or just one tool"
       ],
       "image": "assets/toolkit.png",
-      "alt": "The toolkit's settings window on All tools, with a greeting banner and a coloured card for each tool, next to the tray menu with profile buttons, a Leanback mode card and a switch for each tool",
+      "alt": "The toolkit's Privacy and security page, with the tray panel of round switches beside it",
       "mockup": false,
       "accent": "#3b6cf6"
     },
@@ -131,9 +132,9 @@
         "Works with web apps from Edge and Chrome, and apps that start themselves",
         "Minimizes again if an app pops itself back up"
       ],
-      "image": "assets/startupminimizer.svg",
-      "alt": "A list of startup apps, each set to open as usual, minimized, or later",
-      "mockup": true,
+      "image": "assets/startupminimizer.png",
+      "alt": "The Startup Minimizer page: Discord opens later and minimized, Steam minimized, Docker Desktop later",
+      "mockup": false,
       "accent": "#16a37b"
     },
     "soundmixer": {
@@ -151,7 +152,7 @@
         "**One shortcut mutes your microphone** in every app, with a pill on screen while it's off, or hold to talk"
       ],
       "image": "assets/soundmixer.png",
-      "alt": "The Sound Mixer panel: what's playing at the top, then a slider for each app with Spotify on headphones, the microphone with its level history, and the master volume",
+      "alt": "Sound Mixer three ways: standard sliders, App colours pill sliders, and dark glass, each with the now-playing card on top",
       "mockup": false,
       "accent": "#0e8fa3"
     }

@@ -152,6 +152,7 @@ Every tool behind one tray icon, with quick switches and a settings page for eac
 
 - **A Control Center in the tray**: a circle for each tool, drag to reorder, right-click for more
 - One click between Leanback and desktop mode
+- **Privacy and security**: location, camera and Microsoft Defender switches in one place
 - **Profiles**: switch your Desk, Couch or Work setup in one click
 - Controller speed, buttons and key combos without config files
 - Light or dark, thirteen accent colours or your own, a tinted or see-through window
