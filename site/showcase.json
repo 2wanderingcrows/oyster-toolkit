@@ -57,14 +57,14 @@
       "accent": "#d98e04"
     },
     "focusguard": {
-      "tagline": "Typing? Nothing jumps in front.",
-      "problem": "You're halfway through a sentence and some app grabs the focus, and your words land in the wrong window. Focus Guard keeps you where you are.",
+      "tagline": "Your attention, on your work.",
+      "problem": "One more video, one quick look at chat, and the afternoon is gone. Focus Guard keeps your attention on your work.",
       "bullets": [
+        "**Focus sessions** block the websites and apps you pick, in every major browser",
+        "A built-in **Pomodoro timer**, with a gentle chime for each break",
+        "**Lock** a session so it can't be stopped early, even after a restart",
         "Windows that open by themselves **wait behind yours** while you type",
-        "Their taskbar button flashes, so you can go there when ready",
-        "Clicks, Alt+Tab, Enter and shortcuts always go through",
-        "**Always allow** or **never in front**, per app",
-        "Never records what you type"
+        "Never records what you type, and never goes online"
       ],
       "image": "assets/focusguard.svg",
       "alt": "A text editor stays in front while a chat window waits behind it, its taskbar button flashing",
