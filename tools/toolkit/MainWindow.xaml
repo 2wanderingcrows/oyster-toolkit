@@ -1889,14 +1889,14 @@
                     <Button Command="{Binding Pick}" Margin="0,0,8,8" AutomationProperties.Name="{Binding Aria}" FocusVisualStyle="{x:Null}">
                       <Button.Template>
                         <ControlTemplate TargetType="Button">
-                          <Border x:Name="Bg" CornerRadius="10" Padding="14,8" MinWidth="120" MaxWidth="220" Background="#2EFFFFFF" BorderBrush="#40FFFFFF" BorderThickness="1">
+                          <Border x:Name="Bg" CornerRadius="10" Padding="14,8" MinWidth="120" MaxWidth="220" Background="#2E000000" BorderBrush="#40FFFFFF" BorderThickness="1">
                             <StackPanel>
                               <TextBlock x:Name="N" Text="{Binding Name}" FontSize="14" FontWeight="SemiBold" Foreground="#FFFFFF" TextWrapping="Wrap"/>
                               <TextBlock x:Name="S" Text="{Binding Sub}" FontSize="12.5" Foreground="#FFFFFF" TextWrapping="Wrap" Margin="0,1,0,0"/>
                             </StackPanel>
                           </Border>
                           <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Bg" Property="Background" Value="#40FFFFFF"/></Trigger>
+                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Bg" Property="Background" Value="#40000000"/></Trigger>
                             <DataTrigger Binding="{Binding IsCurrent}" Value="True">
                               <Setter TargetName="Bg" Property="Background" Value="#FFFFFF"/>
                               <Setter TargetName="N" Property="Foreground" Value="#1A1A1A"/>
