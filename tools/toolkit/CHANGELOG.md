@@ -1,5 +1,8 @@
 # Toolkit tray app changelog
 
+## 1.87
+- Opening the Oyster Toolkit window while it's a tab hidden behind another one in a Window Tabs group now brings its tab to the front, instead of doing nothing.
+
 ## 1.84
 - The Sound Mixer page has a new Hidden apps card: the apps you hid from the mixer, each with a Show button to put it back in the list.
 
