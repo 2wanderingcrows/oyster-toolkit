@@ -69,7 +69,7 @@ namespace OysterToolkit
 
     static class Program
     {
-        public const string Version = "1.90";
+        public const string Version = "1.91";
         public const string Site = "https://2wanderingcrows.github.io/oyster-toolkit/";
         public const string Repo = "https://github.com/2wanderingcrows/oyster-toolkit";
         public const string Kofi = "https://ko-fi.com/wanderingcrow";
