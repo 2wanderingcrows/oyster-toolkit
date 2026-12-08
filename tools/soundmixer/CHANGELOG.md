@@ -2,6 +2,7 @@
 
 ## 1.40
 - Text inside any button or switch follows the light and dark theme (it fell back to Windows' classic black when it didn't pick its own colour), and the self-test checks all of Sound Mixer's text for contrast in both themes.
+- Grey and accent-coloured text (the output an app plays on, Put back, Clear) is a little stronger where it was too faint.
 
 ## 1.39
 - Dragging the microphone slider no longer makes the pointer stutter. Some headsets and USB microphones take a moment to accept each new level, and Sound Mixer used to wait for every single step of the drag. It now sends only the newest level, a few dozen times a second, in the background, so the slider and pointer stay smooth. The output slider works the same way.
