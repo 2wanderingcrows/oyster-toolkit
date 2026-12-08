@@ -1,0 +1,66 @@
+# Name: Adult content
+# Color: #4B5563
+# Order: 70
+# About: Sites with sexual content.
+# Source: Oyster Toolkit (MIT), picked by hand, plus the lists below when downloads are on.
+# Download: https://raw.githubusercontent.com/StevenBlack/hosts/master/extensions/porn/sinfonietta/hosts
+# Download: https://raw.githubusercontent.com/StevenBlack/hosts/master/extensions/porn/clefspeare13/hosts
+# Credit: Sinfonietta/hostfiles (MIT) and Clefspeare13/pornhosts (MIT), through StevenBlack/hosts (MIT).
+pornhub.com
+xvideos.com
+xnxx.com
+xhamster.com
+xhamster.desi
+redtube.com
+youporn.com
+tube8.com
+spankbang.com
+eporner.com
+txxx.com
+hqporner.com
+porn.com
+beeg.com
+tnaflix.com
+drtuber.com
+motherless.com
+heavy-r.com
+youjizz.com
+4tube.com
+porntrex.com
+thumbzilla.com
+pornone.com
+xxxbunker.com
+ixxx.com
+porndig.com
+fapello.com
+erome.com
+rule34.xxx
+e-hentai.org
+nhentai.net
+hentaihaven.xxx
+hanime.tv
+onlyfans.com
+fansly.com
+manyvids.com
+clips4sale.com
+chaturbate.com
+stripchat.com
+bongacams.com
+cam4.com
+camsoda.com
+livejasmin.com
+myfreecams.com
+flirt4free.com
+brazzers.com
+bangbros.com
+realitykings.com
+naughtyamerica.com
+digitalplayground.com
+playboy.com
+penthouse.com
+literotica.com
+adultfriendfinder.com
+ashleymadison.com
+fetlife.com
+reddit.com/r/nsfw
+reddit.com/r/gonewild

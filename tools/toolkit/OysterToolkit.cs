@@ -69,7 +69,7 @@ namespace OysterToolkit
 
     static class Program
     {
-        public const string Version = "1.94";
+        public const string Version = "1.95";
         public const string Site = "https://2wanderingcrows.github.io/oyster-toolkit/";
         public const string Repo = "https://github.com/2wanderingcrows/oyster-toolkit";
         public const string Kofi = "https://ko-fi.com/wanderingcrow";
@@ -6222,7 +6222,8 @@ namespace OysterToolkit
             new Part { Id = "leanback", PathOf = delegate { return P.LeanSettings; }, Keep = new[] { "AntiMicroXPath", "AntiMicroXProfile", "ShowTrayIcon" } },
             new Part { Id = "mediatabjump", PathOf = delegate { return P.MtjSettings; }, Keep = new string[0] },
             new Part { Id = "autozoom", PathOf = delegate { return P.AzSettings; }, Keep = new string[0] },
-            new Part { Id = "focusguard", PathOf = delegate { return P.FgSettings; }, Keep = new string[0] },
+            // Mode= (the focus mode you're in) goes with the profile; the modes and lists themselves are the same in every one.
+            new Part { Id = "focusguard", PathOf = delegate { return P.FgSettings; }, Keep = new[] { "ListDownloads" } },
             new Part { Id = "soundmixer", PathOf = delegate { return P.SmxSettings; }, Keep = new[] { "ReplaceWindowsIcon", "KeepIconInView" } },
             new Part { Id = "windowtabs", PathOf = delegate { return P.WtSettings; }, Keep = new string[0] },
             new Part { Id = "gamemode", PathOf = delegate { return P.GmSettings; }, Keep = new string[0] },
@@ -6527,6 +6528,15 @@ namespace OysterToolkit
                 foreach (var raw in lean) { string k = KeyOf(raw); if (k != null && k.Equals("Mode", StringComparison.OrdinalIgnoreCase)) mode = raw.Substring(raw.IndexOf('=') + 1).Trim(); }
                 if (mode.Equals("TV", StringComparison.OrdinalIgnoreCase)) text += " · always Leanback";
                 else if (mode.Equals("Normal", StringComparison.OrdinalIgnoreCase)) text += " · always desktop";
+            }
+            List<string> fg;
+            bool fgOn;
+            if (p.Parts.TryGetValue("focusguard", out fg) && p.On.TryGetValue("focusguard", out fgOn) && fgOn)
+            {
+                string id = "";
+                foreach (var raw in fg) { string k = KeyOf(raw); if (k != null && k.Equals("Mode", StringComparison.OrdinalIgnoreCase)) id = raw.Substring(raw.IndexOf('=') + 1).Trim().ToLowerInvariant(); }
+                if (id.Length > 0 && id != "off")
+                    foreach (var m in FgMode.Read(FgList.Modes)) if (m.Id == id) { text += " · " + m.Name + " focus mode"; break; }
             }
             return text;
         }
@@ -6840,7 +6850,8 @@ namespace OysterToolkit
     //   BlockBreaks=true            keep blocking during breaks
     //   Locked=true                 can't be stopped, paused or changed until it ends
     //   PausedAt=<UTC>              set while paused;  PausedMs= time paused before;  SkipMs= time skipped ahead
-    //   Site=, App=                 a locked session's own copy of the block lists
+    //   Mode=<id>                   the focus mode it blocks with
+    //   List=, Site=, App=          a locked session's own copy of what it blocks
     //   LockedUntil=<UTC>           for the uninstaller (written, never read)
     class FgSession
     {
@@ -6853,6 +6864,8 @@ namespace OysterToolkit
         public bool BlockBreaks, Locked;
         public DateTime PausedAtUtc = DateTime.MinValue;
         public long PausedMs, SkipMs;
+        public string Mode = "";
+        public List<string> Lists = new List<string>();
         public List<string> Sites = new List<string>();
         public List<string> Apps = new List<string>();
 
@@ -6927,6 +6940,8 @@ namespace OysterToolkit
                     case "pausedat": if (!Time(v, out s.PausedAtUtc)) s.PausedAtUtc = DateTime.MinValue; break;
                     case "pausedms": long.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out s.PausedMs); break;
                     case "skipms": long.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out s.SkipMs); break;
+                    case "mode": s.Mode = v.ToLowerInvariant(); break;
+                    case "list": { string l = v.ToLowerInvariant(); if (l.Length > 0 && !s.Lists.Contains(l)) s.Lists.Add(l); break; }
                     case "site": { string c = FgSites.Clean(v); if (c.Length > 0 && !s.Sites.Contains(c)) s.Sites.Add(c); break; }
                     case "app": if (v.Length > 0 && !s.Apps.Contains(v)) s.Apps.Add(v); break;
                 }
@@ -6954,6 +6969,8 @@ namespace OysterToolkit
             b.AppendLine("PausedMs=" + PausedMs.ToString(CultureInfo.InvariantCulture));
             b.AppendLine("SkipMs=" + SkipMs.ToString(CultureInfo.InvariantCulture));
             if (Locked) b.AppendLine("LockedUntil=" + StartUtc.AddMilliseconds(TotalMs + PausedMs - SkipMs).ToString(Stamp, CultureInfo.InvariantCulture));
+            if (Mode.Length > 0) b.AppendLine("Mode=" + Mode);
+            foreach (string l in Lists) b.AppendLine("List=" + l);
             foreach (string site in Sites) b.AppendLine("Site=" + site);
             foreach (string app in Apps) b.AppendLine("App=" + app);
             return b.ToString();
@@ -7057,6 +7074,346 @@ namespace OysterToolkit
         }
     }
 
+    // A Focus Guard block list: one that comes with it (presets\<id>.txt, your changes in lists\<id>.txt as +site and
+    // -site lines, the bigger part it can download in downloads\<id>.txt), or one of your own (lists\<id>.txt with
+    // "# Name: ..." at the top). The same files are read by Focus Guard (BlockList in FocusGuard.cs): keep the two in step.
+    class FgList
+    {
+        public string Id = "", Name = "", Color = "", About = "", Credit = "";
+        public bool Preset;
+        public int Order = 1000;
+        public readonly List<string> Base = new List<string>();        // the preset's own sites, or all of a list of your own
+        public readonly List<string> Got = new List<string>();         // downloaded (presets only)
+        public readonly List<string> Added = new List<string>(), Removed = new List<string>();   // your changes to a preset
+        public readonly List<string> Urls = new List<string>();        // where the bigger part comes from
+        public DateTime GotAt = DateTime.MinValue;
+
+        public static string Dir(string sub) { return Path.Combine(P.FgDir, sub); }
+        public static string Modes { get { return Path.Combine(P.FgDir, "modes.ini"); } }
+
+        public bool Edited { get { return Added.Count > 0 || Removed.Count > 0; } }
+
+        // Everything it blocks or keeps open, in order.
+        public List<string> Entries
+        {
+            get
+            {
+                var seen = new HashSet<string>(StringComparer.Ordinal);
+                var all = new List<string>();
+                var drop = new HashSet<string>(Removed, StringComparer.Ordinal);
+                foreach (var list in new[] { Base, Got, Added })
+                    foreach (string e in list) if (!drop.Contains(e) && seen.Add(e)) all.Add(e);
+                return all;
+            }
+        }
+        public int Count { get { int n = 0; foreach (string e in Entries) if (!e.StartsWith("!")) n++; return n; } }
+
+        public static string Header(string line, string key)
+        {
+            string t = line.Trim();
+            if (!t.StartsWith("#")) return null;
+            t = t.Substring(1).Trim();
+            return t.StartsWith(key + ":", StringComparison.OrdinalIgnoreCase) ? t.Substring(key.Length + 1).Trim() : null;
+        }
+
+        // A line as a list holds it: a site, or ! and a site ("0.0.0.0 site" from a hosts file too). "" if it isn't one.
+        public static string Entry(string line)
+        {
+            string t = (line ?? "").Trim();
+            if (t.Length == 0 || t[0] == '#') return "";
+            if (t.StartsWith("0.0.0.0 ") || t.StartsWith("127.0.0.1 ") || t.StartsWith("0.0.0.0\t") || t.StartsWith("127.0.0.1\t"))
+            {
+                t = t.Substring(t.IndexOfAny(new[] { ' ', '\t' })).Trim();
+                int hash = t.IndexOf('#');
+                if (hash >= 0) t = t.Substring(0, hash).Trim();
+                if (t == "localhost" || t.StartsWith("0.0.0.0")) return "";
+            }
+            if (t.Length == 0) return "";
+            bool allow = t[0] == '!';
+            string site = FgSites.Clean(allow ? t.Substring(1) : t);
+            return site.Length == 0 ? "" : (allow ? "!" : "") + site;
+        }
+
+        static string[] Lines(string path)
+        {
+            try { return File.Exists(path) ? File.ReadAllLines(path) : null; } catch { return null; }
+        }
+
+        public static FgList Load(string id)
+        {
+            string[] preset = Lines(Path.Combine(Dir("presets"), id + ".txt"));
+            string[] own = Lines(Path.Combine(Dir("lists"), id + ".txt"));
+            if (preset == null && own == null) return null;
+            var b = new FgList();
+            b.Id = id;
+            if (preset != null)
+            {
+                b.Preset = true;
+                b.Headers(preset);
+                Fill(b.Base, preset);
+                string path = Path.Combine(Dir("downloads"), id + ".txt");
+                string[] got = Lines(path);
+                if (got != null) { Fill(b.Got, got); try { b.GotAt = File.GetLastWriteTimeUtc(path); } catch { } }
+                if (own != null)
+                    foreach (string line in own)
+                    {
+                        string t = line.Trim();
+                        if (t.Length < 2 || (t[0] != '+' && t[0] != '-')) continue;
+                        string e = Entry(t.Substring(1));
+                        if (e.Length == 0) continue;
+                        var into = t[0] == '+' ? b.Added : b.Removed;
+                        if (!into.Contains(e)) into.Add(e);
+                    }
+            }
+            else
+            {
+                b.Headers(own);
+                Fill(b.Base, own);
+            }
+            if (b.Name.Length == 0) b.Name = id;
+            return b;
+        }
+
+        static void Fill(List<string> into, string[] lines)
+        {
+            var seen = new HashSet<string>(into, StringComparer.Ordinal);
+            foreach (string line in lines) { string e = Entry(line); if (e.Length > 0 && seen.Add(e)) into.Add(e); }
+        }
+
+        void Headers(string[] lines)
+        {
+            foreach (string line in lines)
+            {
+                string t = line.Trim();
+                if (t.Length == 0) continue;
+                if (t[0] != '#') break;
+                string v;
+                if ((v = Header(t, "Name")) != null) Name = v;
+                else if ((v = Header(t, "Color")) != null) Color = v;
+                else if ((v = Header(t, "About")) != null) About = v;
+                else if ((v = Header(t, "Credit")) != null) Credit = v;
+                else if ((v = Header(t, "Download")) != null) { if (v.StartsWith("https://", StringComparison.OrdinalIgnoreCase)) Urls.Add(v); }
+                else if ((v = Header(t, "Order")) != null) int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out Order);
+            }
+        }
+
+        // Every list: the presets that came with Focus Guard, then your own, in their order.
+        public static List<FgList> LoadAll()
+        {
+            var ids = new List<string>();
+            foreach (var sub in new[] { "presets", "lists" })
+            {
+                try
+                {
+                    if (!Directory.Exists(Dir(sub))) continue;
+                    foreach (var f in Directory.GetFiles(Dir(sub), "*.txt"))
+                    {
+                        string id = Path.GetFileNameWithoutExtension(f).ToLowerInvariant();
+                        if (!ids.Contains(id)) ids.Add(id);
+                    }
+                }
+                catch { }
+            }
+            var all = new List<FgList>();
+            foreach (string id in ids) { var b = Load(id); if (b != null) all.Add(b); }
+            Sort(all);
+            return all;
+        }
+
+        public static void Sort(List<FgList> all)
+        {
+            all.Sort(delegate(FgList a, FgList b)
+            {
+                if (a.Preset != b.Preset) return a.Preset ? -1 : 1;
+                int c = a.Order.CompareTo(b.Order);
+                return c != 0 ? c : string.Compare(a.Name, b.Name, StringComparison.CurrentCultureIgnoreCase);
+            });
+        }
+
+        // Saves your side of it: a preset's changes, or the whole of a list of your own.
+        public void Save()
+        {
+            if (Shell.Demo) return;
+            var lines = new List<string>();
+            if (Preset)
+            {
+                lines.Add("# Your changes to the " + Name + " list: + adds a site, - takes one off.");
+                foreach (string e in Added) lines.Add("+" + e);
+                foreach (string e in Removed) lines.Add("-" + e);
+            }
+            else
+            {
+                lines.Add("# Name: " + Name.Replace("\r", " ").Replace("\n", " "));
+                if (Color.Length > 0) lines.Add("# Color: " + Color);
+                lines.Add("# Order: " + Order.ToString(CultureInfo.InvariantCulture));
+                lines.AddRange(Base);
+            }
+            string path = Path.Combine(Dir("lists"), Id + ".txt");
+            try
+            {
+                Directory.CreateDirectory(Dir("lists"));
+                if (Preset && !Edited) { if (File.Exists(path)) File.Delete(path); return; }
+                string tmp = path + ".tmp";
+                File.WriteAllLines(tmp, lines.ToArray());
+                if (File.Exists(path)) File.Replace(tmp, path, null); else File.Move(tmp, path);
+            }
+            catch (Exception ex) { Log.Write("Focus Guard: couldn't save the list " + Id + ": " + ex.Message); }
+        }
+
+        public void Delete()
+        {
+            if (Shell.Demo || Preset) return;
+            try { File.Delete(Path.Combine(Dir("lists"), Id + ".txt")); } catch { }
+        }
+
+        // Fetches the bigger part of a preset (the open lists named in its "# Download:" lines) into downloads\<id>.txt.
+        // The tray app does this, not Focus Guard, which never goes online. True if it got something.
+        public bool Fetch()
+        {
+            if (Urls.Count == 0 || Shell.Demo) return false;
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            var got = new List<string>();
+            int ok = 0;
+            foreach (string url in Urls)
+            {
+                try
+                {
+                    ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
+                    using (var wc = new WebClient())
+                    {
+                        wc.Headers[HttpRequestHeader.UserAgent] = "OysterToolkit/" + Program.Version;
+                        wc.Encoding = Encoding.UTF8;
+                        string text = wc.DownloadString(url);
+                        int before = got.Count;
+                        foreach (string line in text.Split('\n'))
+                        {
+                            string e = Entry(line);
+                            if (e.Length == 0 || e.StartsWith("!") || e.IndexOf('/') >= 0) continue;
+                            if (e.StartsWith("www.")) e = e.Substring(4);
+                            if (seen.Add(e)) got.Add(e);
+                        }
+                        if (got.Count > before) ok++;
+                    }
+                }
+                catch (Exception ex) { Log.Write("Focus Guard: couldn't download " + url + ": " + ex.Message); }
+            }
+            if (ok == 0 || got.Count < 10) return false;
+            // A site under one that's already there adds nothing: leave it out, so the file stays small.
+            var kept = new List<string>();
+            foreach (string e in got)
+            {
+                bool covered = false;
+                for (int dot = e.IndexOf('.'); dot >= 0 && e.IndexOf('.', dot + 1) >= 0; dot = e.IndexOf('.', dot + 1))
+                    if (seen.Contains(e.Substring(dot + 1))) { covered = true; break; }
+                if (!covered) kept.Add(e);
+            }
+            kept.Sort(StringComparer.Ordinal);
+            var lines = new List<string>();
+            lines.Add("# Downloaded by Oyster Toolkit on " + DateTime.UtcNow.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) + " for the " + Name + " list. Replaced on the next download.");
+            foreach (string url in Urls) lines.Add("# From: " + url);
+            if (Credit.Length > 0) lines.Add("# " + Credit);
+            lines.AddRange(kept);
+            string path = Path.Combine(Dir("downloads"), Id + ".txt");
+            try
+            {
+                Directory.CreateDirectory(Dir("downloads"));
+                string tmp = path + ".tmp";
+                File.WriteAllLines(tmp, lines.ToArray());
+                if (File.Exists(path)) File.Replace(tmp, path, null); else File.Move(tmp, path);
+                Log.Write("Focus Guard: downloaded " + kept.Count + " sites for the " + Name + " list");
+                return true;
+            }
+            catch (Exception ex) { Log.Write("Focus Guard: couldn't save " + path + ": " + ex.Message); return false; }
+        }
+    }
+
+    // A focus mode: a name, the lists it blocks and the apps it blocks, in modes.ini. Focus Guard reads the same
+    // file (Mode in FocusGuard.cs, with the same three built-in modes when there's none): keep the two in step.
+    class FgMode
+    {
+        public string Id = "", Name = "";
+        public List<string> Lists = new List<string>();
+        public List<string> Apps = new List<string>();
+
+        public static List<FgMode> Defaults()
+        {
+            return new List<FgMode> { Make("work", "Work", "social,news,video,mine"), Make("study", "Study", "social,video,gaming,mine"),
+                Make("deep", "Deep focus", "social,news,video,gaming,shopping,mine") };
+        }
+
+        static FgMode Make(string id, string name, string lists)
+        {
+            var m = new FgMode();
+            m.Id = id; m.Name = name;
+            m.Lists.AddRange(lists.Split(','));
+            return m;
+        }
+
+        public static List<FgMode> Read(string path)
+        {
+            string[] lines;
+            try { if (!File.Exists(path)) return Defaults(); lines = File.ReadAllLines(path); } catch { return Defaults(); }
+            var all = new List<FgMode>();
+            FgMode m = null;
+            foreach (string raw in lines)
+            {
+                string t = raw.Trim();
+                if (t.Length == 0 || t[0] == '#' || t[0] == ';') continue;
+                if (t[0] == '[' && t.EndsWith("]"))
+                {
+                    string id = t.Substring(1, t.Length - 2).Trim().ToLowerInvariant();
+                    m = null;
+                    if (id.Length == 0 || id == "off" || all.Exists(x => x.Id == id)) continue;
+                    m = new FgMode(); m.Id = id; m.Name = id;
+                    all.Add(m);
+                    continue;
+                }
+                int eq = t.IndexOf('=');
+                if (m == null || eq <= 0) continue;
+                string k = t.Substring(0, eq).Trim().ToLowerInvariant(), v = t.Substring(eq + 1).Trim();
+                if (k == "name" && v.Length > 0) m.Name = v;
+                else if (k == "lists") Split(v, m.Lists, true);
+                else if (k == "apps") Split(v, m.Apps, false);
+            }
+            return all;
+        }
+
+        static void Split(string v, List<string> into, bool lower)
+        {
+            into.Clear();
+            foreach (string part in v.Split(','))
+            {
+                string p = part.Trim();
+                if (p.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) p = p.Substring(0, p.Length - 4);
+                if (lower) p = p.ToLowerInvariant();
+                if (p.Length > 0 && !into.Exists(x => x.Equals(p, StringComparison.OrdinalIgnoreCase))) into.Add(p);
+            }
+        }
+
+        public static void Write(string path, List<FgMode> all)
+        {
+            if (Shell.Demo) return;
+            var b = new StringBuilder();
+            b.AppendLine("# Focus Guard modes, written by the Oyster Toolkit tray app. Lists= are block lists (presets\\ and lists\\), Apps= process names.");
+            foreach (var m in all)
+            {
+                b.AppendLine();
+                b.AppendLine("[" + m.Id + "]");
+                b.AppendLine("Name=" + m.Name.Replace("\r", " ").Replace("\n", " "));
+                b.AppendLine("Lists=" + string.Join(",", m.Lists.ToArray()));
+                b.AppendLine("Apps=" + string.Join(",", m.Apps.ToArray()));
+            }
+            try
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(path));
+                string tmp = path + ".tmp";
+                File.WriteAllText(tmp, b.ToString());
+                if (File.Exists(path)) File.Replace(tmp, path, null); else File.Move(tmp, path);
+            }
+            catch (Exception ex) { Log.Write("Focus Guard: couldn't save modes.ini: " + ex.Message); }
+        }
+    }
+
     // ------------------------------------------------------------------ Focus Guard page
 
     // A site on the block list, or a popular one you can add with a click.
@@ -7089,6 +7446,44 @@ namespace OysterToolkit
         public Brush Tile { get { return AppIcon != null ? Brushes.Transparent : SmVm.TileFor(ProcName); } }
     }
 
+    // A focus mode on the Focus Guard page: in the hero (pick the mode you're in) or above the lists (pick one to edit).
+    class FgChip : Obs
+    {
+        public string Id { get; set; }
+        public string Name { get; set; }
+        public string Sub { get; set; }
+        public bool IsCurrent { get; set; }
+        public bool NotCurrent { get { return !IsCurrent; } }
+        public ICommand Pick { get; set; }
+        public string Aria { get { return Name + (string.IsNullOrEmpty(Sub) ? "" : ", " + Sub) + (IsCurrent ? ", on" : ""); } }
+    }
+
+    // A block list on the Focus Guard page: ticked when the mode being edited blocks it.
+    class FgListTile : Obs
+    {
+        public string Id { get; set; }
+        public string Name { get; set; }
+        public string CountText { get; set; }
+        public string Color { get; set; }
+        public bool IsEditing { get; set; }
+        public bool InMode;
+        public bool CanToggle { get; set; }
+        public Action<bool> Toggled;
+        public ICommand Edit { get; set; }
+        public bool IsOn { get { return InMode; } set { if (value == InMode) return; InMode = value; Raise(); if (Toggled != null) Toggled(value); } }
+        public string Mono
+        {
+            get
+            {
+                switch (Id) { case "adult": return "18"; case "shopping": return "$"; case "gambling": return "%"; case "mine": return "M"; }
+                return string.IsNullOrEmpty(Name) ? "?" : Name.Substring(0, 1).ToUpperInvariant();
+            }
+        }
+        public Brush Tile { get { return Theme.Brush(Theme.WhiteOn(Theme.Parse(string.IsNullOrEmpty(Color) ? "#4B5563" : Color, Theme.Parse("#4B5563", Colors.Gray)), 4.5)); } }
+        public string EditText { get { return IsEditing ? "Close" : "Edit"; } }
+        public string Aria { get { return Name + ", " + CountText; } }
+    }
+
     class FocusVm : Obs
     {
         readonly Shell shell;
@@ -7100,28 +7495,20 @@ namespace OysterToolkit
         public ObservableCollection<FgApp> Recent { get; private set; }
         public ObservableCollection<FgApp> Allowed { get; private set; }
         public ObservableCollection<FgApp> Nevers { get; private set; }
-        public ObservableCollection<FgSite> Sites { get; private set; }
-        public ObservableCollection<FgSite> Suggestions { get; private set; }
         public ObservableCollection<FgApp> BlockApps { get; private set; }
         public ICommand AddAllow { get; private set; }
         public ICommand AddNever { get; private set; }
-        public ICommand AddSite { get; private set; }
         public ICommand AddBlockApp { get; private set; }
         public ICommand StartCmd { get; private set; }
         public ICommand StopCmd { get; private set; }
         public ICommand PauseCmd { get; private set; }
         public ICommand SkipCmd { get; private set; }
 
-        // Popular time sinks, offered as one-click additions to the block list.
-        static readonly string[] Popular = { "youtube.com", "reddit.com", "x.com", "instagram.com", "tiktok.com", "facebook.com",
-            "netflix.com", "twitch.tv", "news.ycombinator.com", "linkedin.com" };
-
         FgSession session;            // the session that's running, as session.ini says (null: none)
         readonly DispatcherTimer clock = new DispatcherTimer();
         readonly DispatcherTimer disarm = new DispatcherTimer();
         bool armed;                   // Start was clicked once with Lock on: the next click locks it
         int blockedThisSession;
-        string newSite = "";
 
         public FocusVm(Shell shell)
         {
@@ -7130,12 +7517,10 @@ namespace OysterToolkit
             Recent = new ObservableCollection<FgApp>();
             Allowed = new ObservableCollection<FgApp>();
             Nevers = new ObservableCollection<FgApp>();
-            Sites = new ObservableCollection<FgSite>();
-            Suggestions = new ObservableCollection<FgSite>();
             BlockApps = new ObservableCollection<FgApp>();
+            InitLists();
             AddAllow = new Cmd(delegate { PickApp(true); });
             AddNever = new Cmd(delegate { PickApp(false); });
-            AddSite = new Cmd(delegate { AddSiteNow(NewSite); });
             AddBlockApp = new Cmd(PickBlockApp);
             StartCmd = new Cmd(StartClicked);
             StopCmd = new Cmd(StopSession);
@@ -7154,8 +7539,8 @@ namespace OysterToolkit
             other.Clear();
             Allowed.Clear();
             Nevers.Clear();
-            Sites.Clear();
-            BlockApps.Clear();
+            var oldSites = new List<string>();
+            var oldApps = new List<string>();
             values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             string[] lines = new string[0];
             try { if (File.Exists(P.FgSettings)) lines = File.ReadAllLines(P.FgSettings); } catch { }
@@ -7169,15 +7554,18 @@ namespace OysterToolkit
                     if (value.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) value = value.Substring(0, value.Length - 4);
                     if (key.Equals("Allow", StringComparison.OrdinalIgnoreCase)) { if (value.Length > 0 && Find(Allowed, value) == null) Allowed.Add(Listed(value, AzVm.FriendlyName(value), true)); continue; }
                     if (key.Equals("Never", StringComparison.OrdinalIgnoreCase)) { if (value.Length > 0 && Find(Nevers, value) == null) Nevers.Add(Listed(value, AzVm.FriendlyName(value), false)); continue; }
-                    if (key.Equals("BlockSite", StringComparison.OrdinalIgnoreCase)) { string c = FgSites.Clean(value); if (c.Length > 0 && FindSite(c) == null) Sites.Add(SiteRow(c)); continue; }
-                    if (key.Equals("BlockApp", StringComparison.OrdinalIgnoreCase)) { if (value.Length > 0 && Find(BlockApps, value) == null) BlockApps.Add(BlockRow(value, AzVm.FriendlyName(value))); continue; }
+                    // Before there were modes: one list of sites and apps. LoadLists moves them into My sites and the modes.
+                    if (key.Equals("BlockSite", StringComparison.OrdinalIgnoreCase)) { string c = FgSites.Clean(value); if (c.Length > 0 && !oldSites.Contains(c)) oldSites.Add(c); continue; }
+                    if (key.Equals("BlockApp", StringComparison.OrdinalIgnoreCase)) { if (value.Length > 0 && !oldApps.Contains(value)) oldApps.Add(value); continue; }
                     values[key] = value;
                 }
                 other.Add(raw);
             }
-            FillSuggestions();
+            LoadLists(oldSites, oldApps);
             LoadSession();
+            ListsChanged();
             LoadRecent();
+            FetchSoon();
         }
 
         // recent.txt: <time>|<process>|<app name>|typing or never, newest last.
@@ -7225,13 +7613,12 @@ namespace OysterToolkit
             AddRecent("OneDrive", "Microsoft OneDrive", DateTime.Today.AddDays(-1).AddHours(9.5), "never", seen);
             Allowed.Add(Listed("KeePassXC", "KeePassXC", true));
             Nevers.Add(Listed("OneDrive", "Microsoft OneDrive", false));
-            foreach (var x in new[] { "youtube.com", "reddit.com", "x.com" }) Sites.Add(SiteRow(x));
-            BlockApps.Add(BlockRow("Discord", "Discord"));
-            FillSuggestions();
+            SampleLists();
             // A Pomodoro seven minutes into its first round.
             var demo = new FgSession();
             demo.Kind = "pomodoro"; demo.Work = 25; demo.Break = 5; demo.Rounds = 4;
             demo.StartUtc = DateTime.UtcNow.AddMinutes(-7).AddSeconds(-18);
+            demo.Mode = "work";
             session = demo;
             blockedThisSession = 2;
             RaiseAll();
@@ -7293,8 +7680,6 @@ namespace OysterToolkit
             foreach (var kv in values) if (!done.Contains(kv.Key)) lines.Add(kv.Key + "=" + kv.Value);
             foreach (var a in Allowed) lines.Add("Allow=" + a.ProcName);
             foreach (var a in Nevers) lines.Add("Never=" + a.ProcName);
-            foreach (var x in Sites) lines.Add("BlockSite=" + x.Site);
-            foreach (var a in BlockApps) lines.Add("BlockApp=" + a.ProcName);
             for (int attempt = 0; attempt < 6; attempt++)
             {
                 try
@@ -7332,9 +7717,7 @@ namespace OysterToolkit
         public bool NoRecent { get { return Recent.Count == 0; } }
         public bool NoAllowed { get { return Allowed.Count == 0; } }
         public bool NoNevers { get { return Nevers.Count == 0; } }
-        public bool NoSites { get { return Sites.Count == 0; } }
         public bool NoBlockApps { get { return BlockApps.Count == 0; } }
-        public bool HasSuggestions { get { return Suggestions.Count > 0; } }
 
         public bool On { get { return S.FgRunning && !Shell.Paused; } }
 
@@ -7422,9 +7805,7 @@ namespace OysterToolkit
             session = s;
             if (s != null && !Shell.Demo) CountBlocks();
             if (s != null) clock.Start(); else clock.Stop();
-            RaiseAll();
-            foreach (var x in Sites) x.RaiseAll();      // rows show whether they can be removed
-            foreach (var a in BlockApps) a.RaiseAll();
+            ListsChanged();     // what a locked session keeps can't be removed
         }
 
         // How many times this session has blocked something (blocks.txt, written by Focus Guard).
@@ -7449,7 +7830,8 @@ namespace OysterToolkit
         }
 
         static readonly string[] ClockProps = { "TimerText", "PhaseText", "SessionSub", "Progress", "ProgressWidth", "HeroBrush", "Active", "Idle", "PauseText",
-            "CanSkip", "CanControl", "SkipText", "IsLocked", "LockText", "Paused", "ProgressRest", "OnBreak", "TileText" };
+            "CanSkip", "CanControl", "SkipText", "IsLocked", "LockText", "Paused", "ProgressRest", "OnBreak", "TileText", "CanPickMode" };
+        public bool CanPickMode { get { return !Active; } }
 
         void Tick()
         {
@@ -7491,7 +7873,7 @@ namespace OysterToolkit
         {
             get
             {
-                if (!Active) return Pomodoro ? Clock((long)WorkMinutes * 60000) : Clock((long)FocusMinutes * 60000);
+                if (!Active) return CurrentModeName;
                 return Clock(LeftMs);
             }
         }
@@ -7507,23 +7889,35 @@ namespace OysterToolkit
         {
             get
             {
-                if (!Active) return On || Shell.Demo ? "Ready to focus" : "Focus Guard isn’t running";
+                if (!Active) return On || Shell.Demo ? (InMode ? "Focus mode" : "Focus mode is off") : "Focus Guard isn’t running";
                 if (Paused) return "Paused";
                 var ph = Phase;
-                if (!session.Pomodoro) return Locked ? "Locked focus" : "Focus";
+                var m = FindMode(session.Mode);
+                string mode = m == null ? "" : " · " + m.Name;
+                if (!session.Pomodoro) return (Locked ? "Locked focus" : "Focus") + mode;
                 if (!ph.Work) return "Break";
-                return "Focus · round " + ph.Round + " of " + session.Rounds;
+                return "Focus · round " + ph.Round + " of " + session.Rounds + mode;
             }
         }
 
+        string siteCountKey = "";
+        int siteCount;
         string BlockSummary
         {
             get
             {
-                int sites = Sites.Count, apps = BlockApps.Count;
-                if (session != null && session.Locked) { sites = Math.Max(sites, session.Sites.Count); apps = Math.Max(apps, session.Apps.Count); }
+                var m = Active ? FindMode(session.Mode) : (CurrentMode ?? TimerMode);
+                int sites = 0, apps = m == null ? 0 : m.Apps.Count;
+                string key = listsVersion + "|" + (m == null ? "" : m.Id);
+                if (key == siteCountKey) sites = siteCount;
+                else
+                {
+                    if (m != null) foreach (string id in m.Lists) { var b = FindList(id); if (b != null) sites += b.Count; }
+                    siteCountKey = key; siteCount = sites;
+                }
+                if (session != null && session.Locked) apps = Math.Max(apps, session.Apps.Count);
                 var parts = new List<string>();
-                if (sites > 0) parts.Add(sites == 1 ? "1 site" : sites + " sites");
+                if (sites > 0) parts.Add(sites == 1 ? "1 site" : sites.ToString("N0", CultureInfo.CurrentCulture) + " sites");
                 if (apps > 0) parts.Add(apps == 1 ? "1 app" : apps + " apps");
                 return parts.Count == 0 ? "" : string.Join(" and ", parts);
             }
@@ -7536,11 +7930,10 @@ namespace OysterToolkit
                 string what = BlockSummary;
                 if (!Active)
                 {
-                    if (!On && !Shell.Demo) return Shell.Paused ? "The toolkit is paused." : "Starting a session turns it on.";
-                    string plan = Pomodoro
-                        ? (int)Rounds + (Rounds == 1 ? " round" : " rounds") + " of " + (int)WorkMinutes + " minutes, with " + (int)BreakMinutes + "-minute breaks"
-                        : Span((int)FocusMinutes) + " of focus";
-                    return what.Length == 0 ? plan + ". Add sites or apps below to block them while you focus." : plan + ", blocking " + what + ".";
+                    if (!On && !Shell.Demo) return Shell.Paused ? "The toolkit is paused." : "Picking a mode or starting a timer turns it on.";
+                    if (InMode) return (what.Length == 0 ? "Nothing to block yet: tick some lists below." : "Blocking " + what + " until you switch modes.")
+                        + " A timer runs Pomodoro rounds in this mode.";
+                    return "Nothing is blocked. Pick a mode to block distractions until you switch, or start a timer.";
                 }
                 var ph = Phase;
                 DateTime nowLocal = DateTime.Now;
@@ -7581,7 +7974,7 @@ namespace OysterToolkit
         {
             get
             {
-                if (!LockSession) return "Start focus";
+                if (!LockSession) return Pomodoro ? "Start a Pomodoro" : "Start a " + Span((int)FocusMinutes) + " timer";
                 return armed ? "Lock until " + DateTime.Now.AddMinutes(PlannedMinutes).ToString("t", CultureInfo.CurrentCulture) : "Start locked session";
             }
         }
@@ -7593,7 +7986,7 @@ namespace OysterToolkit
         {
             get
             {
-                if (!Active) return GuardTyping ? "Guarding your typing" : "Ready to focus";
+                if (!Active) return NextModeId == "off" ? "Click to turn off" : InMode ? "Click for " + NextModeName : "Click for " + NextModeName + " mode";
                 long min = (LeftMs + 59999) / 60000;
                 string left = min + " min left";
                 if (Paused) return "Session paused";
@@ -7607,7 +8000,7 @@ namespace OysterToolkit
         {
             get
             {
-                if (!On && !Active && !Shell.Demo) return Theme.Gradient(Theme.Parse("#5B6472", Colors.Gray), Theme.Parse("#2A2F3A", Colors.Black));
+                if ((!On || !InMode) && !Active && !Shell.Demo) return Theme.Gradient(Theme.Parse("#5B6472", Colors.Gray), Theme.Parse("#2A2F3A", Colors.Black));
                 if (Paused) return Theme.Gradient(Theme.Parse("#6B7280", Colors.Gray), Theme.Parse("#374151", Colors.Black));
                 if (OnBreak) return Theme.Gradient(Theme.Parse("#14B8A6", Colors.Teal), Theme.Parse("#0F766E", Colors.Black));
                 return Theme.Gradient(Theme.Parse("#22A6E6", Colors.Blue), Theme.Parse("#2448C0", Colors.Black));
@@ -7639,7 +8032,12 @@ namespace OysterToolkit
             s.Minutes = (int)FocusMinutes; s.Work = (int)WorkMinutes; s.Break = (int)BreakMinutes; s.Rounds = (int)Rounds;
             s.BlockBreaks = BlockBreaks;
             s.Locked = locked;
-            if (locked) { foreach (var x in Sites) s.Sites.Add(x.Site); foreach (var a in BlockApps) s.Apps.Add(a.ProcName); }
+            var mode = CurrentMode ?? TimerMode;
+            if (mode != null)
+            {
+                s.Mode = mode.Id;
+                if (locked) { s.Lists.AddRange(mode.Lists); s.Apps.AddRange(mode.Apps); }
+            }
             session = s;
             blockedThisSession = 0;
             Log.Write("Focus Guard: started a " + (s.Pomodoro ? "Pomodoro" : s.Minutes + "-minute session") + (locked ? ", locked" : ""));
@@ -7690,46 +8088,497 @@ namespace OysterToolkit
             Rewrite();
         }
 
-        // ---- the block lists
+        // ---- focus modes and block lists
 
-        public string NewSite
+        List<FgList> lists = new List<FgList>();
+        List<FgMode> modes = new List<FgMode>();
+        string editModeId = "", editListId = "", query = "", newModeName = "";
+        readonly HashSet<string> fetching = new HashSet<string>(StringComparer.Ordinal);
+        readonly Dictionary<string, DateTime> fetchTried = new Dictionary<string, DateTime>(StringComparer.Ordinal);
+        public ObservableCollection<FgChip> ModeChips { get; private set; }     // the hero: Off and each mode
+        public ObservableCollection<FgChip> ModeTabs { get; private set; }      // which mode the cards below edit
+        public ObservableCollection<FgListTile> ListTiles { get; private set; }
+        public ObservableCollection<FgSite> EditRows { get; private set; }
+        public ICommand AddToList { get; private set; }
+        public ICommand NewList { get; private set; }
+        public ICommand CopyList { get; private set; }
+        public ICommand ResetList { get; private set; }
+        public ICommand DeleteList { get; private set; }
+        public ICommand CloseList { get; private set; }
+        public ICommand NewMode { get; private set; }
+        public ICommand DeleteMode { get; private set; }
+        public ICommand ShowMore { get; private set; }
+        int showRows = 12;
+
+        void InitLists()
         {
-            get { return newSite; }
-            set { if (Set(ref newSite, value ?? "")) Raise("NoNewSite"); }
+            ModeChips = new ObservableCollection<FgChip>();
+            ModeTabs = new ObservableCollection<FgChip>();
+            ListTiles = new ObservableCollection<FgListTile>();
+            EditRows = new ObservableCollection<FgSite>();
+            AddToList = new Cmd(delegate { AddSiteNow(Query); });
+            NewList = new Cmd(MakeList);
+            CopyList = new Cmd(delegate { var b = EditList; if (b != null) MakeCopy(b); });
+            ResetList = new Cmd(delegate
+            {
+                var b = EditList;
+                if (b == null || !b.Preset || ListLocked(b.Id) || !b.Edited) return;
+                b.Added.Clear(); b.Removed.Clear(); b.Save();
+                Log.Write("Focus Guard: put the " + b.Name + " list back as it came");
+                ListsChanged();
+            });
+            DeleteList = new Cmd(delegate
+            {
+                var b = EditList;
+                if (b == null || b.Preset || ListLocked(b.Id)) return;
+                b.Delete();
+                lists.Remove(b);
+                foreach (var m in modes) m.Lists.Remove(b.Id);
+                editListId = "";
+                Log.Write("Focus Guard: deleted the list " + b.Name);
+                SaveModes();
+                ListsChanged();
+            });
+            CloseList = new Cmd(delegate { editListId = ""; ListsChanged(false); });
+            NewMode = new Cmd(MakeMode);
+            DeleteMode = new Cmd(delegate
+            {
+                var m = EditMode;
+                if (m == null || !CanDeleteMode) return;
+                modes.Remove(m);
+                if (CurrentModeId == m.Id) Put("Mode", "off");
+                editModeId = modes.Count > 0 ? modes[0].Id : "";
+                Log.Write("Focus Guard: deleted the mode " + m.Name);
+                SaveModes();
+                ListsChanged();
+            });
+            ShowMore = new Cmd(delegate { showRows += 50; FillEditRows(); });
         }
-        public bool NoNewSite { get { return newSite.Length == 0; } }
 
-        FgSite FindSite(string site)
+        // Reads the lists and modes. The first time, sites and apps blocked before there were modes move into
+        // "My sites" and into each mode.
+        void LoadLists(List<string> oldSites, List<string> oldApps)
         {
-            foreach (var x in Sites) if (x.Site == site) return x;
-            return null;
+            if (Shell.Demo) return;
+            lists = FgList.LoadAll();
+            bool fresh = !File.Exists(FgList.Modes);
+            modes = FgMode.Read(FgList.Modes);
+            if (!Fg.Installed) return;
+            if (FindList("mine") == null)
+            {
+                var mine = new FgList();
+                mine.Id = "mine"; mine.Name = "My sites"; mine.Order = 0;
+                mine.Base.AddRange(oldSites);
+                mine.Save();
+                lists.Add(mine);
+                FgList.Sort(lists);
+            }
+            if (fresh)
+            {
+                foreach (var m in modes) foreach (var a in oldApps) if (!m.Apps.Contains(a)) m.Apps.Add(a);
+                SaveModes();
+                if (oldSites.Count > 0 || oldApps.Count > 0) Log.Write("Focus Guard: moved " + oldSites.Count + " sites into My sites and " + oldApps.Count + " apps into each mode");
+            }
+            if (oldSites.Count > 0 || oldApps.Count > 0) save.Kick();   // drops the old BlockSite= and BlockApp= lines
         }
 
-        FgSite SiteRow(string site)
+        void SaveModes() { FgMode.Write(FgList.Modes, modes); }
+
+        FgList FindList(string id) { foreach (var b in lists) if (b.Id == id) return b; return null; }
+        FgMode FindMode(string id) { foreach (var m in modes) if (m.Id == id) return m; return null; }
+
+        // The mode you're in (Mode= in settings.ini, so each profile can have its own): off, or a mode's id.
+        public string CurrentModeId
+        {
+            get { string id = Ini.Get(values, "Mode", "off").ToLowerInvariant(); return id == "off" || FindMode(id) == null ? "off" : id; }
+        }
+        public FgMode CurrentMode { get { return FindMode(CurrentModeId); } }
+        public bool InMode { get { return CurrentMode != null; } }
+        public string CurrentModeName { get { var m = CurrentMode; return m == null ? "Off" : m.Name; } }
+
+        public void SetMode(string id)
+        {
+            id = FindMode(id) == null ? "off" : id;
+            if (id == CurrentModeId) return;
+            Put("Mode", id);
+            Log.Write("Focus Guard: " + (id == "off" ? "focus mode off" : CurrentModeName + " mode"));
+            if (id != "off" && !Shell.Demo && (!S.FgEnabled || !S.FgRunning)) shell.SetFocusGuard(true);
+            if (id != "off") { editModeId = id; FetchSoon(); }
+            save.Flush();
+            ListsChanged();
+            shell.Refresh();
+        }
+
+        // What a click on the panel circle does: Off, then each mode in turn, then Off again.
+        public string NextModeId
+        {
+            get
+            {
+                string cur = CurrentModeId;
+                if (cur == "off") return modes.Count > 0 ? modes[0].Id : "off";
+                int i = modes.IndexOf(CurrentMode);
+                return i >= 0 && i + 1 < modes.Count ? modes[i + 1].Id : "off";
+            }
+        }
+        public string NextModeName { get { var m = FindMode(NextModeId); return m == null ? "Off" : m.Name; } }
+        public void NextMode() { SetMode(NextModeId); }
+        public List<KeyValuePair<string, string>> ModeMenu
+        {
+            get
+            {
+                var all = new List<KeyValuePair<string, string>>();
+                all.Add(new KeyValuePair<string, string>("off", "Off"));
+                foreach (var m in modes) all.Add(new KeyValuePair<string, string>(m.Id, m.Name));
+                return all;
+            }
+        }
+
+        // The mode the cards below edit.
+        FgMode EditMode
+        {
+            get
+            {
+                var m = FindMode(editModeId);
+                if (m == null) { m = CurrentMode ?? (modes.Count > 0 ? modes[0] : null); editModeId = m == null ? "" : m.Id; }
+                return m;
+            }
+        }
+        public bool HasEditMode { get { return EditMode != null; } }
+        public string EditModeTitle { get { var m = EditMode; return m == null ? "" : "What " + m.Name + " blocks"; } }
+        public string EditModeName
+        {
+            get { var m = EditMode; return m == null ? "" : m.Name; }
+            set
+            {
+                var m = EditMode;
+                string v = (value ?? "").Trim();
+                if (m == null || v.Length == 0 || v == m.Name) return;
+                m.Name = v.Length > 40 ? v.Substring(0, 40) : v;
+                SaveModes();
+                ListsChanged();
+            }
+        }
+        public string NewModeName { get { return newModeName; } set { Set(ref newModeName, value ?? ""); } }
+        public bool CanDeleteMode { get { var m = EditMode; return m != null && modes.Count > 1 && !(Locked && session.Mode == m.Id); } }
+
+        void MakeMode()
+        {
+            if (modes.Count >= 8) return;
+            string name = newModeName.Trim();
+            if (name.Length == 0) name = "Mode " + (modes.Count + 1);
+            var m = new FgMode();
+            m.Id = NewId(name, delegate(string id) { return FindMode(id) != null || id == "off"; });
+            m.Name = name.Length > 40 ? name.Substring(0, 40) : name;
+            m.Lists.Add("social"); m.Lists.Add("mine");
+            modes.Add(m);
+            editModeId = m.Id;
+            NewModeName = "";
+            Log.Write("Focus Guard: new mode " + m.Name);
+            SaveModes();
+            ListsChanged();
+        }
+
+        static string NewId(string name, Func<string, bool> taken)
+        {
+            var b = new StringBuilder();
+            foreach (char c in name.ToLowerInvariant()) if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')) b.Append(c);
+            string id = b.Length == 0 ? "list" : b.Length > 20 ? b.ToString(0, 20) : b.ToString();
+            string tryId = id;
+            for (int n = 2; taken(tryId); n++) tryId = id + n;
+            return tryId;
+        }
+
+        // A locked session keeps what it blocks: its lists can't lose sites, and its mode can't lose lists or apps.
+        HashSet<string> LockedLists
+        {
+            get
+            {
+                var set = new HashSet<string>(StringComparer.Ordinal);
+                if (!Locked) return set;
+                foreach (string l in session.Lists) set.Add(l);
+                var m = FindMode(session.Mode);
+                if (m != null) foreach (string l in m.Lists) set.Add(l);
+                return set;
+            }
+        }
+        bool ListLocked(string id) { return LockedLists.Contains(id); }
+        bool ModeLocked(FgMode m) { return m != null && Locked && session.Mode == m.Id; }
+
+        public FgList EditList { get { return FindList(editListId); } }
+        public bool Editing { get { return EditList != null; } }
+
+        // Rebuilds what the page shows from the lists and modes. tiles false: the list tiles are already right
+        // (a tick or an Edit click), so they stay as they are and nothing flickers.
+        void ListsChanged() { ListsChanged(true); }
+        int listsVersion;
+        void ListsChanged(bool tiles)
+        {
+            listsVersion++;
+            ModeChips.Clear();
+            string cur = CurrentModeId;
+            var off = new FgChip();
+            off.Id = "off"; off.Name = "Off"; off.Sub = "Nothing blocked"; off.IsCurrent = cur == "off";
+            off.Pick = new Cmd(delegate { SetMode("off"); });
+            ModeChips.Add(off);
+            foreach (var m in modes)
+            {
+                var c = new FgChip();
+                string id = m.Id;
+                c.Id = id; c.Name = m.Name; c.Sub = ListNames(m); c.IsCurrent = id == cur;
+                c.Pick = new Cmd(delegate { SetMode(id); });
+                ModeChips.Add(c);
+            }
+
+            ModeTabs.Clear();
+            var em = EditMode;
+            foreach (var m in modes)
+            {
+                var c = new FgChip();
+                string id = m.Id;
+                c.Id = id; c.Name = m.Name; c.IsCurrent = em != null && id == em.Id;
+                c.Pick = new Cmd(delegate { editModeId = id; ListsChanged(); });
+                ModeTabs.Add(c);
+            }
+
+            if (!tiles)
+            {
+                foreach (var t in ListTiles) { t.IsEditing = t.Id == editListId; t.RaiseAll(); }
+                FillEditRows();
+                RaiseAll();
+                return;
+            }
+            ListTiles.Clear();
+            var locked = LockedLists;
+            foreach (var b in lists)
+            {
+                var t = new FgListTile();
+                var list = b;
+                t.Id = b.Id; t.Name = b.Name;
+                t.CountText = CountText(b);
+                t.Color = b.Color;
+                t.IsEditing = b.Id == editListId;
+                t.InMode = em != null && em.Lists.Contains(b.Id);
+                t.CanToggle = em != null && !(t.InMode && ModeLocked(em) && locked.Contains(b.Id));
+                t.Toggled = delegate(bool on) { ToggleList(list.Id, on); };
+                t.Edit = new Cmd(delegate { editListId = editListId == list.Id ? "" : list.Id; showRows = 12; query = ""; Raise("Query"); Raise("NoQuery"); Say(""); ListsChanged(false); });
+                ListTiles.Add(t);
+            }
+
+            BlockApps.Clear();
+            if (em != null) foreach (var a in em.Apps) BlockApps.Add(BlockRow(a, AzVm.FriendlyName(a)));
+            FillEditRows();
+            RaiseAll();
+        }
+
+        static string ListNames(FgMode m)
+        {
+            var names = new List<string>();
+            foreach (string id in m.Lists) if (id != "mine") names.Add(Short(id));
+            if (names.Count == 0) return m.Apps.Count > 0 ? (m.Apps.Count == 1 ? "1 app" : m.Apps.Count + " apps") : "Nothing yet";
+            if (names.Count > 3) return names[0] + ", " + names[1] + " and " + (names.Count - 2) + " more";
+            return string.Join(", ", names.ToArray());
+        }
+
+        static string Short(string id)
+        {
+            switch (id)
+            {
+                case "social": return "Social"; case "news": return "News"; case "video": return "Video"; case "gaming": return "Gaming";
+                case "shopping": return "Shopping"; case "gambling": return "Gambling"; case "adult": return "Adult";
+            }
+            return char.ToUpperInvariant(id[0]) + id.Substring(1);
+        }
+
+        string CountText(FgList b)
+        {
+            int n = b.Count;
+            string s = n == 1 ? "1 site" : n.ToString("N0", CultureInfo.CurrentCulture) + " sites";
+            if (fetching.Contains(b.Id)) return s + ", getting the full list";
+            if (b.Urls.Count > 0 && b.Got.Count == 0 && ListDownloads) return s + ", full list when it's used";
+            return s;
+        }
+
+        void ToggleList(string id, bool on)
+        {
+            var m = EditMode;
+            if (m == null) return;
+            if (!on && ModeLocked(m) && LockedLists.Contains(id)) { ListsChanged(); return; }
+            if (on && !m.Lists.Contains(id)) m.Lists.Add(id);
+            if (!on) m.Lists.Remove(id);
+            Log.Write("Focus Guard: " + m.Name + (on ? " blocks the list " : " no longer blocks the list ") + id);
+            SaveModes();
+            if (on) FetchSoon();
+            ListsChanged(false);
+        }
+
+        void MakeList()
+        {
+            var b = new FgList();
+            b.Name = "New list";
+            b.Id = NewId("custom", delegate(string id) { return FindList(id) != null; });
+            b.Order = 100 + lists.Count;
+            b.Color = Profiles.Palette[lists.Count % Profiles.Palette.Length];
+            b.Save();
+            lists.Add(b);
+            FgList.Sort(lists);
+            editListId = b.Id;
+            var m = EditMode;
+            if (m != null && !m.Lists.Contains(b.Id)) { m.Lists.Add(b.Id); SaveModes(); }
+            Log.Write("Focus Guard: new list");
+            ListsChanged();
+        }
+
+        void MakeCopy(FgList from)
+        {
+            var b = new FgList();
+            b.Name = from.Name + " (copy)";
+            b.Id = NewId(from.Id + "copy", delegate(string id) { return FindList(id) != null; });
+            b.Order = 100 + lists.Count;
+            b.Color = from.Color;
+            b.Base.AddRange(from.Entries);
+            b.Save();
+            lists.Add(b);
+            FgList.Sort(lists);
+            editListId = b.Id;
+            Log.Write("Focus Guard: copied the " + from.Name + " list");
+            ListsChanged();
+        }
+
+        // ---- the list being edited
+
+        public string EditTitle { get { var b = EditList; return b == null ? "" : b.Name; } }
+        public string EditName
+        {
+            get { var b = EditList; return b == null ? "" : b.Name; }
+            set
+            {
+                var b = EditList;
+                string v = (value ?? "").Trim();
+                if (b == null || b.Preset || v.Length == 0 || v == b.Name) return;
+                b.Name = v.Length > 40 ? v.Substring(0, 40) : v;
+                b.Save();
+                ListsChanged();
+            }
+        }
+        public bool EditIsOwn { get { var b = EditList; return b != null && !b.Preset; } }
+        public bool EditIsPreset { get { var b = EditList; return b != null && b.Preset; } }
+        public bool CanReset { get { var b = EditList; return b != null && b.Preset && b.Edited && !ListLocked(b.Id); } }
+        public bool CanDeleteList { get { var b = EditList; return b != null && !b.Preset && !ListLocked(b.Id); } }
+        public string EditMeta
+        {
+            get
+            {
+                var b = EditList;
+                if (b == null) return "";
+                var parts = new List<string>();
+                parts.Add(b.Preset ? "Comes with Focus Guard" : "Your own list");
+                parts.Add(b.Count == 1 ? "1 site" : b.Count.ToString("N0", CultureInfo.CurrentCulture) + " sites");
+                if (b.Added.Count > 0) parts.Add(b.Added.Count == 1 ? "1 you added" : b.Added.Count + " you added");
+                if (b.Removed.Count > 0) parts.Add(b.Removed.Count == 1 ? "1 you took off" : b.Removed.Count + " you took off");
+                if (b.Got.Count > 0) parts.Add(b.Got.Count.ToString("N0", CultureInfo.CurrentCulture) + " from the open list, updated " + b.GotAt.ToLocalTime().ToString("d MMM", CultureInfo.CurrentCulture));
+                return string.Join(" · ", parts.ToArray());
+            }
+        }
+        public string EditAbout
+        {
+            get
+            {
+                var b = EditList;
+                if (b == null) return "";
+                string about = b.About;
+                if (b.Credit.Length > 0) about = (about.Length > 0 ? about + " " : "") + "The full list is from " + b.Credit.TrimEnd('.') + ".";
+                return about;
+            }
+        }
+        public bool HasEditAbout { get { return EditAbout.Length > 0; } }
+
+        public string Query
+        {
+            get { return query; }
+            set { if (Set(ref query, value ?? "")) { Raise("NoQuery"); showRows = 12; FillEditRows(); } }
+        }
+        public bool NoQuery { get { return query.Length == 0; } }
+        public string NewSite { get { return Query; } set { Query = value; } }
+        public bool NoNewSite { get { return NoQuery; } }
+
+        int editTotal, editShown;
+        void FillEditRows()
+        {
+            EditRows.Clear();
+            editTotal = 0; editShown = 0;
+            var b = EditList;
+            if (b != null)
+            {
+                string q = query.Trim().ToLowerInvariant();
+                if (q.StartsWith("http://") || q.StartsWith("https://")) q = FgSites.Clean(q);
+                if (q.StartsWith("www.")) q = q.Substring(4);
+                bool locked = ListLocked(b.Id);
+                foreach (string e in b.Entries)
+                {
+                    if (q.Length > 0 && e.IndexOf(q, StringComparison.Ordinal) < 0) continue;
+                    editTotal++;
+                    if (editShown >= showRows) continue;
+                    editShown++;
+                    EditRows.Add(SiteRow(b, e, locked));
+                }
+            }
+            Raise("EditMore"); Raise("HasEditMore"); Raise("NoEditRows");
+        }
+        public string EditMore
+        {
+            get
+            {
+                if (editTotal <= editShown) return "";
+                return "Showing " + editShown.ToString("N0", CultureInfo.CurrentCulture) + " of " + editTotal.ToString("N0", CultureInfo.CurrentCulture)
+                    + (query.Length == 0 ? ". Search to find the others." : ".");
+            }
+        }
+        public bool HasEditMore { get { return editTotal > editShown; } }
+        public bool NoEditRows { get { return EditList != null && editTotal == 0; } }
+        public string NoRowsText { get { return query.Length > 0 ? "Not on this list. Add it with the button." : "No sites yet. Type one above and add it."; } }
+
+        FgSite SiteRow(FgList b, string entry, bool locked)
         {
             var x = new FgSite();
-            x.Site = site; x.Label = site; x.GetLocked = delegate { return Locked; };
+            bool allow = entry.StartsWith("!");
+            x.Site = allow ? entry.Substring(1) : entry;
+            x.Label = allow ? "Never blocked" : "";
+            bool lockedNow = locked && !allow;
+            x.GetLocked = delegate { return lockedNow; };
             x.Remove = new Cmd(delegate
             {
-                if (Locked) return;
-                var f = FindSite(site);
-                if (f != null) Sites.Remove(f);
-                Log.Write("Focus Guard: unblocked " + site);
-                FillSuggestions();
-                Changed();
+                if (lockedNow) return;
+                if (b.Preset)
+                {
+                    if (b.Added.Contains(entry)) b.Added.Remove(entry);
+                    else if (!b.Removed.Contains(entry)) b.Removed.Add(entry);
+                }
+                else b.Base.Remove(entry);
+                b.Save();
+                Log.Write("Focus Guard: took " + entry + " off " + b.Name);
+                ListsChanged();
             });
             return x;
         }
 
         void AddSiteNow(string text)
         {
-            string c = FgSites.Clean(text);
-            if (c.Length == 0) { if ((text ?? "").Trim().Length > 0) Say("That doesn’t look like a website. Try something like reddit.com."); return; }
-            if (FindSite(c) == null) { Sites.Add(SiteRow(c)); Log.Write("Focus Guard: blocking " + c); }
-            NewSite = "";
+            var b = EditList;
+            if (b == null) return;
+            string e = FgList.Entry(text);
+            if (e.Length == 0) { if ((text ?? "").Trim().Length > 0) Say("That doesn’t look like a website. Try something like reddit.com."); return; }
+            if (b.Preset)
+            {
+                if (b.Removed.Contains(e)) b.Removed.Remove(e);
+                else if (!b.Entries.Contains(e)) b.Added.Add(e);
+            }
+            else if (!b.Base.Contains(e)) b.Base.Add(e);
+            b.Save();
+            Log.Write("Focus Guard: " + b.Name + " blocks " + e);
+            query = "";
+            Raise("Query"); Raise("NoQuery");
             Say("");
-            FillSuggestions();
-            Changed();
+            ListsChanged();
         }
 
         string siteNote = "";
@@ -7737,20 +8586,42 @@ namespace OysterToolkit
         public string SiteNote { get { return siteNote; } }
         public bool HasSiteNote { get { return siteNote.Length > 0; } }
 
-        void FillSuggestions()
+        // ---- the bigger lists (adult content, gambling), fetched by the tray app
+
+        public bool ListDownloads
         {
-            Suggestions.Clear();
-            foreach (var site in Popular)
-            {
-                if (FindSite(site) != null || Suggestions.Count >= 6) continue;
-                var x = new FgSite();
-                string pick = site;
-                x.Site = site; x.Label = "+ " + site;
-                x.Pick = new Cmd(delegate { AddSiteNow(pick); });
-                Suggestions.Add(x);
-            }
-            Raise("HasSuggestions");
+            get { return Ini.Bool(values, "ListDownloads", true); }
+            set { Put("ListDownloads", value ? "true" : "false"); if (value) FetchSoon(); ListsChanged(); }
         }
+
+        // Gets the full list for each preset a mode uses, when it's missing or a week old. Never while the toolkit is paused.
+        public void FetchSoon()
+        {
+            if (Shell.Demo || !ListDownloads || !Fg.Installed) return;
+            var used = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var m in modes) foreach (string id in m.Lists) used.Add(id);
+            foreach (var b in lists)
+            {
+                if (!b.Preset || b.Urls.Count == 0 || !used.Contains(b.Id) || fetching.Contains(b.Id)) continue;
+                if (b.Got.Count > 0 && DateTime.UtcNow - b.GotAt < TimeSpan.FromDays(7)) continue;
+                DateTime tried;
+                if (fetchTried.TryGetValue(b.Id, out tried) && DateTime.UtcNow - tried < TimeSpan.FromHours(1)) continue;
+                fetchTried[b.Id] = DateTime.UtcNow;
+                fetching.Add(b.Id);
+                var list = b;
+                string id = b.Id;
+                Procs.Background(delegate { list.Fetch(); }, delegate
+                {
+                    fetching.Remove(id);
+                    var fresh = FgList.Load(id);
+                    int i = lists.FindIndex(x => x.Id == id);
+                    if (fresh != null && i >= 0) lists[i] = fresh;
+                    ListsChanged();
+                });
+            }
+            if (fetching.Count > 0) ListsChanged();
+        }
+
 
         FgApp BlockRow(string proc, string name)
         {
@@ -7758,28 +8629,80 @@ namespace OysterToolkit
             a.ProcName = proc;
             a.Name = name;
             a.Meta = proc + ".exe";
-            a.GetLocked = delegate { return Locked; };
+            var mode = EditMode;
+            a.GetLocked = delegate { return ModeLocked(mode); };
             a.Remove = new Cmd(delegate
             {
-                if (Locked) return;
-                var f = Find(BlockApps, proc);
-                if (f != null) BlockApps.Remove(f);
-                Log.Write("Focus Guard: unblocked the app " + proc);
-                Changed();
+                if (mode == null || ModeLocked(mode)) return;
+                mode.Apps.RemoveAll(x => x.Equals(proc, StringComparison.OrdinalIgnoreCase));
+                Log.Write("Focus Guard: " + mode.Name + " no longer blocks the app " + proc);
+                SaveModes();
+                ListsChanged();
             });
             return a;
         }
 
         void PickBlockApp()
         {
-            var have = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var a in BlockApps) have.Add(a.ProcName);
+            var mode = EditMode;
+            if (mode == null) return;
+            var have = new HashSet<string>(mode.Apps, StringComparer.OrdinalIgnoreCase);
             ShowAppMenu(have, delegate(string proc, string name)
             {
-                if (Find(BlockApps, proc) == null) BlockApps.Add(BlockRow(proc, name));
-                Log.Write("Focus Guard: blocking the app " + proc);
-                Changed();
+                if (!mode.Apps.Exists(x => x.Equals(proc, StringComparison.OrdinalIgnoreCase))) mode.Apps.Add(proc);
+                Log.Write("Focus Guard: " + mode.Name + " blocks the app " + proc);
+                SaveModes();
+                ListsChanged();
             });
+        }
+
+        FgMode TimerMode { get { return modes.Count > 0 ? modes[0] : null; } }
+
+        // For the self-test: in Work mode with no timer, editing the Social media list.
+        public void SampleIdle()
+        {
+            session = null;
+            clock.Stop();
+            values["Mode"] = "work";
+            editModeId = "work";
+            editListId = "social";
+            ListsChanged();
+        }
+
+        // The page in the self-test pictures: the built-in lists, as counted in a real install with downloads.
+        void SampleLists()
+        {
+            lists = new List<FgList>();
+            var demo = new[] {
+                new[] { "social", "Social media", "#3B6CF6", "10", "facebook.com instagram.com reddit.com tiktok.com x.com youtube.com/shorts", "59" },
+                new[] { "news", "News", "#0E8FA3", "20", "cnn.com nytimes.com", "94" },
+                new[] { "video", "Video and streaming", "#E5487A", "30", "youtube.com netflix.com", "58" },
+                new[] { "gaming", "Gaming", "#7C5CFF", "40", "steampowered.com", "67" },
+                new[] { "shopping", "Shopping", "#F2643D", "50", "amazon.com", "87" },
+                new[] { "gambling", "Gambling", "#16A37B", "60", "bet365.com", "6142" },
+                new[] { "adult", "Adult content", "#4B5563", "70", "example-adult.test", "71530" },
+            };
+            foreach (var d in demo)
+            {
+                var b = new FgList();
+                b.Id = d[0]; b.Name = d[1]; b.Color = d[2]; b.Order = int.Parse(d[3]); b.Preset = true;
+                b.Base.AddRange(d[4].Split(' '));
+                int want = int.Parse(d[5]);
+                for (int i = b.Base.Count; i < want; i++) b.Got.Add("site" + i + "." + d[0] + ".test");
+                if (d[0] == "social") { b.Added.Add("bsky.app"); b.About = "Feeds, short videos and forums."; }
+                lists.Add(b);
+            }
+            var mine = new FgList();
+            mine.Id = "mine"; mine.Name = "My sites"; mine.Order = 0; mine.Color = "#3B6CF6";
+            mine.Base.Add("news.ycombinator.com");
+            lists.Add(mine);
+            FgList.Sort(lists);
+            modes = FgMode.Defaults();
+            modes[0].Apps.Add("Discord");
+            values["Mode"] = "work";
+            editModeId = "work";
+            editListId = "social";
+            ListsChanged();
         }
 
         public string Problem
@@ -10515,7 +11438,7 @@ function Undo-Now {
             var fg = new ToolCard();
             fg.Id = "focusguard"; fg.NameText = "Focus Guard"; fg.MonoText = "F";
             fg.TileBrush = Theme.Tool("ToolCyan"); fg.GlyphData = Glyphs.Focus;
-            fg.BlurbText = "Windows that open by themselves wait behind yours while you type.";
+            fg.BlurbText = "Block distracting sites and apps with focus modes and ready-made lists, and run a Pomodoro timer.";
             fg.GetInstalled = delegate { return shell.State.FgInstalled; };
             fg.GetOn = delegate { return shell.State.FgEnabled; };
             fg.GetRunning = delegate { return shell.State.FgRunning; };
@@ -11228,11 +12151,34 @@ function Undo-Now {
             };
             mic.SetOn = shell.SetMicMuted;
             Tiles.Add(mic);
-            Tiles.Add(MakeTile("focusguard", "Focus Guard", Glyphs.Focus, "ToolCyan",
+            // Focus Guard's circle is the focus mode: lit in a mode or a timed session, and a click moves to the next mode
+            // (Off, Work, Study, ... Off). Right-click picks one directly, or starts a timer.
+            var focus = shell.Vm.Focus;
+            var fgTile = MakeTile("focusguard", "Focus Guard", Glyphs.Focus, "ToolCyan",
                 delegate { return S.FgInstalled; },
-                delegate { return S.FgEnabled; },
-                delegate { return S.FgRunning || shell.Vm.Focus.Active ? shell.Vm.Focus.TileText : "Starting\u2026"; },
-                shell.SetFocusGuard));
+                delegate { return S.FgEnabled && (focus.InMode || focus.Active); },
+                delegate { return S.FgRunning || focus.Active ? focus.TileText : "Starting\u2026"; },
+                shell.SetFocusGuard);
+            fgTile.GetLabel = delegate
+            {
+                if (!S.FgInstalled || Shell.Paused) return "Focus Guard";
+                if (focus.Active) return focus.Locked ? "Locked" : focus.OnBreak ? "Break" : "Focusing";
+                return S.FgEnabled && focus.InMode ? focus.CurrentModeName : "Focus off";
+            };
+            fgTile.GetSub = delegate
+            {
+                if (!S.FgInstalled) return "Not installed";
+                if (Shell.Paused) return "Paused";
+                if (!S.FgEnabled) return "Click for " + focus.NextModeName + " mode";
+                return S.FgRunning || focus.Active ? focus.TileText : "Starting\u2026";
+            };
+            fgTile.OnPress = delegate
+            {
+                if (focus.Active) { shell.ShowSettings("focus"); return; }   // a timer is running: its page has the controls
+                if (!S.FgEnabled) { focus.SetMode(focus.InMode ? focus.CurrentModeId : focus.NextModeId); shell.SetFocusGuard(true); return; }
+                focus.NextMode();
+            };
+            Tiles.Add(fgTile);
             Tiles.Add(MakeTile("soundmixer", "Sound Mixer", Glyphs.Sound, "ToolTeal",
                 delegate { return S.SmxInstalled; },
                 delegate { return S.SmxEnabled; },
@@ -12102,7 +13048,7 @@ function Undo-Now {
 
             Privacy.Poll();
             Defender.Poll(false);
-            string key = s.Key() + Paused + IsAllOff + Privacy.Key() + Defender.Key() + vm.Focus.Active + vm.Focus.Locked + vm.Focus.Paused;
+            string key = s.Key() + Paused + IsAllOff + Privacy.Key() + Defender.Key() + vm.Focus.Active + vm.Focus.Locked + vm.Focus.Paused + vm.Focus.CurrentModeId;
             if (key == lastKey) return;
             lastKey = key;
             vm.Refresh();
@@ -12547,7 +13493,15 @@ function Undo-Now {
                     }
                     else if (s.FgInstalled)
                     {
-                        string plan = focus.Pomodoro ? "Start a Pomodoro" : "Start a focus session";
+                        foreach (var kv in focus.ModeMenu)
+                        {
+                            string modeId = kv.Key;
+                            var item = Row(kv.Key == "off" ? "Focus mode off" : kv.Value, null, delegate { focus.SetMode(modeId); });
+                            item.Checked = focus.CurrentModeId == modeId && (s.FgEnabled || modeId == "off");
+                            m.Add(item);
+                        }
+                        m.Add(new WF.ToolStripSeparator());
+                        string plan = focus.Pomodoro ? "Start a Pomodoro" : "Start a focus timer";
                         if (focus.LockSession) m.Add(Row("Start a locked session, until " + DateTime.Now.AddMinutes(focus.PlannedMinutesPublic).ToString(time, CultureInfo.CurrentCulture), "\uE72E", delegate { focus.StartSession(true); }));
                         else m.Add(Row(plan, "\uE916", delegate { focus.StartSession(false); }));
                     }
@@ -13596,6 +14550,32 @@ function Undo-Now {
             public override void WriteLine(string message) { Text.AppendLine(message); Count++; }
         }
 
+        static int CheckFocusModes(Shell shell, StringBuilder report)
+        {
+            var f = shell.Vm.Focus;
+            int rc = 0;
+            f.SampleIdle();
+            Action<bool, string> check = delegate(bool ok, string what) { report.AppendLine((ok ? "ok: " : "FAILED: ") + what); if (!ok) rc |= 1; };
+            check(f.CurrentModeId == "work" && f.InMode && !f.Active, "Focus Guard sample is in Work mode with no timer");
+            var order = new List<string>();
+            for (int i = 0; i < 5; i++) { f.NextMode(); order.Add(f.CurrentModeId); }
+            check(string.Join(",", order.ToArray()) == "study,deep,off,work,study", "the Focus Guard circle goes through the modes and Off (" + string.Join(",", order.ToArray()) + ")");
+            f.SetMode("work");
+            FgListTile news = null;
+            foreach (var t in f.ListTiles) if (t.Id == "news") news = t;
+            check(news != null && news.IsOn, "Work blocks the News list");
+            if (news != null) news.IsOn = false;
+            bool off = true;
+            foreach (var t in f.ListTiles) if (t.Id == "news") off = !t.IsOn;
+            check(off && !f.CurrentMode.Lists.Contains("news"), "unticking a list takes it out of the mode");
+            f.CurrentMode.Lists.Add("news");
+            f.SampleIdle();
+            string menu = "";
+            foreach (var t in shell.Fvm.Tiles) if (t.Id == "focusguard") menu = shell.TileMenuText(t);
+            check(menu.Contains("Study") && menu.Contains("Focus mode off"), "the circle's right-click menu lists the modes: " + menu);
+            return rc;
+        }
+
         public static int Run(string outDir, string layoutPath)
         {
             var report = new StringBuilder();
@@ -13672,6 +14652,10 @@ function Undo-Now {
                 shell.Vm.Page = "az";
                 foreach (var tab in shell.Vm.Az.ScreenTabs) if (tab.Key == "LG TV SSCR2") tab.IsSelected = true;
                 Save(main, 1100, Path.Combine(outDir, "settings-az-screen.png"), report);
+                // Focus Guard in a mode with no timer, editing a list; then a click on its circle goes through the modes.
+                shell.Vm.Page = "focus";
+                rc |= CheckFocusModes(shell, report);
+                Save(main, 1100, Path.Combine(outDir, "settings-focus-modes.png"), report);
                 shell.Vm.Page = "about";
                 Save(WithThanks(shell.BuildMain()), 1100, Path.Combine(outDir, "settings-thanks.png"), report);
                 Theme.Mode = "Dark"; Theme.AccentKey = "#7C5CFF"; Theme.Apply();

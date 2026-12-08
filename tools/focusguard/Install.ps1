@@ -51,7 +51,7 @@ try {
             '#',
             '# Hold back windows that jump in front while you type.',
             'GuardTyping=true',
-            '# Blocked during focus sessions:  BlockSite=<site, like youtube.com>   BlockApp=<process name>',
+            '# The focus mode you are in: Mode=off, or a mode from modes.ini (the tray app writes both).',
             '# A soft chime when a work period or a break starts.',
             'Sound=true',
             'Log=true'
@@ -67,6 +67,14 @@ try {
     $buildOutput = & $csc /nologo /target:winexe /optimize+ "/lib:$wpf" /r:UIAutomationClient.dll /r:UIAutomationTypes.dll /r:WindowsBase.dll /r:System.Windows.Forms.dll /r:System.Drawing.dll "/out:$exe" $source 2>&1
     if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $exe)) {
         throw ("The build failed:`n" + (($buildOutput | Where-Object { $_ -match 'error' }) -join "`n"))
+    }
+
+    # The block lists that come with it. Your own lists and your changes to these stay in lists\, untouched.
+    $presets = Join-Path $here 'presets'
+    if (Test-Path -LiteralPath $presets) {
+        $dest = Join-Path $target 'presets'
+        if (Test-Path -LiteralPath $dest) { Remove-Item -LiteralPath $dest -Recurse -Force }
+        Copy-Item -LiteralPath $presets -Destination $dest -Recurse -Force
     }
 
     Say '3/4  Setting it to start automatically when you sign in...'

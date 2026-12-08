@@ -1,0 +1,68 @@
+# Name: Gambling
+# Color: #16A37B
+# Order: 60
+# About: Betting, casinos, poker and prediction markets.
+# Source: Oyster Toolkit (MIT), picked by hand, plus the lists below when downloads are on.
+# Download: https://raw.githubusercontent.com/StevenBlack/hosts/master/extensions/gambling/sinfonietta/hosts
+# Download: https://raw.githubusercontent.com/StevenBlack/hosts/master/extensions/gambling/bigdargon/hosts
+# Credit: Sinfonietta/hostfiles (MIT) and bigdargon/hostsVN (MIT), through StevenBlack/hosts (MIT).
+bet365.com
+draftkings.com
+fanduel.com
+betmgm.com
+caesars.com/sportsbook-and-casino
+williamhill.com
+paddypower.com
+betfair.com
+skybet.com
+ladbrokes.com
+coral.co.uk
+betfred.com
+betway.com
+unibet.com
+888.com
+888casino.com
+888poker.com
+888sport.com
+pokerstars.com
+partypoker.com
+ggpoker.com
+wsop.com
+bovada.lv
+betonline.ag
+mybookie.ag
+betrivers.com
+pointsbet.com
+espnbet.com
+hardrock.bet
+fanatics.com/sportsbook
+sportsbook.fanatics.com
+bet99.com
+stake.com
+stake.us
+roobet.com
+rollbit.com
+bc.game
+duelbits.com
+gamdom.com
+csgoempire.com
+chumbacasino.com
+luckylandslots.com
+wowvegas.com
+pulsz.com
+fortunecoins.com
+mcluck.com
+high5casino.com
+prizepicks.com
+underdogfantasy.com
+sleeper.com
+polymarket.com
+kalshi.com
+predictit.org
+lottery.com
+jackpocket.com
+casino.com
+leovegas.com
+betsson.com
+tipico.de
+bwin.com

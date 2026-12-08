@@ -1801,7 +1801,7 @@
             </StackPanel>
             <TextBlock Text="Focus Guard" Style="{StaticResource H1}" VerticalAlignment="Center"/>
           </DockPanel>
-          <TextBlock Text="Keep your attention on your work. Block distracting sites and apps while you focus, work in Pomodoro rounds, and keep windows from jumping in front while you type." Style="{StaticResource Lede}" Margin="0,6,0,20"/>
+          <TextBlock Text="Block distracting sites and apps. Pick a focus mode and it blocks that mode's lists until you switch, or start a timer for Pomodoro rounds. Typing guard, further down, keeps windows from jumping in front while you type." Style="{StaticResource Lede}" Margin="0,6,0,20"/>
           <TextBlock Text="{Binding Problem}" Style="{StaticResource Hint}" Foreground="{DynamicResource Warn}" Margin="0,0,0,14" Visibility="{Binding HasProblem, Converter={StaticResource Vis}}"/>
 
           <!-- The session: a big timer while one runs, the plan and a Start button while none does. -->
@@ -1869,7 +1869,7 @@
                 </StackPanel>
                 <StackPanel VerticalAlignment="Center">
                   <TextBlock Text="{Binding PhaseText}" FontSize="14" FontWeight="SemiBold" Foreground="#E6FFFFFF" TextWrapping="Wrap"/>
-                  <TextBlock Text="{Binding TimerText}" FontSize="48" FontWeight="SemiBold" Foreground="#FFFFFF" FontFamily="{StaticResource DisplayFont}" Typography.NumeralAlignment="Tabular" Margin="0,-2,0,0"/>
+                  <TextBlock Text="{Binding TimerText}" FontSize="48" FontWeight="SemiBold" Foreground="#FFFFFF" FontFamily="{StaticResource DisplayFont}" Typography.NumeralAlignment="Tabular" Margin="0,-2,0,0" TextWrapping="Wrap"/>
                 </StackPanel>
               </DockPanel>
               <Grid Height="4" Margin="0,8,0,12" Visibility="{Binding Active, Converter={StaticResource Vis}}">
@@ -1882,10 +1882,218 @@
               </Grid>
               <TextBlock Text="{Binding SessionSub}" FontSize="13" Foreground="#E0FFFFFF" TextWrapping="Wrap" Margin="0,2,0,0"/>
               <TextBlock Text="{Binding StartHint}" FontSize="13" Foreground="#FFFFFF" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,6,0,0" Visibility="{Binding HasStartHint, Converter={StaticResource Vis}}"/>
+              <ItemsControl ItemsSource="{Binding ModeChips}" Margin="0,16,0,-8" Focusable="False" Visibility="{Binding CanPickMode, Converter={StaticResource Vis}}">
+                <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate>
+                    <Button Command="{Binding Pick}" Margin="0,0,8,8" AutomationProperties.Name="{Binding Aria}" FocusVisualStyle="{x:Null}">
+                      <Button.Template>
+                        <ControlTemplate TargetType="Button">
+                          <Border x:Name="Bg" CornerRadius="10" Padding="14,8" MinWidth="120" MaxWidth="220" Background="#2E000000" BorderBrush="#40FFFFFF" BorderThickness="1">
+                            <StackPanel>
+                              <TextBlock x:Name="N" Text="{Binding Name}" FontSize="14" FontWeight="SemiBold" Foreground="#FFFFFF" TextWrapping="Wrap"/>
+                              <TextBlock x:Name="S" Text="{Binding Sub}" FontSize="12.5" Foreground="#FFFFFF" TextWrapping="Wrap" Margin="0,1,0,0"/>
+                            </StackPanel>
+                          </Border>
+                          <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Bg" Property="Background" Value="#40000000"/></Trigger>
+                            <DataTrigger Binding="{Binding IsCurrent}" Value="True">
+                              <Setter TargetName="Bg" Property="Background" Value="#FFFFFF"/>
+                              <Setter TargetName="N" Property="Foreground" Value="#1A1A1A"/>
+                              <Setter TargetName="S" Property="Foreground" Value="#4A4A4A"/>
+                            </DataTrigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Bg" Property="BorderBrush" Value="#FFFFFF"/></Trigger>
+                          </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                      </Button.Template>
+                    </Button>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
             </StackPanel>
           </Border>
 
-          <TextBlock Text="Focus sessions" Style="{StaticResource Section}"/>
+          <TextBlock Text="Focus modes" Style="{StaticResource Section}"/>
+          <Border Style="{StaticResource Card}">
+            <StackPanel>
+              <Border Style="{StaticResource RowFirst}">
+                <StackPanel>
+                  <DockPanel>
+                    <Button DockPanel.Dock="Right" Style="{StaticResource Secondary}" Content="New mode" Command="{Binding NewMode}" VerticalAlignment="Top" Margin="12,0,0,0" AutomationProperties.Name="Make a new focus mode"/>
+                    <StackPanel Margin="0,0,12,0">
+                      <TextBlock Text="{Binding EditModeTitle}" Style="{StaticResource CardTitle}" TextWrapping="Wrap"/>
+                      <TextBlock Text="Pick a mode to change what it blocks. Each profile remembers the mode you were in." Style="{StaticResource Hint}" TextWrapping="Wrap"/>
+                    </StackPanel>
+                  </DockPanel>
+                  <ItemsControl ItemsSource="{Binding ModeTabs}" Margin="0,12,0,0" Focusable="False">
+                    <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate>
+                        <Button Command="{Binding Pick}" Margin="0,0,8,6" AutomationProperties.Name="{Binding Aria}" FocusVisualStyle="{x:Null}">
+                          <Button.Template>
+                            <ControlTemplate TargetType="Button">
+                              <Border x:Name="Bg" CornerRadius="16" Padding="14,6" BorderThickness="1" BorderBrush="{DynamicResource Line}" Background="Transparent">
+                                <TextBlock Text="{Binding Name}" FontSize="13" Foreground="{DynamicResource Ink}"/>
+                              </Border>
+                              <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Bg" Property="Background" Value="{DynamicResource Soft}"/></Trigger>
+                                <DataTrigger Binding="{Binding IsCurrent}" Value="True">
+                                  <Setter TargetName="Bg" Property="BorderBrush" Value="{DynamicResource Accent}"/>
+                                  <Setter TargetName="Bg" Property="Background" Value="{DynamicResource AccentSoft}"/>
+                                </DataTrigger>
+                                <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Bg" Property="BorderBrush" Value="{DynamicResource Ink}"/></Trigger>
+                              </ControlTemplate.Triggers>
+                            </ControlTemplate>
+                          </Button.Template>
+                        </Button>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </StackPanel>
+              </Border>
+              <Border Style="{StaticResource Row}" Visibility="{Binding HasEditMode, Converter={StaticResource Vis}}">
+                <DockPanel>
+                  <Button DockPanel.Dock="Right" Style="{StaticResource Secondary}" Content="Delete mode" Command="{Binding DeleteMode}" VerticalAlignment="Center" Margin="12,0,0,0" Visibility="{Binding CanDeleteMode, Converter={StaticResource Vis}}" AutomationProperties.Name="Delete this mode"/>
+                  <TextBlock DockPanel.Dock="Left" Text="Name" Style="{StaticResource Label}" VerticalAlignment="Center" Width="64"/>
+                  <Border CornerRadius="9" BorderThickness="1" BorderBrush="{DynamicResource Line}" Background="{DynamicResource BgCard}" Padding="10,0" Height="36" MaxWidth="320" HorizontalAlignment="Left">
+                    <TextBox Text="{Binding EditModeName, Mode=TwoWay, UpdateSourceTrigger=LostFocus}" BorderThickness="0" Background="Transparent" Foreground="{DynamicResource Ink}" CaretBrush="{DynamicResource Ink}" FontSize="14" VerticalContentAlignment="Center" MaxLength="40" MinWidth="200" AutomationProperties.Name="Mode name"/>
+                  </Border>
+                </DockPanel>
+              </Border>
+              <Border Style="{StaticResource Row}" Visibility="{Binding HasEditMode, Converter={StaticResource Vis}}">
+                <StackPanel>
+                  <TextBlock Text="Block lists" Style="{StaticResource Label}"/>
+                  <TextBlock Text="Tick the lists this mode blocks. Edit one to add or take off sites, or make a list of your own." Style="{StaticResource Hint}" TextWrapping="Wrap" Margin="0,2,0,10"/>
+                  <ItemsControl ItemsSource="{Binding ListTiles}" Focusable="False" Margin="-4,0,-4,0">
+                    <ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid Columns="3"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate>
+                        <ToggleButton Style="{StaticResource Tile}" IsChecked="{Binding IsOn, Mode=TwoWay}" IsEnabled="{Binding CanToggle}" AutomationProperties.Name="{Binding Aria}">
+                          <DockPanel>
+                            <DockPanel DockPanel.Dock="Top">
+                              <Border DockPanel.Dock="Right" Width="20" Height="20" CornerRadius="10" Background="{DynamicResource Accent}" VerticalAlignment="Top" Visibility="{Binding IsOn, Converter={StaticResource Vis}}">
+                                <Path Width="10" Height="10" Stretch="Uniform" Data="M 1,5 L 4,8 L 9,1.5" Stroke="{DynamicResource AccentInk}" StrokeThickness="1.8" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                              </Border>
+                              <Border Width="32" Height="32" CornerRadius="8" Background="{Binding Tile}" HorizontalAlignment="Left">
+                                <TextBlock Text="{Binding Mono}" Foreground="#FFFFFF" FontWeight="Bold" FontSize="13.5" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                              </Border>
+                            </DockPanel>
+                            <Button DockPanel.Dock="Right" Style="{StaticResource Link}" Content="{Binding EditText}" Command="{Binding Edit}" VerticalAlignment="Bottom" Margin="6,0,-6,-3" AutomationProperties.Name="{Binding Name, StringFormat='Edit {0}'}"/>
+                            <StackPanel Margin="0,10,0,0">
+                              <TextBlock Text="{Binding Name}" FontSize="14" Foreground="{DynamicResource Ink}" TextWrapping="Wrap"/>
+                              <TextBlock Text="{Binding CountText}" Style="{StaticResource Hint}" Margin="0,1,0,0" TextWrapping="Wrap"/>
+                            </StackPanel>
+                          </DockPanel>
+                        </ToggleButton>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                  <Button Style="{StaticResource Secondary}" Content="New list" Command="{Binding NewList}" HorizontalAlignment="Left" Margin="0,10,0,0" AutomationProperties.Name="Make a new block list"/>
+                </StackPanel>
+              </Border>
+
+              <!-- The list being edited -->
+              <Border Style="{StaticResource Row}" Visibility="{Binding Editing, Converter={StaticResource Vis}}">
+                <StackPanel>
+                  <DockPanel>
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Top" Margin="12,0,0,0">
+                      <Button Style="{StaticResource Secondary}" Content="Make a copy" Command="{Binding CopyList}" Margin="0,0,8,0" AutomationProperties.Name="Make a copy of this list"/>
+                      <Button Style="{StaticResource Secondary}" Content="Put back as it came" Command="{Binding ResetList}" Margin="0,0,8,0" Visibility="{Binding CanReset, Converter={StaticResource Vis}}" AutomationProperties.Name="Put this list back as it came"/>
+                      <Button Style="{StaticResource Secondary}" Content="Delete" Command="{Binding DeleteList}" Margin="0,0,8,0" Visibility="{Binding CanDeleteList, Converter={StaticResource Vis}}" AutomationProperties.Name="Delete this list"/>
+                      <Button Style="{StaticResource Secondary}" Content="Done" Command="{Binding CloseList}" AutomationProperties.Name="Done editing"/>
+                    </StackPanel>
+                    <StackPanel>
+                      <TextBlock Text="{Binding EditTitle}" Style="{StaticResource CardTitle}" TextWrapping="Wrap" Visibility="{Binding EditIsPreset, Converter={StaticResource Vis}}"/>
+                      <Border CornerRadius="9" BorderThickness="1" BorderBrush="{DynamicResource Line}" Background="{DynamicResource BgCard}" Padding="10,0" Height="36" MaxWidth="320" HorizontalAlignment="Left" Visibility="{Binding EditIsOwn, Converter={StaticResource Vis}}">
+                        <TextBox Text="{Binding EditName, Mode=TwoWay, UpdateSourceTrigger=LostFocus}" BorderThickness="0" Background="Transparent" Foreground="{DynamicResource Ink}" CaretBrush="{DynamicResource Ink}" FontSize="14" VerticalContentAlignment="Center" MaxLength="40" MinWidth="200" AutomationProperties.Name="List name"/>
+                      </Border>
+                      <TextBlock Text="{Binding EditMeta}" Style="{StaticResource Hint}" TextWrapping="Wrap" Margin="0,4,0,0"/>
+                      <TextBlock Text="{Binding EditAbout}" Style="{StaticResource Hint}" TextWrapping="Wrap" Margin="0,2,0,0" Visibility="{Binding HasEditAbout, Converter={StaticResource Vis}}"/>
+                    </StackPanel>
+                  </DockPanel>
+                  <DockPanel Margin="0,12,0,0">
+                    <Button DockPanel.Dock="Right" Style="{StaticResource Primary}" Content="Add" Command="{Binding AddToList}" Margin="10,0,0,0" AutomationProperties.Name="Add the site to this list"/>
+                    <Border CornerRadius="9" BorderThickness="1" BorderBrush="{DynamicResource Line}" Background="{DynamicResource BgCard}" Padding="10,0" Height="38">
+                      <Grid>
+                        <TextBlock Text="Find a site, or type one to add, like reddit.com" Foreground="{DynamicResource Mut}" FontSize="14" VerticalAlignment="Center" Margin="2,0,0,0" IsHitTestVisible="False" Visibility="{Binding NoQuery, Converter={StaticResource Vis}}"/>
+                        <TextBox Text="{Binding Query, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" BorderThickness="0" Background="Transparent" Foreground="{DynamicResource Ink}" CaretBrush="{DynamicResource Ink}" FontSize="14" VerticalContentAlignment="Center" MaxLength="200" AutomationProperties.Name="Find or add a site">
+                          <TextBox.InputBindings><KeyBinding Key="Return" Command="{Binding AddToList}"/></TextBox.InputBindings>
+                        </TextBox>
+                      </Grid>
+                    </Border>
+                  </DockPanel>
+                  <TextBlock Text="{Binding SiteNote}" Style="{StaticResource Hint}" Foreground="{DynamicResource Warn}" Margin="0,8,0,0" Visibility="{Binding HasSiteNote, Converter={StaticResource Vis}}"/>
+                  <TextBlock Text="{Binding NoRowsText}" Style="{StaticResource Hint}" Margin="0,10,0,0" Visibility="{Binding NoEditRows, Converter={StaticResource Vis}}"/>
+                  <ItemsControl ItemsSource="{Binding EditRows}" Focusable="False" Margin="0,8,0,0">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate>
+                        <Border BorderThickness="0,1,0,0" BorderBrush="{DynamicResource Line}" Padding="2,7">
+                          <DockPanel>
+                            <Button DockPanel.Dock="Right" Style="{StaticResource Link}" Content="Take off" Command="{Binding Remove}" VerticalAlignment="Center" Visibility="{Binding CanRemove, Converter={StaticResource Vis}}" AutomationProperties.Name="{Binding Site, StringFormat='Take {0} off the list'}"/>
+                            <TextBlock DockPanel.Dock="Right" Text="Locked" Style="{StaticResource Hint}" Margin="0" VerticalAlignment="Center" Visibility="{Binding Locked, Converter={StaticResource Vis}}"/>
+                            <TextBlock DockPanel.Dock="Right" Text="{Binding Label}" Style="{StaticResource Hint}" Margin="0,0,12,0" VerticalAlignment="Center"/>
+                            <TextBlock Text="{Binding Site}" FontSize="14" Foreground="{DynamicResource Ink}" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                          </DockPanel>
+                        </Border>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                  <DockPanel Margin="0,6,0,0" Visibility="{Binding HasEditMore, Converter={StaticResource Vis}}">
+                    <Button DockPanel.Dock="Right" Style="{StaticResource Link}" Content="Show more" Command="{Binding ShowMore}" AutomationProperties.Name="Show more sites"/>
+                    <TextBlock Text="{Binding EditMore}" Style="{StaticResource Hint}" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                  </DockPanel>
+                </StackPanel>
+              </Border>
+
+              <Border Style="{StaticResource Row}" Visibility="{Binding HasEditMode, Converter={StaticResource Vis}}">
+                <DockPanel>
+                  <Button DockPanel.Dock="Right" Style="{StaticResource Secondary}" Content="Add an app" Command="{Binding AddBlockApp}" VerticalAlignment="Center" AutomationProperties.Name="Add an app this mode blocks"/>
+                  <StackPanel Margin="0,0,16,0">
+                    <TextBlock Text="Apps" Style="{StaticResource Label}"/>
+                    <TextBlock Text="Sent to the taskbar whenever they open in this mode, so they can't pull you away. They keep running in the background." Style="{StaticResource Hint}" TextWrapping="Wrap"/>
+                  </StackPanel>
+                </DockPanel>
+              </Border>
+              <ItemsControl ItemsSource="{Binding BlockApps}" Focusable="False">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate>
+                    <Border Style="{StaticResource Row}">
+                      <DockPanel>
+                        <Button DockPanel.Dock="Right" Style="{StaticResource Secondary}" Content="Remove" Command="{Binding Remove}" VerticalAlignment="Center" Margin="16,0,0,0" Visibility="{Binding CanRemove, Converter={StaticResource Vis}}" AutomationProperties.Name="Remove"/>
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,0,0" Visibility="{Binding Locked, Converter={StaticResource Vis}}">
+                          <Path Width="14" Height="14" Stretch="Uniform" Data="M 7.5,10.5 V 8 A 4.5,4.5 0 0 1 16.5,8 V 10.5 M 5.5,10.5 H 18.5 V 20.5 H 5.5 Z" Stroke="{DynamicResource Mut}" StrokeThickness="1.6" StrokeLineJoin="Round" VerticalAlignment="Center"/>
+                          <TextBlock Text="Locked" Style="{StaticResource Hint}" Margin="6,0,0,0" VerticalAlignment="Center"/>
+                        </StackPanel>
+                        <Border Width="36" Height="36" CornerRadius="10" Background="{Binding Tile}" VerticalAlignment="Center">
+                          <Grid>
+                            <TextBlock Text="{Binding Mono}" Foreground="#FFFFFF" FontWeight="Bold" FontSize="14" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="{Binding NoIcon, Converter={StaticResource Vis}}"/>
+                            <Image Source="{Binding AppIcon}" Width="30" Height="30" RenderOptions.BitmapScalingMode="HighQuality"/>
+                          </Grid>
+                        </Border>
+                        <StackPanel Margin="12,0,0,0" VerticalAlignment="Center">
+                          <TextBlock Text="{Binding Name}" Style="{StaticResource Label}" TextWrapping="Wrap"/>
+                          <TextBlock Text="{Binding Meta}" Style="{StaticResource Hint}" Margin="0" TextWrapping="Wrap"/>
+                        </StackPanel>
+                      </DockPanel>
+                    </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+          </Border>
+          <Border Style="{StaticResource Card}">
+            <Border Style="{StaticResource RowFirst}">
+              <DockPanel>
+                <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" IsChecked="{Binding ListDownloads, Mode=TwoWay}" AutomationProperties.Name="Get the full adult content and gambling lists"/>
+                <StackPanel Margin="0,0,12,0">
+                  <TextBlock Text="Get the full adult content and gambling lists" Style="{StaticResource Label}" TextWrapping="Wrap"/>
+                  <TextBlock Text="When a mode uses them, the toolkit downloads tens of thousands more sites from open lists (Sinfonietta, Clefspeare13 and bigdargon, through StevenBlack/hosts on GitHub, MIT licence) and refreshes them weekly. Off: only the sites that come with Focus Guard." Style="{StaticResource Hint}" TextWrapping="Wrap"/>
+                </StackPanel>
+              </DockPanel>
+            </Border>
+          </Border>
+
+          <TextBlock Text="Timer" Style="{StaticResource Section}"/>
           <Border Style="{StaticResource Card}">
             <StackPanel>
               <Border Style="{StaticResource RowFirst}">
@@ -1947,114 +2155,9 @@
               </Border>
             </StackPanel>
           </Border>
-          <TextBlock Style="{StaticResource Hint}" TextWrapping="Wrap" Margin="4,10,0,0" Visibility="{Binding Active, Converter={StaticResource Vis}}" Text="Changes here apply to your next session."/>
+          <TextBlock Style="{StaticResource Hint}" TextWrapping="Wrap" Margin="4,10,0,0" Text="A timer blocks with the mode you're in, or with your first mode when focus mode is off. Changes here apply to your next timer."/>
 
-          <TextBlock Text="Blocked while you focus" Style="{StaticResource Section}"/>
-          <Border Style="{StaticResource Card}">
-            <StackPanel>
-              <Border Style="{StaticResource RowFirst}">
-                <StackPanel>
-                  <TextBlock Text="Websites" Style="{StaticResource CardTitle}"/>
-                  <TextBlock Text="Swapped for a calm page in Chrome, Edge, Firefox, Brave, Opera and Vivaldi while a session runs. Blocking a site blocks its other addresses too, like m.youtube.com." Style="{StaticResource Hint}" TextWrapping="Wrap"/>
-                  <DockPanel Margin="0,12,0,0">
-                    <Button DockPanel.Dock="Right" Style="{StaticResource Primary}" Content="Add" Command="{Binding AddSite}" Margin="10,0,0,0" AutomationProperties.Name="Add the site"/>
-                    <Border CornerRadius="9" BorderThickness="1" BorderBrush="{DynamicResource Line}" Background="{DynamicResource BgCard}" Padding="10,0" Height="38">
-                      <Grid>
-                        <TextBlock Text="A site, like reddit.com" Foreground="{DynamicResource Mut}" FontSize="14" VerticalAlignment="Center" Margin="2,0,0,0" IsHitTestVisible="False" Visibility="{Binding NoNewSite, Converter={StaticResource Vis}}"/>
-                        <TextBox Text="{Binding NewSite, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" BorderThickness="0" Background="Transparent" Foreground="{DynamicResource Ink}" CaretBrush="{DynamicResource Ink}" FontSize="14" VerticalContentAlignment="Center" MaxLength="200" AutomationProperties.Name="A site to block">
-                          <TextBox.InputBindings><KeyBinding Key="Return" Command="{Binding AddSite}"/></TextBox.InputBindings>
-                        </TextBox>
-                      </Grid>
-                    </Border>
-                  </DockPanel>
-                  <TextBlock Text="{Binding SiteNote}" Style="{StaticResource Hint}" Foreground="{DynamicResource Warn}" Margin="0,8,0,0" Visibility="{Binding HasSiteNote, Converter={StaticResource Vis}}"/>
-                  <ItemsControl ItemsSource="{Binding Suggestions}" Margin="0,10,0,0" Focusable="False" Visibility="{Binding HasSuggestions, Converter={StaticResource Vis}}">
-                    <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
-                    <ItemsControl.ItemTemplate>
-                      <DataTemplate>
-                        <Button Command="{Binding Pick}" Margin="0,0,6,6" AutomationProperties.Name="{Binding Label}" FocusVisualStyle="{x:Null}">
-                          <Button.Template>
-                            <ControlTemplate TargetType="Button">
-                              <Border x:Name="Bg" CornerRadius="14" Height="28" Padding="12,0" Background="{DynamicResource Soft}" BorderThickness="1" BorderBrush="Transparent">
-                                <TextBlock Text="{Binding Label}" FontSize="12.5" VerticalAlignment="Center"/>
-                              </Border>
-                              <ControlTemplate.Triggers>
-                                <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Bg" Property="BorderBrush" Value="{DynamicResource Line}"/></Trigger>
-                                <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Bg" Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger>
-                              </ControlTemplate.Triggers>
-                            </ControlTemplate>
-                          </Button.Template>
-                        </Button>
-                      </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                  </ItemsControl>
-                </StackPanel>
-              </Border>
-              <ItemsControl ItemsSource="{Binding Sites}" Focusable="False">
-                <ItemsControl.ItemTemplate>
-                  <DataTemplate>
-                    <Border Style="{StaticResource Row}">
-                      <DockPanel>
-                        <Button DockPanel.Dock="Right" Style="{StaticResource Secondary}" Content="Remove" Command="{Binding Remove}" VerticalAlignment="Center" Margin="16,0,0,0" Visibility="{Binding CanRemove, Converter={StaticResource Vis}}" AutomationProperties.Name="Remove"/>
-                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,0,0" Visibility="{Binding Locked, Converter={StaticResource Vis}}">
-                          <Path Width="14" Height="14" Stretch="Uniform" Data="M 7.5,10.5 V 8 A 4.5,4.5 0 0 1 16.5,8 V 10.5 M 5.5,10.5 H 18.5 V 20.5 H 5.5 Z" Stroke="{DynamicResource Mut}" StrokeThickness="1.6" StrokeLineJoin="Round" VerticalAlignment="Center"/>
-                          <TextBlock Text="Locked" Style="{StaticResource Hint}" Margin="6,0,0,0" VerticalAlignment="Center"/>
-                        </StackPanel>
-                        <Border Width="36" Height="36" CornerRadius="10" Background="{DynamicResource Soft}" VerticalAlignment="Center">
-                          <Path Width="18" Height="18" Stretch="Uniform" Data="M 12,3 A 9,9 0 1 1 11.99,3 Z M 3.5,9 H 20.5 M 3.5,15 H 20.5 M 12,3 C 8.5,6.5 8.5,17.5 12,21 M 12,3 C 15.5,6.5 15.5,17.5 12,21" Stroke="{DynamicResource Ink}" StrokeThickness="1.5" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                        </Border>
-                        <TextBlock Text="{Binding Site}" Style="{StaticResource Label}" Margin="12,0,0,0" VerticalAlignment="Center" TextWrapping="Wrap"/>
-                      </DockPanel>
-                    </Border>
-                  </DataTemplate>
-                </ItemsControl.ItemTemplate>
-              </ItemsControl>
-            </StackPanel>
-          </Border>
-
-          <Border Style="{StaticResource Card}">
-            <StackPanel>
-              <Border Style="{StaticResource RowFirst}">
-                <DockPanel>
-                  <Button DockPanel.Dock="Right" Style="{StaticResource Primary}" Content="Add an app" Command="{Binding AddBlockApp}" VerticalAlignment="Center" AutomationProperties.Name="Add an app to block"/>
-                  <StackPanel Margin="0,0,16,0">
-                    <TextBlock Text="Apps" Style="{StaticResource CardTitle}"/>
-                    <TextBlock Text="Sent to the taskbar whenever they open during a session, so they can't pull you away. They keep running in the background." Style="{StaticResource Hint}" TextWrapping="Wrap"/>
-                  </StackPanel>
-                </DockPanel>
-              </Border>
-              <Border Style="{StaticResource Row}" Visibility="{Binding NoBlockApps, Converter={StaticResource Vis}}">
-                <TextBlock Text="None yet." Style="{StaticResource Hint}" Margin="0"/>
-              </Border>
-              <ItemsControl ItemsSource="{Binding BlockApps}" Focusable="False">
-                <ItemsControl.ItemTemplate>
-                  <DataTemplate>
-                    <Border Style="{StaticResource Row}">
-                      <DockPanel>
-                        <Button DockPanel.Dock="Right" Style="{StaticResource Secondary}" Content="Remove" Command="{Binding Remove}" VerticalAlignment="Center" Margin="16,0,0,0" Visibility="{Binding CanRemove, Converter={StaticResource Vis}}" AutomationProperties.Name="Remove"/>
-                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,0,0" Visibility="{Binding Locked, Converter={StaticResource Vis}}">
-                          <Path Width="14" Height="14" Stretch="Uniform" Data="M 7.5,10.5 V 8 A 4.5,4.5 0 0 1 16.5,8 V 10.5 M 5.5,10.5 H 18.5 V 20.5 H 5.5 Z" Stroke="{DynamicResource Mut}" StrokeThickness="1.6" StrokeLineJoin="Round" VerticalAlignment="Center"/>
-                          <TextBlock Text="Locked" Style="{StaticResource Hint}" Margin="6,0,0,0" VerticalAlignment="Center"/>
-                        </StackPanel>
-                        <Border Width="36" Height="36" CornerRadius="10" Background="{Binding Tile}" VerticalAlignment="Center">
-                          <Grid>
-                            <TextBlock Text="{Binding Mono}" Foreground="#FFFFFF" FontWeight="Bold" FontSize="14" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="{Binding NoIcon, Converter={StaticResource Vis}}"/>
-                            <Image Source="{Binding AppIcon}" Width="30" Height="30" RenderOptions.BitmapScalingMode="HighQuality"/>
-                          </Grid>
-                        </Border>
-                        <StackPanel Margin="12,0,0,0" VerticalAlignment="Center">
-                          <TextBlock Text="{Binding Name}" Style="{StaticResource Label}" TextWrapping="Wrap"/>
-                          <TextBlock Text="{Binding Meta}" Style="{StaticResource Hint}" Margin="0" TextWrapping="Wrap"/>
-                        </StackPanel>
-                      </DockPanel>
-                    </Border>
-                  </DataTemplate>
-                </ItemsControl.ItemTemplate>
-              </ItemsControl>
-            </StackPanel>
-          </Border>
-
-          <TextBlock Text="While you type" Style="{StaticResource Section}"/>
+          <TextBlock Text="Typing guard" Style="{StaticResource Section}"/>
           <Border Style="{StaticResource Card}">
             <StackPanel>
               <Border Style="{StaticResource RowFirst}">
@@ -2192,7 +2295,7 @@
               </ItemsControl>
             </StackPanel>
           </Border>
-          <TextBlock Style="{StaticResource Hint}" TextWrapping="Wrap" Margin="4,14,0,0" Text="Anything you do yourself always goes through: a click, Alt+Tab, the Windows key, Enter, or a shortcut. So do new windows from the app you're typing in. Focus Guard notes when you press a key, never which key. To block sites it reads the address bar of the browser in front while a session runs, and never keeps it or sends it anywhere."/>
+          <TextBlock Style="{StaticResource Hint}" TextWrapping="Wrap" Margin="4,14,0,0" Text="Anything you do yourself always goes through: a click, Alt+Tab, the Windows key, Enter, or a shortcut. So do new windows from the app you're typing in. Focus Guard notes when you press a key, never which key. To block sites it reads the address bar of the browser in front while a mode or timer blocks, and never keeps it or sends it anywhere."/>
         </StackPanel>
         </Border>
 

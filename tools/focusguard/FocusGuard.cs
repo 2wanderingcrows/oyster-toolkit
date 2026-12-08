@@ -246,6 +246,7 @@ namespace FocusGuard
     {
         public int TypingMs = 2000;
         public bool Flash = true, Log = true, GuardTyping = true, Sound = true;
+        public string Mode = "off";      // the focus mode you're in, when no timed session runs: off, or a mode's id
         public List<string> Sites = new List<string>();
         public HashSet<string> Apps = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         public HashSet<string> Allow = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -284,6 +285,7 @@ namespace FocusGuard
                         if (value.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) value = value.Substring(0, value.Length - 4);
                         if (value.Length > 0) s.Apps.Add(value);
                     }
+                    else if (key == "mode") s.Mode = value.Length == 0 ? "off" : value.ToLowerInvariant();
                     else if (key == "guardtyping") s.GuardTyping = !IsFalse(value);
                     else if (key == "sound") s.Sound = !IsFalse(value);
                     else if (key == "flash") s.Flash = !IsFalse(value);
@@ -517,7 +519,8 @@ namespace FocusGuard
     //   BlockBreaks=true            keep blocking during breaks
     //   Locked=true                 can't be stopped, paused or changed until it ends
     //   PausedAt=<UTC>              set while paused;  PausedMs= time paused before;  SkipMs= time skipped ahead
-    //   Site=, App=                 a locked session's own copy of the block lists
+    //   Mode=<id>                   the focus mode it blocks with (none: the old single list, BlockSite= and BlockApp=)
+    //   List=, Site=, App=          a locked session's own copy of what it blocks
     //   LockedUntil=<UTC>           for the uninstaller (written, never read)
     class Session
     {
@@ -530,6 +533,8 @@ namespace FocusGuard
         public bool BlockBreaks, Locked;
         public DateTime PausedAtUtc = DateTime.MinValue;
         public long PausedMs, SkipMs;
+        public string Mode = "";                         // the focus mode it blocks with ("": the old single block list)
+        public List<string> Lists = new List<string>();  // a locked session's own copy of its mode's lists
         public List<string> Sites = new List<string>();
         public List<string> Apps = new List<string>();
 
@@ -604,6 +609,8 @@ namespace FocusGuard
                     case "pausedat": if (!Time(v, out s.PausedAtUtc)) s.PausedAtUtc = DateTime.MinValue; break;
                     case "pausedms": long.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out s.PausedMs); break;
                     case "skipms": long.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out s.SkipMs); break;
+                    case "mode": s.Mode = v.ToLowerInvariant(); break;
+                    case "list": { string l = v.ToLowerInvariant(); if (l.Length > 0 && !s.Lists.Contains(l)) s.Lists.Add(l); break; }
                     case "site": { string c = SiteMatch.Clean(v); if (c.Length > 0 && !s.Sites.Contains(c)) s.Sites.Add(c); break; }
                     case "app": if (v.Length > 0 && !s.Apps.Contains(v)) s.Apps.Add(v); break;
                 }
@@ -631,6 +638,8 @@ namespace FocusGuard
             b.AppendLine("PausedMs=" + PausedMs.ToString(CultureInfo.InvariantCulture));
             b.AppendLine("SkipMs=" + SkipMs.ToString(CultureInfo.InvariantCulture));
             if (Locked) b.AppendLine("LockedUntil=" + StartUtc.AddMilliseconds(TotalMs + PausedMs - SkipMs).ToString(Stamp, CultureInfo.InvariantCulture));
+            if (Mode.Length > 0) b.AppendLine("Mode=" + Mode);
+            foreach (string l in Lists) b.AppendLine("List=" + l);
             foreach (string site in Sites) b.AppendLine("Site=" + site);
             foreach (string app in Apps) b.AppendLine("App=" + app);
             return b.ToString();
@@ -732,15 +741,248 @@ namespace FocusGuard
         }
     }
 
+    // A set of sites to block, quick to look up however long it is (the big downloaded lists hold tens of thousands).
+    // youtube.com blocks youtube.com and every address under it, like m.youtube.com; reddit.com/r/all blocks that page
+    // and the pages under it; !aws.amazon.com is never blocked, even when amazon.com is. The most specific entry wins.
+    class SiteSet
+    {
+        readonly Dictionary<string, bool> hosts = new Dictionary<string, bool>(StringComparer.Ordinal);
+        readonly List<string> paths = new List<string>(), pathAllows = new List<string>();
+        public int Count { get { return hosts.Count + paths.Count; } }
+        public int Blocked;   // entries that block (not the ! ones)
+
+        public void Add(string entry)
+        {
+            bool allow = entry.StartsWith("!");
+            string site = SiteMatch.Clean(allow ? entry.Substring(1) : entry);
+            if (site.Length == 0) return;
+            if (site.IndexOf('/') >= 0)
+            {
+                var list = allow ? pathAllows : paths;
+                if (!list.Contains(site)) { list.Add(site); if (!allow) Blocked++; }
+                return;
+            }
+            bool was;
+            if (hosts.TryGetValue(site, out was)) { if (!was || allow) return; hosts[site] = false; Blocked--; return; }   // a ! line wins a tie
+            hosts[site] = !allow;
+            if (!allow) Blocked++;
+        }
+
+        public void AddAll(IEnumerable<string> entries) { foreach (string e in entries) Add(e); }
+
+        // The entry that blocks this address, or null.
+        public string Match(string host, string path)
+        {
+            foreach (string p in pathAllows) if (SiteMatch.Matches(p, host, path)) return null;
+            foreach (string p in paths) if (SiteMatch.Matches(p, host, path)) return p;
+            string h = host;
+            while (true)
+            {
+                bool block;
+                if (hosts.TryGetValue(h, out block)) return block ? h : null;
+                int dot = h.IndexOf('.');
+                if (dot < 0 || h.IndexOf('.', dot + 1) < 0) return null;   // stop at the last two parts (example.com)
+                h = h.Substring(dot + 1);
+            }
+        }
+    }
+
+    // A block list: one that comes with Focus Guard (presets\<id>.txt, your changes to it in lists\<id>.txt as +site and
+    // -site lines, and the bigger part it can download in downloads\<id>.txt), or one of your own (lists\<id>.txt,
+    // with "# Name: ..." at the top and a site on each line). The same class is in the tray app (FgList): keep the two in step.
+    class BlockList
+    {
+        public string Id = "", Name = "", Color = "", About = "";
+        public bool Preset;
+        public int Order = 1000;
+        public List<string> Entries = new List<string>();     // what it blocks (and ! lines it never blocks), downloads included
+        public string Stamp = "";                             // changes whenever one of its files does
+
+        public static string Header(string line, string key)
+        {
+            string t = line.Trim();
+            if (!t.StartsWith("#")) return null;
+            t = t.Substring(1).Trim();
+            return t.StartsWith(key + ":", StringComparison.OrdinalIgnoreCase) ? t.Substring(key.Length + 1).Trim() : null;
+        }
+
+        static string FileStamp(string path)
+        {
+            try { var fi = new FileInfo(path); return fi.Exists ? fi.LastWriteTimeUtc.Ticks + ":" + fi.Length : "-"; } catch { return "?"; }
+        }
+
+        public static string StampOf(string dir, string id)
+        {
+            return FileStamp(Path.Combine(dir, "presets\\" + id + ".txt")) + "|" + FileStamp(Path.Combine(dir, "lists\\" + id + ".txt"))
+                + "|" + FileStamp(Path.Combine(dir, "downloads\\" + id + ".txt"));
+        }
+
+        static string[] Lines(string path)
+        {
+            try { return File.Exists(path) ? File.ReadAllLines(path) : null; } catch { return null; }
+        }
+
+        // An entry as a list file holds it: a site, or ! and a site. "" if the line isn't one.
+        public static string Entry(string line)
+        {
+            string t = line.Trim();
+            if (t.Length == 0 || t[0] == '#') return "";
+            // Lines from a hosts file: "0.0.0.0 example.com  # a note".
+            if (t.StartsWith("0.0.0.0 ") || t.StartsWith("127.0.0.1 ") || t.StartsWith("0.0.0.0\t") || t.StartsWith("127.0.0.1\t"))
+            {
+                t = t.Substring(t.IndexOfAny(new[] { ' ', '\t' })).Trim();
+                int hash = t.IndexOf('#');
+                if (hash >= 0) t = t.Substring(0, hash).Trim();
+                if (t == "localhost" || t.StartsWith("0.0.0.0")) return "";
+            }
+            if (t.Length == 0) return "";
+            bool allow = t[0] == '!';
+            string site = SiteMatch.Clean(allow ? t.Substring(1) : t);
+            return site.Length == 0 ? "" : (allow ? "!" : "") + site;
+        }
+
+        // Reads a list by its id. Null if there's no such list.
+        public static BlockList Load(string dir, string id)
+        {
+            var b = new BlockList();
+            b.Id = id;
+            b.Stamp = StampOf(dir, id);
+            string[] preset = Lines(Path.Combine(dir, "presets\\" + id + ".txt"));
+            string[] own = Lines(Path.Combine(dir, "lists\\" + id + ".txt"));
+            if (preset == null && own == null) return null;
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            if (preset != null)
+            {
+                b.Preset = true;
+                ReadHeaders(b, preset);
+                foreach (string line in preset) { string e = Entry(line); if (e.Length > 0 && seen.Add(e)) b.Entries.Add(e); }
+                string[] got = Lines(Path.Combine(dir, "downloads\\" + id + ".txt"));
+                if (got != null) foreach (string line in got) { string e = Entry(line); if (e.Length > 0 && seen.Add(e)) b.Entries.Add(e); }
+                if (own != null)
+                {
+                    var drop = new HashSet<string>(StringComparer.Ordinal);
+                    foreach (string line in own)
+                    {
+                        string t = line.Trim();
+                        if (t.Length < 2 || (t[0] != '+' && t[0] != '-')) continue;
+                        string e = Entry(t.Substring(1));
+                        if (e.Length == 0) continue;
+                        if (t[0] == '+') { if (seen.Add(e)) b.Entries.Add(e); drop.Remove(e); }
+                        else drop.Add(e);
+                    }
+                    if (drop.Count > 0) b.Entries.RemoveAll(e => drop.Contains(e));
+                }
+            }
+            else
+            {
+                ReadHeaders(b, own);
+                foreach (string line in own) { string e = Entry(line); if (e.Length > 0 && seen.Add(e)) b.Entries.Add(e); }
+            }
+            if (b.Name.Length == 0) b.Name = id;
+            return b;
+        }
+
+        static void ReadHeaders(BlockList b, string[] lines)
+        {
+            foreach (string line in lines)
+            {
+                string t = line.Trim();
+                if (t.Length == 0) continue;
+                if (t[0] != '#') break;
+                string v;
+                if ((v = Header(t, "Name")) != null) b.Name = v;
+                else if ((v = Header(t, "Color")) != null) b.Color = v;
+                else if ((v = Header(t, "About")) != null) b.About = v;
+                else if ((v = Header(t, "Order")) != null) int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out b.Order);
+            }
+        }
+    }
+
+    // A focus mode: a name, the block lists it uses and the apps it blocks (modes.ini, written by the tray app):
+    //   [work]
+    //   Name=Work
+    //   Lists=social,news,video,mine
+    //   Apps=Discord,Steam
+    // Without a modes.ini, the three below are the modes. The same class is in the tray app (FgMode): keep the two in step.
+    class Mode
+    {
+        public string Id = "", Name = "";
+        public List<string> Lists = new List<string>();
+        public List<string> Apps = new List<string>();
+
+        public static List<Mode> Defaults()
+        {
+            return new List<Mode> {
+                Make("work", "Work", "social,news,video,mine"),
+                Make("study", "Study", "social,video,gaming,mine"),
+                Make("deep", "Deep focus", "social,news,video,gaming,shopping,mine"),
+            };
+        }
+
+        static Mode Make(string id, string name, string lists)
+        {
+            var m = new Mode();
+            m.Id = id; m.Name = name;
+            m.Lists.AddRange(lists.Split(','));
+            return m;
+        }
+
+        public static List<Mode> Read(string path)
+        {
+            string[] lines;
+            try { if (!File.Exists(path)) return Defaults(); lines = File.ReadAllLines(path); } catch { return Defaults(); }
+            var all = new List<Mode>();
+            Mode m = null;
+            foreach (string raw in lines)
+            {
+                string t = raw.Trim();
+                if (t.Length == 0 || t[0] == '#' || t[0] == ';') continue;
+                if (t[0] == '[' && t.EndsWith("]"))
+                {
+                    string id = t.Substring(1, t.Length - 2).Trim().ToLowerInvariant();
+                    m = null;
+                    if (id.Length == 0 || id == "off" || all.Exists(x => x.Id == id)) continue;
+                    m = new Mode(); m.Id = id; m.Name = id;
+                    all.Add(m);
+                    continue;
+                }
+                int eq = t.IndexOf('=');
+                if (m == null || eq <= 0) continue;
+                string k = t.Substring(0, eq).Trim().ToLowerInvariant(), v = t.Substring(eq + 1).Trim();
+                if (k == "name" && v.Length > 0) m.Name = v;
+                else if (k == "lists") Split(v, m.Lists, true);
+                else if (k == "apps") Split(v, m.Apps, false);
+            }
+            return all;
+        }
+
+        static void Split(string v, List<string> into, bool lower)
+        {
+            into.Clear();
+            foreach (string part in v.Split(','))
+            {
+                string p = part.Trim();
+                if (p.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) p = p.Substring(0, p.Length - 4);
+                if (lower) p = p.ToLowerInvariant();
+                if (p.Length > 0 && !into.Exists(x => x.Equals(p, StringComparison.OrdinalIgnoreCase))) into.Add(p);
+            }
+        }
+    }
+
     // Blocks the sites and apps on the list while a focus session says so. Runs on its own thread, so a slow
     // browser never holds up the typing guard.
     static class Blocker
     {
         public class Rules
         {
-            public List<string> Sites = new List<string>();
+            public SiteSet Sites = new SiteSet();
+            // For browser windows with no address bar (a site installed as an app): a word in the title -> the site.
+            public Dictionary<string, string> Words = new Dictionary<string, string>(StringComparer.Ordinal);
             public HashSet<string> Apps = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            public DateTime UntilUtc;      // when blocking stops (the end of this work period, or of the session)
+            public DateTime UntilUtc = DateTime.MaxValue;   // when blocking stops; MaxValue: when you switch modes
+            public string ModeName = "";
+            public string Key = "";
+            public bool UntilSwitch { get { return UntilUtc == DateTime.MaxValue; } }
         }
 
         public static volatile Rules Current;   // null: nothing is blocked right now
@@ -813,7 +1055,7 @@ namespace FocusGuard
             if (told.TryGetValue(key, out last) && unchecked(now - last) < 20000) return;
             told[key] = now;
             Program.Blocked(kind, key);
-            if (kind == "app") Notice.Show(name + " is blocked", "It can open again at " + Program.LocalTime(Current) + ". Back to what you were doing.");
+            if (kind == "app") Notice.Show(name + " is blocked", Program.Again(Current) + " Back to what you were doing.");
         }
 
         static void CheckBrowser(Rules r)
@@ -855,8 +1097,7 @@ namespace FocusGuard
             catch { bars.Remove(fg); return; }
             string host, path;
             if (!SiteMatch.Parse(value, out host, out path)) return;
-            string hit = null;
-            foreach (string site in r.Sites) if (SiteMatch.Matches(site, host, path)) { hit = site; break; }
+            string hit = r.Sites.Match(host, path);
             if (hit == null) return;
             Swap(fg, bar, vp, hit, proc, r);
         }
@@ -898,15 +1139,15 @@ namespace FocusGuard
             string title = sb.ToString().ToLowerInvariant();
             if (title.Length == 0) return;
             var words = new HashSet<string>(title.Split(new[] { ' ', '-', '|', ':', '.', ',', '(', ')', '/', '–', '—', '·' }, StringSplitOptions.RemoveEmptyEntries));
-            foreach (string site in r.Sites)
+            foreach (string w in words)
             {
-                string w = SiteMatch.Word(site);
-                if (w.Length == 0 || !words.Contains(w)) continue;
+                string site;
+                if (!r.Words.TryGetValue(w, out site)) continue;
                 acted[fg] = Environment.TickCount;
                 Native.ShowWindowAsync(fg, 6);
                 Program.Log("Blocked " + site + " (an app window of " + proc + ").");
                 Told(site, site, "site");
-                Notice.Show(site + " is blocked", "It can open again at " + Program.LocalTime(r) + ".");
+                Notice.Show(site + " is blocked", Program.Again(r));
                 return;
             }
         }
@@ -1227,7 +1468,10 @@ namespace FocusGuard
   location.hash.replace(/^#/, '').split('&').forEach(function (kv) { var i = kv.indexOf('='); if (i > 0) q[kv.slice(0, i)] = decodeURIComponent(kv.slice(i + 1)); });
   var site = (q.site || '').replace(/[^a-z0-9.\-\/_]/gi, '');
   var until = parseInt(q.until || '0', 10);
+  var mode = (q.mode || '').slice(0, 40);
   if (site) { document.getElementById('title').textContent = site + ' can wait'; document.title = site + ' can wait'; }
+  if (mode) document.getElementById('lede').textContent = until ? 'You\'re focusing in ' + mode + ' mode. Your attention is on your work right now.'
+    : 'You\'re in ' + mode + ' mode. It opens again when you switch modes.';
   function pad(n) { return (n < 10 ? '0' : '') + n; }
   function tick() {
     var ms = until - Date.now();
@@ -1275,6 +1519,7 @@ namespace FocusGuard
             {
                 Timer();
                 Sites();
+                Lists(folder);
                 Pictures(folder);
                 foreach (var b in new[] {
                     new[] { "Edge", @"%ProgramFiles(x86)%\Microsoft\Edge\Application\msedge.exe", "msedge" },
@@ -1340,6 +1585,58 @@ namespace FocusGuard
             Check("but not others", !SiteMatch.Matches("reddit.com/r/all", "reddit.com", "/r/allx") && !SiteMatch.Matches("reddit.com/r/all", "reddit.com", "/r/books"));
             Check("the word for app windows", SiteMatch.Word("youtube.com") == "youtube" && SiteMatch.Word("x.com") == "");
         }
+
+        // Block lists, modes, and what a mode blocks.
+        static void Lists(string folder)
+        {
+            var set = new SiteSet();
+            set.AddAll(new[] { "amazon.com", "!aws.amazon.com", "reddit.com/r/all", "www.YouTube.com", "not a site", "nytimes.com/games", "!nytimes.com/games/wordle" });
+            Check("a set blocks a site and its subdomains", set.Match("amazon.com", "/") == "amazon.com" && set.Match("smile.amazon.com", "/x") == "amazon.com");
+            Check("a ! line keeps a subdomain open", set.Match("aws.amazon.com", "/") == null && set.Match("console.aws.amazon.com", "/") == null);
+            Check("a path blocks only its pages", set.Match("reddit.com", "/r/all/top") == "reddit.com/r/all" && set.Match("reddit.com", "/r/books") == null);
+            Check("a ! path wins over a wider path", set.Match("nytimes.com", "/games/connections") == "nytimes.com/games" && set.Match("nytimes.com", "/games/wordle/index.html") == null);
+            Check("entries are cleaned, and junk is skipped", set.Match("m.youtube.com", "/") == "youtube.com" && set.Blocked == 4);
+            Check("lookalikes aren't blocked", set.Match("notamazon.com", "/") == null && set.Match("com", "/") == null);
+            var big = new SiteSet();
+            for (int i = 0; i < 100000; i++) big.Add("site" + i + ".example");
+            var sw = Stopwatch.StartNew();
+            for (int i = 0; i < 10000; i++) big.Match("a.b.site" + (i * 7) + ".example", "/");
+            Check("100,000 sites: 10,000 lookups in under 200 ms (" + sw.ElapsedMilliseconds + " ms)", sw.ElapsedMilliseconds < 200 && big.Match("x.site99999.example", "/") != null);
+
+            Directory.CreateDirectory(Path.Combine(folder, "presets"));
+            Directory.CreateDirectory(Path.Combine(folder, "lists"));
+            Directory.CreateDirectory(Path.Combine(folder, "downloads"));
+            File.WriteAllLines(Path.Combine(folder, "presets\\social.txt"), new[] { "# Name: Social media", "# Color: #3B6CF6", "# Order: 10", "facebook.com", "reddit.com", "x.com" });
+            File.WriteAllLines(Path.Combine(folder, "presets\\adult.txt"), new[] { "# Name: Adult content", "pornhub.com" });
+            File.WriteAllLines(Path.Combine(folder, "downloads\\adult.txt"), new[] { "# From the internet", "0.0.0.0 example-adult.test", "www.second-adult.test" });
+            File.WriteAllLines(Path.Combine(folder, "lists\\social.txt"), new[] { "+bsky.app", "-x.com" });
+            File.WriteAllLines(Path.Combine(folder, "lists\\mine.txt"), new[] { "# Name: My sites", "example.com" });
+            var social = BlockList.Load(folder, "social");
+            Check("a preset reads its name and sites", social != null && social.Preset && social.Name == "Social media" && social.Order == 10);
+            Check("your changes to a preset count", social != null && social.Entries.Contains("bsky.app") && !social.Entries.Contains("x.com") && social.Entries.Contains("reddit.com"));
+            var adult = BlockList.Load(folder, "adult");
+            Check("a preset's downloaded part counts, written either way", adult != null && adult.Entries.Contains("second-adult.test") && adult.Entries.Contains("example-adult.test") && adult.Entries.Count == 3);
+            Check("a list of your own", BlockList.Load(folder, "mine") != null && BlockList.Load(folder, "mine").Name == "My sites" && BlockList.Load(folder, "nope") == null);
+
+            Check("without modes.ini, the built-in modes", Mode.Read(Path.Combine(folder, "none.ini")).Count == 3);
+            File.WriteAllLines(Path.Combine(folder, "modes.ini"), new[] { "[study]", "Name=Study", "Lists=social, Mine", "Apps=Discord.exe,Steam", "[off]", "Name=Nope", "[study]", "Name=Twice" });
+            var ms = Mode.Read(Path.Combine(folder, "modes.ini"));
+            Check("modes.ini reads back", ms.Count == 1 && ms[0].Name == "Study" && ms[0].Lists.Count == 2 && ms[0].Lists[1] == "mine" && ms[0].Apps[0] == "Discord");
+
+            // The mode you're in blocks until you switch.
+            File.WriteAllLines(Path.Combine(folder, "settings.ini"), new[] { "Mode=study", "Log=false" });
+            Guard.Cfg = Settings.Read(Path.Combine(folder, "settings.ini"));
+            var r = StandingNow();
+            Check("a mode blocks its lists and apps", r != null && r.UntilSwitch && r.Sites.Match("www.reddit.com", "/") != null && r.Sites.Match("example.com", "/") != null
+                && r.Sites.Match("x.com", "/") == null && r.Apps.Contains("steam"));
+            Check("and says so", r != null && Program.Again(r) == "It opens again when you leave Study mode.");
+            Check("the same rules while nothing changes", r != null && StandingNow() == r);
+            Guard.Cfg = new Settings();
+            Check("Off blocks nothing", StandingNow() == null);
+            Blocker.Current = null;
+        }
+
+        static Blocker.Rules StandingNow() { Blocker.Current = Program.TestStanding(); return Blocker.Current; }
 
         static void Pictures(string folder)
         {
@@ -1458,8 +1755,9 @@ namespace FocusGuard
 
     static class Program
     {
-        static string dir, logPath, settingsPath, recentPath, blocksPath, sessionPath, pagePath;
-        static DateTime settingsStamp = DateTime.MinValue, sessionStamp = DateTime.MinValue;
+        static string dir, logPath, settingsPath, recentPath, blocksPath, sessionPath, pagePath, modesPath;
+        static DateTime settingsStamp = DateTime.MinValue, sessionStamp = DateTime.MinValue, modesStamp = DateTime.MinValue;
+        static List<Mode> modes;
         static EventWaitHandle evExit;
         static Native.WinEventProc fgProc;
         static Native.TimerProc timerProc;
@@ -1557,6 +1855,10 @@ namespace FocusGuard
             blocksPath = Path.Combine(dir, "blocks.txt");
             sessionPath = Path.Combine(dir, "session.ini");
             pagePath = Path.Combine(dir, "blocked.html");
+            modesPath = Path.Combine(dir, "modes.ini");
+            modes = null;
+            listCache.Clear();
+            stampCache.Clear();
         }
 
         static void Reload()
@@ -1570,7 +1872,7 @@ namespace FocusGuard
                 Log("Settings loaded: typing guard " + (Guard.Cfg.GuardTyping ? "on" : "off") + ", typing means the last "
                     + (Guard.Cfg.TypingMs / 1000.0).ToString("0.#", CultureInfo.InvariantCulture) + " s, "
                     + Guard.Cfg.Allow.Count + " always allowed, " + Guard.Cfg.Never.Count + " never in front, "
-                    + Guard.Cfg.Sites.Count + " sites and " + Guard.Cfg.Apps.Count + " apps to block in focus sessions.");
+                    + "focus mode " + Guard.Cfg.Mode + ".");
             }
             try { stamp = File.Exists(sessionPath) ? File.GetLastWriteTimeUtc(sessionPath) : DateTime.MinValue; } catch { return; }
             if (stamp == sessionStamp) return;
@@ -1643,19 +1945,25 @@ namespace FocusGuard
                 Log("The PC's clock changed: the focus session keeps its own time.");
             }
 
-            if (s == null) { lastPhase = -1; Blocker.Current = null; return; }
-            if (s.Over(now))
+            if (s != null && s.Over(now))
             {
-                if (lastPhase >= 0) { Notice.Show("Focus session done", "Nice work. Everything is unblocked."); Chime(); }
+                if (lastPhase >= 0) { Notice.Show("Focus session done", "Nice work. " + AfterSession()); Chime(); }
                 Log("The focus session ended.");
                 try { File.Delete(sessionPath); } catch { }
                 session = null; locked = null; lastPhase = -1;
                 DropLockCopy();
-                Blocker.Current = null;
+                s = null;
+            }
+            if (s == null)
+            {
+                lastPhase = -1;
+                lastStartSeen = DateTime.MinValue;
+                Blocker.Current = StandingRules();
                 return;
             }
 
             var ph = s.At(s.Elapsed(now));
+            Blocker.Current = RulesFor(s, ph, now);
             if (s.StartUtc != lastStartSeen)
             {
                 lastStartSeen = s.StartUtc;
@@ -1669,32 +1977,150 @@ namespace FocusGuard
             }
 
             if (s.LockedNow(now) && unchecked(Environment.TickCount - lastLockCheck) > 30000) { lastLockCheck = Environment.TickCount; KeepOn(); }
-            Blocker.Current = RulesFor(s, ph, now);
+        }
+
+        // ---- what's blocked: a focus mode's lists and apps
+
+        static readonly Dictionary<string, BlockList> listCache = new Dictionary<string, BlockList>(StringComparer.Ordinal);
+        static readonly Dictionary<string, string> stampCache = new Dictionary<string, string>(StringComparer.Ordinal);
+        static int stampAt = Environment.TickCount - 600000;
+        static string standingShown = null;      // the mode the last "mode on" notice was for (null: none yet, since start)
+
+        public static List<Mode> Modes()
+        {
+            DateTime stamp;
+            try { stamp = File.Exists(modesPath) ? File.GetLastWriteTimeUtc(modesPath) : DateTime.MinValue; } catch { stamp = modesStamp; }
+            if (modes == null || stamp != modesStamp) { modesStamp = stamp; modes = Mode.Read(modesPath); }
+            return modes;
+        }
+
+        static Mode FindMode(string id)
+        {
+            foreach (var m in Modes()) if (m.Id == id) return m;
+            return null;
+        }
+
+        // A list's files are looked at every few seconds, and read again only when one changed.
+        static string StampFor(string id)
+        {
+            if (unchecked(Environment.TickCount - stampAt) > 3000) { stampAt = Environment.TickCount; stampCache.Clear(); }
+            string st;
+            if (!stampCache.TryGetValue(id, out st)) { st = BlockList.StampOf(dir, id); stampCache[id] = st; }
+            return id == "mine" ? st + "|" + settingsStamp.Ticks : st;
+        }
+
+        public static BlockList GetList(string id, bool keep)
+        {
+            BlockList b;
+            // A locked session keeps its lists as they were when it started, whatever happens to the files.
+            if (keep && listCache.TryGetValue(id, out b) && b != null) return b;
+            string st = StampFor(id);
+            if (listCache.TryGetValue(id, out b) && b != null && b.Stamp == st) return b;
+            b = BlockList.Load(dir, id);
+            if (b == null && id == "mine")
+            {
+                // Sites blocked before there were lists (BlockSite= in settings.ini) until the tray app moves them into lists\mine.txt.
+                b = new BlockList();
+                b.Id = "mine"; b.Name = "My sites";
+                b.Entries.AddRange(Guard.Cfg.Sites);
+            }
+            if (b != null) b.Stamp = st;
+            listCache[id] = b;
+            return b;
+        }
+
+        // Builds what a mode blocks; the same rules object is kept while nothing changed.
+        static Blocker.Rules Build(string modeName, List<string> lists, ICollection<string> apps, DateTime until, bool keep)
+        {
+            var key = new StringBuilder(modeName);
+            foreach (string id in lists) key.Append('|').Append(id).Append('=').Append(StampFor(id));
+            key.Append("|apps=").Append(string.Join(",", new List<string>(apps).ToArray()).ToLowerInvariant());
+            var old = Blocker.Current;
+            if (old != null && old.Key == key.ToString() && (old.UntilUtc == until || (old.UntilUtc != DateTime.MaxValue && until != DateTime.MaxValue
+                && Math.Abs((old.UntilUtc - until).TotalSeconds) < 2))) return old;
+            var r = new Blocker.Rules();
+            r.Key = key.ToString();
+            r.ModeName = modeName;
+            r.UntilUtc = until;
+            foreach (string id in lists)
+            {
+                var b = GetList(id, keep);
+                if (b == null) continue;
+                r.Sites.AddAll(b.Entries);
+                // App windows of sites go by a word in their title, so only short lists you'd expect that from count.
+                if (b.Preset && id != "social" && id != "video") continue;
+                foreach (string e in b.Entries)
+                {
+                    if (e.StartsWith("!") || e.IndexOf('/') >= 0 || e.Split('.').Length != 2) continue;
+                    string w = SiteMatch.Word(e);
+                    if (w.Length >= 4 && !r.Words.ContainsKey(w)) r.Words[w] = e;
+                }
+            }
+            foreach (string a in apps) r.Apps.Add(a);
+            if (r.Sites.Blocked == 0 && r.Apps.Count == 0) return null;
+            if (old == null || old.Key != r.Key) Log((modeName.Length > 0 ? modeName : "Focus session") + ": blocking " + r.Sites.Blocked + " sites and " + r.Apps.Count + " apps.");
+            return r;
+        }
+
+        public static Blocker.Rules TestStanding() { return StandingRules(); }
+
+        // The mode you're in when no timed session runs: it blocks until you switch.
+        static Blocker.Rules StandingRules()
+        {
+            string id = Guard.Cfg.Mode;
+            Mode m = id == "off" ? null : FindMode(id);
+            if (standingShown != null && standingShown != (m == null ? "off" : m.Id))
+            {
+                if (m == null) Notice.Show("Focus mode off", "Nothing is blocked.");
+                else Notice.Show(m.Name + " mode", What(m.Lists.Count, m.Apps.Count) + " until you switch modes.");
+            }
+            standingShown = m == null ? "off" : m.Id;
+            if (m == null) return null;
+            return Build(m.Name, m.Lists, m.Apps, DateTime.MaxValue, false);
         }
 
         static Blocker.Rules RulesFor(Session s, Session.Phase ph, DateTime now)
         {
             if (s.Paused || (!ph.Work && !s.BlockBreaks)) return null;
-            var r = new Blocker.Rules();
-            foreach (string site in Guard.Cfg.Sites) if (!r.Sites.Contains(site)) r.Sites.Add(site);
-            foreach (string app in Guard.Cfg.Apps) r.Apps.Add(app);
-            if (s.Locked) { foreach (string site in s.Sites) if (!r.Sites.Contains(site)) r.Sites.Add(site); foreach (string app in s.Apps) r.Apps.Add(app); }
-            if (r.Sites.Count == 0 && r.Apps.Count == 0) return null;
             long left = s.BlockBreaks || !s.Pomodoro ? s.TotalMs - s.Elapsed(now) : ph.EndMs - s.Elapsed(now);
-            r.UntilUtc = now.AddMilliseconds(Math.Max(0, left));
-            var old = Blocker.Current;
-            // Keep the same rules object while nothing changed, so the blocker's view of "until" stays steady.
-            if (old != null && Math.Abs((old.UntilUtc - r.UntilUtc).TotalSeconds) < 2 && old.Sites.Count == r.Sites.Count && old.Apps.SetEquals(r.Apps)
-                && string.Join("|", old.Sites) == string.Join("|", r.Sites)) return old;
-            return r;
+            DateTime until = now.AddMilliseconds(Math.Max(0, left));
+            var lists = new List<string>();
+            var apps = new List<string>();
+            string name = "";
+            Mode m = s.Mode.Length > 0 ? FindMode(s.Mode) : null;
+            if (m != null) { name = m.Name; lists.AddRange(m.Lists); apps.AddRange(m.Apps); }
+            else if (s.Mode.Length == 0) { lists.Add("mine"); apps.AddRange(Guard.Cfg.Apps); }   // a session from before there were modes
+            bool keep = s.LockedNow(now);
+            if (s.Locked)
+            {
+                foreach (string l in s.Lists) if (!lists.Contains(l)) lists.Add(l);
+                foreach (string a in s.Apps) if (!apps.Exists(x => x.Equals(a, StringComparison.OrdinalIgnoreCase))) apps.Add(a);
+                if (s.Sites.Count > 0 && !lists.Contains("mine")) lists.Add("mine");
+            }
+            standingShown = null;
+            return Build(name, lists, apps, until, keep);
+        }
+
+        static string What(int lists, int apps)
+        {
+            var parts = new List<string>();
+            if (lists > 0) parts.Add(Count(lists, "list"));
+            if (apps > 0) parts.Add(Count(apps, "app"));
+            return parts.Count == 0 ? "Nothing to block yet" : "Blocking " + string.Join(" and ", parts);
+        }
+
+        static string AfterSession()
+        {
+            Mode m = Guard.Cfg.Mode == "off" ? null : FindMode(Guard.Cfg.Mode);
+            return m == null ? "Everything is unblocked." : "Back to " + m.Name + " mode.";
         }
 
         static void Started(Session s)
         {
-            int sites = Guard.Cfg.Sites.Count, apps = Guard.Cfg.Apps.Count;
+            var r = Blocker.Current;
             var parts = new List<string>();
-            if (sites > 0) parts.Add(Count(sites, "site"));
-            if (apps > 0) parts.Add(Count(apps, "app"));
+            if (r != null && r.Sites.Blocked > 0) parts.Add(Count(r.Sites.Blocked, "site"));
+            if (r != null && r.Apps.Count > 0) parts.Add(Count(r.Apps.Count, "app"));
             string what = parts.Count == 0 ? "Nothing is on the block list yet." : "Blocking " + string.Join(" and ", parts) + ".";
             DateTime now = DateTime.UtcNow;
             string until = Local(s.Pomodoro ? s.StartUtc.AddMinutes(s.Work) : s.EndUtc(now));
@@ -1721,7 +2147,13 @@ namespace FocusGuard
         static string Count(int n, string what) { return n == 1 ? "1 " + what : n + " " + what + "s"; }
 
         public static string Local(DateTime utc) { return utc.ToLocalTime().ToString("t", CultureInfo.CurrentCulture); }
-        public static string LocalTime(Blocker.Rules r) { return r == null ? "the end of this session" : Local(r.UntilUtc); }
+        // When a blocked site or app can open again, as a sentence.
+        public static string Again(Blocker.Rules r)
+        {
+            if (r == null) return "It can open again when this session ends.";
+            if (r.UntilSwitch) return "It opens again when you leave " + r.ModeName + " mode.";
+            return "It can open again at " + Local(r.UntilUtc) + ".";
+        }
 
         static void Chime()
         {
@@ -1756,9 +2188,10 @@ namespace FocusGuard
         // The page a blocked site is swapped for. It reads the site and the time from the part after #.
         public static string BlockPage(string site, Blocker.Rules r)
         {
-            long until = r == null ? 0 : (long)(r.UntilUtc - new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc)).TotalMilliseconds;
+            long until = r == null || r.UntilSwitch ? 0 : (long)(r.UntilUtc - new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc)).TotalMilliseconds;
             if (!File.Exists(pagePath)) WritePage();
-            return new Uri(pagePath).AbsoluteUri + "#site=" + Uri.EscapeDataString(site) + "&until=" + until.ToString(CultureInfo.InvariantCulture);
+            return new Uri(pagePath).AbsoluteUri + "#site=" + Uri.EscapeDataString(site) + "&until=" + until.ToString(CultureInfo.InvariantCulture)
+                + (r != null && r.ModeName.Length > 0 ? "&mode=" + Uri.EscapeDataString(r.ModeName) : "");
         }
 
         public static void WritePage()

@@ -85,15 +85,15 @@ Sign in and a dozen apps throw their windows at you. Pick which ones open minimi
 </details>
 
 <details>
-<summary><img src="site/assets/icons/focusguard.svg" width="20" height="20" alt=""> <b>Focus Guard</b>: block distractions, work in Pomodoro rounds, and keep windows from jumping in front.</summary>
+<summary><img src="site/assets/icons/focusguard.svg" width="20" height="20" alt=""> <b>Focus Guard</b>: block distracting sites and apps with focus modes and ready-made lists.</summary>
 
 One more video, one quick look at chat, and the afternoon is gone. Focus Guard keeps your attention on your work.
 
-- **Focus sessions** block the websites and apps you pick, in every major browser
-- A built-in **Pomodoro timer**, with a gentle chime for each break
-- **Lock** a session so it can't be stopped early, even after a restart
+- **Focus modes**: click the tray circle for Work, Study or Deep focus, and distractions stay blocked until you switch
+- **Ready-made block lists**: social media, news, video, gaming, shopping, gambling and adult content, or your own
+- A built-in **Pomodoro timer**, and **locked** sessions that can't be stopped early
 - Windows that open by themselves **wait behind yours** while you type
-- Never records what you type, and never goes online
+- Never records what you type or where you browse
 
 [More about Focus Guard](tools/focusguard) · [Install just this](https://2wanderingcrows.github.io/oyster-toolkit/install-focusguard.cmd)
 </details>

@@ -1,5 +1,10 @@
 # Toolkit tray app changelog
 
+## 1.95
+- The Focus Guard circle in the tray panel is now your focus mode. A click goes Off, Work, Study, Deep focus and back to Off, like the Leanback circle, and the circle lights up while a mode blocks. Right-click picks a mode directly or starts a timer.
+- The Focus Guard page is rebuilt around the blocker: pick a mode in the banner, tick the block lists each mode uses, edit any list (search, add, take off, copy, put back), add apps, and make your own modes and lists. The timer and the typing guard have their own sections further down.
+- Each profile remembers the Focus Guard mode you were in, so switching to a Work profile can turn on Work mode. The profile list says which mode a profile uses.
+
 ## 1.94
 - Drag a circle in the tray panel onto the "N more" circle to tuck it away. The "more" circle lights up like a folder while you hold a circle over it, and when you let go the circle glides into it and the rest slide over to close the gap. It's the same as Remove from panel, and the count on the "more" circle goes up.
 - Drag a circle back out too: open the "more" list, press on a tool you took out of the panel and move it. The list slides away and the circle follows the pointer, so you can drop it in any spot.
