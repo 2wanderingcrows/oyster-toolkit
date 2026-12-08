@@ -12,7 +12,8 @@ headphones, and switch where all sound plays in one click.
 It also does a few things Windows doesn't:
 
 - Shortcuts for the app in front: louder, quieter, mute.
-- Scroll on the tray icon to change the volume, middle-click it to mute.
+- Scroll on the tray icon to change the volume, middle-click it to mute. A small
+  x in the icon's corner shows when your sound is muted.
 - Apps get back the volume you gave them, every time they start playing.
 - Pin your headphones or TV, and sound switches to them whenever they connect.
 - Your microphone right below, and one shortcut (Ctrl+Alt+M) that mutes it in

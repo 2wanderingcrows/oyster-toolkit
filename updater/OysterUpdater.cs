@@ -1057,36 +1057,86 @@ static class OysterGlyphs
     }
 
     // Sound Mixer: three faders whose knobs follow the volume, staggered like a real mixer. Solid, thick
-    // tracks in the taskbar's ink and big two-tone knobs, so it reads from across the room.
+    // tracks in the taskbar's ink and big two-tone knobs, so it reads from across the room. Muted, a small
+    // x badge sits in the bottom-right corner, cut out of the faders so it stands clear of them.
+    // Tracks and the x land on whole pixels, so they stay sharp at every scale.
     public static void PaintMixer(System.Drawing.Graphics g, float s, float vol, bool muted, bool darkTaskbar)
     {
         var t = Tones("soundmixer");
         var ink = darkTaskbar ? System.Drawing.Color.White : System.Drawing.Color.FromArgb(0x1B, 0x1B, 0x21);
-        var outer = muted ? System.Drawing.Color.FromArgb(darkTaskbar ? 150 : 130, ink) : darkTaskbar ? t[1] : t[2];
-        var inner = muted ? (darkTaskbar ? System.Drawing.Color.FromArgb(0x20, 0x20, 0x20) : System.Drawing.Color.White) : darkTaskbar ? t[0] : t[1];
+        var outer = darkTaskbar ? t[1] : t[2];
+        var inner = darkTaskbar ? t[0] : t[1];
         float[] xs = { 5f, 12f, 19f };
         float[] offsets = { 0.18f, -0.12f, 0.06f };
         float top = 5.6f, bottom = 18.4f;
-        using (var track = new System.Drawing.Pen(System.Drawing.Color.FromArgb(muted ? 120 : 255, ink), 2.6f * s))
+        float tw = Whole(2.6f * s);
+        // The badge: an x of whole pixels, and a clear ring around it where the faders stop.
+        float xw = Whole(1.9f * s);
+        float half = (float)System.Math.Max(1, System.Math.Round(3.2f * s));
+        float bx = SnapLine(18.5f * s, 2 * half), by = SnapLine(18.5f * s, 2 * half), ring = 6.2f * s;
+        var state = g.Save();
+        if (muted)
+            using (var hole = new System.Drawing.Drawing2D.GraphicsPath())
+            {
+                hole.AddEllipse(bx - ring, by - ring, 2 * ring, 2 * ring);
+                using (var cut = new System.Drawing.Region(hole)) g.ExcludeClip(cut);
+            }
+        using (var track = new System.Drawing.Pen(ink, tw))
         using (var ob = new System.Drawing.SolidBrush(outer))
         using (var ib = new System.Drawing.SolidBrush(inner))
         {
             track.StartCap = track.EndCap = System.Drawing.Drawing2D.LineCap.Round;
-            for (int i = 0; i < 3; i++) g.DrawLine(track, xs[i] * s, 3.6f * s, xs[i] * s, 20.4f * s);
             for (int i = 0; i < 3; i++)
             {
-                float level = muted ? 0 : System.Math.Max(0, System.Math.Min(1, vol + offsets[i] * (vol > 0.005f ? 1 : 0)));
+                float x = SnapLine(xs[i] * s, tw);
+                g.DrawLine(track, x, 3.6f * s, x, 20.4f * s);
+            }
+            for (int i = 0; i < 3; i++)
+            {
+                float x = SnapLine(xs[i] * s, tw);
+                float level = System.Math.Max(0, System.Math.Min(1, vol + offsets[i] * (vol > 0.005f ? 1 : 0)));
                 float y = bottom - level * (bottom - top);
-                g.FillEllipse(ob, (xs[i] - 3.9f) * s, (y - 3.9f) * s, 7.8f * s, 7.8f * s);
-                g.FillEllipse(ib, (xs[i] - 1.7f) * s, (y - 1.7f) * s, 3.4f * s, 3.4f * s);
+                g.FillEllipse(ob, x - 3.9f * s, (y - 3.9f) * s, 7.8f * s, 7.8f * s);
+                g.FillEllipse(ib, x - 1.7f * s, (y - 1.7f) * s, 3.4f * s, 3.4f * s);
             }
         }
+        g.Restore(state);
         if (muted)
-            using (var slash = new System.Drawing.Pen(ink, 2.4f * s))
+            using (var cross = new System.Drawing.Pen(ink, xw))
             {
-                slash.StartCap = slash.EndCap = System.Drawing.Drawing2D.LineCap.Round;
-                g.DrawLine(slash, 3f * s, 3f * s, 21f * s, 21f * s);
+                cross.StartCap = cross.EndCap = System.Drawing.Drawing2D.LineCap.Round;
+                g.DrawLine(cross, bx - half, by - half, bx + half, by + half);
+                g.DrawLine(cross, bx + half, by - half, bx - half, by + half);
             }
+    }
+
+    // A pen width in whole pixels (at least one).
+    static float Whole(float w) { return (float)System.Math.Max(1, System.Math.Round(w)); }
+
+    // Moves a line's centre so a line w pixels wide covers whole pixels: on a pixel centre for odd widths,
+    // on a pixel edge for even ones.
+    static float SnapLine(float c, float w)
+    {
+        float edge = (float)System.Math.Round(c - w / 2);
+        return edge + w / 2;
+    }
+
+    // Sound Mixer's tray icon at a real pixel size, drawn large and averaged down like the other glyphs.
+    public static System.Drawing.Bitmap DrawMixer(int size, float vol, bool muted, bool darkTaskbar)
+    {
+        int k = size <= 64 ? 8 : size <= 128 ? 4 : 2;
+        using (var big = new System.Drawing.Bitmap(size * k, size * k, System.Drawing.Imaging.PixelFormat.Format32bppPArgb))
+        {
+            using (var g = System.Drawing.Graphics.FromImage(big))
+            {
+                g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+                g.PixelOffsetMode = System.Drawing.Drawing2D.PixelOffsetMode.HighQuality;
+                g.Clear(System.Drawing.Color.Transparent);
+                g.ScaleTransform(k, k);
+                PaintMixer(g, size / 24f, vol, muted, darkTaskbar);
+            }
+            return Shrink(big, k);
+        }
     }
 
     static System.Collections.Generic.List<float> Numbers(string data)
