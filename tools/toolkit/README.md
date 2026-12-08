@@ -43,6 +43,13 @@ One icon in the system tray for the whole toolkit.
   - **Game Mode:** turn a mode on or off and see what each app is doing, pick Freeze, Calm or Close
     per app, add recommended modes (Gaming, Streaming, Focus, Battery saver), link a game, save a
     mode to the desktop, and change the shortcut.
+  - **Privacy and security:** Windows' "Let apps use" switches in one list (location, camera,
+    microphone access, notifications, contacts, calendar, radios, screenshots, files, documents,
+    pictures and personalized ads), and Microsoft Defender: turn real-time protection (or everything)
+    off for 15 minutes, an hour, four hours or until you restart, cloud protection and sample
+    submission, and adding a folder, file or app as an exclusion. Location, Camera and Defender can
+    also be circles in the tray panel (add them from its "more" list or from this page); right-click
+    the Defender circle for the same options.
   - **Profiles:** save your current setup as a profile (Desk, Couch, Work or any name),
     switch between them, save changes back into one, export and import them.
   - **Appearance:** light or dark, an accent colour (one of thirteen, your Windows accent, or any colour by its hex code), how much the accent tints the background, a see-through window on Windows 11, and the tray icon's style.
@@ -120,9 +127,21 @@ at sign-in, and Leanback Mode shows its own tray icon again.
   what it is and fix it from the panel; the dot goes away once it's handled.
   With automatic updates on, ordinary updates install quietly with no dot.
   The website and GitHub buttons just open your browser.
+- **Privacy switches** are Windows' own (Settings > Privacy & security), stored for your account
+  under `HKCU\Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore`,
+  so Windows Settings and the toolkit always show the same thing. If an administrator turned one
+  off for the whole PC, the page says so and leaves it alone.
+- **Microsoft Defender.** Reading its status needs nothing special. Changing it shows Windows'
+  administrator prompt each time, then runs Defender's own PowerShell commands in a hidden window.
+  Turning protection off first saves a one-time task in Task Scheduler (`\OysterToolkit\Turn
+  Defender back on`, runs as SYSTEM) that puts every setting back the way it was at the time you
+  picked, or when Windows next starts, even if the toolkit is closed; it deletes itself when done.
+  With **Tamper Protection** on (Windows' default), Windows ignores other apps' attempts to turn off
+  real-time or cloud protection. The toolkit doesn't try to get around that: it opens Windows
+  Security so you can switch it there yourself.
 - It's built on your PC from `OysterToolkit.cs` and the `.xaml`
   layout files (readable source) with the C# compiler that comes with Windows.
-  No admin rights needed.
+  No admin rights needed, except for the Defender changes above.
 - It lives in `%LOCALAPPDATA%\OysterToolkit\App`, with its settings
   and a small log (`log.txt`) one folder up.
 

@@ -1156,8 +1156,8 @@ namespace SoundMixer
         protected override void ApplyVolume(double v01)
         {
             if (Endpoint == null) return;
-            try { Guid g = Audio.Context; Endpoint.SetMasterVolumeLevelScalar((float)v01, ref g); } catch { }
-            if (owner != null) { owner.OutputChanged(); if (IsDefault && !muted) owner.VolumeFeedback(); }
+            LevelWriter.Set(Id, v01);
+            if (owner != null) { if (IsDefault) owner.MasterMoved((float)v01); if (IsDefault && !muted) owner.VolumeFeedback(); }
         }
 
         protected override void ApplyMute(bool on)
@@ -1220,8 +1220,8 @@ namespace SoundMixer
         protected override void ApplyVolume(double v01)
         {
             if (Endpoint == null) return;
-            try { Guid g = Audio.Context; Endpoint.SetMasterVolumeLevelScalar((float)v01, ref g); } catch { }
             if (owner != null && owner.Guard != null && owner.Guard.Id == Id) owner.Guard.Own(v01);
+            LevelWriter.Set(Id, v01);
         }
 
         // ---- the lock beside the slider, and the history under it
@@ -2334,6 +2334,15 @@ namespace SoundMixer
 
         public void OutputChanged() { ReadMaster(); }
 
+        // The mixer's own slider moved the default output. The level is written on a thread of its own, so the
+        // tray icon takes the new level from the slider rather than reading Windows before it has it.
+        public void MasterMoved(float v)
+        {
+            if (Math.Abs(v - masterVol) <= 0.001) return;
+            masterVol = v;
+            if (tray != null) tray.Redraw();
+        }
+
         // Windows' own volume sound, played once you let go of the slider (or stop scrolling), like Windows does.
         public void VolumeFeedback() { if (cfg.VolumeSound) VolumeTone.Request(); }
 
@@ -2925,7 +2934,7 @@ namespace SoundMixer
         {
             string now = Audio.DefaultId(Audio.Capture);
             if (now != id) Bind(now);
-            if (ep == null || outside || Ramping) return;
+            if (ep == null || outside || Ramping || LevelWriter.Busy(id)) return;
             int lv = Read();
             if (lv >= 0 && lv != known) Seen(Guid.Empty, lv);
         }
@@ -3033,6 +3042,7 @@ namespace SoundMixer
         void PutBack()
         {
             if (!LockedHere || outside) return;
+            if (LevelWriter.Busy(id)) { putBack.Stop(); putBack.Interval = TimeSpan.FromMilliseconds(100); putBack.Start(); return; }
             int lv = Read();
             if (lv < 0 || lv == cfg.MicLockLevel) return;
             putBacks.Add(DateTime.UtcNow);
@@ -3056,8 +3066,8 @@ namespace SoundMixer
             double p = Math.Min(1, rampStep / 8.0);
             double e = 1 - Math.Pow(1 - p, 3);
             int lv = (int)Math.Round(rampFrom + (rampTo - rampFrom) * e);
-            try { Guid g = Audio.Context; ep.SetMasterVolumeLevelScalar(lv / 100f, ref g); } catch { }
             known = lv;
+            LevelWriter.Set(id, lv / 100.0);
             if (p >= 1) { ramp.Stop(); known = rampTo; owner.MicLevelShown(id, known); }
         }
 
@@ -3144,6 +3154,108 @@ namespace SoundMixer
         void Show() { owner.MicGuardChanged(); }
 
         public void Dispose() { saveLevel.Stop(); Unbind(); }
+    }
+
+    // Writes device volume levels on a thread of its own. Some microphones and headsets (USB and wireless ones
+    // especially) take tens of milliseconds to take each new level, and every change also wakes each app that
+    // listens for it. Writing every step of a slider drag on the window's thread froze the mixer and flooded the
+    // device, so the whole pointer stuttered. Now only the newest level is written, at most every 40 ms, and
+    // the window never waits for it.
+    static class LevelWriter
+    {
+        const int Gap = 40;
+        static readonly object gate = new object();
+        static readonly Dictionary<string, double> want = new Dictionary<string, double>();
+        static readonly Dictionary<string, DateTime> lastWrite = new Dictionary<string, DateTime>();
+        static readonly AutoResetEvent wake = new AutoResetEvent(false);
+        static Thread worker;
+        static string slowLogged = "";
+
+        public static void Set(string id, double v01)
+        {
+            if (string.IsNullOrEmpty(id)) return;
+            lock (gate)
+            {
+                want[id] = Math.Max(0, Math.Min(1, v01));
+                lastWrite[id] = DateTime.UtcNow;
+                if (worker == null)
+                {
+                    worker = new Thread(Run);
+                    worker.IsBackground = true;
+                    worker.Name = "Sound Mixer levels";
+                    worker.SetApartmentState(ApartmentState.MTA);
+                    worker.Start();
+                }
+            }
+            wake.Set();
+        }
+
+        // A level for this device is still on its way, or was written a moment ago (Windows may not show it yet).
+        public static bool Busy(string id)
+        {
+            if (string.IsNullOrEmpty(id)) return false;
+            lock (gate)
+            {
+                DateTime t;
+                return want.ContainsKey(id) || (lastWrite.TryGetValue(id, out t) && (DateTime.UtcNow - t).TotalMilliseconds < 400);
+            }
+        }
+
+        static void Run()
+        {
+            var en = (IMMDeviceEnumerator)new MMDeviceEnumeratorCom();
+            var eps = new Dictionary<string, IAudioEndpointVolume>();
+            Guid iid = new Guid("5CDF2C82-841E-4546-9722-0CF74078229A");
+            while (true)
+            {
+                wake.WaitOne(2000);
+                while (true)
+                {
+                    string id; double v;
+                    lock (gate)
+                    {
+                        if (want.Count == 0) break;
+                        var first = want.First();
+                        id = first.Key; v = first.Value;
+                        want.Remove(id);
+                    }
+                    var sw = Stopwatch.StartNew();
+                    try
+                    {
+                        IAudioEndpointVolume ep;
+                        if (!eps.TryGetValue(id, out ep))
+                        {
+                            IMMDevice dev = null;
+                            object o = null;
+                            try
+                            {
+                                if (en.GetDevice(id, out dev) == 0 && dev != null && dev.Activate(ref iid, 23, IntPtr.Zero, out o) == 0 && o != null)
+                                {
+                                    ep = (IAudioEndpointVolume)o;
+                                    eps[id] = ep;
+                                }
+                            }
+                            finally { Audio.Release(dev); }
+                        }
+                        if (ep != null)
+                        {
+                            Guid g = Audio.Context;
+                            if (ep.SetMasterVolumeLevelScalar((float)v, ref g) != 0) { eps.Remove(id); Audio.Release(ep); }
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        IAudioEndpointVolume bad;
+                        if (eps.TryGetValue(id, out bad)) { eps.Remove(id); Audio.Release(bad); }
+                        Program.Log("Couldn't set a volume level: " + ex.Message);
+                    }
+                    long ms = sw.ElapsedMilliseconds;
+                    lock (gate) { lastWrite[id] = DateTime.UtcNow; }
+                    if (ms >= 15 && slowLogged != id) { slowLogged = id; Program.Log("This device takes " + ms + " ms to change its volume; slider moves are sent at most every " + Gap + " ms."); }
+                    if (ms < Gap) Thread.Sleep((int)(Gap - ms));
+                }
+            }
+        }
     }
 
     // Windows calls this (on a thread of its own) when a microphone's level or mute changes.
@@ -7225,6 +7337,13 @@ static class OysterGlyphs
             { "micon", new object[] { new int[] { 0xB6F2C4, 0x34C759, 0x1E8E3E, 0xB6F2C4 }, new string[] { "d|M5 10.6H7C7 13.9 9.2 16.2 12 16.2C14.8 16.2 17 13.9 17 10.6H19C19 14.6 16.3 17.6 13 18.1V20H16C16.6 20 17 20.4 17 21C17 21.6 16.6 22 16 22H8C7.4 22 7 21.6 7 21C7 20.4 7.4 20 8 20H11V18.1C7.7 17.6 5 14.6 5 10.6Z", "m|M12 2H12C13.988 2 15.6 3.612 15.6 5.6V10.4C15.6 12.388 13.988 14 12 14H12C10.012 14 8.4 12.388 8.4 10.4V5.6C8.4 3.612 10.012 2 12 2Z", "l|M11.1 4.2H11.1C11.597 4.2 12 4.603 12 5.1V8.3C12 8.797 11.597 9.2 11.1 9.2H11.1C10.603 9.2 10.2 8.797 10.2 8.3V5.1C10.2 4.603 10.603 4.2 11.1 4.2Z" } } },
             { "micoff", new object[] { new int[] { 0xFFC4CA, 0xFF5E6C, 0xC9264F, 0xFFC4CA }, new string[] { "d|M5 10.6H7C7 13.9 9.2 16.2 12 16.2C14.8 16.2 17 13.9 17 10.6H19C19 14.6 16.3 17.6 13 18.1V20H16C16.6 20 17 20.4 17 21C17 21.6 16.6 22 16 22H8C7.4 22 7 21.6 7 21C7 20.4 7.4 20 8 20H11V18.1C7.7 17.6 5 14.6 5 10.6Z", "m|M12 2H12C13.988 2 15.6 3.612 15.6 5.6V10.4C15.6 12.388 13.988 14 12 14H12C10.012 14 8.4 12.388 8.4 10.4V5.6C8.4 3.612 10.012 2 12 2Z", "l|M11.1 4.2H11.1C11.597 4.2 12 4.603 12 5.1V8.3C12 8.797 11.597 9.2 11.1 9.2H11.1C10.603 9.2 10.2 8.797 10.2 8.3V5.1C10.2 4.603 10.603 4.2 11.1 4.2Z", "w|P 3.8 3.4 20.2 20.6 4.8", "d|P 3.8 3.4 20.2 20.6 2.4" } } },
             { "desktop", new object[] { new int[] { 0xFFC4E4, 0xF0489E, 0xB0226B, 0xFFC4E4 }, new string[] { "m|M4.9 3.5H19.1C20.426 3.5 21.5 4.574 21.5 5.9V14.3C21.5 15.626 20.426 16.7 19.1 16.7H4.9C3.574 16.7 2.5 15.626 2.5 14.3V5.9C2.5 4.574 3.574 3.5 4.9 3.5Z", "l|M5.9 5.8H18.1C18.708 5.8 19.2 6.292 19.2 6.9V13.3C19.2 13.908 18.708 14.4 18.1 14.4H5.9C5.292 14.4 4.8 13.908 4.8 13.3V6.9C4.8 6.292 5.292 5.8 5.9 5.8Z", "d|M11 16.2H13C13.331 16.2 13.6 16.469 13.6 16.8V19.2C13.6 19.531 13.331 19.8 13 19.8H11C10.669 19.8 10.4 19.531 10.4 19.2V16.8C10.4 16.469 10.669 16.2 11 16.2Z", "d|M8.1 19.2H15.9C16.508 19.2 17 19.692 17 20.3V20.3C17 20.908 16.508 21.4 15.9 21.4H8.1C7.492 21.4 7 20.908 7 20.3V20.3C7 19.692 7.492 19.2 8.1 19.2Z" } } },
+            { "privacy", new object[] { new int[] { 0xBFE3FF, 0x3A9BF0, 0x1F5FC0, 0xBFE3FF }, new string[] { "d|M7.6 10.4V7.6C7.6 5.2 9.6 3.2 12 3.2C14.4 3.2 16.4 5.2 16.4 7.6V10.4H14.4V7.6C14.4 6.3 13.3 5.2 12 5.2C10.7 5.2 9.6 6.3 9.6 7.6V10.4Z", "m|M7 10H17C18.436 10 19.6 11.164 19.6 12.6V19C19.6 20.436 18.436 21.6 17 21.6H7C5.564 21.6 4.4 20.436 4.4 19V12.6C4.4 11.164 5.564 10 7 10Z", "l|O 12 14.9 1.7", "l|M12 15H12C12.442 15 12.8 15.358 12.8 15.8V17.8C12.8 18.242 12.442 18.6 12 18.6H12C11.558 18.6 11.2 18.242 11.2 17.8V15.8C11.2 15.358 11.558 15 12 15Z" } } },
+            { "location", new object[] { new int[] { 0xB8DCFF, 0x3D8BFF, 0x1D4FD1, 0xB8DCFF }, new string[] { "m|M12 2C8 2 4.8 5.1 4.8 9.1C4.8 14 12 22 12 22C12 22 19.2 14 19.2 9.1C19.2 5.1 16 2 12 2Z", "d|M12 2C16 2 19.2 5.1 19.2 9.1C19.2 14 12 22 12 22Z", "w|O 12 9.2 2.9" } } },
+            { "locationoff", new object[] { new int[] { 0xFFC4CA, 0xFF5E6C, 0xC9264F, 0xFFC4CA }, new string[] { "m|M12 2C8 2 4.8 5.1 4.8 9.1C4.8 14 12 22 12 22C12 22 19.2 14 19.2 9.1C19.2 5.1 16 2 12 2Z", "d|M12 2C16 2 19.2 5.1 19.2 9.1C19.2 14 12 22 12 22Z", "w|O 12 9.2 2.9", "w|P 3.8 3.4 20.2 20.6 4.8", "d|P 3.8 3.4 20.2 20.6 2.4" } } },
+            { "camera", new object[] { new int[] { 0xFFD9BD, 0xFF8A4C, 0xD4521C, 0xFFD9BD }, new string[] { "d|M8.2 6L9.3 4.2C9.6 3.7 10.1 3.4 10.7 3.4H13.3C13.9 3.4 14.4 3.7 14.7 4.2L15.8 6Z", "m|M5 5.4H19C20.657 5.4 22 6.743 22 8.4V17.4C22 19.057 20.657 20.4 19 20.4H5C3.343 20.4 2 19.057 2 17.4V8.4C2 6.743 3.343 5.4 5 5.4Z", "d|O 12 12.9 4.7", "l|O 12 12.9 2.7", "l|O 18.2 8.6 1" } } },
+            { "cameraoff", new object[] { new int[] { 0xFFC4CA, 0xFF5E6C, 0xC9264F, 0xFFC4CA }, new string[] { "d|M8.2 6L9.3 4.2C9.6 3.7 10.1 3.4 10.7 3.4H13.3C13.9 3.4 14.4 3.7 14.7 4.2L15.8 6Z", "m|M5 5.4H19C20.657 5.4 22 6.743 22 8.4V17.4C22 19.057 20.657 20.4 19 20.4H5C3.343 20.4 2 19.057 2 17.4V8.4C2 6.743 3.343 5.4 5 5.4Z", "d|O 12 12.9 4.7", "l|O 12 12.9 2.7", "l|O 18.2 8.6 1", "w|P 3.8 3.4 20.2 20.6 4.8", "d|P 3.8 3.4 20.2 20.6 2.4" } } },
+            { "defender", new object[] { new int[] { 0xB9F0C9, 0x2EBD62, 0x147A3C, 0xB9F0C9 }, new string[] { "m|M12 1.8L3.8 5V11.2C3.8 16.4 7.3 20.6 12 22.4C16.7 20.6 20.2 16.4 20.2 11.2V5Z", "d|M12 1.8L20.2 5V11.2C20.2 16.4 16.7 20.6 12 22.4Z", "l|M12 5.4L7 7.3V11.4C7 14.9 9.1 17.8 12 19.1Z" } } },
+            { "defenderoff", new object[] { new int[] { 0xFFC4CA, 0xFF5E6C, 0xC9264F, 0xFFC4CA }, new string[] { "m|M12 1.8L3.8 5V11.2C3.8 16.4 7.3 20.6 12 22.4C16.7 20.6 20.2 16.4 20.2 11.2V5Z", "d|M12 1.8L20.2 5V11.2C20.2 16.4 16.7 20.6 12 22.4Z", "l|M12 5.4L7 7.3V11.4C7 14.9 9.1 17.8 12 19.1Z", "w|P 3.8 3.4 20.2 20.6 4.8", "d|P 3.8 3.4 20.2 20.6 2.4" } } },
             { "mouse", new object[] { new int[] { 0xCFD6FF, 0x8B9BFF, 0x4F5BD5, 0xCFD6FF }, new string[] { "m|M12 2H12C15.59 2 18.5 4.91 18.5 8.5V15.5C18.5 19.09 15.59 22 12 22H12C8.41 22 5.5 19.09 5.5 15.5V8.5C5.5 4.91 8.41 2 12 2Z", "d|M12 2C8.4 2 5.5 4.9 5.5 8.5V10H12Z", "l|M12 5.2H12C12.552 5.2 13 5.648 13 6.2V8.8C13 9.352 12.552 9.8 12 9.8H12C11.448 9.8 11 9.352 11 8.8V6.2C11 5.648 11.448 5.2 12 5.2Z" } } },
             { "glow", new object[] { new int[] { 0xFFD0EA, 0xFF7AC6, 0xD63A9A, 0xFFD0EA }, new string[] { "m|M12 2.5L13.9 8.6C14.2 9.5 14.5 9.8 15.4 10.1L21.5 12L15.4 13.9C14.5 14.2 14.2 14.5 13.9 15.4L12 21.5L10.1 15.4C9.8 14.5 9.5 14.2 8.6 13.9L2.5 12L8.6 10.1C9.5 9.8 9.8 9.5 10.1 8.6Z", "l|O 12 12 2.4", "d|O 19 5 1.6" } } },
     };
