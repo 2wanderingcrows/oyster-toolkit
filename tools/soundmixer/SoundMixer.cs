@@ -5279,12 +5279,15 @@ namespace SoundMixer
                 Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), @"Microsoft\Edge\Application\msedge.exe") })
                 if (File.Exists(c)) { exe = c; break; }
             if (exe.Length == 0) return "no Chrome or Edge here, skipped";
-            var a = new WebApps.App { Id = "selftest", Name = "Self Test", Url = "about:blank", Browser = exe, AppId = "x" };
+            var a = new WebApps.App { Id = "selftest", Name = "Self Test", Browser = exe, AppId = "x" };
             var sb = new StringBuilder();
             try
             {
                 Directory.CreateDirectory(a.Profile);
-                File.WriteAllText(Path.Combine(a.Folder, "app.ini"), "Name=Self Test\r\nUrl=about:blank\r\nBrowser=" + exe + "\r\nAppId=x\r\n");
+                string page = Path.Combine(a.Folder, "page.html");
+                File.WriteAllText(page, "<!doctype html><title>Self Test</title><p>Sound Mixer self-test");
+                a.Url = new Uri(page).AbsoluteUri;
+                File.WriteAllText(Path.Combine(a.Folder, "app.ini"), "Name=Self Test\r\nUrl=" + a.Url + "\r\nBrowser=" + exe + "\r\nAppId=x\r\n");
                 WebApps.Reset();
                 WebApps.Launch(a);
                 Thread.Sleep(8000);
@@ -6376,7 +6379,8 @@ namespace SoundMixer
             public string Id = "", Name = "", Url = "", Browser = "", Icon = "", AppId = "", Aumid = "";
             public List<string> Links = new List<string>();   // path>target>args>aumid>icon, as each shortcut was
             public string Folder { get { return Path.Combine(Root, Id); } }
-            public string Profile { get { return Path.Combine(Folder, "Profile"); } }
+            // The browser names its windows on the taskbar after this folder's name, so it's the app's own id.
+            public string Profile { get { return Path.Combine(Folder, Id); } }
             public string Key { get { return "web:" + Id; } }
             public string Args { get { return "--user-data-dir=\"" + Profile + "\" --app=\"" + Url + "\" --no-first-run --no-default-browser-check"; } }
             public string BrowserName { get { return File.Exists(Browser) ? Glyphs.AppName(Browser) : "the browser"; } }
