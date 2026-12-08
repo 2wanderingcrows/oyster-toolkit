@@ -60,11 +60,11 @@
       "tagline": "Your attention, on your work.",
       "problem": "One more video, one quick look at chat, and the afternoon is gone. Focus Guard keeps your attention on your work.",
       "bullets": [
-        "**Focus sessions** block the websites and apps you pick, in every major browser",
-        "A built-in **Pomodoro timer**, with a gentle chime for each break",
-        "**Lock** a session so it can't be stopped early, even after a restart",
+        "**Focus modes**: click the tray circle for Work, Study or Deep focus, and distractions stay blocked until you switch",
+        "**Ready-made block lists**: social media, news, video, gaming, shopping, gambling and adult content, or your own",
+        "A built-in **Pomodoro timer**, and **locked** sessions that can't be stopped early",
         "Windows that open by themselves **wait behind yours** while you type",
-        "Never records what you type, and never goes online"
+        "Never records what you type or where you browse"
       ],
       "image": "assets/focusguard.png",
       "alt": "The Focus Guard page: a Pomodoro focus round with 17:42 left, and sites blocked 2 times so far",

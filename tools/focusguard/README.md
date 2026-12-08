@@ -5,11 +5,15 @@ FOCUS GUARD
 > install it is the toolkit's setup app, which lets you pick this tool from a
 > list. The steps below are for installing it on its own from this folder.
 
-Keeps your attention on your work, in three ways:
+A site and app blocker that keeps your attention on your work:
 
-- **Focus sessions.** Pick the websites and apps that pull you away. While a
-  session runs, a blocked site is swapped for a calm page with a countdown,
-  and a blocked app is sent to the taskbar whenever it opens.
+- **Focus modes.** Work, Study and Deep focus come ready to use, and you can
+  make your own. Pick one and it blocks that mode's sites and apps until you
+  switch, with no timer needed. A blocked site is swapped for a calm page, and
+  a blocked app is sent to the taskbar whenever it opens.
+- **Ready-made block lists.** Social media, News, Video and streaming,
+  Gaming, Shopping, Gambling and Adult content. Tick the ones each mode
+  blocks, change any of them, or make lists of your own.
 - **A Pomodoro timer.** Focus and break periods take turns (25 and 5 minutes
   to start with), with a small notice and a soft chime as each one starts.
 - **Typing guard.** When an app grabs the focus by itself while you type, like
@@ -28,25 +32,46 @@ INSTALL
 It starts by itself each time you sign in.
 
 
-FOCUS SESSIONS AND POMODORO
+FOCUS MODES AND BLOCK LISTS
 ---------------------------
-Everything is on the Focus Guard page of the Oyster Toolkit tray app:
+Everything is on the Focus Guard page of the Oyster Toolkit tray app.
 
-1. Under "Blocked while you focus", add websites (type one, like reddit.com,
-   or click a popular one) and apps (pick any app that has a window open).
-2. Under "Focus sessions", choose Pomodoro or One stretch, and how long.
-3. Click Start focus. The big timer shows how long is left.
-
-You can also start, pause, skip or end a session from the Focus Guard tile's
-right-click menu in the tray panel.
-
+- Pick a mode in the blue banner, or click the Focus Guard circle in the tray
+  panel: each click moves on to the next mode (Off, Work, Study, Deep focus,
+  Off). Right-click the circle to pick one directly.
+- Under "Focus modes", pick a mode to change it: tick the block lists it uses
+  and add apps. Edit a list to find a site, add one, or take one off. Make a
+  copy of a list, put a list back as it came, or make a new list or mode.
+- Each Oyster Toolkit profile remembers the mode you were in, so switching to
+  your Work profile can turn on Work mode too.
 - Blocking a site blocks its other addresses too: youtube.com also covers
   m.youtube.com. Add a path, like reddit.com/r/all, to block just that part.
 - Sites are blocked in Chrome, Edge, Firefox, Brave, Opera, Vivaldi and other
   browsers built on them, in normal and private windows, and in sites
   installed as apps.
-- During a Pomodoro break, blocked sites and apps open again, unless you
-  switch on "Keep blocking during breaks".
+
+Where the lists come from: Social media, News, Video and streaming, Gaming
+and Shopping were picked by hand for Oyster Toolkit (MIT licence, like the
+rest of it). Gambling and Adult content start with a hand-picked set, and
+when a mode uses them the tray app downloads the full open lists they're
+based on and refreshes them weekly:
+
+- Adult content: Sinfonietta/hostfiles and Clefspeare13/pornhosts
+- Gambling: Sinfonietta/hostfiles and bigdargon/hostsVN
+
+All MIT licensed, fetched from the copies in StevenBlack/hosts on GitHub.
+Switch off "Get the full adult content and gambling lists" to skip that.
+The lists that come with Focus Guard are in the presets folder next to it.
+
+
+TIMER AND POMODORO
+------------------
+Under "Timer", choose Pomodoro or One stretch, and how long, then click
+Start in the banner. The timer blocks with the mode you're in (or your first
+mode when focus mode is off), and the big clock shows how long is left. You
+can also start, pause, skip or end it from the circle's right-click menu.
+During a Pomodoro break, blocked sites and apps open again, unless you
+switch on "Keep blocking during breaks".
 
 Locked sessions: switch on "Lock the session" for the days you really need it.
 Start asks you to click again to confirm. Once it starts, the session can't be
@@ -70,7 +95,7 @@ goes through:
 - shortcuts with Ctrl, Alt or the Windows key, and function keys
 - new windows and dialogs from the app you're typing in
 
-Under "While you type" you can switch it off, change how long after your last
+Under "Typing guard" you can switch it off, change how long after your last
 keystroke counts as typing (2 seconds to start with), turn the flashing
 taskbar button on or off, and pick "Always allow" or "Never in front" for any
 app.
@@ -85,12 +110,16 @@ You can also edit %LOCALAPPDATA%\FocusGuard\settings.ini yourself:
     Flash=true           flash the taskbar button of a window that was held back
     Allow=KeePassXC      this app may always come to the front
     Never=Teams          this app never comes to the front by itself
-    BlockSite=youtube.com   blocked during focus sessions
-    BlockApp=Discord     blocked during focus sessions
+    Mode=work            the focus mode you're in (off, or one from modes.ini)
     Sound=true           a chime when a focus period or break starts
 
 The app name is the process name from Task Manager > Details, without .exe.
 Changes apply within a second.
+
+Modes are in modes.ini ([work], Name=, Lists=, Apps=). Your own lists, and
+your changes to the ready-made ones (+site and -site lines), are in the lists
+folder. A line starting with ! keeps a site open even when a list blocks the
+site above it, like !aws.amazon.com.
 
 
 REMOVE
@@ -105,7 +134,7 @@ WHAT IT DOES (AND DOESN'T DO)
 - It notices when a key is pressed or the mouse is clicked, and whether the
   key was a shortcut. It never records which keys you press or what you type.
 - It watches which window is in front, and the name of the app it belongs to.
-- While a session is blocking sites, it reads the address bar of the browser
+- While a mode or a timer is blocking sites, it reads the address bar of the browser
   window in front (through Windows' accessibility interface, the same one
   screen readers use) to see whether it's a blocked site. It doesn't keep
   addresses or send them anywhere.
@@ -115,7 +144,10 @@ WHAT IT DOES (AND DOESN'T DO)
   recent.txt (the last 50). When it blocks something, it writes the site or
   app and the time to blocks.txt (the last 200). Window titles and addresses
   aren't saved.
-- It never connects to the internet.
+- Focus Guard never connects to the internet. If a mode uses the Adult
+  content or Gambling list, the Oyster Toolkit tray app downloads the full
+  open list for it from GitHub once a week (you can turn that off). Nothing
+  about you or your browsing is sent.
 - It's built on your PC from FocusGuard.cs (readable source code) using the
   C# compiler that already comes with Windows. No admin rights needed.
 - It lives in %LOCALAPPDATA%\FocusGuard and keeps a small log there (log.txt).
@@ -123,8 +155,8 @@ WHAT IT DOES (AND DOESN'T DO)
 
 IF IT DOESN'T WORK
 ------------------
-- A blocked site still opens: check it's on the list and a session is
-  running (not paused or on a break). If you're typing in the address bar,
+- A blocked site still opens: check its list is ticked for the mode you're
+  in, and that a mode is on or a timer is running (not paused or on a break). If you're typing in the address bar,
   Focus Guard waits until you've gone to the page. Browsers not listed above
   aren't covered.
 - A window you wanted didn't come up: its taskbar button is flashing; click

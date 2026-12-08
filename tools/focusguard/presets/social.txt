@@ -1,0 +1,59 @@
+# Name: Social media
+# Color: #3B6CF6
+# Order: 10
+# About: Feeds, short videos and forums.
+# Source: Oyster Toolkit (MIT), picked by hand.
+# One site per line. A site blocks its other addresses too (m.facebook.com). Lines starting with ! are never blocked.
+facebook.com
+fb.com
+fb.watch
+messenger.com
+instagram.com
+instagr.am
+threads.net
+threads.com
+x.com
+twitter.com
+t.co
+tiktok.com
+snapchat.com
+reddit.com
+redd.it
+redditmedia.com
+pinterest.com
+pin.it
+tumblr.com
+linkedin.com
+lnkd.in
+bsky.app
+mastodon.social
+mastodon.online
+truthsocial.com
+gab.com
+quora.com
+9gag.com
+imgur.com
+ifunny.co
+vk.com
+ok.ru
+weibo.com
+douyin.com
+xiaohongshu.com
+nextdoor.com
+bereal.com
+vsco.co
+lemmy.world
+kbin.social
+tagged.com
+meetme.com
+myspace.com
+deviantart.com
+flickr.com
+substack.com/notes
+medium.com
+discord.com
+discordapp.com
+discord.gg
+clubhouse.com
+yubo.live
+lapse.app

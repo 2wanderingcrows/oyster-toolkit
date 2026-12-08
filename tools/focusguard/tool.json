@@ -1,8 +1,8 @@
 {
   "id": "focusguard",
   "name": "Focus Guard",
-  "version": "2.0",
-  "summary": "Keeps you on your work: blocks distracting sites and apps during focus sessions, runs a Pomodoro timer, and stops windows jumping in front while you type.",
+  "version": "2.1",
+  "summary": "A site and app blocker with focus modes and ready-made block lists (social media, news, video, gaming, shopping, gambling, adult content), plus a Pomodoro timer and a typing guard.",
   "install": "Install.ps1",
   "uninstall": "Uninstall.ps1",
   "detect": "%LOCALAPPDATA%\\FocusGuard\\FocusGuard.exe",

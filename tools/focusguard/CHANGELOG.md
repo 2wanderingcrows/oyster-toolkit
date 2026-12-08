@@ -1,5 +1,13 @@
 # Focus Guard changelog
 
+## 2.1
+- Focus Guard is now mainly a site and app blocker, built around focus modes. Work, Study and Deep focus come ready to use: pick one and it blocks that mode's lists and apps until you switch, with no timer needed. Make your own modes, rename them or delete them.
+- Ready-made block lists you tick on or off for each mode: Social media, News, Video and streaming, Gaming, Shopping, Gambling and Adult content, plus My sites and any lists of your own. Add or take off sites in any list, make a copy of one, or put a list back as it came.
+- The Adult content and Gambling lists can grow to tens of thousands of sites from open lists (Sinfonietta, Clefspeare13 and bigdargon through StevenBlack/hosts, MIT licence). The toolkit downloads them when a mode uses them and refreshes them weekly; Focus Guard itself still never goes online. You can turn this off.
+- Blocking a site still blocks the addresses under it, and a list can keep one open with a ! line (the Shopping list blocks amazon.com but not aws.amazon.com). Big lists are checked in an instant.
+- The timer (Pomodoro or one stretch) now blocks with the mode you're in. The sites and apps you blocked before move into My sites and every mode.
+- The typing guard moved to its own section at the bottom of the page and works in every mode, even Off.
+
 ## 2.0
 - Focus sessions: pick websites and apps to block, then start a session from the Focus Guard page or its tile in the tray panel. A blocked site in Chrome, Edge, Firefox, Brave, Opera or Vivaldi is swapped for a calm page with a countdown, and a blocked app is sent to the taskbar whenever it opens.
 - A built-in Pomodoro timer: focus and break periods take turns (25 and 5 minutes to start with, 4 rounds), with a small notice and a soft chime as each one starts. Blocking pauses during breaks unless you keep it on. Pause, skip a break or end the session any time, or run one long stretch instead.

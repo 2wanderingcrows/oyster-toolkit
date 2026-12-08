@@ -256,7 +256,34 @@ def make_script(template, tools, build):
     return script.replace("\r\n", "\n").replace("\n", "\r\n")
 
 
+SITE = re.compile(r"^!?(?=.{4,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9-]{2,63}(/[A-Za-z0-9._~%/+-]*)?$")
+
+
+def check_presets():
+    """Focus Guard's ready-made block lists: a header naming each, and one valid site per line."""
+    folder = TOOLS / "focusguard" / "presets"
+    if not folder.is_dir():
+        return
+    for f in sorted(folder.glob("*.txt")):
+        lines = f.read_text(encoding="ascii").splitlines()
+        if not any(l.startswith("# Name: ") for l in lines):
+            fail(f"{f.name}: needs a '# Name: ...' line at the top")
+        seen = set()
+        for n, line in enumerate(lines, 1):
+            t = line.strip()
+            if not t or t.startswith("#"):
+                if t.startswith("# Download: ") and not t[12:].startswith("https://"):
+                    fail(f"{f.name}:{n}: downloads must use https")
+                continue
+            if t != t.lower() or not SITE.match(t) or t.startswith("www."):
+                fail(f"{f.name}:{n}: not a site: {t!r}")
+            if t in seen:
+                fail(f"{f.name}:{n}: listed twice: {t}")
+            seen.add(t)
+
+
 def main():
+    check_presets()
     sys.path.insert(0, str(ROOT / "scripts"))
     import icons
     stale = icons.check()
