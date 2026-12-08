@@ -201,7 +201,8 @@ namespace WindowTabs
         static readonly HashSet<string> BadProcs = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
             "ApplicationFrameHost", "TextInputHost", "ShellExperienceHost", "StartMenuExperienceHost", "SearchHost", "SearchApp",
-            "LockApp", "OysterToolkit", "WindowsUnlockedToolkit", "LeanbackMode", "MediaTabJump", "AutoZoom", "MicMute", "StartupMinimizer",
+            // (The Oyster Toolkit window itself can be a tab: its menus and panels are owned or tool windows anyway.)
+            "LockApp", "LeanbackMode", "MediaTabJump", "AutoZoom", "MicMute", "StartupMinimizer",
             "FocusGuard", "WindowTabs", "antimicrox", "Taskmgr", "ScreenClippingHost", "SnippingTool_Overlay"
         };
 
@@ -6699,6 +6700,20 @@ namespace WindowTabs
                 Pump(200);
                 Check(W.Tabbable(a, true, null), "a normal app window can be a tab");
                 Check(!W.Tabbable(N.FindWindow(null, Host.Title), false, null), "the toolkit's own windows can't");
+                {
+                    // The Oyster Toolkit settings window is an ordinary app window, so it can be a tab.
+                    string otk = Path.Combine(dir, "OysterToolkit.exe");
+                    Process op = null;
+                    try
+                    {
+                        File.Copy(Application.ExecutablePath, otk, true);
+                        op = Process.Start(otk, "--testwindow \"WT Test Oyster\" 300 300");
+                        IntPtr ow = WaitWindow("WT Test Oyster");
+                        Check(ow != IntPtr.Zero && W.Tabbable(ow, true, null), "the Oyster Toolkit window can be a tab");
+                    }
+                    catch (Exception ex) { Check(false, "the Oyster Toolkit window can be a tab: " + ex.Message); }
+                    finally { try { if (op != null && !op.HasExited) op.Kill(); } catch { } }
+                }
                 foreach (bool up in new[] { true, false })
                 {
                     IntPtr dib = TestDib(up);

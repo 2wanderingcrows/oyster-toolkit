@@ -1,5 +1,8 @@
 # Window Tabs changelog
 
+## 1.24
+- The Oyster Toolkit window can be a tab now. Before, Window Tabs left it out on purpose, along with the toolkit's own helper windows, so dragging it onto a title bar (or another window onto it) did nothing.
+
 ## 1.23
 - Dragging a maximized or snapped window onto another window's title bar now groups them every time. Before, it sometimes did nothing: Windows shrinks the window back at its old spot for a split second before moving it under the pointer, and if Window Tabs looked in that moment it took the drag for a resize and stopped watching.
 - Ungroup in a group's taskbar right-click menu works again, and so does picking a tab there. Every command from that menu was being ignored.
