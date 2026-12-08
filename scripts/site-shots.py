@@ -119,4 +119,4 @@ page_card('focusguard', '#7b4dff', 'settings-focus.png')
 page_card('windowtabs', '#6366f1', 'settings-tabs.png')
 page_card('gamemode', '#16a34a', 'settings-game.png')
 if os.path.exists(os.path.join(SRC, 'settings-privacy.png')):
-    page_card('toolkit', '#3b6cf6', 'settings-privacy.png', y0=1800)
+    page_card('privacy', '#3b6cf6', 'settings-privacy.png', y0=1800)
