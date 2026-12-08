@@ -69,7 +69,7 @@ namespace OysterToolkit
 
     static class Program
     {
-        public const string Version = "1.93";
+        public const string Version = "1.94";
         public const string Site = "https://2wanderingcrows.github.io/oyster-toolkit/";
         public const string Repo = "https://github.com/2wanderingcrows/oyster-toolkit";
         public const string Kofi = "https://ko-fi.com/wanderingcrow";
@@ -10742,6 +10742,11 @@ function Undo-Now {
 
         bool dragging;
         public bool IsDragging { get { return dragging; } set { dragging = value; Raise(); } }
+
+        // Mid-drag over the "N more" circle: it lights up (IsDropTarget) and the held circle shrinks a little (IsDropping).
+        bool dropTarget, dropping;
+        public bool IsDropTarget { get { return dropTarget; } set { if (dropTarget == value) return; dropTarget = value; Raise(); } }
+        public bool IsDropping { get { return dropping; } set { if (dropping == value) return; dropping = value; Raise(); } }
     }
 
     // A tool that isn't installed, in the panel's "More tools" list.
@@ -10763,70 +10768,184 @@ function Undo-Now {
     }
 
     // Drag a round toggle to move it. The circle follows the pointer, the others slide out of the way, and the
-    // order is saved when you let go (the circle then glides into its new place).
-    static class TileDrag
+    // order is saved when you let go (the circle then glides into its new place). Let go over the "N more" circle
+    // (it lights up like a folder) and the circle goes into it, the same as Remove from panel. A circle in the
+    // "more" list can be dragged back out onto the panel too: the list slides away and the circle follows the pointer.
+    class TileDrag
     {
         public static bool Active; // mid-drag: the panel doesn't rebuild its circles under the pointer
 
-        public static void Attach(ItemsControl grid, FlyoutVm vm)
+        readonly ItemsControl grid;
+        readonly FlyoutVm vm;
+        Point start, grab;
+        Tile pressed;
+        bool dragging, overMore, dropping;
+
+        TileDrag(ItemsControl grid, FlyoutVm vm) { this.grid = grid; this.vm = vm; }
+
+        public bool Dropping { get { return dropping; } }
+
+        public static TileDrag Attach(ItemsControl grid, FlyoutVm vm)
         {
-            Point start = new Point(), grab = new Point();
-            Tile pressed = null;
-            bool dragging = false;
+            var d = new TileDrag(grid, vm);
+            grid.Tag = d;
 
             grid.PreviewMouseLeftButtonDown += delegate(object s, MouseButtonEventArgs e)
             {
                 var fe = e.OriginalSource as FrameworkElement;
-                pressed = fe != null ? fe.DataContext as Tile : null;
-                if (pressed != null && (pressed.IsMore || !vm.PanelTiles.Contains(pressed))) pressed = null;
-                start = e.GetPosition(grid);
-                dragging = false;
+                var t = fe != null ? fe.DataContext as Tile : null;
+                // While a circle is still going into "more", a new press just clicks (a drag can't start yet).
+                if (d.dropping || d.dragging || t == null || t.IsMore || !vm.PanelTiles.Contains(t)) t = null;
+                if (!d.dragging) d.pressed = t;
+                d.start = e.GetPosition(grid);
             };
 
             grid.PreviewMouseMove += delegate(object s, MouseEventArgs e)
             {
-                if (pressed == null) return;
-                if (e.LeftButton != MouseButtonState.Pressed) { End(grid, vm, ref pressed, ref dragging); return; }
+                if (d.pressed == null) return;
+                if (e.LeftButton != MouseButtonState.Pressed) { d.End(); return; }
                 var p = e.GetPosition(grid);
-                var c = Container(grid, pressed);
-                var panel = c == null ? null : VisualTreeHelper.GetParent(c) as Panel;
-                if (c == null || panel == null) return;
-                if (!dragging)
+                if (!d.dragging)
                 {
-                    if (Math.Abs(p.X - start.X) < 6 && Math.Abs(p.Y - start.Y) < 6) return;
-                    dragging = true;
-                    Active = true;
-                    pressed.IsDragging = true;
-                    // Where in the circle it was picked up, so it stays under the pointer at that spot.
-                    var at = e.GetPosition(panel);
-                    var off = VisualTreeHelper.GetOffset(c);
-                    var tt0 = Translate(c);
-                    grab = new Point(at.X - off.X - tt0.X, at.Y - off.Y - tt0.Y);
-                    Panel.SetZIndex(c, 10);
-                    // The button had the mouse; taking it means no click when it's dropped. The button's
-                    // "lost capture" bubbles up here too, and must not end the drag (it did, so nothing moved).
-                    grid.CaptureMouse();
+                    if (Math.Abs(p.X - d.start.X) < 6 && Math.Abs(p.Y - d.start.Y) < 6) return;
+                    if (!d.Start(p, false)) return;
                 }
                 e.Handled = true;
-                int to = SlotAt(grid, vm, p);
-                int from = vm.PanelTiles.IndexOf(pressed);
-                if (to >= 0 && from >= 0 && to != from) Move(grid, vm, from, to, pressed);
-                Follow(grid, c, panel, e.GetPosition(panel), grab);
+                d.DragTo(p);
             };
 
             grid.PreviewMouseLeftButtonUp += delegate(object s, MouseButtonEventArgs e)
             {
-                if (dragging) e.Handled = true;
-                End(grid, vm, ref pressed, ref dragging);
+                if (d.dragging) e.Handled = true;
+                d.End();
             };
             grid.LostMouseCapture += delegate(object s, MouseEventArgs e)
             {
                 if (e.OriginalSource != grid) return; // a tile's button letting go, not the panel
-                End(grid, vm, ref pressed, ref dragging);
+                d.End();
             };
+            return d;
         }
 
-        static UIElement Container(ItemsControl grid, Tile t) { return grid.ItemContainerGenerator.ContainerFromItem(t) as UIElement; }
+        // The "more" list: press on a circle you took out of the panel and move, and it comes back out onto the panel.
+        public void AttachList(ItemsControl list)
+        {
+            Point at = new Point();
+            MoreRow row = null;
+            list.PreviewMouseLeftButtonDown += delegate(object s, MouseButtonEventArgs e)
+            {
+                var fe = e.OriginalSource as FrameworkElement;
+                row = fe != null ? fe.DataContext as MoreRow : null;
+                if (row != null && row.Hidden == null) row = null; // tools that aren't installed stay in the list
+                at = e.GetPosition(list);
+            };
+            list.PreviewMouseMove += delegate(object s, MouseEventArgs e)
+            {
+                if (row == null) return;
+                if (e.LeftButton != MouseButtonState.Pressed) { row = null; return; }
+                var p = e.GetPosition(list);
+                if (Math.Abs(p.X - at.X) < 6 && Math.Abs(p.Y - at.Y) < 6) return;
+                var t = row.Hidden;
+                row = null;
+                if (PickFromMore(t, e.GetPosition(grid))) e.Handled = true;
+            };
+            list.PreviewMouseLeftButtonUp += delegate { row = null; };
+        }
+
+        // Starts dragging a circle on the panel, from a point in the grid (the self-test calls this too, without
+        // taking the mouse: on the test machine the panel isn't under the pointer, so Windows takes it straight back,
+        // which ends the drag the way a real lost capture does).
+        public bool Begin(Tile t, Point p, bool capture = true)
+        {
+            if (dragging || dropping || t == null || t.IsMore || !vm.PanelTiles.Contains(t)) return false;
+            pressed = t;
+            start = p;
+            if (Start(p, false, capture)) return true;
+            pressed = null;
+            return false;
+        }
+
+        // Takes a circle out of the "more" list and starts dragging it, centred under the pointer.
+        public bool PickFromMore(Tile t, Point p, bool capture = true)
+        {
+            if (dragging || dropping || t == null || t.IsMore || vm.PanelTiles.Contains(t)) return false;
+            vm.AddToPanel(t);
+            vm.MoreOpen = false;
+            if (!vm.PanelTiles.Contains(t)) return false;
+            grid.UpdateLayout();
+            pressed = t;
+            start = p;
+            if (!Start(p, true, capture)) { pressed = null; return false; }
+            DragTo(p);
+            return true;
+        }
+
+        bool Start(Point p, bool centre, bool capture = true)
+        {
+            var c = Container(pressed);
+            var panel = c == null ? null : VisualTreeHelper.GetParent(c) as Panel;
+            if (c == null || panel == null) return false;
+            dragging = true;
+            Active = true;
+            pressed.IsDragging = true;
+            // Where in the circle it was picked up, so it stays under the pointer at that spot.
+            var off = VisualTreeHelper.GetOffset(c);
+            var tt0 = Translate(c);
+            var inPanel = grid.TranslatePoint(p, panel);
+            grab = centre ? new Point(c.RenderSize.Width / 2, 30) : new Point(inPanel.X - off.X - tt0.X, inPanel.Y - off.Y - tt0.Y);
+            Panel.SetZIndex(c, 10);
+            // The button had the mouse; taking it means no click when it's dropped. The button's
+            // "lost capture" bubbles up here too, and must not end the drag (it did, so nothing moved).
+            if (capture) grid.CaptureMouse();
+            return true;
+        }
+
+        // The pointer moved to p (in the grid) while dragging.
+        public void DragTo(Point p)
+        {
+            if (!dragging || pressed == null) return;
+            var c = Container(pressed);
+            var panel = c == null ? null : VisualTreeHelper.GetParent(c) as Panel;
+            if (c == null || panel == null) return;
+            bool over = OverMore(p);
+            SetOver(over);
+            if (!over)
+            {
+                int to = SlotAt(p);
+                int from = vm.PanelTiles.IndexOf(pressed);
+                if (to >= 0 && from >= 0 && to != from) Move(from, to, pressed);
+            }
+            Follow(c, panel, grid.TranslatePoint(p, panel), grab);
+        }
+
+        // Letting go (the self-test calls this too).
+        public void Release() { End(); }
+
+        // Is the pointer over the "N more" circle's cell? Read from the layout, not the moving pictures.
+        bool OverMore(Point p)
+        {
+            var m = vm.More;
+            if (!vm.PanelTiles.Contains(m)) return false;
+            var c = Container(m);
+            var panel = c == null ? null : VisualTreeHelper.GetParent(c) as Panel;
+            if (c == null || panel == null) return false;
+            var off = VisualTreeHelper.GetOffset(c);
+            var at = panel.TranslatePoint(new Point(off.X, off.Y), grid);
+            var r = new Rect(at, c.RenderSize);
+            r.Inflate(-4, -2);
+            return r.Contains(p);
+        }
+
+        void SetOver(bool over)
+        {
+            if (over == overMore) return;
+            overMore = over;
+            vm.More.IsDropTarget = over;
+            if (pressed != null) pressed.IsDropping = over;
+        }
+
+        static UIElement ContainerOf(ItemsControl grid, Tile t) { return grid.ItemContainerGenerator.ContainerFromItem(t) as UIElement; }
+        UIElement Container(Tile t) { return ContainerOf(grid, t); }
 
         static TranslateTransform Translate(UIElement c)
         {
@@ -10836,7 +10955,7 @@ function Undo-Now {
         }
 
         // Keeps the picked-up circle under the pointer, inside the panel.
-        static void Follow(ItemsControl grid, UIElement c, Panel panel, Point at, Point grab)
+        static void Follow(UIElement c, Panel panel, Point at, Point grab)
         {
             var tt = Translate(c);
             tt.BeginAnimation(TranslateTransform.XProperty, null);
@@ -10849,18 +10968,19 @@ function Undo-Now {
             tt.Y = y - off.Y;
         }
 
-        static void End(ItemsControl grid, FlyoutVm vm, ref Tile pressed, ref bool dragging)
+        void End()
         {
             var t = pressed;
             bool was = dragging;
             pressed = null;
             dragging = false;
             if (!was || t == null) return;
+            if (grid.IsMouseCaptured) grid.ReleaseMouseCapture();
+            if (overMore) { Drop(t); return; }
             Active = false;
             t.IsDragging = false;
-            if (grid.IsMouseCaptured) grid.ReleaseMouseCapture();
             // Glide into its slot.
-            var c = Container(grid, t);
+            var c = Container(t);
             if (c != null)
             {
                 var tt = Translate(c);
@@ -10882,8 +11002,101 @@ function Undo-Now {
             vm.SaveOrder();
         }
 
+        // Let go over "N more": the circle glides into it and fades, then leaves the panel; the rest slide up.
+        void Drop(Tile t)
+        {
+            dropping = true;
+            vm.SaveOrder(); // the others keep the order they were dragged into
+            var c = Container(t);
+            var mc = Container(vm.More);
+            if (c != null && mc != null && Theme.Animate && Fx.On)
+            {
+                var tt = Translate(c);
+                var co = VisualTreeHelper.GetOffset(c);
+                var mo = VisualTreeHelper.GetOffset(mc);
+                double fx = tt.X, fy = tt.Y;
+                tt.BeginAnimation(TranslateTransform.XProperty, null);
+                tt.BeginAnimation(TranslateTransform.YProperty, null);
+                var ease = new CubicEase { EasingMode = EasingMode.EaseIn };
+                var time = TimeSpan.FromMilliseconds(170);
+                var ax = new DoubleAnimation(fx, mo.X - co.X, time) { EasingFunction = ease };
+                bool done = false;
+                EventHandler finish = delegate { if (done) return; done = true; Finish(t); };
+                ax.Completed += finish;
+                tt.BeginAnimation(TranslateTransform.XProperty, ax);
+                tt.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(fy, mo.Y - co.Y, time) { EasingFunction = ease });
+                c.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(1, 0, time));
+                // In case the clock stops (the panel closing): finish anyway.
+                var safety = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(600) };
+                safety.Tick += delegate { safety.Stop(); finish(null, EventArgs.Empty); };
+                safety.Start();
+            }
+            else Finish(t);
+        }
+
+        void Finish(Tile t)
+        {
+            // Where everything is now, so the circles left behind glide on from there.
+            var before = Places();
+            var c = Container(t);
+            if (c != null)
+            {
+                c.BeginAnimation(UIElement.OpacityProperty, null);
+                c.Opacity = 1;
+                var tt = Translate(c);
+                tt.BeginAnimation(TranslateTransform.XProperty, null);
+                tt.BeginAnimation(TranslateTransform.YProperty, null);
+                tt.X = 0; tt.Y = 0;
+                Panel.SetZIndex(c, 0);
+            }
+            Active = false;
+            overMore = false;
+            vm.More.IsDropTarget = false;
+            t.IsDropping = false;
+            t.IsDragging = false;
+            vm.RemoveFromPanel(t);
+            Log.Write("panel: dropped " + t.Id + " into more");
+            grid.UpdateLayout();
+            Glide(before, null);
+            dropping = false;
+        }
+
+        Dictionary<Tile, Point> Places()
+        {
+            var before = new Dictionary<Tile, Point>();
+            foreach (var t in vm.PanelTiles)
+            {
+                var c = Container(t);
+                if (c != null) before[t] = c.TranslatePoint(new Point(0, 0), grid);
+            }
+            return before;
+        }
+
+        // Each circle slides from where it was to its new place.
+        void Glide(Dictionary<Tile, Point> before, Tile held)
+        {
+            bool animate = Theme.Animate && Fx.On;
+            foreach (var t in vm.PanelTiles)
+            {
+                if (t == held) continue; // that one follows the pointer
+                var c = Container(t);
+                Point was;
+                if (c == null || !before.TryGetValue(t, out was)) continue;
+                var tt = Translate(c);
+                tt.BeginAnimation(TranslateTransform.XProperty, null);
+                tt.BeginAnimation(TranslateTransform.YProperty, null);
+                tt.X = 0; tt.Y = 0;
+                var now = c.TranslatePoint(new Point(0, 0), grid);
+                double dx = was.X - now.X, dy = was.Y - now.Y;
+                if (!animate || (Math.Abs(dx) < 0.5 && Math.Abs(dy) < 0.5)) continue;
+                var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+                tt.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(dx, 0, TimeSpan.FromMilliseconds(220)) { EasingFunction = ease });
+                tt.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(dy, 0, TimeSpan.FromMilliseconds(220)) { EasingFunction = ease });
+            }
+        }
+
         // Which slot the pointer is over, from the grid's layout (not the moving pictures), so it never flips back and forth.
-        static int SlotAt(ItemsControl grid, FlyoutVm vm, Point p)
+        int SlotAt(Point p)
         {
             int count = 0;
             foreach (var t in vm.PanelTiles) if (!t.IsMore) count++;
@@ -10898,35 +11111,12 @@ function Undo-Now {
             return Math.Min(count - 1, r * cols + c);
         }
 
-        static void Move(ItemsControl grid, FlyoutVm vm, int from, int to, Tile held)
+        void Move(int from, int to, Tile held)
         {
-            // Where everything is now (mid-slide included), so each circle glides on from there.
-            var before = new Dictionary<Tile, Point>();
-            foreach (var t in vm.PanelTiles)
-            {
-                var c = Container(grid, t);
-                if (c != null) before[t] = c.TranslatePoint(new Point(0, 0), grid);
-            }
+            var before = Places();
             vm.PanelTiles.Move(from, to);
             grid.UpdateLayout();
-            bool animate = Theme.Animate && Fx.On;
-            foreach (var t in vm.PanelTiles)
-            {
-                if (t == held) continue; // that one follows the pointer
-                var c = Container(grid, t);
-                Point was;
-                if (c == null || !before.TryGetValue(t, out was)) continue;
-                var tt = Translate(c);
-                tt.BeginAnimation(TranslateTransform.XProperty, null);
-                tt.BeginAnimation(TranslateTransform.YProperty, null);
-                tt.X = 0; tt.Y = 0;
-                var now = c.TranslatePoint(new Point(0, 0), grid);
-                double dx = was.X - now.X, dy = was.Y - now.Y;
-                if (!animate || (Math.Abs(dx) < 0.5 && Math.Abs(dy) < 0.5)) continue;
-                var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
-                tt.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(dx, 0, TimeSpan.FromMilliseconds(220)) { EasingFunction = ease });
-                tt.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(dy, 0, TimeSpan.FromMilliseconds(220)) { EasingFunction = ease });
-            }
+            Glide(before, held);
         }
     }
 
@@ -11180,6 +11370,7 @@ function Undo-Now {
         public ObservableCollection<Tile> PanelTiles { get; private set; }
         public ObservableCollection<MoreRow> MoreTools { get; private set; }
         readonly Tile more;
+        public Tile More { get { return more; } }
         List<Tile> order;
         string panelKey;
 
@@ -11205,8 +11396,8 @@ function Undo-Now {
             string key = PanelKey();
             if (key == panelKey) return;
             panelKey = key;
-            PanelTiles.Clear();
-            foreach (var t in order) if (t.Installed && !hidden.Contains(t.Id)) PanelTiles.Add(t);
+            var want = new List<Tile>();
+            foreach (var t in order) if (t.Installed && !hidden.Contains(t.Id)) want.Add(t);
             MoreTools.Clear();
             var names = new List<string>();
             more.MoreIcons = new List<ImageSource>();
@@ -11234,9 +11425,23 @@ function Undo-Now {
                 more.Label = names.Count + " more";
                 more.MoreNames = string.Join(", ", names);
                 more.RaiseAll();
-                PanelTiles.Add(more);
+                want.Add(more);
             }
             else MoreOpen = false;
+            Sync(want);
+        }
+
+        // Changes the circles one at a time instead of clearing them, so the ones that stay keep their place on
+        // screen (and can glide on from it) and don't replay their light-up animation.
+        void Sync(List<Tile> want)
+        {
+            for (int i = PanelTiles.Count - 1; i >= 0; i--) if (!want.Contains(PanelTiles[i])) PanelTiles.RemoveAt(i);
+            for (int i = 0; i < want.Count; i++)
+            {
+                if (i < PanelTiles.Count && PanelTiles[i] == want[i]) continue;
+                int j = PanelTiles.IndexOf(want[i]);
+                if (j >= 0) PanelTiles.Move(j, i); else PanelTiles.Insert(i, want[i]);
+            }
         }
 
         // ---- taking a circle out of the panel, and putting it back (PanelHidden=id,id in settings.ini)
@@ -11286,6 +11491,10 @@ function Undo-Now {
             foreach (var t in order) ids.Add(t.Id);
             Ini.Update(P.Settings, Ini.Pairs("PanelOrder", string.Join(",", ids)));
         }
+
+        // For the self-test, which drags circles around and then puts everything back as it was.
+        public List<Tile> OrderNow() { return new List<Tile>(order); }
+        public void RestoreOrder(List<Tile> o) { order = new List<Tile>(o); panelKey = null; RebuildPanel(); }
 
         // The list of tools that aren't installed, which slides over the circles.
         bool moreOpen;
@@ -12844,7 +13053,9 @@ function Undo-Now {
             var grid = w.FindName("TileGrid") as ItemsControl;
             if (grid != null)
             {
-                TileDrag.Attach(grid, fvm);
+                var drag = TileDrag.Attach(grid, fvm);
+                var moreList = w.FindName("MoreList") as ItemsControl;
+                if (moreList != null) drag.AttachList(moreList);
                 // Right-click a circle for its menu. The menu opens where you clicked, in screen pixels.
                 grid.PreviewMouseRightButtonUp += delegate(object s, MouseButtonEventArgs e)
                 {
@@ -13733,9 +13944,105 @@ function Undo-Now {
                 check("back to the circles");
                 if (FlyoutPlace.Height(w) != first) { report.AppendLine("FAILED: panel place: height " + FlyoutPlace.Height(w) + " after adding everything back, was " + first); rc |= 1; }
                 if (!grew || !shrank) { report.AppendLine("FAILED: panel place: the test never changed the panel's number of rows (grew " + grew + ", shrank " + shrank + ")"); rc |= 1; }
+                rc |= CheckDragToMore(shell, w, check, report);
             }
             catch (Exception ex) { report.AppendLine("FAILED: panel place: " + ex.Message); rc |= 1; }
             finally { w.Close(); }
+            return rc;
+        }
+
+        // Dragging circles into the "N more" circle and back out of its list, on the real panel, the way the mouse
+        // handlers do it: the "more" circle lights up under the held circle, letting go takes the circle out of the
+        // panel (and the count goes up), a quick second drag while it's still going in is refused instead of
+        // tangling, and a circle dragged out of the list lands in the slot it's let go over. The panel stays put.
+        static int CheckDragToMore(Shell shell, Window w, Func<string, bool> check, StringBuilder report)
+        {
+            int rc = 0;
+            var fvm = shell.Fvm;
+            var grid = w.FindName("TileGrid") as ItemsControl;
+            var drag = grid == null ? null : grid.Tag as TileDrag;
+            if (drag == null) { report.AppendLine("FAILED: drag to more: the panel has no TileGrid drag handler"); return 1; }
+            Func<Tile, Point> centre = delegate(Tile t)
+            {
+                var c = grid.ItemContainerGenerator.ContainerFromItem(t) as FrameworkElement;
+                var panel = c == null ? null : VisualTreeHelper.GetParent(c) as UIElement;
+                if (c == null || panel == null) return new Point(-1, -1);
+                var off = VisualTreeHelper.GetOffset(c);
+                return panel.TranslatePoint(new Point(off.X + c.ActualWidth / 2, off.Y + 30), grid);
+            };
+            Action<string> fail = delegate(string why) { report.AppendLine("FAILED: drag to more: " + why); rc |= 1; };
+            var taken = new List<Tile>();
+            var was = fvm.OrderNow();
+            try
+            {
+                // Make sure there's a "more" circle to drop on.
+                if (!fvm.PanelTiles.Contains(fvm.More))
+                {
+                    foreach (var t in fvm.PanelTiles) if (!t.IsMore) { fvm.RemoveFromPanel(t); taken.Add(t); break; }
+                    Ui.Settle();
+                }
+                if (!fvm.PanelTiles.Contains(fvm.More)) { fail("no more circle"); return rc; }
+                for (int round = 0; round < 2; round++)
+                {
+                    Tile held = null;
+                    foreach (var t in fvm.PanelTiles) if (!t.IsMore) { held = t; break; }
+                    if (held == null) { fail("no circle left to drag"); break; }
+                    string label = fvm.More.Label;
+                    int rows = fvm.MoreTools.Count;
+                    if (!drag.Begin(held, centre(held), false)) { fail("couldn't pick up " + held.Id); break; }
+                    var target = centre(fvm.More);
+                    drag.DragTo(new Point(target.X - 30, target.Y - 30));
+                    drag.DragTo(target);
+                    if (!fvm.More.IsDropTarget) fail("the more circle didn't light up under " + held.Id);
+                    if (!held.IsDropping) fail(held.Id + " didn't shrink over the more circle");
+                    drag.Release();
+                    // A second drag straight away, while the first is still going in, must be refused cleanly.
+                    if (drag.Dropping)
+                    {
+                        Tile other = null;
+                        foreach (var t in fvm.PanelTiles) if (!t.IsMore && t != held) { other = t; break; }
+                        if (other != null && drag.Begin(other, centre(other), false)) { fail("a drag started while " + held.Id + " was still going in"); drag.Release(); }
+                    }
+                    Ui.Pump(700);
+                    Ui.Settle();
+                    taken.Add(held);
+                    if (fvm.PanelTiles.Contains(held)) fail(held.Id + " is still in the panel after dropping it on more");
+                    if (fvm.InPanel(held.Id)) fail(held.Id + " isn't marked as out of the panel");
+                    if (fvm.MoreTools.Count != rows + 1) fail("more list has " + fvm.MoreTools.Count + " rows, expected " + (rows + 1));
+                    if (fvm.More.Label == label) fail("more circle still says " + label);
+                    if (TileDrag.Active || drag.Dropping || held.IsDragging || held.IsDropping || fvm.More.IsDropTarget) fail("drag state left behind after dropping " + held.Id);
+                    report.AppendLine("drag to more: dropped " + held.Id + ", circle now says " + fvm.More.Label);
+                    check("dropped " + held.Id + " on more");
+                }
+
+                // Back out of the list: drag the last one taken onto the first slot.
+                var back = taken[taken.Count - 1];
+                fvm.MoreOpen = true;
+                Ui.Settle();
+                var first = fvm.PanelTiles[0];
+                var at = centre(first);
+                if (!drag.PickFromMore(back, at, false)) fail("couldn't drag " + back.Id + " out of the more list");
+                else
+                {
+                    if (fvm.MoreOpen) fail("the more list stayed open while dragging " + back.Id + " out");
+                    drag.DragTo(new Point(at.X + 2, at.Y + 2));
+                    drag.Release();
+                    Ui.Pump(400);
+                    Ui.Settle();
+                    if (fvm.PanelTiles.IndexOf(back) != 0) fail(back.Id + " landed in slot " + fvm.PanelTiles.IndexOf(back) + ", expected 0");
+                    if (!fvm.InPanel(back.Id)) fail(back.Id + " isn't marked as in the panel");
+                    if (TileDrag.Active || back.IsDragging) fail("drag state left behind after dragging " + back.Id + " out");
+                    report.AppendLine("drag to more: dragged " + back.Id + " out of the list into slot 0");
+                    check("dragged " + back.Id + " out of more");
+                }
+            }
+            catch (Exception ex) { fail(ex.Message); }
+            finally
+            {
+                fvm.MoreOpen = false;
+                foreach (var t in taken) fvm.AddToPanel(t);
+                fvm.RestoreOrder(was);
+            }
             return rc;
         }
 
