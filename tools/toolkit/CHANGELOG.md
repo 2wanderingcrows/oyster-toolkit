@@ -1,5 +1,8 @@
 # Toolkit tray app changelog
 
+## 1.84
+- The Sound Mixer page has a new Hidden apps card: the apps you hid from the mixer, each with a Show button to put it back in the list.
+
 ## 1.83
 - The taskbar now really shows the new oyster after an update. Windows kept drawing its saved copy of the old icon; the app now tells Windows to read the icon again the first time each new version starts.
 - The oyster also fills the larger icon sizes edge to edge, which Windows shrinks for the taskbar, so it matches Edge's size there too.
