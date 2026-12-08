@@ -1,5 +1,8 @@
 # Toolkit tray app changelog
 
+## 1.84
+- Opening the Oyster Toolkit window while it's a tab hidden behind another one in a Window Tabs group now brings its tab to the front, instead of doing nothing.
+
 ## 1.83
 - The taskbar now really shows the new oyster after an update. Windows kept drawing its saved copy of the old icon; the app now tells Windows to read the icon again the first time each new version starts.
 - The oyster also fills the larger icon sizes edge to edge, which Windows shrinks for the taskbar, so it matches Edge's size there too.
