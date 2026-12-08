@@ -11582,8 +11582,39 @@ namespace OysterToolkit
             Refresh();
             main.Show();
             if (main.WindowState == WindowState.Minimized) main.WindowState = WindowState.Normal;
+            WtShowTab(main);
             main.Activate();
             MaybeThank();
+        }
+
+        // The window may be a tab in a Window Tabs group, hidden behind the tab in front. WPF still thinks it's
+        // showing, so Show() does nothing: ask Window Tabs to switch its group to it.
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowW(string cls, string title);
+        [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+        [DllImport("user32.dll")] static extern bool AllowSetForegroundWindow(int pid);
+        [DllImport("user32.dll")] static extern IntPtr SendMessageTimeout(IntPtr h, int msg, IntPtr w, ref CopyData l, uint flags, uint timeout, out IntPtr result);
+        [StructLayout(LayoutKind.Sequential)] struct CopyData { public IntPtr Data; public int Size; public IntPtr Ptr; }
+
+        static void WtShowTab(Window w)
+        {
+            try
+            {
+                IntPtr h = new System.Windows.Interop.WindowInteropHelper(w).Handle;
+                if (h == IntPtr.Zero || IsWindowVisible(h)) return;
+                IntPtr host = FindWindowW(null, "WindowTabs.Host.5c1e");
+                if (host == IntPtr.Zero) return;
+                AllowSetForegroundWindow(-1);
+                string cmd = "show\t" + h.ToInt64().ToString(CultureInfo.InvariantCulture);
+                IntPtr text = Marshal.StringToHGlobalUni(cmd);
+                try
+                {
+                    var cds = new CopyData { Size = (cmd.Length + 1) * 2, Ptr = text };
+                    IntPtr r;
+                    SendMessageTimeout(host, 0x004A, IntPtr.Zero, ref cds, 2, 1500, out r);
+                }
+                finally { Marshal.FreeHGlobal(text); }
+            }
+            catch { }
         }
 
         // ---- the occasional thank-you card (see Thanks)

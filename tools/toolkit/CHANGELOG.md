@@ -1,10 +1,13 @@
 # Toolkit tray app changelog
 
-## 1.86
+## 1.89
 - The Focus Guard page is rebuilt around focus sessions: a big timer with Start, Pause, Skip and End, the Pomodoro and session settings, and the websites and apps to block (with one-click popular sites). The typing guard settings are under "While you type".
 - The Focus Guard tile shows the time left in a session, and its right-click menu can start, pause, skip or end one.
 - A locked focus session keeps Focus Guard on: its switch, Pause and Turn off don't stop it until the session ends.
 - "Recently held back" shows the full time for an earlier day again (it showed "7 Dec, A").
+
+## 1.87
+- Opening the Oyster Toolkit window while it's a tab hidden behind another one in a Window Tabs group now brings its tab to the front, instead of doing nothing.
 
 ## 1.84
 - The Sound Mixer page has a new Hidden apps card: the apps you hid from the mixer, each with a Show button to put it back in the list.
