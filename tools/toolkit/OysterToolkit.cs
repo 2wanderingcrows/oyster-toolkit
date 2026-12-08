@@ -10852,19 +10852,21 @@ function Undo-Now {
             list.PreviewMouseLeftButtonUp += delegate { row = null; };
         }
 
-        // Starts dragging a circle on the panel, from a point in the grid (the self-test calls this too).
-        public bool Begin(Tile t, Point p)
+        // Starts dragging a circle on the panel, from a point in the grid (the self-test calls this too, without
+        // taking the mouse: on the test machine the panel isn't under the pointer, so Windows takes it straight back,
+        // which ends the drag the way a real lost capture does).
+        public bool Begin(Tile t, Point p, bool capture = true)
         {
             if (dragging || dropping || t == null || t.IsMore || !vm.PanelTiles.Contains(t)) return false;
             pressed = t;
             start = p;
-            if (Start(p, false)) return true;
+            if (Start(p, false, capture)) return true;
             pressed = null;
             return false;
         }
 
         // Takes a circle out of the "more" list and starts dragging it, centred under the pointer.
-        public bool PickFromMore(Tile t, Point p)
+        public bool PickFromMore(Tile t, Point p, bool capture = true)
         {
             if (dragging || dropping || t == null || t.IsMore || vm.PanelTiles.Contains(t)) return false;
             vm.AddToPanel(t);
@@ -10873,12 +10875,12 @@ function Undo-Now {
             grid.UpdateLayout();
             pressed = t;
             start = p;
-            if (!Start(p, true)) { pressed = null; return false; }
+            if (!Start(p, true, capture)) { pressed = null; return false; }
             DragTo(p);
             return true;
         }
 
-        bool Start(Point p, bool centre)
+        bool Start(Point p, bool centre, bool capture = true)
         {
             var c = Container(pressed);
             var panel = c == null ? null : VisualTreeHelper.GetParent(c) as Panel;
@@ -10894,7 +10896,7 @@ function Undo-Now {
             Panel.SetZIndex(c, 10);
             // The button had the mouse; taking it means no click when it's dropped. The button's
             // "lost capture" bubbles up here too, and must not end the drag (it did, so nothing moved).
-            grid.CaptureMouse();
+            if (capture) grid.CaptureMouse();
             return true;
         }
 
@@ -13987,7 +13989,7 @@ function Undo-Now {
                     if (held == null) { fail("no circle left to drag"); break; }
                     string label = fvm.More.Label;
                     int rows = fvm.MoreTools.Count;
-                    if (!drag.Begin(held, centre(held))) { fail("couldn't pick up " + held.Id); break; }
+                    if (!drag.Begin(held, centre(held), false)) { fail("couldn't pick up " + held.Id); break; }
                     var target = centre(fvm.More);
                     drag.DragTo(new Point(target.X - 30, target.Y - 30));
                     drag.DragTo(target);
@@ -13999,7 +14001,7 @@ function Undo-Now {
                     {
                         Tile other = null;
                         foreach (var t in fvm.PanelTiles) if (!t.IsMore && t != held) { other = t; break; }
-                        if (other != null && drag.Begin(other, centre(other))) { fail("a drag started while " + held.Id + " was still going in"); drag.Release(); }
+                        if (other != null && drag.Begin(other, centre(other), false)) { fail("a drag started while " + held.Id + " was still going in"); drag.Release(); }
                     }
                     Ui.Pump(700);
                     Ui.Settle();
@@ -14019,7 +14021,7 @@ function Undo-Now {
                 Ui.Settle();
                 var first = fvm.PanelTiles[0];
                 var at = centre(first);
-                if (!drag.PickFromMore(back, at)) fail("couldn't drag " + back.Id + " out of the more list");
+                if (!drag.PickFromMore(back, at, false)) fail("couldn't drag " + back.Id + " out of the more list");
                 else
                 {
                     if (fvm.MoreOpen) fail("the more list stayed open while dragging " + back.Id + " out");
