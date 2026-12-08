@@ -337,7 +337,7 @@
                               <DockPanel>
                                 <Image DockPanel.Dock="Left" Source="{Binding Icon}" Width="26" Height="26" VerticalAlignment="Top" Margin="0,1,10,0"/>
                                 <StackPanel>
-                                  <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="13.5"/>
+                                  <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="13.5" Foreground="{DynamicResource Ink}"/>
                                   <TextBlock Text="{Binding Blurb}" FontSize="12" Foreground="{DynamicResource Mut}" TextWrapping="Wrap" Margin="0,1,0,0"/>
                                 </StackPanel>
                               </DockPanel>

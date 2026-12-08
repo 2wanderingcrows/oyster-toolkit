@@ -1,5 +1,13 @@
 # Toolkit tray app changelog
 
+## 1.90
+- Text in the tray panel's "More tools" list is readable in the dark theme again (the names were dark grey on dark). The cause was app-wide: any text inside a button or switch that didn't pick its own colour used Windows' classic black. All such text now follows the light and dark theme, including text added later.
+- Warning notes (a shortcut already taken, a problem with a tool) use a brighter orange in the dark theme, so they're easy to read.
+- The self-test now reads every piece of text on every page and tray panel view, in light and dark, against what is really behind it, and fails if any of it is too faint to read comfortably.
+- The tray panel stays against the taskbar when it changes size (a circle added or taken out). Before, it kept its old top edge and ended up floating above the taskbar.
+- The Defender switch no longer opens Windows Security behind your back. When Tamper Protection is on (Windows' default), it can't turn real-time protection off, so the Privacy and security page now says so plainly, with an Open Tamper Protection button. Turn Tamper Protection off once there and the toolkit notices within seconds; from then on the switch and the Defender circle turn real-time protection off and back on directly (Windows asks for administrator rights each time).
+- The Defender switch always shows the real state: a reading asked for while another was still running now runs right after it, instead of being skipped.
+
 ## 1.89
 - The Focus Guard page is rebuilt around focus sessions: a big timer with Start, Pause, Skip and End, the Pomodoro and session settings, and the websites and apps to block (with one-click popular sites). The typing guard settings are under "While you type".
 - The Focus Guard tile shows the time left in a session, and its right-click menu can start, pause, skip or end one.
