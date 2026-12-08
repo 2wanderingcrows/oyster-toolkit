@@ -190,15 +190,15 @@
                   <Button Command="{Binding AllOffCommand}" Height="38" Margin="0,0,10,0" AutomationProperties.Name="{Binding AllOffText}" FocusVisualStyle="{x:Null}">
                     <Button.Template>
                       <ControlTemplate TargetType="Button">
-                        <Border x:Name="Bg" CornerRadius="19" Background="#2EFFFFFF" BorderBrush="#33FFFFFF" BorderThickness="1" Padding="16,0">
+                        <Border x:Name="Bg" CornerRadius="19" Background="#29000000" BorderBrush="#38FFFFFF" BorderThickness="1" Padding="16,0">
                           <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                             <Path Width="12" Height="12" Stretch="Uniform" Data="M 12,3 V 11 M 7,6.3 A 7.5,7.5 0 1 0 17,6.3" Stroke="#FFFFFF" StrokeThickness="2.4" StrokeStartLineCap="Round" StrokeEndLineCap="Round" VerticalAlignment="Center"/>
                             <TextBlock Text="{Binding AllOffText}" Foreground="#FFFFFF" FontWeight="SemiBold" FontSize="13.5" Margin="8,0,0,0" VerticalAlignment="Center"/>
                           </StackPanel>
                         </Border>
                         <ControlTemplate.Triggers>
-                          <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Bg" Property="Background" Value="#47FFFFFF"/></Trigger>
-                          <Trigger Property="IsPressed" Value="True"><Setter TargetName="Bg" Property="Background" Value="#24FFFFFF"/></Trigger>
+                          <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Bg" Property="Background" Value="#3D000000"/></Trigger>
+                          <Trigger Property="IsPressed" Value="True"><Setter TargetName="Bg" Property="Background" Value="#1F000000"/></Trigger>
                           <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Bg" Property="BorderBrush" Value="#FFFFFF"/></Trigger>
                         </ControlTemplate.Triggers>
                       </ControlTemplate>
@@ -207,15 +207,15 @@
                   <Button Command="{Binding PauseCommand}" Height="38" AutomationProperties.Name="{Binding PauseText}" FocusVisualStyle="{x:Null}">
                     <Button.Template>
                       <ControlTemplate TargetType="Button">
-                        <Border x:Name="Bg" CornerRadius="19" Background="#2EFFFFFF" BorderBrush="#33FFFFFF" BorderThickness="1" Padding="16,0">
+                        <Border x:Name="Bg" CornerRadius="19" Background="#29000000" BorderBrush="#38FFFFFF" BorderThickness="1" Padding="16,0">
                           <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                             <Path Width="12" Height="12" Stretch="Uniform" Data="M 9,5 V 19 M 15,5 V 19" Stroke="#FFFFFF" StrokeThickness="2.4" StrokeStartLineCap="Round" StrokeEndLineCap="Round" VerticalAlignment="Center"/>
                             <TextBlock Text="{Binding PauseText}" Foreground="#FFFFFF" FontWeight="SemiBold" FontSize="13.5" Margin="8,0,0,0" VerticalAlignment="Center"/>
                           </StackPanel>
                         </Border>
                         <ControlTemplate.Triggers>
-                          <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Bg" Property="Background" Value="#47FFFFFF"/></Trigger>
-                          <Trigger Property="IsPressed" Value="True"><Setter TargetName="Bg" Property="Background" Value="#24FFFFFF"/></Trigger>
+                          <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Bg" Property="Background" Value="#3D000000"/></Trigger>
+                          <Trigger Property="IsPressed" Value="True"><Setter TargetName="Bg" Property="Background" Value="#1F000000"/></Trigger>
                           <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Bg" Property="BorderBrush" Value="#FFFFFF"/></Trigger>
                         </ControlTemplate.Triggers>
                       </ControlTemplate>
@@ -223,7 +223,7 @@
                   </Button>
                 </StackPanel>
                 <StackPanel Margin="0,0,20,0">
-                  <Border HorizontalAlignment="Left" CornerRadius="11" Background="#2EFFFFFF" Padding="10,3" Margin="0,0,0,12" Visibility="{Binding HasHeroProfile, Converter={StaticResource Vis}}">
+                  <Border HorizontalAlignment="Left" CornerRadius="11" Background="#29000000" Padding="10,3" Margin="0,0,0,12" Visibility="{Binding HasHeroProfile, Converter={StaticResource Vis}}">
                     <TextBlock Text="{Binding HeroProfile}" Foreground="#FFFFFF" FontSize="12.5" FontWeight="SemiBold"/>
                   </Border>
                   <TextBlock Text="{Binding Greeting}" FontFamily="{StaticResource DisplayFont}" FontSize="34" FontWeight="SemiBold" Foreground="#FFFFFF"/>
@@ -312,7 +312,7 @@
                   <Button Style="{StaticResource Primary}" Content="{Binding CtaText}" Command="{Binding ToggleTv}" IsEnabled="{Binding Running}" Margin="0,0,12,0"/>
                   <TextBlock Text="{Binding HotkeyHint}" Style="{StaticResource Hint}" VerticalAlignment="Center"/>
                 </WrapPanel>
-                <TextBlock Text="{Binding Problem}" Style="{StaticResource Hint}" Foreground="#C2410C" Margin="0,10,0,0" Visibility="{Binding HasProblem, Converter={StaticResource Vis}}"/>
+                <TextBlock Text="{Binding Problem}" Style="{StaticResource Hint}" Foreground="{DynamicResource Warn}" Margin="0,10,0,0" Visibility="{Binding HasProblem, Converter={StaticResource Vis}}"/>
               </StackPanel>
             </Grid>
           </Border>
@@ -659,7 +659,7 @@
             <TextBlock Text="Media Tab Jump" Style="{StaticResource H1}" VerticalAlignment="Center"/>
           </DockPanel>
           <TextBlock Text="Click the now-playing card in the volume flyout to jump to the tab that's playing it." Style="{StaticResource Lede}" Margin="0,6,0,20"/>
-          <TextBlock Text="{Binding Problem}" Style="{StaticResource Hint}" Foreground="#C2410C" Margin="0,0,0,14" Visibility="{Binding HasProblem, Converter={StaticResource Vis}}"/>
+          <TextBlock Text="{Binding Problem}" Style="{StaticResource Hint}" Foreground="{DynamicResource Warn}" Margin="0,0,0,14" Visibility="{Binding HasProblem, Converter={StaticResource Vis}}"/>
           <Border CornerRadius="14" Margin="0,0,0,16" Padding="20,44,20,36">
             <Border.Background>
               <LinearGradientBrush StartPoint="0,0" EndPoint="1,1"><GradientStop Color="#3B4152" Offset="0"/><GradientStop Color="#1F2330" Offset="1"/></LinearGradientBrush>
@@ -791,7 +791,7 @@
             <TextBlock Text="AutoZoom" Style="{StaticResource H1}" VerticalAlignment="Center"/>
           </DockPanel>
           <TextBlock Text="Pick how big each app is when its window is maximized, and when it isn't. AutoZoom presses the app's own zoom keys for you as you maximize and restore it." Style="{StaticResource Lede}" Margin="0,6,0,20"/>
-          <TextBlock Text="{Binding Problem}" Style="{StaticResource Hint}" Foreground="#C2410C" Margin="0,0,0,14" Visibility="{Binding HasProblem, Converter={StaticResource Vis}}"/>
+          <TextBlock Text="{Binding Problem}" Style="{StaticResource Hint}" Foreground="{DynamicResource Warn}" Margin="0,0,0,14" Visibility="{Binding HasProblem, Converter={StaticResource Vis}}"/>
           <Border Style="{StaticResource Card}">
             <StackPanel>
               <Border Style="{StaticResource RowFirst}">
@@ -870,7 +870,7 @@
             <TextBlock Text="Startup Minimizer" Style="{StaticResource H1}" VerticalAlignment="Center"/>
           </DockPanel>
           <TextBlock Text="Sign in to a calm desktop. Pick which apps open minimized, and which wait a moment so your PC is ready to use straight away." Style="{StaticResource Lede}" Margin="0,6,0,20"/>
-          <TextBlock Text="{Binding Problem}" Style="{StaticResource Hint}" Foreground="#C2410C" Margin="0,0,0,14" Visibility="{Binding HasProblem, Converter={StaticResource Vis}}"/>
+          <TextBlock Text="{Binding Problem}" Style="{StaticResource Hint}" Foreground="{DynamicResource Warn}" Margin="0,0,0,14" Visibility="{Binding HasProblem, Converter={StaticResource Vis}}"/>
           <Border Style="{StaticResource Card}">
             <StackPanel>
               <Border Style="{StaticResource RowFirst}">
@@ -993,10 +993,10 @@
               </Border>
               <Border Style="{StaticResource Row}" Visibility="{Binding ShowTamper, Converter={StaticResource Vis}}">
                 <DockPanel>
-                  <Button DockPanel.Dock="Right" Style="{StaticResource Secondary}" Content="Open Windows Security" Command="{Binding OpenSecurity}" VerticalAlignment="Center" Margin="16,0,0,0"/>
+                  <Button DockPanel.Dock="Right" Style="{StaticResource Primary}" Content="Open Tamper Protection" Command="{Binding OpenTamper}" VerticalAlignment="Center" Margin="16,0,0,0" ToolTip="Opens Windows Security at Virus &amp; threat protection settings, where the Tamper Protection switch is"/>
                   <StackPanel>
-                    <TextBlock Text="Tamper Protection is on" Style="{StaticResource Label}"/>
-                    <TextBlock Text="Windows only lets you switch real-time and cloud protection off yourself, in Windows Security. It's safest to leave Tamper Protection on. Exclusions and sample submission still work from here." Style="{StaticResource Hint}" TextWrapping="Wrap"/>
+                    <TextBlock Text="{Binding TamperTitle}" Style="{StaticResource Label}"/>
+                    <TextBlock Text="{Binding TamperText}" Style="{StaticResource Hint}" TextWrapping="Wrap"/>
                   </StackPanel>
                 </DockPanel>
               </Border>
@@ -1233,8 +1233,8 @@
             <TextBlock Text="Sound Mixer" Style="{StaticResource H1}" VerticalAlignment="Center"/>
           </DockPanel>
           <TextBlock Text="A volume for every app, right in the tray. Send any app to other speakers or headphones, switch where all sound plays in one click, and mute your microphone in every app with one shortcut." Style="{StaticResource Lede}" Margin="0,6,0,20"/>
-          <TextBlock Text="{Binding Problem}" Style="{StaticResource Hint}" Foreground="#C2410C" Margin="0,0,0,14" Visibility="{Binding HasProblem, Converter={StaticResource Vis}}"/>
-          <Border CornerRadius="14" Margin="0,0,0,16" Padding="26,26,26,26" Background="{DynamicResource ToolTeal}">
+          <TextBlock Text="{Binding Problem}" Style="{StaticResource Hint}" Foreground="{DynamicResource Warn}" Margin="0,0,0,14" Visibility="{Binding HasProblem, Converter={StaticResource Vis}}"/>
+          <Border CornerRadius="14" Margin="0,0,0,16" Padding="26,26,26,26" Background="{DynamicResource HeroTeal}">
             <DockPanel>
               <Button DockPanel.Dock="Right" Style="{StaticResource Secondary}" Content="Open the mixer" Command="{Binding OpenMixer}" IsEnabled="{Binding CanOpen}" VerticalAlignment="Center" MinWidth="130"/>
               <Border Width="52" Height="52" CornerRadius="26" Background="#33FFFFFF" VerticalAlignment="Center">
@@ -1285,7 +1285,7 @@
               <Border Style="{StaticResource RowFirst}">
                 <StackPanel>
                   <TextBlock Style="{StaticResource Hint}" TextWrapping="Wrap" Margin="0" Text="They work in every app. &#x201C;The app in front&#x201D; is the one you're using, so a game or video call can get quieter without touching anything else. Use Ctrl or Alt with a key, or a function key."/>
-                  <TextBlock Text="{Binding RecordNote}" Style="{StaticResource Hint}" Foreground="#C2410C" TextWrapping="Wrap" Margin="0,6,0,0" Visibility="{Binding HasRecordNote, Converter={StaticResource Vis}}"/>
+                  <TextBlock Text="{Binding RecordNote}" Style="{StaticResource Hint}" Foreground="{DynamicResource Warn}" TextWrapping="Wrap" Margin="0,6,0,0" Visibility="{Binding HasRecordNote, Converter={StaticResource Vis}}"/>
                 </StackPanel>
               </Border>
               <ItemsControl ItemsSource="{Binding Keys}" Focusable="False">
@@ -1301,7 +1301,7 @@
                         <StackPanel Margin="0,0,12,0">
                           <TextBlock Text="{Binding LabelText}" Style="{StaticResource Label}"/>
                           <TextBlock Text="{Binding HintText}" Style="{StaticResource Hint}" TextWrapping="Wrap"/>
-                          <TextBlock Text="{Binding TakenText}" Style="{StaticResource Hint}" Foreground="#C2410C" TextWrapping="Wrap" Margin="0,4,0,0" Visibility="{Binding Taken, Converter={StaticResource Vis}}"/>
+                          <TextBlock Text="{Binding TakenText}" Style="{StaticResource Hint}" Foreground="{DynamicResource Warn}" TextWrapping="Wrap" Margin="0,4,0,0" Visibility="{Binding Taken, Converter={StaticResource Vis}}"/>
                         </StackPanel>
                       </DockPanel>
                     </Border>
@@ -1575,7 +1575,7 @@
               <Border Style="{StaticResource Row}" IsEnabled="{Binding ShowTray}" Visibility="{Binding CanReplaceIcon, Converter={StaticResource Vis}}">
                 <DockPanel>
                   <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" IsChecked="{Binding ReplaceIcon, Mode=TwoWay}" AutomationProperties.Name="Use it as the Windows volume icon"/>
-                  <StackPanel Margin="0,0,12,0"><TextBlock Text="Use it as the Windows volume icon" Style="{StaticResource Label}"/><TextBlock Text="Sound Mixer's icon becomes a speaker, pinned on the taskbar, and the one Windows shows is hidden. Windows asks for your OK each time you switch this, then the taskbar restarts for a moment." Style="{StaticResource Hint}" TextWrapping="Wrap"/><TextBlock Text="{Binding IconProblem}" Style="{StaticResource Hint}" Foreground="#C2410C" TextWrapping="Wrap" Margin="0,4,0,0" Visibility="{Binding HasIconProblem, Converter={StaticResource Vis}}"/></StackPanel>
+                  <StackPanel Margin="0,0,12,0"><TextBlock Text="Use it as the Windows volume icon" Style="{StaticResource Label}"/><TextBlock Text="Sound Mixer's icon becomes a speaker, pinned on the taskbar, and the one Windows shows is hidden. Windows asks for your OK each time you switch this, then the taskbar restarts for a moment." Style="{StaticResource Hint}" TextWrapping="Wrap"/><TextBlock Text="{Binding IconProblem}" Style="{StaticResource Hint}" Foreground="{DynamicResource Warn}" TextWrapping="Wrap" Margin="0,4,0,0" Visibility="{Binding HasIconProblem, Converter={StaticResource Vis}}"/></StackPanel>
                 </DockPanel>
               </Border>
               <Border Style="{StaticResource Row}">
@@ -1666,7 +1666,7 @@
                     <StackPanel Margin="0,0,12,0">
                       <TextBlock Text="{Binding LabelText}" Style="{StaticResource CardTitle}"/>
                       <TextBlock Text="{Binding HintText}" Style="{StaticResource Hint}" TextWrapping="Wrap"/>
-                      <TextBlock Text="{Binding TakenText}" Style="{StaticResource Hint}" Foreground="#C2410C" TextWrapping="Wrap" Margin="0,4,0,0" Visibility="{Binding Taken, Converter={StaticResource Vis}}"/>
+                      <TextBlock Text="{Binding TakenText}" Style="{StaticResource Hint}" Foreground="{DynamicResource Warn}" TextWrapping="Wrap" Margin="0,4,0,0" Visibility="{Binding Taken, Converter={StaticResource Vis}}"/>
                     </StackPanel>
                   </DockPanel>
                 </Border>
@@ -1721,7 +1721,7 @@
                       <ItemsControl.ItemTemplate>
                         <DataTemplate>
                           <DockPanel Margin="0,4">
-                            <TextBlock DockPanel.Dock="Right" Text="{Binding Outcome}" Style="{StaticResource Hint}" Foreground="{DynamicResource Accent}" Margin="12,0,0,0" VerticalAlignment="Center"/>
+                            <TextBlock DockPanel.Dock="Right" Text="{Binding Outcome}" Style="{StaticResource Hint}" Foreground="{DynamicResource AccentText}" Margin="12,0,0,0" VerticalAlignment="Center"/>
                             <TextBlock DockPanel.Dock="Left" Text="{Binding When}" Style="{StaticResource Hint}" Width="128" VerticalAlignment="Center" TextWrapping="Wrap"/>
                             <TextBlock TextWrapping="Wrap" VerticalAlignment="Center"><Run Text="{Binding Levels, Mode=OneWay}" FontWeight="SemiBold"/><Run Text="  "/><Run Text="{Binding Likely, Mode=OneWay}" Foreground="{DynamicResource Mut}"/></TextBlock>
                           </DockPanel>
@@ -1800,7 +1800,7 @@
             <TextBlock Text="Focus Guard" Style="{StaticResource H1}" VerticalAlignment="Center"/>
           </DockPanel>
           <TextBlock Text="Keep your attention on your work. Block distracting sites and apps while you focus, work in Pomodoro rounds, and keep windows from jumping in front while you type." Style="{StaticResource Lede}" Margin="0,6,0,20"/>
-          <TextBlock Text="{Binding Problem}" Style="{StaticResource Hint}" Foreground="#C2410C" Margin="0,0,0,14" Visibility="{Binding HasProblem, Converter={StaticResource Vis}}"/>
+          <TextBlock Text="{Binding Problem}" Style="{StaticResource Hint}" Foreground="{DynamicResource Warn}" Margin="0,0,0,14" Visibility="{Binding HasProblem, Converter={StaticResource Vis}}"/>
 
           <!-- The session: a big timer while one runs, the plan and a Start button while none does. -->
           <Border CornerRadius="14" Margin="0,0,0,6" Padding="26,22,26,24" Background="{Binding HeroBrush}">
@@ -1965,7 +1965,7 @@
                       </Grid>
                     </Border>
                   </DockPanel>
-                  <TextBlock Text="{Binding SiteNote}" Style="{StaticResource Hint}" Foreground="#C2410C" Margin="0,8,0,0" Visibility="{Binding HasSiteNote, Converter={StaticResource Vis}}"/>
+                  <TextBlock Text="{Binding SiteNote}" Style="{StaticResource Hint}" Foreground="{DynamicResource Warn}" Margin="0,8,0,0" Visibility="{Binding HasSiteNote, Converter={StaticResource Vis}}"/>
                   <ItemsControl ItemsSource="{Binding Suggestions}" Margin="0,10,0,0" Focusable="False" Visibility="{Binding HasSuggestions, Converter={StaticResource Vis}}">
                     <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
                     <ItemsControl.ItemTemplate>
@@ -2209,7 +2209,7 @@
             <TextBlock Text="Window Tabs" Style="{StaticResource H1}" VerticalAlignment="Center"/>
           </DockPanel>
           <TextBlock Text="Put any windows together as tabs, like tabs in a browser: one window, one taskbar button, and a small row of tabs just above it." Style="{StaticResource Lede}" Margin="0,6,0,20"/>
-          <TextBlock Text="{Binding Problem}" Style="{StaticResource Hint}" Foreground="#C2410C" Margin="0,0,0,14" Visibility="{Binding HasProblem, Converter={StaticResource Vis}}"/>
+          <TextBlock Text="{Binding Problem}" Style="{StaticResource Hint}" Foreground="{DynamicResource Warn}" Margin="0,0,0,14" Visibility="{Binding HasProblem, Converter={StaticResource Vis}}"/>
           <Border CornerRadius="14" Margin="0,0,0,16" Padding="26,26,26,26" Background="{Binding HeroBrush}">
             <DockPanel>
               <Button DockPanel.Dock="Right" Style="{StaticResource Secondary}" Content="Ungroup all" Command="{Binding UngroupAll}" IsEnabled="{Binding CanUngroup}" VerticalAlignment="Center" MinWidth="110" Margin="16,0,0,0" AutomationProperties.Name="Ungroup all"/>
@@ -2372,7 +2372,7 @@
                   <StackPanel Margin="0,0,16,0">
                     <TextBlock Text="Shortcuts" Style="{StaticResource Label}"/>
                     <TextBlock Text="The tab before and the next tab, in the group in front. Scrolling over the tabs works too." Style="{StaticResource Hint}" TextWrapping="Wrap"/>
-                    <TextBlock Text="Another app already uses one of these shortcuts. Pick others in settings.ini (NextTab= and PrevTab=)." Style="{StaticResource Hint}" Foreground="#C2410C" TextWrapping="Wrap" Margin="0,6,0,0" Visibility="{Binding HotkeysTaken, Converter={StaticResource Vis}}"/>
+                    <TextBlock Text="Another app already uses one of these shortcuts. Pick others in settings.ini (NextTab= and PrevTab=)." Style="{StaticResource Hint}" Foreground="{DynamicResource Warn}" TextWrapping="Wrap" Margin="0,6,0,0" Visibility="{Binding HotkeysTaken, Converter={StaticResource Vis}}"/>
                   </StackPanel>
                 </DockPanel>
               </Border>
@@ -2454,7 +2454,7 @@
                   <StackPanel Margin="12,0,12,0" VerticalAlignment="Center">
                     <TextBlock Text="{Binding NameText}" Style="{StaticResource Label}" TextTrimming="CharacterEllipsis"/>
                     <TextBlock Text="{Binding Meta}" Style="{StaticResource Hint}" Margin="0" TextTrimming="CharacterEllipsis"/>
-                    <TextBlock Text="{Binding Caution}" Style="{StaticResource Hint}" Foreground="#C2410C" Margin="0,2,0,0" TextWrapping="Wrap" Visibility="{Binding HasCaution, Converter={StaticResource Vis}}"/>
+                    <TextBlock Text="{Binding Caution}" Style="{StaticResource Hint}" Foreground="{DynamicResource Warn}" Margin="0,2,0,0" TextWrapping="Wrap" Visibility="{Binding HasCaution, Converter={StaticResource Vis}}"/>
                   </StackPanel>
                 </DockPanel>
               </Border>
@@ -2470,7 +2470,7 @@
             <TextBlock Text="Game Mode" Style="{StaticResource H1}" VerticalAlignment="Center"/>
           </DockPanel>
           <TextBlock Text="One press pauses or slows down the apps you pick, so a game or a stream gets their memory and CPU. Press again and everything is back exactly as it was." Style="{StaticResource Lede}" Margin="0,6,0,20"/>
-          <TextBlock Text="{Binding Problem}" Style="{StaticResource Hint}" Foreground="#C2410C" Margin="0,0,0,14" Visibility="{Binding HasProblem, Converter={StaticResource Vis}}"/>
+          <TextBlock Text="{Binding Problem}" Style="{StaticResource Hint}" Foreground="{DynamicResource Warn}" Margin="0,0,0,14" Visibility="{Binding HasProblem, Converter={StaticResource Vis}}"/>
           <Border CornerRadius="14" Margin="0,0,0,16" Padding="26,26,26,26" Background="{Binding HeroBrush}">
             <DockPanel>
               <Button DockPanel.Dock="Right" Style="{StaticResource Secondary}" Content="{Binding HeroCta}" Command="{Binding Toggle}" IsEnabled="{Binding CanToggle}" VerticalAlignment="Center" MinWidth="120" Margin="16,0,0,0"/>
@@ -2559,7 +2559,7 @@
                   <StackPanel VerticalAlignment="Center">
                     <TextBlock Text="Shortcuts" Style="{StaticResource Label}"/>
                     <TextBlock Text="A desktop icon in this mode's colour that turns it on and off." Style="{StaticResource Hint}" TextWrapping="Wrap"/>
-                    <TextBlock Text="{Binding HotkeyBadge}" Style="{StaticResource Hint}" Foreground="{DynamicResource Accent}" Visibility="{Binding SelectedIsHotkey, Converter={StaticResource Vis}}"/>
+                    <TextBlock Text="{Binding HotkeyBadge}" Style="{StaticResource Hint}" Foreground="{DynamicResource AccentText}" Visibility="{Binding SelectedIsHotkey, Converter={StaticResource Vis}}"/>
                   </StackPanel>
                 </DockPanel>
               </Border>
@@ -2613,8 +2613,8 @@
                   <StackPanel Margin="0,0,12,0">
                     <TextBlock Text="Shortcut key" Style="{StaticResource CardTitle}"/>
                     <TextBlock Text="{Binding HotkeyHint}" Style="{StaticResource Hint}" TextWrapping="Wrap"/>
-                    <TextBlock Text="{Binding TakenText}" Style="{StaticResource Hint}" Foreground="#C2410C" TextWrapping="Wrap" Margin="0,6,0,0" Visibility="{Binding HotkeyTaken, Converter={StaticResource Vis}}"/>
-                    <TextBlock Text="{Binding RecordNote}" Style="{StaticResource Hint}" Foreground="#C2410C" TextWrapping="Wrap" Margin="0,6,0,0" Visibility="{Binding HasRecordNote, Converter={StaticResource Vis}}"/>
+                    <TextBlock Text="{Binding TakenText}" Style="{StaticResource Hint}" Foreground="{DynamicResource Warn}" TextWrapping="Wrap" Margin="0,6,0,0" Visibility="{Binding HotkeyTaken, Converter={StaticResource Vis}}"/>
+                    <TextBlock Text="{Binding RecordNote}" Style="{StaticResource Hint}" Foreground="{DynamicResource Warn}" TextWrapping="Wrap" Margin="0,6,0,0" Visibility="{Binding HasRecordNote, Converter={StaticResource Vis}}"/>
                   </StackPanel>
                 </DockPanel>
               </Border>

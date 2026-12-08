@@ -69,7 +69,7 @@ namespace OysterToolkit
 
     static class Program
     {
-        public const string Version = "1.88";
+        public const string Version = "1.90";
         public const string Site = "https://2wanderingcrows.github.io/oyster-toolkit/";
         public const string Repo = "https://github.com/2wanderingcrows/oyster-toolkit";
         public const string Kofi = "https://ko-fi.com/wanderingcrow";
@@ -1731,7 +1731,34 @@ namespace OysterToolkit
             left = Math.Max(area.Left - inset, Math.Min(left, area.Right - wd + inset));
             top = Math.Max(area.Top - inset, Math.Min(top, area.Bottom - ht + inset));
             SetWindowPos(h, IntPtr.Zero, left, top, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+            // Remember which edge sits against the taskbar, so a change of size keeps it there (see Keep).
+            edge = area.Top > bounds.Top ? 1 : area.Left > bounds.Left || area.Right < bounds.Right ? 2 : 0;
+            line = edge == 0 ? top + ht : edge == 1 ? top : top + ht / 2;
+            work = area; placedInset = inset; placed = h;
         }
+
+        static IntPtr placed;
+        static int edge, line, placedInset;  // edge: 0 taskbar below, 1 above, 2 at the side (then 'line' is the middle)
+        static RC work;
+
+        // The panel grows and shrinks with what's in it (circles added or taken out, a row more or less). The window
+        // grows from its top-left corner, so without this the panel drifted up off the taskbar when it shrank, or ran
+        // under it when it grew. Like Windows' Quick Settings, the edge next to the taskbar stays where it is and the
+        // panel grows away from it. Runs as the size changes, before the new size is drawn, so it never jumps.
+        public static void Keep(Window w)
+        {
+            IntPtr h = new System.Windows.Interop.WindowInteropHelper(w).Handle;
+            RC win;
+            if (h == IntPtr.Zero || h != placed || !GetWindowRect(h, out win)) return;
+            if (win.Right < work.Left || win.Left > work.Right) return;   // not placed yet (it opens off-screen, then moves)
+            int ht = win.Bottom - win.Top;
+            int top = edge == 0 ? line - ht : edge == 1 ? line : line - ht / 2;
+            top = Math.Max(work.Top - placedInset, Math.Min(top, work.Bottom - ht + placedInset));
+            if (top == win.Top) return;
+            SetWindowPos(h, IntPtr.Zero, win.Left, top, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+        }
+
+        public static void Forget() { placed = IntPtr.Zero; }
     }
 
     // Tooltips the way Windows shows them: after a short pause (also when moving from one control to the next, so they
@@ -2687,6 +2714,51 @@ namespace OysterToolkit
 
         public static double Luma(Color c) { return (0.2126 * c.R + 0.7152 * c.G + 0.0722 * c.B) / 255.0; }
 
+        // ---- legible colours. Contrast is the usual screen measure (WCAG): 4.5 to 1 is the bar for text,
+        // 3 to 1 for large text and icons. The self-test checks every piece of text against it (Legibility).
+
+        static double Lin(byte v) { double s = v / 255.0; return s <= 0.03928 ? s / 12.92 : Math.Pow((s + 0.055) / 1.055, 2.4); }
+        public static double Luminance(Color c) { return 0.2126 * Lin(c.R) + 0.7152 * Lin(c.G) + 0.0722 * Lin(c.B); }
+        public static double Contrast(Color a, Color b)
+        {
+            double la = Luminance(a), lb = Luminance(b);
+            return (Math.Max(la, lb) + 0.05) / (Math.Min(la, lb) + 0.05);
+        }
+
+        // A text colour moved away from its background (darker on light ones, lighter on dark ones), just far
+        // enough to read at 'need' to 1. Colours that already read well come back unchanged.
+        public static Color Readable(Color fg, Color bg, double need)
+        {
+            Color to = Luminance(bg) > 0.18 ? Colors.Black : Colors.White;
+            for (int i = 0; i < 40 && Contrast(fg, bg) < need; i++) fg = Mix(fg, to, 0.05);
+            return fg;
+        }
+
+        // A background deepened just enough for white text on it to read at 'need' to 1.
+        public static Color WhiteOn(Color bg, double need)
+        {
+            byte a = bg.A;
+            for (int i = 0; i < 40 && Contrast(Colors.White, bg) < need; i++) bg = Mix(bg, Colors.Black, 0.04);
+            return Color.FromArgb(a, bg.R, bg.G, bg.B);
+        }
+
+        // The same for a whole brush (a colour or a gradient), for banners and tiles with white text on them.
+        public static Brush ForWhite(Brush b, double need)
+        {
+            var solid = b as SolidColorBrush;
+            if (solid != null) return Brush(WhiteOn(solid.Color, need));
+            var lin = b as LinearGradientBrush;
+            if (lin == null) return b;
+            var g = lin.Clone();
+            foreach (var stop in g.GradientStops) stop.Color = WhiteOn(stop.Color, need);
+            g.Freeze();
+            return g;
+        }
+
+        // Banners (the big coloured cards at the top of pages) carry white text, and lighter white chips and
+        // buttons on top of that, so they're deepened a little more than plain text needs.
+        public const double HeroContrast = 5.5;
+
         public static SolidColorBrush Brush(Color c) { var b = new SolidColorBrush(c); b.Freeze(); return b; }
         public static SolidColorBrush Brush(string hex) { return Brush(Parse(hex, Colors.Magenta)); }
 
@@ -2764,6 +2836,9 @@ namespace OysterToolkit
             Dark = Mode == "Dark" || (Mode == "System" && SystemDark());
             Accent = AccentFor(AccentKey);
             if (Dark && Luma(Accent) < 0.18) Accent = Mix(Accent, Colors.White, 0.3); // keep dark accents visible on dark
+            // White text sits on the accent (buttons, selected chips): deepen it just enough to read, unless it's so
+            // light that it takes dark text instead.
+            if (Luma(Accent) <= 0.62) Accent = WhiteOn(Accent, 4.6);
             var r = Application.Current.Resources;
             string[] keys = { "BgPage", "BgWin", "BgSide", "BgCard", "Line", "Ink", "Ink2", "Mut", "Soft", "Off" };
             string[] light = { "#FAFAFC", "#F3F3F7", "#F3F3F7", "#FFFFFF", "#E4E4EC", "#17171D", "#3A3A46", "#6A6A78", "#ECECF2", "#C6C6D0" };
@@ -2785,7 +2860,7 @@ namespace OysterToolkit
             r["AccentSoft"] = Brush(Mix(card, Accent, Dark ? 0.22 : 0.12));
             r["AccentText"] = Brush(Dark ? Mix(Accent, Colors.White, 0.35) : Luma(Accent) > 0.55 ? Mix(Accent, Colors.Black, 0.35) : Accent);
             r["AccentGrad"] = Gradient(Shift(Accent, -14, 0.06), Shift(Accent, 22, -0.08));
-            r["HeroGrad"] = HeroGradient();
+            r["HeroGrad"] = ForWhite(HeroGradient(), HeroContrast);
             FlyoutWash(r);
             TonalIcons.Register(r);
             // Tooltips: Windows 11's own tooltip colours, untinted.
@@ -2795,7 +2870,43 @@ namespace OysterToolkit
             r["Good"] = Brush(Dark ? "#3DD68C" : "#16A37B");
             r["Warn"] = Brush(Dark ? "#F5B045" : "#C2410C");
             foreach (var t in ToolColors) r[t[0]] = Tool(t[0]);
+            r["HeroTeal"] = ForWhite(Tool("ToolTeal"), HeroContrast);
+            // Every text colour reads on the surfaces it sits on, in both themes and with any accent and tint: muted
+            // text on the soft grey of switches and chips, accent text, warnings, the Ko-fi link on its pink pill.
+            Color soft = ((SolidColorBrush)r["Soft"]).Color, cardC = ((SolidColorBrush)r["BgCard"]).Color, side = ((SolidColorBrush)r["BgSide"]).Color;
+            Func<string, Color, Color> legible = delegate(string key, Color c)
+            {
+                foreach (var bg in new[] { soft, cardC, side, ((SolidColorBrush)r["BgPage"]).Color }) c = Readable(c, bg, 5.0);
+                r[key] = Brush(c);
+                return c;
+            };
+            legible("Mut", ((SolidColorBrush)r["Mut"]).Color);
+            legible("Ink2", ((SolidColorBrush)r["Ink2"]).Color);
+            legible("AccentText", ((SolidColorBrush)r["AccentText"]).Color);
+            legible("Warn", ((SolidColorBrush)r["Warn"]).Color);
+            legible("Good", ((SolidColorBrush)r["Good"]).Color);
+            r["KofiInk"] = Brush(Readable(Parse(Dark ? "#F27AA6" : "#D4487C", Colors.HotPink), Mix(side, Parse("#E5568A", Colors.HotPink), 0.16), 4.8));
+            ThemeSystemText(r, (SolidColorBrush)r["Ink"], (SolidColorBrush)r["Mut"]);
             if (Changed != null) Changed();
+        }
+
+        // WPF's built-in control styles (Button, CheckBox, RadioButton, ContentControl, menus...) colour their text with
+        // Windows' classic system colours, which are black whatever the theme. Any text inside one of those controls that
+        // doesn't name its own colour then came out black on the dark theme's dark surfaces. Pointing the system text
+        // colours at the theme's own makes every such text follow light and dark, including text in controls added later.
+        // (The self-test checks every piece of text against what's behind it in both themes; see Legibility.)
+        public static void ThemeSystemText(ResourceDictionary r, SolidColorBrush ink, SolidColorBrush mut)
+        {
+            r[SystemColors.ControlTextBrushKey] = ink;
+            r[SystemColors.WindowTextBrushKey] = ink;
+            r[SystemColors.MenuTextBrushKey] = ink;
+            r[SystemColors.InfoTextBrushKey] = ink;
+            r[SystemColors.GrayTextBrushKey] = mut;
+            r[SystemColors.ControlTextColorKey] = ink.Color;
+            r[SystemColors.WindowTextColorKey] = ink.Color;
+            r[SystemColors.MenuTextColorKey] = ink.Color;
+            r[SystemColors.InfoTextColorKey] = ink.Color;
+            r[SystemColors.GrayTextColorKey] = mut.Color;
         }
 
         // The tray panel's background is Sound Mixer's own: its panel colour, with the same wash of the accent
@@ -3608,7 +3719,8 @@ namespace OysterToolkit
         public bool Running { get { return S.LeanInstalled; } }
         bool Tv { get { return S.Tv; } }
 
-        public Brush HeroBrush
+        public Brush HeroBrush { get { return Theme.ForWhite(HeroBase, Theme.HeroContrast); } }
+        Brush HeroBase
         {
             get
             {
@@ -4516,7 +4628,7 @@ namespace OysterToolkit
         public int Normal { get { var o = Own; return o != null ? o[1] : normal; } set { Change(1, value); } }
 
         public bool HasOwn { get { return Own != null; } }
-        public double LevelOpacity { get { return owner.Editing.Length > 0 && Own == null ? 0.55 : 1.0; } }
+        public double LevelOpacity { get { return owner.Editing.Length > 0 && Own == null ? 0.85 : 1.0; } }
 
         public string Meta
         {
@@ -5013,7 +5125,8 @@ namespace OysterToolkit
             int h = 0;
             foreach (char c in key.ToLowerInvariant()) h = (h * 31 + c) & 0x7FFFFFFF;
             var t = Tiles[h % Tiles.Length];
-            return Theme.Gradient(Theme.Parse(t[0], Colors.Gray), Theme.Parse(t[1], Colors.Black));
+            // A white initial sits on it: deepened as far as it needs to read (3 to 1, as for an icon).
+            return Theme.Gradient(Theme.WhiteOn(Theme.Parse(t[0], Colors.Gray), 3.2), Theme.WhiteOn(Theme.Parse(t[1], Colors.Black), 3.2));
         }
 
         // "^Google Keep$" -> "Google Keep" (for showing a title pattern)
@@ -7419,7 +7532,8 @@ namespace OysterToolkit
             }
         }
 
-        public Brush HeroBrush
+        public Brush HeroBrush { get { return Theme.ForWhite(HeroBase, Theme.HeroContrast); } }
+        Brush HeroBase
         {
             get
             {
@@ -8017,7 +8131,8 @@ namespace OysterToolkit
                 return TabsOpen + " windows are tabs right now. Pull a tab down off its row to take it out.";
             }
         }
-        public Brush HeroBrush
+        public Brush HeroBrush { get { return Theme.ForWhite(HeroBase, Theme.HeroContrast); } }
+        Brush HeroBase
         {
             get
             {
@@ -8795,7 +8910,8 @@ namespace OysterToolkit
             }
         }
         public string HeroCta { get { return On ? "Turn off" : "Turn on " + HotkeyMode; } }
-        public Brush HeroBrush
+        public Brush HeroBrush { get { return Theme.ForWhite(HeroBase, Theme.HeroContrast); } }
+        Brush HeroBase
         {
             get
             {
@@ -9615,7 +9731,9 @@ namespace OysterToolkit
     // \OysterToolkit\Turn Defender back on, runs as SYSTEM) is saved that puts every setting back the way it was, at the
     // time you picked and at the next start of Windows, whichever comes first, even if the toolkit is closed by then.
     // Tamper Protection (on by default) makes Windows ignore other apps' changes to real-time and cloud protection; the
-    // toolkit can't and doesn't get around it. It says so and opens Windows Security, where you can switch it yourself.
+    // toolkit can't and doesn't get around it. A click on the switch while it's on brings up the Privacy and security
+    // page, which says so plainly and has a button to Windows Security's Tamper Protection switch. Once you turn
+    // Tamper Protection off there (once), the toolkit notices within seconds and its switch works directly.
     static class Defender
     {
         public static bool Known, Present, Primary, RealTime, Tamper, Cloud, Samples, Behavior, Downloads;
@@ -9623,9 +9741,12 @@ namespace OysterToolkit
         public static string BusyText = "";
         public static DateTime BackAt = DateTime.MinValue; // MinValue: no timer; MaxValue: at the next restart
         public static Action<string, string, Action> Notify; // title, text, what a click on it does
+        public static Action ShowHelp;                       // brings up the page that explains Tamper Protection
         public static event Action Changed;
-        static DateTime lastRead = DateTime.MinValue;
-        static bool reading;
+        // Blocked: you just tried a change that Tamper Protection stopped (the page then says how to unblock it).
+        public static bool Blocked;
+        static DateTime lastRead = DateTime.MinValue, watchUntil = DateTime.MinValue;
+        static bool reading, again;
         static int gen;
 
         public const string SecurityPage = "windowsdefender://threatsettings";
@@ -9658,30 +9779,58 @@ namespace OysterToolkit
 
         public static string Key()
         {
-            return "" + Known + Present + Primary + RealTime + Tamper + Cloud + Samples + Behavior + Downloads + Busy + BusyText + BackAt.Ticks;
+            return "" + Known + Present + Primary + RealTime + Tamper + Blocked + Cloud + Samples + Behavior + Downloads + Busy + BusyText + BackAt.Ticks;
         }
 
-        // Every 20 seconds (every 3 once the timer is due), and straight away when asked (the panel or page opening).
+        // Every 20 seconds (every 3 once the timer is due, or while you're in Windows Security switching Tamper
+        // Protection), and straight away when asked (the panel or page opening, a change finishing). A read asked for
+        // while one is already running runs again right after it, so the switches never stay on an old reading.
         public static void Poll(bool now)
         {
-            if (Shell.Demo || reading || Busy) return;
+            if (Shell.Demo || Busy) return;
+            if (reading) { if (now) again = true; return; }
             bool due = BackAt != DateTime.MinValue && BackAt != DateTime.MaxValue && DateTime.Now >= BackAt;
-            if (!now && (DateTime.Now - lastRead).TotalSeconds < (due ? 3 : 20)) return;
+            bool quick = due || DateTime.Now < watchUntil;
+            if (!now && (DateTime.Now - lastRead).TotalSeconds < (quick ? 3 : 20)) return;
             reading = true;
+            again = false;
             lastRead = DateTime.Now;
             int g = gen;
             Reading r = null;
             Procs.Background(delegate { r = ReadNow(); }, delegate
             {
                 reading = false;
-                if (r == null || g != gen) return;
-                Known = true;
-                Present = r.Present; Primary = r.Primary; RealTime = r.RealTime; Tamper = r.Tamper;
-                Cloud = r.Cloud; Samples = r.Samples; Behavior = r.Behavior; Downloads = r.Downloads;
-                // Back on (the timer ran, or you switched it on in Windows Security): the timer is done.
-                if (RealTime && BackAt != DateTime.MinValue) SaveBackAt(DateTime.MinValue);
-                Raise();
+                if (r != null && g == gen) Take(r);
+                if (again) { again = false; Poll(true); }
             });
+        }
+
+        static void Take(Reading r)
+        {
+            bool wasBlocked = Blocked && Tamper;
+            Known = true;
+            Present = r.Present; Primary = r.Primary; RealTime = r.RealTime; Tamper = r.Tamper;
+            Cloud = r.Cloud; Samples = r.Samples; Behavior = r.Behavior; Downloads = r.Downloads;
+            // Back on (the timer ran, or you switched it on in Windows Security): the timer is done.
+            if (RealTime && BackAt != DateTime.MinValue) SaveBackAt(DateTime.MinValue);
+            if (!Tamper)
+            {
+                Blocked = false;
+                if (wasBlocked)
+                {
+                    watchUntil = DateTime.MinValue;
+                    Say("Tamper Protection is off", "The toolkit's Defender switch now turns real-time protection off and on.", ShowHelp);
+                }
+            }
+            Raise();
+        }
+
+        // Windows Security's page with the Tamper Protection switch ("Virus & threat protection settings"). Watches
+        // closely for a few minutes, so the toolkit catches the change within seconds.
+        public static void OpenTamperSettings()
+        {
+            Procs.Open(SecurityPage);
+            watchUntil = DateTime.Now.AddMinutes(5);
         }
 
         static void Raise() { var h = Changed; if (h != null) h(); }
@@ -9859,12 +10008,15 @@ function Undo-Now {
             return true;
         }
 
+        // A change Tamper Protection stops: nothing changes, and the Privacy and security page explains why and how
+        // to unblock it (it doesn't open Windows Security behind your back).
         public static void TamperHelp()
         {
-            Procs.Open(SecurityPage);
-            Say("Tamper Protection is on",
-                "Windows only lets you turn off Defender's protection yourself. Windows Security is open: switch off Real-time protection there. Windows turns it back on by itself after a while.",
-                delegate { Procs.Open(SecurityPage); });
+            Blocked = true;
+            Raise();
+            var h = ShowHelp;
+            if (h != null) h();
+            else Say("Tamper Protection is on", "Windows won't let apps switch off Defender while Tamper Protection is on. Turn it off once in Windows Security, then the toolkit's switch works.", OpenTamperSettings);
         }
 
         static void Say(string title, string text, Action click)
@@ -9919,8 +10071,17 @@ function Undo-Now {
         public static void Sample()
         {
             Known = Present = Primary = true;
-            RealTime = false; Tamper = false; Cloud = true; Samples = true; Behavior = true; Downloads = true;
+            RealTime = false; Tamper = false; Blocked = false; Cloud = true; Samples = true; Behavior = true; Downloads = true;
             BackAt = DateTime.Today.AddHours(15).AddMinutes(40);
+        }
+
+        // Sample data for the self-test: on, with Tamper Protection on, just after a click it stopped.
+        public static void SampleTamper()
+        {
+            Known = Present = Primary = true;
+            RealTime = true; Tamper = true; Blocked = true; Cloud = true; Samples = true; Behavior = true; Downloads = true;
+            BackAt = DateTime.MinValue;
+            Raise();
         }
     }
 
@@ -9991,6 +10152,7 @@ function Undo-Now {
         readonly Shell shell;
         public List<PermRow> Perms { get { return Privacy.Rows; } }
         public ICommand OpenSecurity { get; private set; }
+        public ICommand OpenTamper { get; private set; }
         public ICommand OffEverything { get; private set; }
         public ICommand AddFolder { get; private set; }
         public ICommand AddFile { get; private set; }
@@ -10000,6 +10162,7 @@ function Undo-Now {
         {
             this.shell = shell;
             OpenSecurity = new Cmd(delegate { Procs.Open(Defender.SecurityPage); });
+            OpenTamper = new Cmd(delegate { Defender.OpenTamperSettings(); });
             OffEverything = new Cmd(delegate { Defender.TurnOff(true, Minutes); });
             AddFolder = new Cmd(delegate { PickExclusion("folder"); });
             AddFile = new Cmd(delegate { PickExclusion("file"); });
@@ -10060,10 +10223,22 @@ function Undo-Now {
                 if (Defender.Busy) return Defender.BusyText + ".";
                 if (!DefReady) return "Microsoft Defender is standing by, so there's nothing to switch here.";
                 if (!Defender.RealTime) return Defender.BackText.Length > 0 ? Defender.BackText + ". Switch it on to turn everything back on now." : "Switch it on to turn it back on.";
+                if (Defender.Tamper) return "Tamper Protection is on, so Windows won't let this switch turn it off yet. See below.";
                 return "Switching it off asks for administrator rights, and it turns itself back on " + ForText(Mins).Replace("for ", "after ").Replace("until you restart", "when you restart") + ".";
             }
         }
         public bool ShowTamper { get { return DefReady && Defender.Tamper; } }
+        public string TamperTitle { get { return Defender.Blocked ? "Turn off Tamper Protection first" : "Tamper Protection is on"; } }
+        public string TamperText
+        {
+            get
+            {
+                return (Defender.Blocked ? "Windows stopped that change. " : "") +
+                    "Tamper Protection keeps every app, this one included, from switching off Defender's protection. To use the switch above, " +
+                    "turn it off once: open Windows Security, scroll to Tamper Protection and switch it off. The switch above then works " +
+                    "straight away. Exclusions and sample submission work either way.";
+            }
+        }
         public bool DefCloud
         {
             get { return Defender.Cloud; }
@@ -10778,7 +10953,7 @@ function Undo-Now {
                 if (!Defender.Present) return "Not on this PC";
                 if (!Defender.Primary) return "Another antivirus is on";
                 if (Defender.Off) return Defender.BackText.Length > 0 ? Defender.BackText : "Click to turn back on";
-                if (Defender.Tamper) return "Click to open Windows Security";
+                if (Defender.Tamper) return "Blocked by Tamper Protection, click for how to unblock";
                 return "Click to turn off " + PrivacyVm.ForText(PrivacyVm.Minutes);
             };
             def.OnPress = shell.DefenderPress;
@@ -11059,7 +11234,8 @@ function Undo-Now {
         public ObservableCollection<ProfileRow> ProfileRows { get { return shell.Vm.Profiles.Rows; } }
         public bool HasProfiles { get { return shell.Vm.Profiles.HasProfiles; } }
 
-        public Brush HeroBrush
+        public Brush HeroBrush { get { return Theme.ForWhite(HeroBase, Theme.HeroContrast); } }
+        Brush HeroBase
         {
             get
             {
@@ -11208,6 +11384,7 @@ function Undo-Now {
             LoadToolPauses();
             Defender.Load();
             Defender.Notify = ShowNotice;
+            Defender.ShowHelp = delegate { ShowSettings("privacy"); };
             Defender.Changed += delegate { lastKey = null; Refresh(); };
             Privacy.Changed += delegate { lastKey = null; Refresh(); };
             Privacy.Poll();
@@ -12124,7 +12301,7 @@ function Undo-Now {
         {
             if (Defender.Busy) return;
             if (!Defender.Known) { Defender.Poll(true); return; }
-            if (Defender.Present && Defender.Primary && Defender.RealTime && Defender.Tamper) { HideFlyout(); Defender.TamperHelp(); return; }
+            if (Defender.Present && Defender.Primary && Defender.RealTime && Defender.Tamper) { Defender.TamperHelp(); return; }
             if (Defender.RealTime) Defender.TurnOff(false, PrivacyVm.Minutes); else Defender.TurnOn();
         }
 
@@ -12488,6 +12665,7 @@ function Undo-Now {
             var w = (Window)Ui.LoadXaml("Flyout.xaml");
             w.DataContext = fvm;
             w.Deactivated += delegate { if (!TileMenuOpen) HideFlyout(); };
+            w.SizeChanged += delegate { if (w.IsVisible) FlyoutPlace.Keep(w); };
             w.PreviewKeyDown += delegate(object s, KeyEventArgs e)
             {
                 // The menu key, or Shift+F10, on a circle opens its right-click menu.
@@ -12579,6 +12757,7 @@ function Undo-Now {
             // Leanback mode changed the display scaling and back: the two disagreed and the panel opened far
             // from the tray.
             flyout.Opacity = 0;
+            FlyoutPlace.Forget();
             flyout.Left = -30000;
             flyout.Show();
             flyout.UpdateLayout();
@@ -12908,6 +13087,138 @@ function Undo-Now {
     // ------------------------------------------------------------------ self-test (CI)
 
     // Renders every page with sample data to PNG files and fails on any binding or loading error.
+    // ======================================================================
+    // Legibility check for the self-test. After a picture is drawn, every piece of text in it is checked against
+    // what is really behind it in that picture (the pixels, so cards, gradients, images and wash all count), in
+    // whatever theme it was drawn in. Text that doesn't stand out enough is listed and fails the test. This is what
+    // catches text that keeps one colour while the theme changes (dark text on the dark theme, and so on).
+    // The bar is the usual one for screens (WCAG AA): 4.5 to 1 for text, 3 to 1 for large text and icons.
+    // The same helper is in the tray app and in Sound Mixer.
+    // ======================================================================
+    static class Legibility
+    {
+        public static readonly List<string> Problems = new List<string>();
+        public static int Checked;
+        static Vector origin;
+
+        public static void Check(FrameworkElement root, BitmapSource bmp, string picture, Color behind)
+        {
+            try
+            {
+                var src = bmp.Format == PixelFormats.Pbgra32 ? bmp : new FormatConvertedBitmap(bmp, PixelFormats.Pbgra32, null, 0);
+                int w = src.PixelWidth, h = src.PixelHeight;
+                var px = new byte[w * h * 4];
+                src.CopyPixels(px, w * 4, 0);
+                double scale = bmp.DpiX > 0 ? bmp.DpiX / 96.0 : 2;
+                // The picture includes the root's own margin (a panel's shadow), so text sits that much further in.
+                origin = VisualTreeHelper.GetOffset(root);
+                var seen = new HashSet<string>();
+                Walk(root, root, 1.0, px, w, h, scale, picture, behind, seen);
+            }
+            catch (Exception ex) { Problems.Add(picture + ": couldn't check text (" + ex.Message + ")"); }
+        }
+
+        static void Walk(DependencyObject d, FrameworkElement root, double opacity, byte[] px, int w, int h, double scale, string picture, Color behind, HashSet<string> seen)
+        {
+            var ui = d as UIElement;
+            if (ui != null)
+            {
+                if (ui.Visibility != Visibility.Visible) return;
+                opacity *= ui.Opacity;
+                if (opacity < 0.1) return;
+                if (!ui.IsEnabled) return;   // switched-off controls are dimmed on purpose
+            }
+            var tb = d as TextBlock;
+            if (tb != null) Test(tb, root, opacity, px, w, h, scale, picture, behind, seen);
+            int n = VisualTreeHelper.GetChildrenCount(d);
+            for (int i = 0; i < n; i++) Walk(VisualTreeHelper.GetChild(d, i), root, opacity, px, w, h, scale, picture, behind, seen);
+        }
+
+        static void Test(TextBlock tb, FrameworkElement root, double opacity, byte[] px, int w, int h, double scale, string picture, Color behind, HashSet<string> seen)
+        {
+            string text = tb.Text;
+            if (string.IsNullOrEmpty(text) || text.Trim().Length == 0 || tb.ActualWidth < 1 || tb.ActualHeight < 1) return;
+            var fgBrush = tb.Foreground as SolidColorBrush;
+            if (fgBrush == null) return;   // gradient text: not used for reading
+            Rect r;
+            try { r = tb.TransformToAncestor(root).TransformBounds(new Rect(0, 0, tb.ActualWidth, tb.ActualHeight)); }
+            catch { return; }
+            r.Offset(origin);
+            int x0 = Math.Max(0, (int)Math.Floor(r.Left * scale)), y0 = Math.Max(0, (int)Math.Floor(r.Top * scale));
+            int x1 = Math.Min(w, (int)Math.Ceiling(r.Right * scale)), y1 = Math.Min(h, (int)Math.Ceiling(r.Bottom * scale));
+            if (x1 - x0 < 2 || y1 - y0 < 2) return;
+
+            Color f = fgBrush.Color;
+            double a = f.A / 255.0 * fgBrush.Opacity * opacity;
+
+            // What's behind the text: the most common colour in its box, leaving out the letters themselves (pixels
+            // in the text's own colour), so a bold letter on a small gradient tile can't pass for its background.
+            var counts = new Dictionary<int, int>();
+            var sums = new Dictionary<int, double[]>();
+            int best = -1, bestCount = 0;
+            for (int y = y0; y < y1; y++)
+                for (int x = x0; x < x1; x++)
+                {
+                    Color c = Pixel(px, w, x, y, behind);
+                    if (a > 0.9 && Math.Abs(c.R - f.R) + Math.Abs(c.G - f.G) + Math.Abs(c.B - f.B) <= 24) continue;
+                    int key = (c.R >> 4) << 8 | (c.G >> 4) << 4 | (c.B >> 4);
+                    int k; counts.TryGetValue(key, out k); counts[key] = ++k;
+                    double[] s; if (!sums.TryGetValue(key, out s)) { s = new double[3]; sums[key] = s; }
+                    s[0] += c.R; s[1] += c.G; s[2] += c.B;
+                    if (k > bestCount) { bestCount = k; best = key; }
+                }
+            Color bg;
+            if (best < 0) bg = f;   // nothing but the text's own colour: it can't be told apart
+            else { var sb = sums[best]; bg = Color.FromRgb((byte)(sb[0] / bestCount), (byte)(sb[1] / bestCount), (byte)(sb[2] / bestCount)); }
+            Color fg = Color.FromRgb((byte)(bg.R + (f.R - bg.R) * a), (byte)(bg.G + (f.G - bg.G) * a), (byte)(bg.B + (f.B - bg.B) * a));
+
+            // Text that something else covers (a sheet sliding over it) isn't drawn in its colour anywhere: skip it.
+            bool drawn = false;
+            for (int y = y0; y < y1 && !drawn; y++)
+                for (int x = x0; x < x1 && !drawn; x++)
+                {
+                    Color c = Pixel(px, w, x, y, behind);
+                    if (Math.Abs(c.R - fg.R) + Math.Abs(c.G - fg.G) + Math.Abs(c.B - fg.B) <= 48) drawn = true;
+                }
+            if (!drawn) return;
+
+            Checked++;
+            double ratio = Ratio(fg, bg);
+            double size = tb.FontSize;
+            bool icon = tb.FontFamily != null && (tb.FontFamily.Source.IndexOf("Icons", StringComparison.OrdinalIgnoreCase) >= 0 || tb.FontFamily.Source.IndexOf("MDL2", StringComparison.OrdinalIgnoreCase) >= 0);
+            // A one- or two-letter monogram on an app's tile works as an icon, like the initials Windows shows for a contact.
+            bool mono = text.Trim().Length <= 2;
+            bool large = icon || mono || size >= 24 || (size >= 18.66 && tb.FontWeight.ToOpenTypeWeight() >= 600);
+            double need = large ? 3.0 : 4.5;
+            if (ratio >= need) return;
+            string shown = text.Length > 40 ? text.Substring(0, 40) : text;
+            string what = picture + ": \"" + shown.Replace("\n", " ") + "\" " + Hex(fg) + " on " + Hex(bg) + ", " + ratio.ToString("0.00", CultureInfo.InvariantCulture) + ":1 (needs " + need.ToString("0.0", CultureInfo.InvariantCulture) + ")";
+            if (seen.Add(shown + Hex(fg) + Hex(bg))) Problems.Add(what);
+        }
+
+        static Color Pixel(byte[] px, int w, int x, int y, Color behind)
+        {
+            int i = (y * w + x) * 4;
+            double a = px[i + 3] / 255.0;
+            // Premultiplied: what shows through is laid over the window's own background.
+            return Color.FromRgb((byte)Math.Min(255, px[i + 2] + behind.R * (1 - a)), (byte)Math.Min(255, px[i + 1] + behind.G * (1 - a)), (byte)Math.Min(255, px[i] + behind.B * (1 - a)));
+        }
+
+        static double Lum(Color c)
+        {
+            Func<byte, double> ch = delegate(byte v) { double s = v / 255.0; return s <= 0.03928 ? s / 12.92 : Math.Pow((s + 0.055) / 1.055, 2.4); };
+            return 0.2126 * ch(c.R) + 0.7152 * ch(c.G) + 0.0722 * ch(c.B);
+        }
+
+        public static double Ratio(Color a, Color b)
+        {
+            double la = Lum(a), lb = Lum(b);
+            return (Math.Max(la, lb) + 0.05) / (Math.Min(la, lb) + 0.05);
+        }
+
+        static string Hex(Color c) { return "#" + c.R.ToString("X2") + c.G.ToString("X2") + c.B.ToString("X2"); }
+    }
+
     static class SelfTest
     {
         class Collector : TraceListener
@@ -12978,6 +13289,14 @@ function Undo-Now {
                     shell.Vm.Page = page;
                     Save(main, 1100, Path.Combine(outDir, "settings-" + page + ".png"), report);
                 }
+                // Defender with Tamper Protection on, just after a click on its switch that Windows stopped.
+                shell.Vm.Page = "privacy";
+                Defender.SampleTamper();
+                shell.Vm.Refresh();
+                Save(main, 1100, Path.Combine(outDir, "settings-privacy-tamper.png"), report);
+                if (!shell.Vm.PrivacyPage.ShowTamper || !shell.Vm.PrivacyPage.DefIsOn) { report.AppendLine("FAILED: Tamper Protection row missing, or the switch doesn't show protection on"); rc |= 1; }
+                Defender.Sample();
+                shell.Vm.Refresh();
                 shell.Vm.Page = "sound";
                 shell.Vm.Sound.MicOpen = true;
                 Save(main, 1100, Path.Combine(outDir, "settings-sound-mic.png"), report);
@@ -13043,6 +13362,49 @@ function Undo-Now {
                 shell.Fvm.MoreOpen = false;
                 shell.Fvm.Refresh();
 
+                // Every page and every view of the tray panel again in the dark theme (with a lighter accent too), so
+                // the legibility check reads all text in both themes. Fresh windows, since a theme change only reaches
+                // a window while it's in one.
+                foreach (var accent in new[] { "#3B6CF6", "#D98E04" })
+                {
+                    Theme.Mode = "Dark"; Theme.AccentKey = accent; Theme.Apply();
+                    string tag = accent == "#3B6CF6" ? "dark" : "dark-amber";
+                    var mainDark = Detach(shell.BuildMain());
+                    foreach (var page in new[] { "home", "lean", "mtj", "az", "sm", "focus", "sound", "tabs", "game", "privacy", "profiles", "look", "about" })
+                    {
+                        shell.Vm.Page = page;
+                        Save(mainDark, 1100, Path.Combine(outDir, tag + "-settings-" + page + ".png"), report);
+                    }
+                    shell.Vm.Page = "privacy";
+                    Defender.SampleTamper();
+                    shell.Vm.Refresh();
+                    Save(mainDark, 1100, Path.Combine(outDir, tag + "-settings-privacy-tamper.png"), report);
+                    Defender.Sample();
+                    shell.Vm.Refresh();
+                    shell.Vm.Page = "sound";
+                    shell.Vm.Sound.MicOpen = true;
+                    Save(mainDark, 1100, Path.Combine(outDir, tag + "-settings-sound-mic.png"), report);
+                    shell.Vm.Sound.MicOpen = false;
+                    shell.Vm.Page = "home";
+                    shell.State.FgInstalled = shell.State.WtInstalled = shell.State.GmInstalled = false;
+                    var flyMoreDark = Detach(shell.BuildFlyout());
+                    shell.Fvm.Refresh();
+                    Save(flyMoreDark, 360, Path.Combine(outDir, tag + "-tray-menu-more.png"), report);
+                    shell.Fvm.MoreOpen = true;
+                    Save(flyMoreDark, 360, Path.Combine(outDir, tag + "-tray-menu-more-list.png"), report);
+                    shell.Fvm.MoreOpen = false;
+                    shell.State.FgInstalled = shell.State.WtInstalled = shell.State.GmInstalled = true;
+                    shell.Fvm.Refresh();
+                    shell.Fvm.RemoveFromPanel(wtTile);
+                    var flyHiddenDark = Detach(shell.BuildFlyout());
+                    shell.Fvm.MoreOpen = true;
+                    Save(flyHiddenDark, 360, Path.Combine(outDir, tag + "-tray-menu-hidden-list.png"), report);
+                    shell.Fvm.MoreOpen = false;
+                    shell.Fvm.AddToPanel(wtTile);
+                    shell.Fvm.Refresh();
+                }
+                Theme.Mode = "Light"; Theme.AccentKey = "#3B6CF6"; Theme.Apply();
+
                 // The picture on the website: All tools with the tray menu beside it.
                 shell.Vm.Page = "home";
                 SaveSite(Detach(shell.BuildMain()), Detach(shell.BuildFlyout()), Path.Combine(outDir, "site-toolkit.png"), report);
@@ -13088,6 +13450,13 @@ function Undo-Now {
             catch (Exception ex)
             {
                 report.AppendLine("FAILED: " + ex);
+                rc = 1;
+            }
+            report.AppendLine("legibility: checked " + Legibility.Checked + " pieces of text in light and dark");
+            if (Legibility.Problems.Count > 0)
+            {
+                report.AppendLine("FAILED: text that's hard to read against what's behind it:");
+                foreach (var line in Legibility.Problems) report.AppendLine("  " + line);
                 rc = 1;
             }
             if (errors.Count > 0)
@@ -13240,6 +13609,8 @@ function Undo-Now {
             // Twice the pixels, so the pictures stay sharp on the website.
             var rtb = new RenderTargetBitmap(Math.Max(1, width * 2), Math.Max(1, height * 2), 192, 192, PixelFormats.Pbgra32);
             rtb.Render(root);
+            var behind = Application.Current.Resources["BgWin"] as SolidColorBrush;
+            Legibility.Check(root, rtb, Path.GetFileName(file), behind != null ? behind.Color : Colors.White);
             var enc = new PngBitmapEncoder();
             enc.Frames.Add(BitmapFrame.Create(rtb));
             using (var f = File.Create(file)) enc.Save(f);
