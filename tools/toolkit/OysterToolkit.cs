@@ -5436,6 +5436,21 @@ namespace OysterToolkit
         public bool HasOutcome { get { return Outcome.Length > 0; } }
     }
 
+    // An app hidden from Sound Mixer's list (its settings.ini HiddenApps=key>name>path|...), with its Show button.
+    class HiddenApp : Obs
+    {
+        public string Key = "", Name = "", Path = "";
+        public ICommand Show { get; set; }
+        public string NameText { get { return Name; } }
+        string Proc { get { return Key.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? Key.Substring(0, Key.Length - 4) : ""; } }
+        public string Meta { get { return Key.StartsWith("app:", StringComparison.OrdinalIgnoreCase) ? "Store app" : Key; } }
+        public string Mono { get { return Name.Length > 0 ? Name.Substring(0, 1).ToUpperInvariant() : "?"; } }
+        public ImageSource AppIcon { get { return AppIcons.For(Proc, Path); } }
+        public bool NoIcon { get { return AppIcon == null; } }
+        public Brush Tile { get { return AppIcon != null ? Brushes.Transparent : SmVm.TileFor(Proc.Length > 0 ? Proc : Name); } }
+        public string ShowName { get { return "Show " + Name + " in the mixer"; } }
+    }
+
     class SoundOut : Obs
     {
         public string Id, Name, Detail, Kind;
@@ -5493,6 +5508,7 @@ namespace OysterToolkit
             ToggleMic = new Cmd(delegate { MicOpen = !MicOpen; });
             MuteMic = new Cmd(delegate { shell.SetMicMuted(!S.MicMuted); });
             MicChanges = new ObservableCollection<MicChangeRow>();
+            HiddenApps = new ObservableCollection<HiddenApp>();
             ClearMicLog = new Cmd(delegate
             {
                 Put("MicLogClearedAt", DateTime.Now.ToString("yyyy-MM-ddTHH:mm:ss", CultureInfo.InvariantCulture));
@@ -5665,6 +5681,7 @@ namespace OysterToolkit
 
         void Changed()
         {
+            LoadHidden();
             RaiseAll();
             MarkSliders();
             foreach (var k in Keys) k.RaiseAll();
@@ -5705,6 +5722,47 @@ namespace OysterToolkit
             }
             LoadMicChanges();
             Changed();
+        }
+
+        // ---- apps hidden from the mixer (right-click an app there, Hide from mixer)
+
+        public ObservableCollection<HiddenApp> HiddenApps { get; private set; }
+        public bool HasHiddenApps { get { return HiddenApps.Count > 0; } }
+        public bool NoHiddenApps { get { return HiddenApps.Count == 0; } }
+        string lastHidden;
+
+        void LoadHidden()
+        {
+            string v = Get("HiddenApps", "");
+            if (v == lastHidden) return;
+            lastHidden = v;
+            var keep = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var rows = new List<HiddenApp>();
+            foreach (var entry in v.Split('|'))
+            {
+                var f = entry.Split('>');
+                string key = f[0].Trim();
+                if (key.Length == 0 || !keep.Add(key)) continue;
+                var h = new HiddenApp { Key = key, Name = f.Length > 1 && f[1].Trim().Length > 0 ? f[1].Trim() : key, Path = f.Length > 2 ? f[2].Trim() : "" };
+                h.Show = new Cmd(delegate { ShowHidden(key); });
+                rows.Add(h);
+            }
+            bool same = rows.Count == HiddenApps.Count;
+            for (int i = 0; same && i < rows.Count; i++) same = rows[i].Key == HiddenApps[i].Key && rows[i].Name == HiddenApps[i].Name;
+            if (same) return;
+            HiddenApps.Clear();
+            foreach (var h in rows) HiddenApps.Add(h);
+        }
+
+        // For the self-test's pictures.
+        public void Sample() { Put("HiddenApps", "ticktick.exe>TickTick>|notepad.exe>Notepad>"); }
+
+        void ShowHidden(string key)
+        {
+            var left = new List<string>();
+            foreach (var e in Get("HiddenApps", "").Split('|'))
+                if (e.Trim().Length > 0 && !string.Equals(e.Split('>')[0].Trim(), key, StringComparison.OrdinalIgnoreCase)) left.Add(e.Trim());
+            Put("HiddenApps", string.Join("|", left.ToArray()));
         }
 
         // ---- pinned outputs (PreferredOutputs=id|id, best first)
@@ -11321,6 +11379,7 @@ namespace OysterToolkit
                 shell.Vm.Focus.Sample();
                 shell.Vm.WinTabs.Sample();
                 shell.Vm.Game.Sample();
+                shell.Vm.Sound.Sample();
                 shell.Vm.Profiles.Sample();
                 s.Status = Ini.Pairs("Mode", "TV", "Why", "controller on", "Controller", "8BitDo (2DC8:301A)", "LastController", "8BitDo (2DC8:301A)", "Mouse", "on", "Hotkey", "Ctrl+Alt+T");
                 shell.Vm.Lean.LoadSettings();

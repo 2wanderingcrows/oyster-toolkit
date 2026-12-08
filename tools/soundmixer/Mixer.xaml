@@ -806,7 +806,7 @@
                  Visibility="{Binding NoApps, Converter={StaticResource Vis}}"/>
       <!-- The top padding gives the volume bubble of the first app room to show. -->
       <ScrollViewer MaxHeight="{Binding ListMax}" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False" Margin="0,-8,2,6">
-        <ItemsControl ItemsSource="{Binding Apps}" ItemTemplate="{StaticResource AppRow}" Focusable="False" Margin="0,16,0,0"/>
+        <ItemsControl x:Name="AppList" ItemsSource="{Binding Apps}" ItemTemplate="{StaticResource AppRow}" Focusable="False" Margin="0,16,0,0"/>
       </ScrollViewer>
 
       <!-- Microphone, with its options beside the mute button -->
