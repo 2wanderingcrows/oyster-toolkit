@@ -137,8 +137,9 @@ at sign-in, and Leanback Mode shows its own tray icon again.
   Defender back on`, runs as SYSTEM) that puts every setting back the way it was at the time you
   picked, or when Windows next starts, even if the toolkit is closed; it deletes itself when done.
   With **Tamper Protection** on (Windows' default), Windows ignores other apps' attempts to turn off
-  real-time or cloud protection. The toolkit doesn't try to get around that: it opens Windows
-  Security so you can switch it there yourself.
+  real-time or cloud protection. The toolkit doesn't try to get around that: a click shows a
+  short note with an **Open Tamper Protection** button. Switch Tamper Protection off there once,
+  and from then on a click on the Defender circle turns real-time protection off and on directly.
 - It's built on your PC from `OysterToolkit.cs` and the `.xaml`
   layout files (readable source) with the C# compiler that comes with Windows.
   No admin rights needed, except for the Defender changes above.

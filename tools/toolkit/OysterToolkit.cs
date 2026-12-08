@@ -69,7 +69,7 @@ namespace OysterToolkit
 
     static class Program
     {
-        public const string Version = "1.92";
+        public const string Version = "1.93";
         public const string Site = "https://2wanderingcrows.github.io/oyster-toolkit/";
         public const string Repo = "https://github.com/2wanderingcrows/oyster-toolkit";
         public const string Kofi = "https://ko-fi.com/wanderingcrow";
@@ -654,7 +654,14 @@ namespace OysterToolkit
         public static void Open(string target)
         {
             if (Shell.Demo) return;
-            try { var psi = new ProcessStartInfo(target); psi.UseShellExecute = true; Process.Start(psi).Dispose(); }
+            try
+            {
+                // A link handled by an app that's already running (windowsdefender:, ms-settings:) starts no new
+                // process, so Process.Start returns null even though the page opened.
+                var psi = new ProcessStartInfo(target); psi.UseShellExecute = true;
+                var p = Process.Start(psi);
+                if (p != null) p.Dispose();
+            }
             catch (Exception ex) { Log.Write("couldn't open " + target + ": " + ex.Message); }
         }
 
@@ -9794,9 +9801,9 @@ namespace OysterToolkit
     // \OysterToolkit\Turn Defender back on, runs as SYSTEM) is saved that puts every setting back the way it was, at the
     // time you picked and at the next start of Windows, whichever comes first, even if the toolkit is closed by then.
     // Tamper Protection (on by default) makes Windows ignore other apps' changes to real-time and cloud protection; the
-    // toolkit can't and doesn't get around it. A click on the switch while it's on brings up the Privacy and security
-    // page, which says so plainly and has a button to Windows Security's Tamper Protection switch. Once you turn
-    // Tamper Protection off there (once), the toolkit notices within seconds and its switch works directly.
+    // toolkit can't and doesn't get around it. A click on the switch while it's on shows a small window
+    // (TamperPrompt) that says so plainly and has a button to Windows Security's Tamper Protection switch. Once you
+    // turn Tamper Protection off there (once), the toolkit notices within seconds and its switch works directly.
     static class Defender
     {
         public static bool Known, Present, Primary, RealTime, Tamper, Cloud, Samples, Behavior, Downloads;
@@ -9804,7 +9811,7 @@ namespace OysterToolkit
         public static string BusyText = "";
         public static DateTime BackAt = DateTime.MinValue; // MinValue: no timer; MaxValue: at the next restart
         public static Action<string, string, Action> Notify; // title, text, what a click on it does
-        public static Action ShowHelp;                       // brings up the page that explains Tamper Protection
+        public static Action ShowHelp;                       // shows the window that explains Tamper Protection (TamperPrompt)
         public static event Action Changed;
         // Blocked: you just tried a change that Tamper Protection stopped (the page then says how to unblock it).
         public static bool Blocked;
@@ -9882,7 +9889,7 @@ namespace OysterToolkit
                 if (wasBlocked)
                 {
                     watchUntil = DateTime.MinValue;
-                    Say("Tamper Protection is off", "The toolkit's Defender switch now turns real-time protection off and on.", ShowHelp);
+                    Say("Tamper Protection is off", "Click the Defender circle to turn real-time protection off and on.", null);
                 }
             }
             Raise();
@@ -10071,8 +10078,8 @@ function Undo-Now {
             return true;
         }
 
-        // A change Tamper Protection stops: nothing changes, and the Privacy and security page explains why and how
-        // to unblock it (it doesn't open Windows Security behind your back).
+        // A change Tamper Protection stops: nothing changes, and a small window explains why, with a button to
+        // unblock it (nothing else opens behind your back).
         public static void TamperHelp()
         {
             Blocked = true;
@@ -10145,6 +10152,82 @@ function Undo-Now {
             RealTime = true; Tamper = true; Blocked = true; Cloud = true; Samples = true; Behavior = true; Downloads = true;
             BackAt = DateTime.MinValue;
             Raise();
+        }
+    }
+
+    // What a click on the Defender circle (or the Privacy page's switch) shows while Tamper Protection is on: a small
+    // Windows 11 style window that says plainly why nothing changed, with a button straight to Windows Security's
+    // Tamper Protection switch. It opens only when you click, never by itself, and nothing else opens behind it.
+    // Once Tamper Protection is off, clicks change real-time protection directly and this never shows.
+    static class TamperPrompt
+    {
+        static Window open;
+
+        public const string Title = "Turn off Tamper Protection first";
+        public const string Text = "Windows doesn't let any app switch off real-time protection while Tamper Protection is on. " +
+            "Turn it off once in Windows Security: open it below, scroll to Tamper Protection and switch it off. " +
+            "After that, the Defender circle turns real-time protection off and on with one click.";
+
+        public static void Show()
+        {
+            if (Shell.Demo) return;
+            if (open != null) { open.Activate(); return; }
+            var w = new Window();
+            w.Title = "Microsoft Defender";
+            w.Width = 460;
+            w.SizeToContent = SizeToContent.Height;
+            w.ResizeMode = ResizeMode.NoResize;
+            w.WindowStartupLocation = WindowStartupLocation.CenterScreen;
+            w.ShowInTaskbar = true;
+            w.Topmost = true;
+            w.SetResourceReference(Window.BackgroundProperty, "BgWin");
+            w.Content = Build(delegate { Defender.OpenTamperSettings(); w.Close(); }, delegate { w.Close(); });
+            w.SourceInitialized += delegate { Theme.Dress(w); };
+            w.KeyDown += delegate(object sender, KeyEventArgs e) { if (e.Key == Key.Escape) w.Close(); };
+            w.Closed += delegate { open = null; };
+            open = w;
+            if (Theme.Animate)
+            {
+                w.Opacity = 0;
+                w.Loaded += delegate { w.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(160))); };
+            }
+            w.Show();
+            w.Activate();
+        }
+
+        // The window's contents (the self-test draws them in light and dark).
+        public static FrameworkElement Build(Action openTamper, Action notNow)
+        {
+            var root = new StackPanel { Margin = new Thickness(24, 22, 24, 20) };
+            root.SetResourceReference(TextElement.FontFamilyProperty, "UiFont");
+
+            var head = new DockPanel { LastChildFill = true };
+            var icon = new Image { Width = 32, Height = 32, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 0, 14, 0) };
+            icon.SetResourceReference(Image.SourceProperty, "Icon.defender");
+            DockPanel.SetDock(icon, Dock.Left);
+            head.Children.Add(icon);
+            var words = new StackPanel();
+            var title = new TextBlock { Text = Title };
+            title.SetResourceReference(FrameworkElement.StyleProperty, "CardTitle");
+            var text = new TextBlock { Text = Text, Margin = new Thickness(0, 6, 0, 0) };
+            text.SetResourceReference(FrameworkElement.StyleProperty, "Label");
+            words.Children.Add(title);
+            words.Children.Add(text);
+            head.Children.Add(words);
+            root.Children.Add(head);
+
+            var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 20, 0, 0) };
+            var later = new Button { Content = "Not now", IsCancel = true, Margin = new Thickness(0, 0, 8, 0), MinWidth = 96 };
+            later.SetResourceReference(FrameworkElement.StyleProperty, "Secondary");
+            later.Click += delegate { if (notNow != null) notNow(); };
+            var go = new Button { Content = "Open Tamper Protection", IsDefault = true };
+            go.SetResourceReference(FrameworkElement.StyleProperty, "Primary");
+            go.ToolTip = "Opens Windows Security at Virus & threat protection settings, where the Tamper Protection switch is";
+            go.Click += delegate { if (openTamper != null) openTamper(); };
+            buttons.Children.Add(later);
+            buttons.Children.Add(go);
+            root.Children.Add(buttons);
+            return root;
         }
     }
 
@@ -11447,7 +11530,7 @@ function Undo-Now {
             LoadToolPauses();
             Defender.Load();
             Defender.Notify = ShowNotice;
-            Defender.ShowHelp = delegate { ShowSettings("privacy"); };
+            Defender.ShowHelp = TamperPrompt.Show;
             Defender.Changed += delegate { lastKey = null; Refresh(); };
             Privacy.Changed += delegate { lastKey = null; Refresh(); };
             Privacy.Poll();
@@ -12323,6 +12406,7 @@ function Undo-Now {
                 {
                     m.Add(DurationMenu("Turn off real-time protection", "\uE7BA", false, ok));
                     m.Add(DurationMenu("Turn off everything", "\uE7BA", true, ok));
+                    if (Defender.Tamper) m.Add(Row("Turn off Tamper Protection first", "\uE72E", Defender.OpenTamperSettings));
                 }
                 else
                 {
@@ -13366,6 +13450,7 @@ function Undo-Now {
                 Defender.SampleTamper();
                 shell.Vm.Refresh();
                 Save(main, 1100, Path.Combine(outDir, "settings-privacy-tamper.png"), report);
+                Save(TamperPromptShot(), 460, Path.Combine(outDir, "defender-tamper-prompt.png"), report);
                 if (!shell.Vm.PrivacyPage.ShowTamper || !shell.Vm.PrivacyPage.DefIsOn) { report.AppendLine("FAILED: Tamper Protection row missing, or the switch doesn't show protection on"); rc |= 1; }
                 Defender.Sample();
                 shell.Vm.Refresh();
@@ -13452,6 +13537,7 @@ function Undo-Now {
                     Defender.SampleTamper();
                     shell.Vm.Refresh();
                     Save(mainDark, 1100, Path.Combine(outDir, tag + "-settings-privacy-tamper.png"), report);
+                    Save(TamperPromptShot(), 460, Path.Combine(outDir, tag + "-defender-tamper-prompt.png"), report);
                     Defender.Sample();
                     shell.Vm.Refresh();
                     shell.Vm.Page = "sound";
@@ -13661,6 +13747,14 @@ function Undo-Now {
             if (card == null) throw new Exception("ThanksCard is missing from MainWindow.xaml");
             card.Visibility = Visibility.Visible;
             return Detach(w);
+        }
+
+        // The window a blocked Defender click shows, on the window colour, the way it looks on screen.
+        static FrameworkElement TamperPromptShot()
+        {
+            var b = new Border { Child = TamperPrompt.Build(null, null) };
+            b.SetResourceReference(Border.BackgroundProperty, "BgWin");
+            return b;
         }
 
         static FrameworkElement Detach(Window w)
