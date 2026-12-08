@@ -7021,7 +7021,7 @@ namespace OysterToolkit
             var a = new FgApp();
             a.ProcName = proc;
             a.Name = name;
-            a.Meta = (at.Date == DateTime.Today ? at.ToString("t", CultureInfo.CurrentCulture) : at.ToString("d MMM, t", CultureInfo.CurrentCulture))
+            a.Meta = (at.Date == DateTime.Today ? at.ToString("t", CultureInfo.CurrentCulture) : at.ToString("d MMM", CultureInfo.CurrentCulture) + ", " + at.ToString("t", CultureInfo.CurrentCulture))
                 + (why == "never" ? " · never in front" : " · while you were typing");
             a.Allow = new Cmd(delegate { Move(proc, name, true); });
             a.Never = new Cmd(delegate { Move(proc, name, false); });
