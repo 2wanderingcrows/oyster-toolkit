@@ -123,6 +123,12 @@
               <TextBlock Text="Game Mode" Margin="12,0,0,0" VerticalAlignment="Center"/>
             </StackPanel>
           </RadioButton>
+          <RadioButton Style="{StaticResource Nav}" GroupName="Nav" IsChecked="{Binding IsPrivacy, Mode=TwoWay}" AutomationProperties.Name="Privacy and security">
+            <StackPanel Orientation="Horizontal">
+              <Image Style="{StaticResource NavIcon}" Source="{DynamicResource Icon.privacy}"/>
+              <TextBlock Text="Privacy and security" Margin="12,0,0,0" VerticalAlignment="Center"/>
+            </StackPanel>
+          </RadioButton>
           <TextBlock Text="Toolkit" Style="{StaticResource Section}"/>
           <RadioButton Style="{StaticResource Nav}" GroupName="Nav" IsChecked="{Binding IsProfiles, Mode=TwoWay}" AutomationProperties.Name="Profiles">
             <StackPanel Orientation="Horizontal">
@@ -964,6 +970,156 @@
         </StackPanel>
         </Border>
 
+        <!-- Privacy and security -->
+        <Border Visibility="{Binding IsPrivacy, Converter={StaticResource Vis}}">
+        <StackPanel DataContext="{Binding PrivacyPage}">
+          <DockPanel>
+            <Image DockPanel.Dock="Left" Style="{StaticResource BigIcon}" Source="{DynamicResource Icon.privacy}" Margin="0,0,14,0"/>
+            <TextBlock Text="Privacy and security" Style="{StaticResource H1}" VerticalAlignment="Center"/>
+          </DockPanel>
+          <TextBlock Text="Quick switches for what apps may use, and for Microsoft Defender. They're the same switches Windows Settings has, so the two always agree." Style="{StaticResource Lede}" Margin="0,6,0,20"/>
+
+          <Border Style="{StaticResource Card}">
+            <StackPanel>
+              <Border Style="{StaticResource RowFirst}">
+                <DockPanel>
+                  <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" IsChecked="{Binding DefIsOn, Mode=TwoWay}" IsEnabled="{Binding DefCanChange}" VerticalAlignment="Center" AutomationProperties.Name="Real-time protection"/>
+                  <Image DockPanel.Dock="Left" Width="36" Height="36" Source="{DynamicResource Icon.defender}" VerticalAlignment="Center" Margin="0,0,12,0"/>
+                  <StackPanel Margin="0,0,12,0">
+                    <TextBlock Text="{Binding DefTitle}" Style="{StaticResource CardTitle}"/>
+                    <TextBlock Text="{Binding DefSub}" Style="{StaticResource Hint}" TextWrapping="Wrap"/>
+                  </StackPanel>
+                </DockPanel>
+              </Border>
+              <Border Style="{StaticResource Row}" Visibility="{Binding ShowTamper, Converter={StaticResource Vis}}">
+                <DockPanel>
+                  <Button DockPanel.Dock="Right" Style="{StaticResource Secondary}" Content="Open Windows Security" Command="{Binding OpenSecurity}" VerticalAlignment="Center" Margin="16,0,0,0"/>
+                  <StackPanel>
+                    <TextBlock Text="Tamper Protection is on" Style="{StaticResource Label}"/>
+                    <TextBlock Text="Windows only lets you switch real-time and cloud protection off yourself, in Windows Security. It's safest to leave Tamper Protection on. Exclusions and sample submission still work from here." Style="{StaticResource Hint}" TextWrapping="Wrap"/>
+                  </StackPanel>
+                </DockPanel>
+              </Border>
+              <Border Style="{StaticResource Row}" Visibility="{Binding DefReady, Converter={StaticResource Vis}}">
+                <DockPanel>
+                  <Border DockPanel.Dock="Right" Style="{StaticResource SegmentBox}" VerticalAlignment="Center">
+                    <StackPanel Orientation="Horizontal">
+                      <RadioButton Style="{StaticResource Seg}" GroupName="DefFor" Content="15 min" IsChecked="{Binding For15, Mode=TwoWay}"/>
+                      <RadioButton Style="{StaticResource Seg}" GroupName="DefFor" Content="1 hour" IsChecked="{Binding For60, Mode=TwoWay}"/>
+                      <RadioButton Style="{StaticResource Seg}" GroupName="DefFor" Content="4 hours" IsChecked="{Binding For240, Mode=TwoWay}"/>
+                      <RadioButton Style="{StaticResource Seg}" GroupName="DefFor" Content="Until restart" IsChecked="{Binding ForRestart, Mode=TwoWay}"/>
+                    </StackPanel>
+                  </Border>
+                  <StackPanel Margin="0,0,12,0">
+                    <TextBlock Text="Turn off for" Style="{StaticResource Label}"/>
+                    <TextBlock Text="Defender always comes back on by itself, even if the toolkit is closed, and at the latest when Windows restarts." Style="{StaticResource Hint}" TextWrapping="Wrap"/>
+                  </StackPanel>
+                </DockPanel>
+              </Border>
+              <Border Style="{StaticResource Row}" Visibility="{Binding DefReady, Converter={StaticResource Vis}}">
+                <DockPanel>
+                  <Button DockPanel.Dock="Right" Style="{StaticResource Secondary}" Content="{Binding OffEverythingText}" Command="{Binding OffEverything}" IsEnabled="{Binding DefCanChange}" VerticalAlignment="Center" Margin="16,0,0,0"/>
+                  <StackPanel>
+                    <TextBlock Text="Everything at once" Style="{StaticResource Label}"/>
+                    <TextBlock Text="Real-time protection, behavior monitoring, download and script scanning, cloud protection and sample submission. Each goes back to how it was." Style="{StaticResource Hint}" TextWrapping="Wrap"/>
+                  </StackPanel>
+                </DockPanel>
+              </Border>
+              <Border Style="{StaticResource Row}" Visibility="{Binding DefReady, Converter={StaticResource Vis}}">
+                <DockPanel>
+                  <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" IsChecked="{Binding DefCloud, Mode=TwoWay}" IsEnabled="{Binding DefCanChange}" AutomationProperties.Name="Cloud-delivered protection"/>
+                  <StackPanel Margin="0,0,12,0"><TextBlock Text="Cloud-delivered protection" Style="{StaticResource Label}"/><TextBlock Text="Checks new threats with Microsoft's cloud for faster protection." Style="{StaticResource Hint}" TextWrapping="Wrap"/></StackPanel>
+                </DockPanel>
+              </Border>
+              <Border Style="{StaticResource Row}" Visibility="{Binding DefReady, Converter={StaticResource Vis}}">
+                <DockPanel>
+                  <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" IsChecked="{Binding DefSamples, Mode=TwoWay}" IsEnabled="{Binding DefCanChange}" AutomationProperties.Name="Automatic sample submission"/>
+                  <StackPanel Margin="0,0,12,0"><TextBlock Text="Automatic sample submission" Style="{StaticResource Label}"/><TextBlock Text="Sends suspicious files to Microsoft to check them. Off means it never sends any." Style="{StaticResource Hint}" TextWrapping="Wrap"/></StackPanel>
+                </DockPanel>
+              </Border>
+              <Border Style="{StaticResource Row}" Visibility="{Binding DefReady, Converter={StaticResource Vis}}">
+                <DockPanel>
+                  <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,0,0">
+                    <Button Style="{StaticResource Secondary}" Content="Folder" Command="{Binding AddFolder}" IsEnabled="{Binding DefCanChange}" AutomationProperties.Name="Add a folder exclusion"/>
+                    <Button Style="{StaticResource Secondary}" Content="File" Command="{Binding AddFile}" IsEnabled="{Binding DefCanChange}" Margin="8,0,0,0" AutomationProperties.Name="Add a file exclusion"/>
+                    <Button Style="{StaticResource Secondary}" Content="App" Command="{Binding AddApp}" IsEnabled="{Binding DefCanChange}" Margin="8,0,0,0" AutomationProperties.Name="Add an app exclusion"/>
+                  </StackPanel>
+                  <StackPanel>
+                    <TextBlock Text="Add an exclusion" Style="{StaticResource Label}"/>
+                    <TextBlock Text="Defender skips it from then on. Only add things you trust. Windows Security lists them and can remove them." Style="{StaticResource Hint}" TextWrapping="Wrap"/>
+                  </StackPanel>
+                </DockPanel>
+              </Border>
+              <Border Style="{StaticResource Row}">
+                <DockPanel>
+                  <Button DockPanel.Dock="Right" Style="{StaticResource Secondary}" Content="Open" Command="{Binding OpenSecurity}" VerticalAlignment="Center" Margin="16,0,0,0" AutomationProperties.Name="Open Windows Security"/>
+                  <StackPanel>
+                    <TextBlock Text="Windows Security" Style="{StaticResource Label}"/>
+                    <TextBlock Text="Every Defender setting, your exclusions, and protection history." Style="{StaticResource Hint}" TextWrapping="Wrap"/>
+                  </StackPanel>
+                </DockPanel>
+              </Border>
+            </StackPanel>
+          </Border>
+
+          <Border Style="{StaticResource Card}">
+            <StackPanel>
+              <Border Style="{StaticResource RowFirst}">
+                <StackPanel>
+                  <TextBlock Text="In the tray panel" Style="{StaticResource CardTitle}"/>
+                  <TextBlock Text="Circles you can click to switch these in one go. Right-click one for more." Style="{StaticResource Hint}" TextWrapping="Wrap"/>
+                </StackPanel>
+              </Border>
+              <Border Style="{StaticResource Row}">
+                <DockPanel>
+                  <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" IsChecked="{Binding PanelLocation, Mode=TwoWay}" AutomationProperties.Name="Location circle"/>
+                  <TextBlock Text="Location" Style="{StaticResource Label}" VerticalAlignment="Center"/>
+                </DockPanel>
+              </Border>
+              <Border Style="{StaticResource Row}">
+                <DockPanel>
+                  <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" IsChecked="{Binding PanelCamera, Mode=TwoWay}" AutomationProperties.Name="Camera circle"/>
+                  <TextBlock Text="Camera" Style="{StaticResource Label}" VerticalAlignment="Center"/>
+                </DockPanel>
+              </Border>
+              <Border Style="{StaticResource Row}">
+                <DockPanel>
+                  <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" IsChecked="{Binding PanelDefender, Mode=TwoWay}" AutomationProperties.Name="Defender circle"/>
+                  <TextBlock Text="Microsoft Defender" Style="{StaticResource Label}" VerticalAlignment="Center"/>
+                </DockPanel>
+              </Border>
+            </StackPanel>
+          </Border>
+
+          <Border Style="{StaticResource Card}">
+            <StackPanel>
+              <Border Style="{StaticResource RowFirst}">
+                <StackPanel>
+                  <TextBlock Text="What apps can use" Style="{StaticResource CardTitle}"/>
+                  <TextBlock Text="For your account. Apps that are already using something may keep it until you close them, and a few older desktop apps don't ask Windows first." Style="{StaticResource Hint}" TextWrapping="Wrap"/>
+                </StackPanel>
+              </Border>
+              <ItemsControl ItemsSource="{Binding Perms}" Focusable="False">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate>
+                    <Border Style="{StaticResource Row}">
+                      <DockPanel>
+                        <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" IsChecked="{Binding IsOn, Mode=TwoWay}" IsEnabled="{Binding CanChange}" VerticalAlignment="Center" AutomationProperties.Name="{Binding Name}"/>
+                        <Button DockPanel.Dock="Right" Style="{StaticResource Link}" Content="Settings" Command="{Binding Open}" VerticalAlignment="Center" Margin="12,0,12,0" AutomationProperties.Name="Open in Windows Settings"/>
+                        <StackPanel>
+                          <TextBlock Text="{Binding Name}" Style="{StaticResource Label}"/>
+                          <TextBlock Text="{Binding Hint}" Style="{StaticResource Hint}" TextWrapping="Wrap"/>
+                        </StackPanel>
+                      </DockPanel>
+                    </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+          </Border>
+        </StackPanel>
+        </Border>
+
         <!-- Profiles -->
         <Border Visibility="{Binding IsProfiles, Converter={StaticResource Vis}}">
         <StackPanel DataContext="{Binding Profiles}">
@@ -1643,30 +1799,276 @@
             </StackPanel>
             <TextBlock Text="Focus Guard" Style="{StaticResource H1}" VerticalAlignment="Center"/>
           </DockPanel>
-          <TextBlock Text="Windows that open by themselves while you type wait behind yours, instead of jumping in front and catching your keystrokes." Style="{StaticResource Lede}" Margin="0,6,0,20"/>
+          <TextBlock Text="Keep your attention on your work. Block distracting sites and apps while you focus, work in Pomodoro rounds, and keep windows from jumping in front while you type." Style="{StaticResource Lede}" Margin="0,6,0,20"/>
           <TextBlock Text="{Binding Problem}" Style="{StaticResource Hint}" Foreground="#C2410C" Margin="0,0,0,14" Visibility="{Binding HasProblem, Converter={StaticResource Vis}}"/>
-          <Border CornerRadius="14" Margin="0,0,0,16" Padding="26,26,26,26" Background="{Binding HeroBrush}">
-            <DockPanel>
-              <Border Width="52" Height="52" CornerRadius="26" Background="#33FFFFFF" VerticalAlignment="Center">
-                <Path Width="24" Height="24" Stretch="Uniform" Data="M 12,2.5 L 19.5,5.5 V 11 C 19.5,15.6 16.4,19.3 12,21.5 C 7.6,19.3 4.5,15.6 4.5,11 V 5.5 Z M 8.8,11.6 L 11,13.8 L 15.4,9.4" Stroke="#FFFFFF" StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
+
+          <!-- The session: a big timer while one runs, the plan and a Start button while none does. -->
+          <Border CornerRadius="14" Margin="0,0,0,6" Padding="26,22,26,24" Background="{Binding HeroBrush}">
+            <Border.Resources>
+              <Style x:Key="HeroBtn" TargetType="Button">
+                <Setter Property="Foreground" Value="#FFFFFF"/>
+                <Setter Property="FontSize" Value="13.5"/>
+                <Setter Property="Height" Value="36"/>
+                <Setter Property="Padding" Value="14,0"/>
+                <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+                <Setter Property="Template">
+                  <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                      <Border x:Name="Bg" CornerRadius="9" Background="#2EFFFFFF" BorderBrush="#40FFFFFF" BorderThickness="1" Padding="{TemplateBinding Padding}">
+                        <ContentPresenter VerticalAlignment="Center" HorizontalAlignment="Center"/>
+                      </Border>
+                      <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Bg" Property="Background" Value="#40FFFFFF"/></Trigger>
+                        <Trigger Property="IsPressed" Value="True"><Setter TargetName="Bg" Property="Background" Value="#26FFFFFF"/></Trigger>
+                        <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Bg" Property="BorderBrush" Value="#FFFFFF"/></Trigger>
+                      </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                  </Setter.Value>
+                </Setter>
+              </Style>
+              <Style x:Key="HeroMain" TargetType="Button">
+                <Setter Property="Foreground" Value="#1A1A1A"/>
+                <Setter Property="FontSize" Value="14"/>
+                <Setter Property="FontWeight" Value="SemiBold"/>
+                <Setter Property="Height" Value="38"/>
+                <Setter Property="Padding" Value="18,0"/>
+                <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+                <Setter Property="Template">
+                  <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                      <Border x:Name="Bg" CornerRadius="10" Background="#FFFFFF" BorderBrush="Transparent" BorderThickness="2" Padding="{TemplateBinding Padding}">
+                        <ContentPresenter VerticalAlignment="Center" HorizontalAlignment="Center"/>
+                      </Border>
+                      <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Bg" Property="Background" Value="#EFFFFFFF"/></Trigger>
+                        <Trigger Property="IsPressed" Value="True"><Setter TargetName="Bg" Property="Background" Value="#D9FFFFFF"/></Trigger>
+                        <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Bg" Property="BorderBrush" Value="#1A1A1A"/></Trigger>
+                      </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                  </Setter.Value>
+                </Setter>
+              </Style>
+            </Border.Resources>
+            <StackPanel>
+              <DockPanel>
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,0,0">
+                  <Button Style="{StaticResource HeroMain}" Content="{Binding StartText}" Command="{Binding StartCmd}" Visibility="{Binding Idle, Converter={StaticResource Vis}}" AutomationProperties.Name="{Binding StartText}"/>
+                  <StackPanel Orientation="Horizontal" Visibility="{Binding CanControl, Converter={StaticResource Vis}}">
+                    <Button Style="{StaticResource HeroBtn}" Content="{Binding SkipText}" Command="{Binding SkipCmd}" Margin="0,0,8,0" Visibility="{Binding CanSkip, Converter={StaticResource Vis}}" AutomationProperties.Name="{Binding SkipText}"/>
+                    <Button Style="{StaticResource HeroBtn}" Content="{Binding PauseText}" Command="{Binding PauseCmd}" Margin="0,0,8,0" AutomationProperties.Name="{Binding PauseText}"/>
+                    <Button Style="{StaticResource HeroMain}" Content="End" Command="{Binding StopCmd}" AutomationProperties.Name="End the focus session"/>
+                  </StackPanel>
+                  <Border CornerRadius="18" Background="#2EFFFFFF" Padding="14,8" Visibility="{Binding IsLocked, Converter={StaticResource Vis}}">
+                    <StackPanel Orientation="Horizontal">
+                      <Path Width="14" Height="14" Stretch="Uniform" Data="M 7.5,10.5 V 8 A 4.5,4.5 0 0 1 16.5,8 V 10.5 M 5.5,10.5 H 18.5 V 20.5 H 5.5 Z" Stroke="#FFFFFF" StrokeThickness="1.7" StrokeLineJoin="Round" VerticalAlignment="Center"/>
+                      <TextBlock Text="{Binding LockText}" Foreground="#FFFFFF" FontSize="13.5" FontWeight="SemiBold" Margin="8,0,0,0" VerticalAlignment="Center"/>
+                    </StackPanel>
+                  </Border>
+                </StackPanel>
+                <StackPanel VerticalAlignment="Center">
+                  <TextBlock Text="{Binding PhaseText}" FontSize="14" FontWeight="SemiBold" Foreground="#E6FFFFFF" TextWrapping="Wrap"/>
+                  <TextBlock Text="{Binding TimerText}" FontSize="48" FontWeight="SemiBold" Foreground="#FFFFFF" FontFamily="{StaticResource DisplayFont}" Typography.NumeralAlignment="Tabular" Margin="0,-2,0,0"/>
+                </StackPanel>
+              </DockPanel>
+              <Grid Height="4" Margin="0,8,0,12" Visibility="{Binding Active, Converter={StaticResource Vis}}">
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width="{Binding ProgressWidth}"/>
+                  <ColumnDefinition Width="{Binding ProgressRest}"/>
+                </Grid.ColumnDefinitions>
+                <Border Grid.ColumnSpan="2" CornerRadius="2" Background="#40FFFFFF"/>
+                <Border CornerRadius="2" Background="#FFFFFF"/>
+              </Grid>
+              <TextBlock Text="{Binding SessionSub}" FontSize="13" Foreground="#E0FFFFFF" TextWrapping="Wrap" Margin="0,2,0,0"/>
+              <TextBlock Text="{Binding StartHint}" FontSize="13" Foreground="#FFFFFF" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,6,0,0" Visibility="{Binding HasStartHint, Converter={StaticResource Vis}}"/>
+            </StackPanel>
+          </Border>
+
+          <TextBlock Text="Focus sessions" Style="{StaticResource Section}"/>
+          <Border Style="{StaticResource Card}">
+            <StackPanel>
+              <Border Style="{StaticResource RowFirst}">
+                <DockPanel>
+                  <Border DockPanel.Dock="Right" Style="{StaticResource SegmentBox}">
+                    <StackPanel Orientation="Horizontal">
+                      <RadioButton Style="{StaticResource Seg}" GroupName="FgKind" Content="Pomodoro" IsChecked="{Binding Pomodoro, Mode=TwoWay}"/>
+                      <RadioButton Style="{StaticResource Seg}" GroupName="FgKind" Content="One stretch" IsChecked="{Binding Plain, Mode=TwoWay}"/>
+                    </StackPanel>
+                  </Border>
+                  <StackPanel Margin="0,0,16,0"><TextBlock Text="How you work" Style="{StaticResource CardTitle}"/><TextBlock Text="{Binding KindHint}" Style="{StaticResource Hint}" TextWrapping="Wrap"/></StackPanel>
+                </DockPanel>
               </Border>
-              <StackPanel Margin="16,0,0,0" VerticalAlignment="Center">
-                <TextBlock Text="{Binding HeroTitle}" FontSize="19" FontWeight="SemiBold" Foreground="#FFFFFF"/>
-                <TextBlock Text="{Binding HeroSub}" FontSize="13" Foreground="#D9FFFFFF" TextWrapping="Wrap" Margin="0,3,0,0"/>
-              </StackPanel>
-            </DockPanel>
+              <Border Style="{StaticResource Row}" Visibility="{Binding Plain, Converter={StaticResource Vis}}">
+                <DockPanel>
+                  <TextBlock DockPanel.Dock="Right" Text="{Binding FocusMinutesText}" Style="{StaticResource Value}" Width="84"/>
+                  <Slider DockPanel.Dock="Right" Style="{StaticResource Range}" Minimum="15" Maximum="240" TickFrequency="5" IsSnapToTickEnabled="True" Value="{Binding FocusMinutes, Mode=TwoWay}" AutomationProperties.Name="Session length"/>
+                  <StackPanel Margin="0,0,12,0"><TextBlock Text="Length" Style="{StaticResource Label}"/></StackPanel>
+                </DockPanel>
+              </Border>
+              <Border Style="{StaticResource Row}" Visibility="{Binding Pomodoro, Converter={StaticResource Vis}}">
+                <DockPanel>
+                  <TextBlock DockPanel.Dock="Right" Text="{Binding WorkText}" Style="{StaticResource Value}" Width="60"/>
+                  <Slider DockPanel.Dock="Right" Style="{StaticResource Range}" Minimum="10" Maximum="60" TickFrequency="5" IsSnapToTickEnabled="True" Value="{Binding WorkMinutes, Mode=TwoWay}" AutomationProperties.Name="Focus minutes"/>
+                  <StackPanel Margin="0,0,12,0"><TextBlock Text="Focus" Style="{StaticResource Label}"/></StackPanel>
+                </DockPanel>
+              </Border>
+              <Border Style="{StaticResource Row}" Visibility="{Binding Pomodoro, Converter={StaticResource Vis}}">
+                <DockPanel>
+                  <TextBlock DockPanel.Dock="Right" Text="{Binding BreakText}" Style="{StaticResource Value}" Width="60"/>
+                  <Slider DockPanel.Dock="Right" Style="{StaticResource Range}" Minimum="1" Maximum="20" TickFrequency="1" IsSnapToTickEnabled="True" Value="{Binding BreakMinutes, Mode=TwoWay}" AutomationProperties.Name="Break minutes"/>
+                  <StackPanel Margin="0,0,12,0"><TextBlock Text="Break" Style="{StaticResource Label}"/></StackPanel>
+                </DockPanel>
+              </Border>
+              <Border Style="{StaticResource Row}" Visibility="{Binding Pomodoro, Converter={StaticResource Vis}}">
+                <DockPanel>
+                  <TextBlock DockPanel.Dock="Right" Text="{Binding RoundsText}" Style="{StaticResource Value}" Width="60"/>
+                  <Slider DockPanel.Dock="Right" Style="{StaticResource Range}" Minimum="1" Maximum="8" TickFrequency="1" IsSnapToTickEnabled="True" Value="{Binding Rounds, Mode=TwoWay}" AutomationProperties.Name="Rounds"/>
+                  <StackPanel Margin="0,0,12,0"><TextBlock Text="Rounds" Style="{StaticResource Label}"/><TextBlock Text="How many times you focus before the session ends." Style="{StaticResource Hint}" TextWrapping="Wrap"/></StackPanel>
+                </DockPanel>
+              </Border>
+              <Border Style="{StaticResource Row}" Visibility="{Binding Pomodoro, Converter={StaticResource Vis}}">
+                <DockPanel>
+                  <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" IsChecked="{Binding BlockBreaks, Mode=TwoWay}" AutomationProperties.Name="Keep blocking during breaks"/>
+                  <StackPanel Margin="0,0,12,0"><TextBlock Text="Keep blocking during breaks" Style="{StaticResource Label}"/><TextBlock Text="Off: blocked sites and apps open again while you take a break." Style="{StaticResource Hint}" TextWrapping="Wrap"/></StackPanel>
+                </DockPanel>
+              </Border>
+              <Border Style="{StaticResource Row}">
+                <DockPanel>
+                  <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" IsChecked="{Binding LockSession, Mode=TwoWay}" AutomationProperties.Name="Lock the session"/>
+                  <StackPanel Margin="0,0,12,0"><TextBlock Text="Lock the session" Style="{StaticResource Label}"/><TextBlock Text="Once it starts, it can't be stopped or paused, nothing can be unblocked, and Focus Guard stays on until it ends, even after a restart. For the days you really need it." Style="{StaticResource Hint}" TextWrapping="Wrap"/></StackPanel>
+                </DockPanel>
+              </Border>
+              <Border Style="{StaticResource Row}">
+                <DockPanel>
+                  <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" IsChecked="{Binding Sound, Mode=TwoWay}" AutomationProperties.Name="Chime"/>
+                  <StackPanel Margin="0,0,12,0"><TextBlock Text="Chime" Style="{StaticResource Label}"/><TextBlock Text="A soft sound and a small notice when a focus period or a break starts." Style="{StaticResource Hint}" TextWrapping="Wrap"/></StackPanel>
+                </DockPanel>
+              </Border>
+            </StackPanel>
+          </Border>
+          <TextBlock Style="{StaticResource Hint}" TextWrapping="Wrap" Margin="4,10,0,0" Visibility="{Binding Active, Converter={StaticResource Vis}}" Text="Changes here apply to your next session."/>
+
+          <TextBlock Text="Blocked while you focus" Style="{StaticResource Section}"/>
+          <Border Style="{StaticResource Card}">
+            <StackPanel>
+              <Border Style="{StaticResource RowFirst}">
+                <StackPanel>
+                  <TextBlock Text="Websites" Style="{StaticResource CardTitle}"/>
+                  <TextBlock Text="Swapped for a calm page in Chrome, Edge, Firefox, Brave, Opera and Vivaldi while a session runs. Blocking a site blocks its other addresses too, like m.youtube.com." Style="{StaticResource Hint}" TextWrapping="Wrap"/>
+                  <DockPanel Margin="0,12,0,0">
+                    <Button DockPanel.Dock="Right" Style="{StaticResource Primary}" Content="Add" Command="{Binding AddSite}" Margin="10,0,0,0" AutomationProperties.Name="Add the site"/>
+                    <Border CornerRadius="9" BorderThickness="1" BorderBrush="{DynamicResource Line}" Background="{DynamicResource BgCard}" Padding="10,0" Height="38">
+                      <Grid>
+                        <TextBlock Text="A site, like reddit.com" Foreground="{DynamicResource Mut}" FontSize="14" VerticalAlignment="Center" Margin="2,0,0,0" IsHitTestVisible="False" Visibility="{Binding NoNewSite, Converter={StaticResource Vis}}"/>
+                        <TextBox Text="{Binding NewSite, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" BorderThickness="0" Background="Transparent" Foreground="{DynamicResource Ink}" CaretBrush="{DynamicResource Ink}" FontSize="14" VerticalContentAlignment="Center" MaxLength="200" AutomationProperties.Name="A site to block">
+                          <TextBox.InputBindings><KeyBinding Key="Return" Command="{Binding AddSite}"/></TextBox.InputBindings>
+                        </TextBox>
+                      </Grid>
+                    </Border>
+                  </DockPanel>
+                  <TextBlock Text="{Binding SiteNote}" Style="{StaticResource Hint}" Foreground="#C2410C" Margin="0,8,0,0" Visibility="{Binding HasSiteNote, Converter={StaticResource Vis}}"/>
+                  <ItemsControl ItemsSource="{Binding Suggestions}" Margin="0,10,0,0" Focusable="False" Visibility="{Binding HasSuggestions, Converter={StaticResource Vis}}">
+                    <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate>
+                        <Button Command="{Binding Pick}" Margin="0,0,6,6" AutomationProperties.Name="{Binding Label}" FocusVisualStyle="{x:Null}">
+                          <Button.Template>
+                            <ControlTemplate TargetType="Button">
+                              <Border x:Name="Bg" CornerRadius="14" Height="28" Padding="12,0" Background="{DynamicResource Soft}" BorderThickness="1" BorderBrush="Transparent">
+                                <TextBlock Text="{Binding Label}" FontSize="12.5" VerticalAlignment="Center"/>
+                              </Border>
+                              <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Bg" Property="BorderBrush" Value="{DynamicResource Line}"/></Trigger>
+                                <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Bg" Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger>
+                              </ControlTemplate.Triggers>
+                            </ControlTemplate>
+                          </Button.Template>
+                        </Button>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </StackPanel>
+              </Border>
+              <ItemsControl ItemsSource="{Binding Sites}" Focusable="False">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate>
+                    <Border Style="{StaticResource Row}">
+                      <DockPanel>
+                        <Button DockPanel.Dock="Right" Style="{StaticResource Secondary}" Content="Remove" Command="{Binding Remove}" VerticalAlignment="Center" Margin="16,0,0,0" Visibility="{Binding CanRemove, Converter={StaticResource Vis}}" AutomationProperties.Name="Remove"/>
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,0,0" Visibility="{Binding Locked, Converter={StaticResource Vis}}">
+                          <Path Width="14" Height="14" Stretch="Uniform" Data="M 7.5,10.5 V 8 A 4.5,4.5 0 0 1 16.5,8 V 10.5 M 5.5,10.5 H 18.5 V 20.5 H 5.5 Z" Stroke="{DynamicResource Mut}" StrokeThickness="1.6" StrokeLineJoin="Round" VerticalAlignment="Center"/>
+                          <TextBlock Text="Locked" Style="{StaticResource Hint}" Margin="6,0,0,0" VerticalAlignment="Center"/>
+                        </StackPanel>
+                        <Border Width="36" Height="36" CornerRadius="10" Background="{DynamicResource Soft}" VerticalAlignment="Center">
+                          <Path Width="18" Height="18" Stretch="Uniform" Data="M 12,3 A 9,9 0 1 1 11.99,3 Z M 3.5,9 H 20.5 M 3.5,15 H 20.5 M 12,3 C 8.5,6.5 8.5,17.5 12,21 M 12,3 C 15.5,6.5 15.5,17.5 12,21" Stroke="{DynamicResource Ink}" StrokeThickness="1.5" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <TextBlock Text="{Binding Site}" Style="{StaticResource Label}" Margin="12,0,0,0" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                      </DockPanel>
+                    </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
           </Border>
 
           <Border Style="{StaticResource Card}">
             <StackPanel>
               <Border Style="{StaticResource RowFirst}">
                 <DockPanel>
-                  <TextBlock DockPanel.Dock="Right" Text="{Binding TypingText}" Style="{StaticResource Value}"/>
-                  <Slider DockPanel.Dock="Right" Style="{StaticResource Range}" Minimum="1" Maximum="5" TickFrequency="0.5" IsSnapToTickEnabled="True" Value="{Binding TypingSeconds, Mode=TwoWay}" AutomationProperties.Name="Counts as typing"/>
-                  <StackPanel Margin="0,0,12,0"><TextBlock Text="Counts as typing" Style="{StaticResource CardTitle}"/><TextBlock Text="How long after your last keystroke Focus Guard keeps other windows back." Style="{StaticResource Hint}" TextWrapping="Wrap"/></StackPanel>
+                  <Button DockPanel.Dock="Right" Style="{StaticResource Primary}" Content="Add an app" Command="{Binding AddBlockApp}" VerticalAlignment="Center" AutomationProperties.Name="Add an app to block"/>
+                  <StackPanel Margin="0,0,16,0">
+                    <TextBlock Text="Apps" Style="{StaticResource CardTitle}"/>
+                    <TextBlock Text="Sent to the taskbar whenever they open during a session, so they can't pull you away. They keep running in the background." Style="{StaticResource Hint}" TextWrapping="Wrap"/>
+                  </StackPanel>
                 </DockPanel>
               </Border>
-              <Border Style="{StaticResource Row}">
+              <Border Style="{StaticResource Row}" Visibility="{Binding NoBlockApps, Converter={StaticResource Vis}}">
+                <TextBlock Text="None yet." Style="{StaticResource Hint}" Margin="0"/>
+              </Border>
+              <ItemsControl ItemsSource="{Binding BlockApps}" Focusable="False">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate>
+                    <Border Style="{StaticResource Row}">
+                      <DockPanel>
+                        <Button DockPanel.Dock="Right" Style="{StaticResource Secondary}" Content="Remove" Command="{Binding Remove}" VerticalAlignment="Center" Margin="16,0,0,0" Visibility="{Binding CanRemove, Converter={StaticResource Vis}}" AutomationProperties.Name="Remove"/>
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,0,0" Visibility="{Binding Locked, Converter={StaticResource Vis}}">
+                          <Path Width="14" Height="14" Stretch="Uniform" Data="M 7.5,10.5 V 8 A 4.5,4.5 0 0 1 16.5,8 V 10.5 M 5.5,10.5 H 18.5 V 20.5 H 5.5 Z" Stroke="{DynamicResource Mut}" StrokeThickness="1.6" StrokeLineJoin="Round" VerticalAlignment="Center"/>
+                          <TextBlock Text="Locked" Style="{StaticResource Hint}" Margin="6,0,0,0" VerticalAlignment="Center"/>
+                        </StackPanel>
+                        <Border Width="36" Height="36" CornerRadius="10" Background="{Binding Tile}" VerticalAlignment="Center">
+                          <Grid>
+                            <TextBlock Text="{Binding Mono}" Foreground="#FFFFFF" FontWeight="Bold" FontSize="14" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="{Binding NoIcon, Converter={StaticResource Vis}}"/>
+                            <Image Source="{Binding AppIcon}" Width="30" Height="30" RenderOptions.BitmapScalingMode="HighQuality"/>
+                          </Grid>
+                        </Border>
+                        <StackPanel Margin="12,0,0,0" VerticalAlignment="Center">
+                          <TextBlock Text="{Binding Name}" Style="{StaticResource Label}" TextWrapping="Wrap"/>
+                          <TextBlock Text="{Binding Meta}" Style="{StaticResource Hint}" Margin="0" TextWrapping="Wrap"/>
+                        </StackPanel>
+                      </DockPanel>
+                    </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+          </Border>
+
+          <TextBlock Text="While you type" Style="{StaticResource Section}"/>
+          <Border Style="{StaticResource Card}">
+            <StackPanel>
+              <Border Style="{StaticResource RowFirst}">
+                <DockPanel>
+                  <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" IsChecked="{Binding GuardTyping, Mode=TwoWay}" AutomationProperties.Name="Hold back windows that jump in front"/>
+                  <StackPanel Margin="0,0,12,0"><TextBlock Text="Hold back windows that jump in front" Style="{StaticResource Label}"/><TextBlock Text="When an app grabs the focus while you type, it waits behind your window, so your keystrokes stay where you meant them." Style="{StaticResource Hint}" TextWrapping="Wrap"/></StackPanel>
+                </DockPanel>
+              </Border>
+              <Border Style="{StaticResource Row}" Visibility="{Binding GuardTyping, Converter={StaticResource Vis}}">
+                <DockPanel>
+                  <TextBlock DockPanel.Dock="Right" Text="{Binding TypingText}" Style="{StaticResource Value}"/>
+                  <Slider DockPanel.Dock="Right" Style="{StaticResource Range}" Minimum="1" Maximum="5" TickFrequency="0.5" IsSnapToTickEnabled="True" Value="{Binding TypingSeconds, Mode=TwoWay}" AutomationProperties.Name="Counts as typing"/>
+                  <StackPanel Margin="0,0,12,0"><TextBlock Text="Counts as typing" Style="{StaticResource Label}"/><TextBlock Text="How long after your last keystroke Focus Guard keeps other windows back." Style="{StaticResource Hint}" TextWrapping="Wrap"/></StackPanel>
+                </DockPanel>
+              </Border>
+              <Border Style="{StaticResource Row}" Visibility="{Binding GuardTyping, Converter={StaticResource Vis}}">
                 <DockPanel>
                   <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" IsChecked="{Binding Flash, Mode=TwoWay}" AutomationProperties.Name="Flash the taskbar button"/>
                   <StackPanel Margin="0,0,12,0"><TextBlock Text="Flash the taskbar button" Style="{StaticResource Label}"/><TextBlock Text="So you can see which app wanted you, and go to it when you're ready." Style="{StaticResource Hint}" TextWrapping="Wrap"/></StackPanel>
@@ -1702,8 +2104,8 @@
                           </Grid>
                         </Border>
                         <StackPanel Margin="12,0,0,0" VerticalAlignment="Center">
-                          <TextBlock Text="{Binding Name}" Style="{StaticResource Label}" TextTrimming="CharacterEllipsis"/>
-                          <TextBlock Text="{Binding Meta}" Style="{StaticResource Hint}" Margin="0" TextTrimming="CharacterEllipsis"/>
+                          <TextBlock Text="{Binding Name}" Style="{StaticResource Label}" TextWrapping="Wrap"/>
+                          <TextBlock Text="{Binding Meta}" Style="{StaticResource Hint}" Margin="0" TextWrapping="Wrap"/>
                         </StackPanel>
                       </DockPanel>
                     </Border>
@@ -1740,8 +2142,8 @@
                           </Grid>
                         </Border>
                         <StackPanel Margin="12,0,0,0" VerticalAlignment="Center">
-                          <TextBlock Text="{Binding Name}" Style="{StaticResource Label}" TextTrimming="CharacterEllipsis"/>
-                          <TextBlock Text="{Binding Meta}" Style="{StaticResource Hint}" Margin="0" TextTrimming="CharacterEllipsis"/>
+                          <TextBlock Text="{Binding Name}" Style="{StaticResource Label}" TextWrapping="Wrap"/>
+                          <TextBlock Text="{Binding Meta}" Style="{StaticResource Hint}" Margin="0" TextWrapping="Wrap"/>
                         </StackPanel>
                       </DockPanel>
                     </Border>
@@ -1778,8 +2180,8 @@
                           </Grid>
                         </Border>
                         <StackPanel Margin="12,0,0,0" VerticalAlignment="Center">
-                          <TextBlock Text="{Binding Name}" Style="{StaticResource Label}" TextTrimming="CharacterEllipsis"/>
-                          <TextBlock Text="{Binding Meta}" Style="{StaticResource Hint}" Margin="0" TextTrimming="CharacterEllipsis"/>
+                          <TextBlock Text="{Binding Name}" Style="{StaticResource Label}" TextWrapping="Wrap"/>
+                          <TextBlock Text="{Binding Meta}" Style="{StaticResource Hint}" Margin="0" TextWrapping="Wrap"/>
                         </StackPanel>
                       </DockPanel>
                     </Border>
@@ -1788,7 +2190,7 @@
               </ItemsControl>
             </StackPanel>
           </Border>
-          <TextBlock Style="{StaticResource Hint}" TextWrapping="Wrap" Margin="4,14,0,0" Text="Anything you do yourself always goes through: a click, Alt+Tab, the Windows key, Enter, or a shortcut. So do new windows from the app you're typing in. Focus Guard notes when you press a key, never which key."/>
+          <TextBlock Style="{StaticResource Hint}" TextWrapping="Wrap" Margin="4,14,0,0" Text="Anything you do yourself always goes through: a click, Alt+Tab, the Windows key, Enter, or a shortcut. So do new windows from the app you're typing in. Focus Guard notes when you press a key, never which key. To block sites it reads the address bar of the browser in front while a session runs, and never keeps it or sends it anywhere."/>
         </StackPanel>
         </Border>
 

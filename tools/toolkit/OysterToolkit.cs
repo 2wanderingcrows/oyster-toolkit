@@ -15,6 +15,9 @@
 //   Game Mode        %LOCALAPPDATA%\GameMode\settings.ini and modes.ini (it reloads on save), status.ini (it writes)
 //   Sound Mixer      %LOCALAPPDATA%\SoundMixer\settings.ini (it reloads on save), status.ini (it writes); also the microphone switch (it was Mic Mute)
 //   Window Tabs      %LOCALAPPDATA%\WindowTabs\settings.ini (it reloads on save), groups.ini (saved groups, both edit), status.ini (it writes)
+// Privacy and security: Windows' "Let apps use" switches (HKCU ConsentStore, the same as Windows Settings) and
+// Microsoft Defender (read through WMI; changed by Defender's PowerShell commands after Windows' administrator
+// prompt, with a one-time SYSTEM task that turns protection back on). See the Privacy and Defender classes.
 // Its own settings and log are in %LOCALAPPDATA%\OysterToolkit.
 // Automatic updates (on unless you turn them off): every few hours it downloads the small manifest.ini
 // from the toolkit's website to compare versions. When a tool you have is newer there, it downloads
@@ -66,7 +69,7 @@ namespace OysterToolkit
 
     static class Program
     {
-        public const string Version = "1.83";
+        public const string Version = "1.88";
         public const string Site = "https://2wanderingcrows.github.io/oyster-toolkit/";
         public const string Repo = "https://github.com/2wanderingcrows/oyster-toolkit";
         public const string Kofi = "https://ko-fi.com/wanderingcrow";
@@ -353,6 +356,8 @@ namespace OysterToolkit
         public static string FgExe { get { return Path.Combine(FgDir, "FocusGuard.exe"); } }
         public static string FgSettings { get { return Path.Combine(FgDir, "settings.ini"); } }
         public static string FgRecent { get { return Path.Combine(FgDir, "recent.txt"); } }
+        public static string FgSession { get { return Path.Combine(FgDir, "session.ini"); } }
+        public static string FgBlocks { get { return Path.Combine(FgDir, "blocks.txt"); } }
 
         public static string SmxDir { get { return Path.Combine(Local, "SoundMixer"); } }
         public static string SmxExe { get { return Path.Combine(SmxDir, "SoundMixer.exe"); } }
@@ -1065,7 +1070,21 @@ namespace OysterToolkit
         public static bool Installed { get { return File.Exists(P.FgExe); } }
         public static bool Enabled { get { return !Startup.RunParked(RunName); } }
         public static void Start() { Procs.StartTool("FocusGuard", P.FgExe, ""); }
-        public static void Stop() { Procs.StopTool("FocusGuard", P.FgExe, 3000, 3000, true, null); }
+        // A locked focus session keeps Focus Guard running until it ends, whatever asks it to stop.
+        public static void Stop()
+        {
+            if (Locked) { Log.Write("Focus Guard stays on: a locked focus session is running"); return; }
+            Procs.StopTool("FocusGuard", P.FgExe, 3000, 3000, true, null);
+        }
+        public static bool Locked
+        {
+            get
+            {
+                if (Shell.Demo) return false;
+                var s = FgSession.Read(P.FgSession);
+                return s != null && s.LockedNow(DateTime.UtcNow);
+            }
+        }
     }
 
     static class Smx
@@ -3170,7 +3189,8 @@ namespace OysterToolkit
     static class TonalIcons
     {
         public static readonly string[] Ids = { "alltools", "leanback", "mediatabjump", "autozoom", "startupminimizer", "focusguard",
-            "soundmixer", "windowtabs", "gamemode", "profiles", "appearance", "about", "mic", "micon", "micoff", "mouse", "glow", "oyster" };
+            "soundmixer", "windowtabs", "gamemode", "profiles", "appearance", "about", "mic", "micon", "micoff", "mouse", "glow", "oyster",
+            "privacy", "location", "locationoff", "camera", "cameraoff", "defender", "defenderoff" };
 
         static readonly Dictionary<string, string> byGlyph = new Dictionary<string, string>
         {
@@ -6627,7 +6647,246 @@ namespace OysterToolkit
         }
     }
 
+    // ------------------------------------------------------------------ Focus Guard sessions
+
+    // A focus session, as session.ini holds it. The toolkit tray app writes it when you start, pause or stop one;
+    // Focus Guard only rewrites it to keep a locked session as it was. Times are UTC, so a change of time zone or
+    // summer time doesn't move them. The same class is in FocusGuard.cs (Session): keep the two in step.
+    //   Kind=focus or pomodoro      Start=<UTC start>         Minutes=<length of a plain focus session>
+    //   Work=, Break=, Rounds=      the Pomodoro: minutes of work, minutes of break, and how many work periods
+    //   BlockBreaks=true            keep blocking during breaks
+    //   Locked=true                 can't be stopped, paused or changed until it ends
+    //   PausedAt=<UTC>              set while paused;  PausedMs= time paused before;  SkipMs= time skipped ahead
+    //   Site=, App=                 a locked session's own copy of the block lists
+    //   LockedUntil=<UTC>           for the uninstaller (written, never read)
+    class FgSession
+    {
+        public const long MaxLockMs = 12L * 3600 * 1000;   // a lock never holds longer than this, whatever the file says
+        const string Stamp = "yyyy-MM-ddTHH:mm:ss.fffZ";
+
+        public string Kind = "focus";
+        public DateTime StartUtc;
+        public int Minutes = 50, Work = 25, Break = 5, Rounds = 4;
+        public bool BlockBreaks, Locked;
+        public DateTime PausedAtUtc = DateTime.MinValue;
+        public long PausedMs, SkipMs;
+        public List<string> Sites = new List<string>();
+        public List<string> Apps = new List<string>();
+
+        public bool Pomodoro { get { return Kind == "pomodoro"; } }
+        public bool Paused { get { return PausedAtUtc != DateTime.MinValue; } }
+        public long TotalMs
+        {
+            get { return Pomodoro ? Rounds * (long)Work * 60000 + Math.Max(0, Rounds - 1) * (long)Break * 60000 : Minutes * 60000L; }
+        }
+
+        // How far into the session it is (paused time doesn't count, skipped time does).
+        public long Elapsed(DateTime utc)
+        {
+            DateTime upTo = Paused ? PausedAtUtc : utc;
+            return Math.Max(0, (long)(upTo - StartUtc).TotalMilliseconds - PausedMs + SkipMs);
+        }
+        public bool Over(DateTime utc) { return Elapsed(utc) >= TotalMs; }
+        public bool LockedNow(DateTime utc) { return Locked && TotalMs <= MaxLockMs && !Over(utc); }
+        // When it ends, if it carries on from now without a pause.
+        public DateTime EndUtc(DateTime utc) { return utc.AddMilliseconds(Math.Max(0, TotalMs - Elapsed(utc))); }
+
+        public struct Phase { public int Index, Round; public bool Work; public long StartMs, EndMs; }
+
+        // Work and breaks take turns: work 1, break, work 2, break ... work N. A plain session is one long work period.
+        public Phase At(long elapsed)
+        {
+            var p = new Phase();
+            p.Work = true; p.Round = 1; p.EndMs = TotalMs;
+            if (!Pomodoro) return p;
+            long t = 0;
+            int phases = Rounds * 2 - 1;
+            for (int i = 0; i < phases; i++)
+            {
+                long len = (i % 2 == 0 ? Work : Break) * 60000L;
+                if (elapsed < t + len || i == phases - 1)
+                {
+                    p.Index = i; p.Work = i % 2 == 0; p.Round = i / 2 + 1; p.StartMs = t; p.EndMs = t + len;
+                    return p;
+                }
+                t += len;
+            }
+            return p;
+        }
+
+        public static FgSession Read(string path)
+        {
+            try { return File.Exists(path) ? Parse(File.ReadAllLines(path)) : null; }
+            catch { return null; }
+        }
+
+        public static FgSession Parse(string[] lines)
+        {
+            var s = new FgSession();
+            bool started = false;
+            foreach (string raw in lines)
+            {
+                string line = raw.Trim();
+                if (line.Length == 0 || line[0] == '#' || line[0] == ';') continue;
+                int eq = line.IndexOf('=');
+                if (eq <= 0) continue;
+                string key = line.Substring(0, eq).Trim().ToLowerInvariant(), v = line.Substring(eq + 1).Trim();
+                switch (key)
+                {
+                    case "kind": s.Kind = v.ToLowerInvariant() == "pomodoro" ? "pomodoro" : "focus"; break;
+                    case "start": started = Time(v, out s.StartUtc); break;
+                    case "minutes": s.Minutes = Num(v, 1, 720, 50); break;
+                    case "work": s.Work = Num(v, 1, 180, 25); break;
+                    case "break": s.Break = Num(v, 1, 60, 5); break;
+                    case "rounds": s.Rounds = Num(v, 1, 12, 4); break;
+                    case "blockbreaks": s.BlockBreaks = v.Length > 0 && !IsFalse(v); break;
+                    case "locked": s.Locked = v.Length > 0 && !IsFalse(v); break;
+                    case "pausedat": if (!Time(v, out s.PausedAtUtc)) s.PausedAtUtc = DateTime.MinValue; break;
+                    case "pausedms": long.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out s.PausedMs); break;
+                    case "skipms": long.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out s.SkipMs); break;
+                    case "site": { string c = FgSites.Clean(v); if (c.Length > 0 && !s.Sites.Contains(c)) s.Sites.Add(c); break; }
+                    case "app": if (v.Length > 0 && !s.Apps.Contains(v)) s.Apps.Add(v); break;
+                }
+            }
+            if (!started) return null;
+            s.PausedMs = Math.Max(0, s.PausedMs);
+            s.SkipMs = Math.Max(0, s.SkipMs);
+            if (s.Locked) s.PausedAtUtc = DateTime.MinValue;   // a locked session can't be paused
+            return s;
+        }
+
+        public string Text()
+        {
+            var b = new StringBuilder();
+            b.AppendLine("# Focus Guard session, written by the Oyster Toolkit tray app. Times are UTC.");
+            b.AppendLine("Kind=" + Kind);
+            b.AppendLine("Start=" + StartUtc.ToString(Stamp, CultureInfo.InvariantCulture));
+            b.AppendLine("Minutes=" + Minutes.ToString(CultureInfo.InvariantCulture));
+            b.AppendLine("Work=" + Work.ToString(CultureInfo.InvariantCulture));
+            b.AppendLine("Break=" + Break.ToString(CultureInfo.InvariantCulture));
+            b.AppendLine("Rounds=" + Rounds.ToString(CultureInfo.InvariantCulture));
+            b.AppendLine("BlockBreaks=" + (BlockBreaks ? "true" : "false"));
+            b.AppendLine("Locked=" + (Locked ? "true" : "false"));
+            b.AppendLine("PausedAt=" + (Paused ? PausedAtUtc.ToString(Stamp, CultureInfo.InvariantCulture) : ""));
+            b.AppendLine("PausedMs=" + PausedMs.ToString(CultureInfo.InvariantCulture));
+            b.AppendLine("SkipMs=" + SkipMs.ToString(CultureInfo.InvariantCulture));
+            if (Locked) b.AppendLine("LockedUntil=" + StartUtc.AddMilliseconds(TotalMs + PausedMs - SkipMs).ToString(Stamp, CultureInfo.InvariantCulture));
+            foreach (string site in Sites) b.AppendLine("Site=" + site);
+            foreach (string app in Apps) b.AppendLine("App=" + app);
+            return b.ToString();
+        }
+
+        public bool Write(string path)
+        {
+            for (int attempt = 0; attempt < 6; attempt++)
+            {
+                try
+                {
+                    // Whole or not at all: a reader never sees half a file.
+                    string tmp = path + ".tmp";
+                    File.WriteAllText(tmp, Text());
+                    if (File.Exists(path)) File.Replace(tmp, path, null); else File.Move(tmp, path);
+                    return true;
+                }
+                catch (IOException) { Thread.Sleep(60); }
+                catch (UnauthorizedAccessException) { Thread.Sleep(60); }
+            }
+            return false;
+        }
+
+        static bool Time(string v, out DateTime utc)
+        {
+            return DateTime.TryParseExact(v, Stamp, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out utc);
+        }
+
+        static bool IsFalse(string v) { v = v.ToLowerInvariant(); return v == "false" || v == "0" || v == "no" || v == "off"; }
+
+        static int Num(string v, int min, int max, int fallback)
+        {
+            int n;
+            if (!int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out n)) return fallback;
+            return Math.Max(min, Math.Min(max, n));
+        }
+    }
+
+    // Sites on a block list, and the address in a browser's address bar.
+    static class FgSites
+    {
+        // "https://www.YouTube.com/" -> "youtube.com"; "reddit.com/r/all/" -> "reddit.com/r/all". "" if it isn't a site.
+        public static string Clean(string entry)
+        {
+            string host, path;
+            if (!Parse(entry, out host, out path)) return "";
+            path = path.TrimEnd('/');
+            return host + path;
+        }
+
+        // Splits what an address bar shows into the site and the rest. False for searches, browser pages and files.
+        public static bool Parse(string text, out string host, out string path)
+        {
+            host = ""; path = "";
+            if (text == null) return false;
+            string t = text.Trim().ToLowerInvariant();
+            if (t.Length == 0 || t.IndexOf(' ') >= 0 || t.IndexOf('\\') >= 0) return false;
+            if (t.StartsWith("view-source:")) t = t.Substring(12);
+            int scheme = t.IndexOf("://", StringComparison.Ordinal);
+            if (scheme >= 0)
+            {
+                string s = t.Substring(0, scheme);
+                if (s != "http" && s != "https") return false;
+                t = t.Substring(scheme + 3);
+            }
+            else if (t.Length > 1 && t[1] == ':') return false;           // C:/... (a file)
+            int cut = t.IndexOfAny(new[] { '/', '?', '#' });
+            host = cut < 0 ? t : t.Substring(0, cut);
+            path = cut < 0 ? "" : t.Substring(cut);
+            if (path.Length > 0 && path[0] != '/') path = "/" + path;
+            int at = host.LastIndexOf('@');
+            if (at >= 0) host = host.Substring(at + 1);
+            int colon = host.IndexOf(':');
+            if (colon >= 0) host = host.Substring(0, colon);
+            host = host.Trim('.');
+            if (host.StartsWith("www.")) host = host.Substring(4);
+            if (host.IndexOf('.') <= 0 || host.EndsWith(".")) return false;
+            foreach (char c in host) if (!(char.IsLetterOrDigit(c) || c == '-' || c == '.')) return false;
+            return true;
+        }
+
+        // youtube.com blocks youtube.com and m.youtube.com; reddit.com/r/all blocks that page and the pages under it.
+        public static bool Matches(string entry, string host, string path)
+        {
+            int slash = entry.IndexOf('/');
+            string h = slash < 0 ? entry : entry.Substring(0, slash), p = slash < 0 ? "" : entry.Substring(slash);
+            if (host != h && !host.EndsWith("." + h, StringComparison.Ordinal)) return false;
+            if (p.Length == 0) return true;
+            return path == p || path.StartsWith(p + "/", StringComparison.Ordinal) || path.StartsWith(p + "?", StringComparison.Ordinal)
+                || path.StartsWith(p + "#", StringComparison.Ordinal);
+        }
+
+        // The word a site is known by, for app windows that show no address: youtube.com -> youtube. "" if too short to be safe.
+        public static string Word(string entry)
+        {
+            int slash = entry.IndexOf('/');
+            string h = slash < 0 ? entry : entry.Substring(0, slash);
+            string[] parts = h.Split('.');
+            string w = parts.Length >= 2 ? parts[parts.Length - 2] : h;
+            return w.Length >= 4 ? w : "";
+        }
+    }
+
     // ------------------------------------------------------------------ Focus Guard page
+
+    // A site on the block list, or a popular one you can add with a click.
+    class FgSite : Obs
+    {
+        public string Site { get; set; }
+        public string Label { get; set; }
+        public ICommand Remove { get; set; }
+        public ICommand Pick { get; set; }
+        public Func<bool> GetLocked;
+        public bool CanRemove { get { return GetLocked == null || !GetLocked(); } }
+        public bool Locked { get { return !CanRemove; } }
+    }
 
     // An app on the Focus Guard page: one it held back recently, or one on the always / never lists.
     class FgApp : Obs
@@ -6638,6 +6897,9 @@ namespace OysterToolkit
         public ICommand Allow { get; set; }
         public ICommand Never { get; set; }
         public ICommand Remove { get; set; }
+        public Func<bool> GetLocked;     // on the block list: a locked session keeps it there
+        public bool CanRemove { get { return GetLocked == null || !GetLocked(); } }
+        public bool Locked { get { return !CanRemove; } }
         public string Mono { get { return Name.Length > 0 ? Name.Substring(0, 1).ToUpperInvariant() : "?"; } }
         public ImageSource AppIcon { get { return AppIcons.For(ProcName, null); } }
         public bool NoIcon { get { return AppIcon == null; } }
@@ -6655,8 +6917,28 @@ namespace OysterToolkit
         public ObservableCollection<FgApp> Recent { get; private set; }
         public ObservableCollection<FgApp> Allowed { get; private set; }
         public ObservableCollection<FgApp> Nevers { get; private set; }
+        public ObservableCollection<FgSite> Sites { get; private set; }
+        public ObservableCollection<FgSite> Suggestions { get; private set; }
+        public ObservableCollection<FgApp> BlockApps { get; private set; }
         public ICommand AddAllow { get; private set; }
         public ICommand AddNever { get; private set; }
+        public ICommand AddSite { get; private set; }
+        public ICommand AddBlockApp { get; private set; }
+        public ICommand StartCmd { get; private set; }
+        public ICommand StopCmd { get; private set; }
+        public ICommand PauseCmd { get; private set; }
+        public ICommand SkipCmd { get; private set; }
+
+        // Popular time sinks, offered as one-click additions to the block list.
+        static readonly string[] Popular = { "youtube.com", "reddit.com", "x.com", "instagram.com", "tiktok.com", "facebook.com",
+            "netflix.com", "twitch.tv", "news.ycombinator.com", "linkedin.com" };
+
+        FgSession session;            // the session that's running, as session.ini says (null: none)
+        readonly DispatcherTimer clock = new DispatcherTimer();
+        readonly DispatcherTimer disarm = new DispatcherTimer();
+        bool armed;                   // Start was clicked once with Lock on: the next click locks it
+        int blockedThisSession;
+        string newSite = "";
 
         public FocusVm(Shell shell)
         {
@@ -6665,8 +6947,21 @@ namespace OysterToolkit
             Recent = new ObservableCollection<FgApp>();
             Allowed = new ObservableCollection<FgApp>();
             Nevers = new ObservableCollection<FgApp>();
+            Sites = new ObservableCollection<FgSite>();
+            Suggestions = new ObservableCollection<FgSite>();
+            BlockApps = new ObservableCollection<FgApp>();
             AddAllow = new Cmd(delegate { PickApp(true); });
             AddNever = new Cmd(delegate { PickApp(false); });
+            AddSite = new Cmd(delegate { AddSiteNow(NewSite); });
+            AddBlockApp = new Cmd(PickBlockApp);
+            StartCmd = new Cmd(StartClicked);
+            StopCmd = new Cmd(StopSession);
+            PauseCmd = new Cmd(PauseSession);
+            SkipCmd = new Cmd(SkipPhase);
+            clock.Interval = TimeSpan.FromSeconds(1);
+            clock.Tick += delegate { Tick(); };
+            disarm.Interval = TimeSpan.FromSeconds(4);
+            disarm.Tick += delegate { disarm.Stop(); armed = false; Raise("StartText"); Raise("StartHint"); };
         }
 
         Snap S { get { return shell.State; } }
@@ -6676,6 +6971,8 @@ namespace OysterToolkit
             other.Clear();
             Allowed.Clear();
             Nevers.Clear();
+            Sites.Clear();
+            BlockApps.Clear();
             values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             string[] lines = new string[0];
             try { if (File.Exists(P.FgSettings)) lines = File.ReadAllLines(P.FgSettings); } catch { }
@@ -6689,10 +6986,14 @@ namespace OysterToolkit
                     if (value.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) value = value.Substring(0, value.Length - 4);
                     if (key.Equals("Allow", StringComparison.OrdinalIgnoreCase)) { if (value.Length > 0 && Find(Allowed, value) == null) Allowed.Add(Listed(value, AzVm.FriendlyName(value), true)); continue; }
                     if (key.Equals("Never", StringComparison.OrdinalIgnoreCase)) { if (value.Length > 0 && Find(Nevers, value) == null) Nevers.Add(Listed(value, AzVm.FriendlyName(value), false)); continue; }
+                    if (key.Equals("BlockSite", StringComparison.OrdinalIgnoreCase)) { string c = FgSites.Clean(value); if (c.Length > 0 && FindSite(c) == null) Sites.Add(SiteRow(c)); continue; }
+                    if (key.Equals("BlockApp", StringComparison.OrdinalIgnoreCase)) { if (value.Length > 0 && Find(BlockApps, value) == null) BlockApps.Add(BlockRow(value, AzVm.FriendlyName(value))); continue; }
                     values[key] = value;
                 }
                 other.Add(raw);
             }
+            FillSuggestions();
+            LoadSession();
             LoadRecent();
         }
 
@@ -6724,7 +7025,7 @@ namespace OysterToolkit
             var a = new FgApp();
             a.ProcName = proc;
             a.Name = name;
-            a.Meta = (at.Date == DateTime.Today ? at.ToString("t", CultureInfo.CurrentCulture) : at.ToString("d MMM, t", CultureInfo.CurrentCulture))
+            a.Meta = (at.Date == DateTime.Today ? at.ToString("t", CultureInfo.CurrentCulture) : at.ToString("d MMM", CultureInfo.CurrentCulture) + ", " + at.ToString("t", CultureInfo.CurrentCulture))
                 + (why == "never" ? " · never in front" : " · while you were typing");
             a.Allow = new Cmd(delegate { Move(proc, name, true); });
             a.Never = new Cmd(delegate { Move(proc, name, false); });
@@ -6741,6 +7042,15 @@ namespace OysterToolkit
             AddRecent("OneDrive", "Microsoft OneDrive", DateTime.Today.AddDays(-1).AddHours(9.5), "never", seen);
             Allowed.Add(Listed("KeePassXC", "KeePassXC", true));
             Nevers.Add(Listed("OneDrive", "Microsoft OneDrive", false));
+            foreach (var x in new[] { "youtube.com", "reddit.com", "x.com" }) Sites.Add(SiteRow(x));
+            BlockApps.Add(BlockRow("Discord", "Discord"));
+            FillSuggestions();
+            // A Pomodoro seven minutes into its first round.
+            var demo = new FgSession();
+            demo.Kind = "pomodoro"; demo.Work = 25; demo.Break = 5; demo.Rounds = 4;
+            demo.StartUtc = DateTime.UtcNow.AddMinutes(-7).AddSeconds(-18);
+            session = demo;
+            blockedThisSession = 2;
             RaiseAll();
         }
 
@@ -6800,6 +7110,8 @@ namespace OysterToolkit
             foreach (var kv in values) if (!done.Contains(kv.Key)) lines.Add(kv.Key + "=" + kv.Value);
             foreach (var a in Allowed) lines.Add("Allow=" + a.ProcName);
             foreach (var a in Nevers) lines.Add("Never=" + a.ProcName);
+            foreach (var x in Sites) lines.Add("BlockSite=" + x.Site);
+            foreach (var a in BlockApps) lines.Add("BlockApp=" + a.ProcName);
             for (int attempt = 0; attempt < 6; attempt++)
             {
                 try
@@ -6837,25 +7149,453 @@ namespace OysterToolkit
         public bool NoRecent { get { return Recent.Count == 0; } }
         public bool NoAllowed { get { return Allowed.Count == 0; } }
         public bool NoNevers { get { return Nevers.Count == 0; } }
+        public bool NoSites { get { return Sites.Count == 0; } }
+        public bool NoBlockApps { get { return BlockApps.Count == 0; } }
+        public bool HasSuggestions { get { return Suggestions.Count > 0; } }
 
         public bool On { get { return S.FgRunning && !Shell.Paused; } }
-        public string HeroTitle { get { return On ? "Guarding your typing" : "Focus Guard isn’t running"; } }
-        public string HeroSub
+
+        // ---- settings for the typing guard and for sessions (settings.ini; Focus Guard ignores the session ones)
+
+        public bool GuardTyping
+        {
+            get { return Ini.Bool(values, "GuardTyping", true); }
+            set { Put("GuardTyping", value ? "true" : "false"); }
+        }
+        public bool Sound
+        {
+            get { return Ini.Bool(values, "Sound", true); }
+            set { Put("Sound", value ? "true" : "false"); }
+        }
+        public bool Pomodoro
+        {
+            get { return Ini.Get(values, "SessionKind", "pomodoro") != "focus"; }
+            // Radio buttons: only the one being picked counts (acting on the one being cleared too makes them fight).
+            set { if (value) Put("SessionKind", "pomodoro"); }
+        }
+        public bool Plain { get { return !Pomodoro; } set { if (value) Put("SessionKind", "focus"); } }
+        public string KindHint
         {
             get
             {
-                if (!On) return Shell.Paused ? "The toolkit is paused." : "Turn it on with the switch at the top of this page.";
-                if (heldToday == 0) return "Nothing has jumped in front today.";
-                return "Held back " + (heldToday == 1 ? "1 window" : heldToday + " windows") + " today. The last was " + lastHeld + ".";
+                return Pomodoro ? "Focus for a while, take a short break, and repeat. Blocking follows along."
+                    : "One stretch of focus, with everything on the list blocked until it ends.";
             }
         }
+        public double FocusMinutes
+        {
+            get { return Math.Max(15, Math.Min(240, Ini.Num(values, "SessionMinutes", 50))); }
+            set { Put("SessionMinutes", ((int)(Math.Round(value / 5) * 5)).ToString(CultureInfo.InvariantCulture)); }
+        }
+        public string FocusMinutesText { get { return Span((int)FocusMinutes); } }
+        public double WorkMinutes
+        {
+            get { return Math.Max(10, Math.Min(60, Ini.Num(values, "PomodoroWork", 25))); }
+            set { Put("PomodoroWork", ((int)(Math.Round(value / 5) * 5)).ToString(CultureInfo.InvariantCulture)); }
+        }
+        public string WorkText { get { return (int)WorkMinutes + " min"; } }
+        public double BreakMinutes
+        {
+            get { return Math.Max(1, Math.Min(20, Ini.Num(values, "PomodoroBreak", 5))); }
+            set { Put("PomodoroBreak", ((int)Math.Round(value)).ToString(CultureInfo.InvariantCulture)); }
+        }
+        public string BreakText { get { return (int)BreakMinutes + " min"; } }
+        public double Rounds
+        {
+            get { return Math.Max(1, Math.Min(8, Ini.Num(values, "PomodoroRounds", 4))); }
+            set { Put("PomodoroRounds", ((int)Math.Round(value)).ToString(CultureInfo.InvariantCulture)); }
+        }
+        public string RoundsText { get { return ((int)Rounds).ToString(CultureInfo.CurrentCulture); } }
+        public bool BlockBreaks
+        {
+            get { return Ini.Bool(values, "BlockBreaks", false); }
+            set { Put("BlockBreaks", value ? "true" : "false"); }
+        }
+        public bool LockSession
+        {
+            get { return Ini.Bool(values, "SessionLock", false); }
+            set { Put("SessionLock", value ? "true" : "false"); armed = false; Raise("StartText"); Raise("StartHint"); }
+        }
+
+        static string Span(int minutes)
+        {
+            if (minutes < 60) return minutes + " min";
+            int h = minutes / 60, m = minutes % 60;
+            return h + " h" + (m > 0 ? " " + m + " min" : "");
+        }
+
+        public int PlannedMinutesPublic { get { return PlannedMinutes; } }
+        int PlannedMinutes
+        {
+            get { return Pomodoro ? (int)Rounds * (int)WorkMinutes + Math.Max(0, (int)Rounds - 1) * (int)BreakMinutes : (int)FocusMinutes; }
+        }
+
+        // ---- the session that's running
+
+        public void LoadSession()
+        {
+            var s = Shell.Demo ? session : FgSession.Read(P.FgSession);
+            if (s != null && s.Over(DateTime.UtcNow)) s = null;
+            session = s;
+            if (s != null && !Shell.Demo) CountBlocks();
+            if (s != null) clock.Start(); else clock.Stop();
+            RaiseAll();
+            foreach (var x in Sites) x.RaiseAll();      // rows show whether they can be removed
+            foreach (var a in BlockApps) a.RaiseAll();
+        }
+
+        // How many times this session has blocked something (blocks.txt, written by Focus Guard).
+        public void CountBlocks()
+        {
+            blockedThisSession = 0;
+            if (session == null) return;
+            DateTime from = session.StartUtc.ToLocalTime().AddSeconds(-2);
+            try
+            {
+                if (!File.Exists(P.FgBlocks)) return;
+                foreach (var line in File.ReadAllLines(P.FgBlocks))
+                {
+                    DateTime at;
+                    int bar = line.IndexOf('|');
+                    if (bar > 0 && DateTime.TryParseExact(line.Substring(0, bar), "yyyy-MM-ddTHH:mm:ss", CultureInfo.InvariantCulture, DateTimeStyles.None, out at) && at >= from)
+                        blockedThisSession++;
+                }
+            }
+            catch { }
+            Raise("SessionSub");
+        }
+
+        static readonly string[] ClockProps = { "TimerText", "PhaseText", "SessionSub", "Progress", "ProgressWidth", "HeroBrush", "Active", "Idle", "PauseText",
+            "CanSkip", "CanControl", "SkipText", "IsLocked", "LockText", "Paused", "ProgressRest", "OnBreak", "TileText" };
+
+        void Tick()
+        {
+            if (session != null && session.Over(DateTime.UtcNow))
+            {
+                session = null;
+                clock.Stop();
+                LoadSession();
+                shell.Refresh();
+                return;
+            }
+            foreach (var n in ClockProps) Raise(n);
+            if (DateTime.Now.Second % 15 == 0) shell.RefreshTiles();
+        }
+
+        DateTime Now { get { return DateTime.UtcNow; } }
+        public bool Active { get { return session != null && !session.Over(Now); } }
+        public bool Idle { get { return !Active; } }
+        public bool Locked { get { return session != null && session.LockedNow(Now); } }
+        public bool IsLocked { get { return Locked; } }
+        public bool Paused { get { return Active && session.Paused; } }
+        public bool CanControl { get { return Active && !Locked; } }
+        public bool CanSkip { get { return CanControl && session.Pomodoro; } }
+        FgSession.Phase Phase { get { return session.At(session.Elapsed(Now)); } }
+        public bool OnBreak { get { return Active && !Phase.Work; } }
+
+        // Time left in this period (a Pomodoro) or in the session (a plain one).
+        long LeftMs
+        {
+            get
+            {
+                if (!Active) return 0;
+                var ph = Phase;
+                return Math.Max(0, ph.EndMs - session.Elapsed(Now));
+            }
+        }
+
+        public string TimerText
+        {
+            get
+            {
+                if (!Active) return Pomodoro ? Clock((long)WorkMinutes * 60000) : Clock((long)FocusMinutes * 60000);
+                return Clock(LeftMs);
+            }
+        }
+
+        static string Clock(long ms)
+        {
+            long sec = (ms + 999) / 1000;
+            long h = sec / 3600, m = sec % 3600 / 60, sx = sec % 60;
+            return h > 0 ? h + ":" + m.ToString("00") + ":" + sx.ToString("00") : m + ":" + sx.ToString("00");
+        }
+
+        public string PhaseText
+        {
+            get
+            {
+                if (!Active) return On || Shell.Demo ? "Ready to focus" : "Focus Guard isn’t running";
+                if (Paused) return "Paused";
+                var ph = Phase;
+                if (!session.Pomodoro) return Locked ? "Locked focus" : "Focus";
+                if (!ph.Work) return "Break";
+                return "Focus · round " + ph.Round + " of " + session.Rounds;
+            }
+        }
+
+        string BlockSummary
+        {
+            get
+            {
+                int sites = Sites.Count, apps = BlockApps.Count;
+                if (session != null && session.Locked) { sites = Math.Max(sites, session.Sites.Count); apps = Math.Max(apps, session.Apps.Count); }
+                var parts = new List<string>();
+                if (sites > 0) parts.Add(sites == 1 ? "1 site" : sites + " sites");
+                if (apps > 0) parts.Add(apps == 1 ? "1 app" : apps + " apps");
+                return parts.Count == 0 ? "" : string.Join(" and ", parts);
+            }
+        }
+
+        public string SessionSub
+        {
+            get
+            {
+                string what = BlockSummary;
+                if (!Active)
+                {
+                    if (!On && !Shell.Demo) return Shell.Paused ? "The toolkit is paused." : "Starting a session turns it on.";
+                    string plan = Pomodoro
+                        ? (int)Rounds + (Rounds == 1 ? " round" : " rounds") + " of " + (int)WorkMinutes + " minutes, with " + (int)BreakMinutes + "-minute breaks"
+                        : Span((int)FocusMinutes) + " of focus";
+                    return what.Length == 0 ? plan + ". Add sites or apps below to block them while you focus." : plan + ", blocking " + what + ".";
+                }
+                var ph = Phase;
+                DateTime nowLocal = DateTime.Now;
+                string at = nowLocal.AddMilliseconds(LeftMs).ToString("t", CultureInfo.CurrentCulture);
+                string end = session.EndUtc(Now).ToLocalTime().ToString("t", CultureInfo.CurrentCulture);
+                string lead;
+                if (Paused) lead = "Blocking is off until you resume";
+                else if (!session.Pomodoro) lead = (Locked ? "Locked until " : "Until ") + end;
+                else if (!ph.Work) lead = "Round " + (ph.Round + 1) + " at " + at + (session.BlockBreaks ? ", still blocking" : ", nothing blocked");
+                else lead = (ph.Round == session.Rounds ? "Done at " : "Break at ") + at + (Locked ? ", locked until " + end : "");
+                if (blockedThisSession > 0) lead += ". Blocked " + (blockedThisSession == 1 ? "once" : blockedThisSession + " times") + " so far";
+                return lead + ".";
+            }
+        }
+
+        public double Progress
+        {
+            get
+            {
+                if (!Active) return 0;
+                var ph = Phase;
+                double len = Math.Max(1, ph.EndMs - ph.StartMs);
+                return Math.Max(0, Math.Min(1, (session.Elapsed(Now) - ph.StartMs) / len));
+            }
+        }
+        // The bar under the timer is drawn as a width out of 100 (the hero scales it).
+        public GridLength ProgressWidth { get { return new GridLength(Math.Max(0.001, Progress), GridUnitType.Star); } }
+        public GridLength ProgressRest { get { return new GridLength(Math.Max(0.001, 1 - Progress), GridUnitType.Star); } }
+
+        public string PauseText { get { return Paused ? "Resume" : "Pause"; } }
+        public string SkipText { get { return OnBreak ? "Skip break" : "Skip to break"; } }
+        public string LockText
+        {
+            get { return Locked ? "Locked until " + session.EndUtc(Now).ToLocalTime().ToString("t", CultureInfo.CurrentCulture) : ""; }
+        }
+
+        public string StartText
+        {
+            get
+            {
+                if (!LockSession) return "Start focus";
+                return armed ? "Lock until " + DateTime.Now.AddMinutes(PlannedMinutes).ToString("t", CultureInfo.CurrentCulture) : "Start locked session";
+            }
+        }
+        public string StartHint { get { return armed ? "Click again to lock it. It can't be stopped until then." : ""; } }
+        public bool HasStartHint { get { return armed; } }
+
+        // What the panel tile says while a session runs: "Focus, 18 min left", "Break, 4 min left".
+        public string TileText
+        {
+            get
+            {
+                if (!Active) return GuardTyping ? "Guarding your typing" : "Ready to focus";
+                long min = (LeftMs + 59999) / 60000;
+                string left = min + " min left";
+                if (Paused) return "Session paused";
+                if (OnBreak) return "Break, " + left;
+                return (Locked ? "Locked, " : "Focus, ") + left;
+            }
+        }
+
         public Brush HeroBrush
         {
             get
             {
-                if (!On) return Theme.Gradient(Theme.Parse("#5B6472", Colors.Gray), Theme.Parse("#2A2F3A", Colors.Black));
-                return Theme.Gradient(Theme.Parse("#9A6BF5", Colors.Purple), Theme.Parse("#4B2FB8", Colors.Black));
+                if (!On && !Active && !Shell.Demo) return Theme.Gradient(Theme.Parse("#5B6472", Colors.Gray), Theme.Parse("#2A2F3A", Colors.Black));
+                if (Paused) return Theme.Gradient(Theme.Parse("#6B7280", Colors.Gray), Theme.Parse("#374151", Colors.Black));
+                if (OnBreak) return Theme.Gradient(Theme.Parse("#14B8A6", Colors.Teal), Theme.Parse("#0F766E", Colors.Black));
+                return Theme.Gradient(Theme.Parse("#22A6E6", Colors.Blue), Theme.Parse("#2448C0", Colors.Black));
             }
+        }
+
+        void StartClicked()
+        {
+            if (Active) return;
+            if (LockSession && !armed)
+            {
+                armed = true;
+                disarm.Stop(); disarm.Start();
+                Raise("StartText"); Raise("StartHint"); Raise("HasStartHint");
+                return;
+            }
+            armed = false; disarm.Stop();
+            StartSession(LockSession);
+        }
+
+        // Starts a session with the settings on this page (from the page, or the panel tile's menu).
+        public void StartSession(bool locked)
+        {
+            if (Active) return;
+            save.Flush();
+            var s = new FgSession();
+            s.Kind = Pomodoro ? "pomodoro" : "focus";
+            s.StartUtc = DateTime.UtcNow;
+            s.Minutes = (int)FocusMinutes; s.Work = (int)WorkMinutes; s.Break = (int)BreakMinutes; s.Rounds = (int)Rounds;
+            s.BlockBreaks = BlockBreaks;
+            s.Locked = locked;
+            if (locked) { foreach (var x in Sites) s.Sites.Add(x.Site); foreach (var a in BlockApps) s.Apps.Add(a.ProcName); }
+            session = s;
+            blockedThisSession = 0;
+            Log.Write("Focus Guard: started a " + (s.Pomodoro ? "Pomodoro" : s.Minutes + "-minute session") + (locked ? ", locked" : ""));
+            if (!Shell.Demo)
+            {
+                Directory.CreateDirectory(P.FgDir);
+                if (!s.Write(P.FgSession)) Log.Write("couldn't save " + P.FgSession);
+                shell.NoteOwnWrite(P.FgSession);
+                if (!S.FgEnabled || !S.FgRunning) shell.SetFocusGuard(true);
+            }
+            LoadSession();
+            shell.Refresh();
+        }
+
+        void Rewrite()
+        {
+            if (!Shell.Demo && session != null) { session.Write(P.FgSession); shell.NoteOwnWrite(P.FgSession); }
+            LoadSession();
+            shell.Refresh();
+        }
+
+        public void StopSession()
+        {
+            if (!Active || Locked) return;
+            Log.Write("Focus Guard: ended the focus session");
+            if (!Shell.Demo) { try { File.Delete(P.FgSession); } catch { } }
+            session = null;
+            LoadSession();
+            shell.Refresh();
+        }
+
+        public void PauseSession()
+        {
+            if (!CanControl) return;
+            DateTime now = DateTime.UtcNow;
+            if (session.Paused) { session.PausedMs += (long)(now - session.PausedAtUtc).TotalMilliseconds; session.PausedAtUtc = DateTime.MinValue; }
+            else session.PausedAtUtc = now;
+            Rewrite();
+        }
+
+        public void SkipPhase()
+        {
+            if (!CanSkip) return;
+            long e = session.Elapsed(DateTime.UtcNow);
+            var ph = session.At(e);
+            if (ph.Index >= session.Rounds * 2 - 2) return;   // the last work period: Stop ends it
+            session.SkipMs += Math.Max(0, ph.EndMs - e) + 1;
+            Rewrite();
+        }
+
+        // ---- the block lists
+
+        public string NewSite
+        {
+            get { return newSite; }
+            set { if (Set(ref newSite, value ?? "")) Raise("NoNewSite"); }
+        }
+        public bool NoNewSite { get { return newSite.Length == 0; } }
+
+        FgSite FindSite(string site)
+        {
+            foreach (var x in Sites) if (x.Site == site) return x;
+            return null;
+        }
+
+        FgSite SiteRow(string site)
+        {
+            var x = new FgSite();
+            x.Site = site; x.Label = site; x.GetLocked = delegate { return Locked; };
+            x.Remove = new Cmd(delegate
+            {
+                if (Locked) return;
+                var f = FindSite(site);
+                if (f != null) Sites.Remove(f);
+                Log.Write("Focus Guard: unblocked " + site);
+                FillSuggestions();
+                Changed();
+            });
+            return x;
+        }
+
+        void AddSiteNow(string text)
+        {
+            string c = FgSites.Clean(text);
+            if (c.Length == 0) { if ((text ?? "").Trim().Length > 0) Say("That doesn’t look like a website. Try something like reddit.com."); return; }
+            if (FindSite(c) == null) { Sites.Add(SiteRow(c)); Log.Write("Focus Guard: blocking " + c); }
+            NewSite = "";
+            Say("");
+            FillSuggestions();
+            Changed();
+        }
+
+        string siteNote = "";
+        void Say(string text) { siteNote = text; Raise("SiteNote"); Raise("HasSiteNote"); }
+        public string SiteNote { get { return siteNote; } }
+        public bool HasSiteNote { get { return siteNote.Length > 0; } }
+
+        void FillSuggestions()
+        {
+            Suggestions.Clear();
+            foreach (var site in Popular)
+            {
+                if (FindSite(site) != null || Suggestions.Count >= 6) continue;
+                var x = new FgSite();
+                string pick = site;
+                x.Site = site; x.Label = "+ " + site;
+                x.Pick = new Cmd(delegate { AddSiteNow(pick); });
+                Suggestions.Add(x);
+            }
+            Raise("HasSuggestions");
+        }
+
+        FgApp BlockRow(string proc, string name)
+        {
+            var a = new FgApp();
+            a.ProcName = proc;
+            a.Name = name;
+            a.Meta = proc + ".exe";
+            a.GetLocked = delegate { return Locked; };
+            a.Remove = new Cmd(delegate
+            {
+                if (Locked) return;
+                var f = Find(BlockApps, proc);
+                if (f != null) BlockApps.Remove(f);
+                Log.Write("Focus Guard: unblocked the app " + proc);
+                Changed();
+            });
+            return a;
+        }
+
+        void PickBlockApp()
+        {
+            var have = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var a in BlockApps) have.Add(a.ProcName);
+            ShowAppMenu(have, delegate(string proc, string name)
+            {
+                if (Find(BlockApps, proc) == null) BlockApps.Add(BlockRow(proc, name));
+                Log.Write("Focus Guard: blocking the app " + proc);
+                Changed();
+            });
         }
 
         public string Problem
@@ -6863,6 +7603,7 @@ namespace OysterToolkit
             get
             {
                 if (!S.FgInstalled) return ""; // the Install banner at the top of the page says so
+                if (Locked) return "";
                 if (Shell.Paused) return "The toolkit is paused. Focus Guard comes back when you resume.";
                 return "";
             }
@@ -6872,9 +7613,14 @@ namespace OysterToolkit
         // A menu of the apps that have a window open right now.
         void PickApp(bool allow)
         {
-            var found = new SortedDictionary<string, string>(StringComparer.CurrentCultureIgnoreCase); // name -> process
             var have = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var a in allow ? Allowed : Nevers) have.Add(a.ProcName);
+            ShowAppMenu(have, delegate(string proc, string name) { Move(proc, name, allow); });
+        }
+
+        static void ShowAppMenu(HashSet<string> have, Action<string, string> picked)
+        {
+            var found = new SortedDictionary<string, string>(StringComparer.CurrentCultureIgnoreCase); // name -> process
             foreach (var p in Process.GetProcesses())
             {
                 try
@@ -6896,7 +7642,7 @@ namespace OysterToolkit
                 var item = new MenuItem();
                 item.Header = kv.Key;
                 string proc = kv.Value, name = kv.Key;
-                item.Click += delegate { Move(proc, name, allow); };
+                item.Click += delegate { picked(proc, name); };
                 menu.Items.Add(item);
             }
             if (found.Count == 0)
@@ -8732,6 +9478,630 @@ namespace OysterToolkit
 
     // ------------------------------------------------------------------ settings window
 
+    // ------------------------------------------------------------------ privacy switches and Microsoft Defender
+
+    // One of Windows' "Let apps access your ..." switches (Settings > Privacy & security), on the Privacy and security page.
+    class PermRow : Obs
+    {
+        public string Key, NameText, HintText, Uri;
+        public bool Allowed = true, DeviceOff;
+        public string Name { get { return NameText; } }
+        public string Hint { get { return DeviceOff ? "Off for everyone on this PC. An administrator can turn it back on in Windows Settings." : HintText; } }
+        public bool CanChange { get { return !DeviceOff; } }
+        public bool IsOn
+        {
+            get { return Allowed && !DeviceOff; }
+            set { if (CanChange) Privacy.Set(Key, value); RaiseAll(); }
+        }
+        public ICommand Open { get { var u = Uri; return new Cmd(delegate { Procs.Open("ms-settings:" + u); }); } }
+    }
+
+    // Windows keeps these switches for each user in HKCU\...\CapabilityAccessManager\ConsentStore\<capability>
+    // (Value = Allow or Deny), the same place Windows Settings reads and writes, so the two always agree and no
+    // administrator rights are needed. An administrator can turn one off for the whole PC (the same key under HKLM);
+    // then the user's switch has no effect, and the page says so instead of pretending.
+    static class Privacy
+    {
+        const string Store = @"Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\";
+        const string Ads = @"Software\Microsoft\Windows\CurrentVersion\AdvertisingInfo";
+        public static readonly List<PermRow> Rows = new List<PermRow>();
+        public static event Action Changed;
+
+        static Privacy()
+        {
+            Add("location", "Location", "Maps, weather and other apps can find where this PC is.", "privacy-location");
+            Add("webcam", "Camera", "Apps can use your camera.", "privacy-webcam");
+            Add("microphone", "Microphone access", "Apps can use your microphone at all. To mute it for a moment, use the Microphone circle instead.", "privacy-microphone");
+            Add("userNotificationListener", "Notifications", "Apps can read the notifications you get.", "privacy-notifications");
+            Add("contacts", "Contacts", "Apps can read your contacts.", "privacy-contacts");
+            Add("appointments", "Calendar", "Apps can read your calendar.", "privacy-calendar");
+            Add("radios", "Radios", "Apps can turn Bluetooth and Wi-Fi on and off.", "privacy-radios");
+            Add("graphicsCaptureProgrammatic", "Screenshots", "Apps can take pictures of your screen.", "privacy-graphicscaptureprogrammatic");
+            Add("broadFileSystemAccess", "All your files", "Apps that ask can open any file you can.", "privacy-broadfilesystemaccess");
+            Add("documentsLibrary", "Documents", "Apps can open your Documents folder.", "privacy-documents");
+            Add("picturesLibrary", "Pictures", "Apps can open your Pictures folder.", "privacy-pictures");
+            Add("advertising", "Personalized ads", "Apps can use your advertising ID to show ads based on what you do.", "privacy-general");
+        }
+
+        static void Add(string key, string name, string hint, string uri)
+        {
+            Rows.Add(new PermRow { Key = key, NameText = name, HintText = hint, Uri = uri });
+        }
+
+        public static PermRow Find(string key)
+        {
+            foreach (var r in Rows) if (r.Key == key) return r;
+            return null;
+        }
+
+        static string Str(RegistryKey root, string path, string name)
+        {
+            try { using (var k = root.OpenSubKey(path)) return k == null ? null : k.GetValue(name) as string; }
+            catch { return null; }
+        }
+
+        static int Dword(RegistryKey root, string path, string name, int fallback)
+        {
+            try
+            {
+                using (var k = root.OpenSubKey(path))
+                {
+                    object v = k == null ? null : k.GetValue(name);
+                    return v is int ? (int)v : fallback;
+                }
+            }
+            catch { return fallback; }
+        }
+
+        // Reads every switch (a dozen small registry reads, once a second with the rest of the status). True when one changed.
+        public static bool Poll()
+        {
+            if (Shell.Demo) return false;
+            bool changed = false;
+            foreach (var r in Rows)
+            {
+                bool allowed, deviceOff = false;
+                if (r.Key == "advertising") allowed = Dword(Registry.CurrentUser, Ads, "Enabled", 1) != 0;
+                else
+                {
+                    allowed = !"Deny".Equals(Str(Registry.CurrentUser, Store + r.Key, "Value"), StringComparison.OrdinalIgnoreCase);
+                    deviceOff = "Deny".Equals(Str(Registry.LocalMachine, Store + r.Key, "Value"), StringComparison.OrdinalIgnoreCase);
+                }
+                if (allowed == r.Allowed && deviceOff == r.DeviceOff) continue;
+                r.Allowed = allowed;
+                r.DeviceOff = deviceOff;
+                r.RaiseAll();
+                changed = true;
+            }
+            return changed;
+        }
+
+        // Flipping it is one registry write that lands at once, so quick off-on-off can't leave it half done.
+        public static void Set(string key, bool allow)
+        {
+            var r = Find(key);
+            if (r == null || r.DeviceOff) return;
+            r.Allowed = allow;
+            Log.Write("privacy: " + key + (allow ? " allowed" : " turned off"));
+            if (!Shell.Demo)
+            {
+                try
+                {
+                    if (key == "advertising")
+                        using (var k = Registry.CurrentUser.CreateSubKey(Ads)) k.SetValue("Enabled", allow ? 1 : 0, RegistryValueKind.DWord);
+                    else
+                        using (var k = Registry.CurrentUser.CreateSubKey(Store + key)) k.SetValue("Value", allow ? "Allow" : "Deny", RegistryValueKind.String);
+                }
+                catch (Exception ex) { Log.Write("privacy: couldn't change " + key + ": " + ex.Message); }
+            }
+            r.RaiseAll();
+            var h = Changed;
+            if (h != null) h();
+        }
+
+        public static string Key()
+        {
+            var sb = new StringBuilder();
+            foreach (var r in Rows) sb.Append(r.Allowed ? '1' : '0').Append(r.DeviceOff ? 'x' : '.');
+            return sb.ToString();
+        }
+    }
+
+    // Microsoft Defender Antivirus: reads what Windows Security shows (through WMI, which needs no administrator
+    // rights) and changes it with Defender's own PowerShell commands in a hidden window that asks for administrator
+    // rights each time (Windows' usual prompt). Nothing runs elevated in the background.
+    //
+    // Turning protection off is always for a while: before anything changes, a one-time task (Task Scheduler,
+    // \OysterToolkit\Turn Defender back on, runs as SYSTEM) is saved that puts every setting back the way it was, at the
+    // time you picked and at the next start of Windows, whichever comes first, even if the toolkit is closed by then.
+    // Tamper Protection (on by default) makes Windows ignore other apps' changes to real-time and cloud protection; the
+    // toolkit can't and doesn't get around it. It says so and opens Windows Security, where you can switch it yourself.
+    static class Defender
+    {
+        public static bool Known, Present, Primary, RealTime, Tamper, Cloud, Samples, Behavior, Downloads;
+        public static bool Busy;
+        public static string BusyText = "";
+        public static DateTime BackAt = DateTime.MinValue; // MinValue: no timer; MaxValue: at the next restart
+        public static Action<string, string, Action> Notify; // title, text, what a click on it does
+        public static event Action Changed;
+        static DateTime lastRead = DateTime.MinValue;
+        static bool reading;
+        static int gen;
+
+        public const string SecurityPage = "windowsdefender://threatsettings";
+        public static bool Off { get { return Known && Present && Primary && !RealTime; } }
+
+        public static void Load()
+        {
+            string v = Ini.Get(Ini.Read(P.Settings), "DefenderBackAt", "");
+            DateTime t;
+            if (v == "restart") BackAt = DateTime.MaxValue;
+            else if (DateTime.TryParseExact(v, "yyyy-MM-ddTHH:mm:ss", CultureInfo.InvariantCulture, DateTimeStyles.None, out t)) BackAt = t;
+            else BackAt = DateTime.MinValue;
+        }
+
+        static void SaveBackAt(DateTime t)
+        {
+            BackAt = t;
+            Ini.Update(P.Settings, Ini.Pairs("DefenderBackAt", t == DateTime.MinValue ? "" : t == DateTime.MaxValue ? "restart" : t.ToString("yyyy-MM-ddTHH:mm:ss", CultureInfo.InvariantCulture)));
+        }
+
+        public static string BackText
+        {
+            get
+            {
+                if (BackAt == DateTime.MinValue) return "";
+                if (BackAt == DateTime.MaxValue) return "Back on when you restart";
+                return "Back on at " + BackAt.ToString(BackAt.Date == DateTime.Today ? "t" : "g", CultureInfo.CurrentCulture);
+            }
+        }
+
+        public static string Key()
+        {
+            return "" + Known + Present + Primary + RealTime + Tamper + Cloud + Samples + Behavior + Downloads + Busy + BusyText + BackAt.Ticks;
+        }
+
+        // Every 20 seconds (every 3 once the timer is due), and straight away when asked (the panel or page opening).
+        public static void Poll(bool now)
+        {
+            if (Shell.Demo || reading || Busy) return;
+            bool due = BackAt != DateTime.MinValue && BackAt != DateTime.MaxValue && DateTime.Now >= BackAt;
+            if (!now && (DateTime.Now - lastRead).TotalSeconds < (due ? 3 : 20)) return;
+            reading = true;
+            lastRead = DateTime.Now;
+            int g = gen;
+            Reading r = null;
+            Procs.Background(delegate { r = ReadNow(); }, delegate
+            {
+                reading = false;
+                if (r == null || g != gen) return;
+                Known = true;
+                Present = r.Present; Primary = r.Primary; RealTime = r.RealTime; Tamper = r.Tamper;
+                Cloud = r.Cloud; Samples = r.Samples; Behavior = r.Behavior; Downloads = r.Downloads;
+                // Back on (the timer ran, or you switched it on in Windows Security): the timer is done.
+                if (RealTime && BackAt != DateTime.MinValue) SaveBackAt(DateTime.MinValue);
+                Raise();
+            });
+        }
+
+        static void Raise() { var h = Changed; if (h != null) h(); }
+
+        class Reading { public bool Present, Primary, RealTime, Tamper, Cloud, Samples, Behavior, Downloads; }
+
+        // WMI through Windows' scripting objects (late-bound, so the app needs no extra references).
+        static Reading ReadNow()
+        {
+            var r = new Reading();
+            object loc = null, svc = null;
+            try
+            {
+                var type = Type.GetTypeFromProgID("WbemScripting.SWbemLocator");
+                if (type == null) return r;
+                loc = Activator.CreateInstance(type);
+                svc = Call(loc, "ConnectServer", ".", @"root\Microsoft\Windows\Defender");
+                var st = First(svc, "MSFT_MpComputerStatus");
+                if (st == null) return r;
+                r.Present = true;
+                string mode = Convert.ToString(Prop(st, "AMRunningMode") ?? "", CultureInfo.InvariantCulture);
+                r.Primary = Flag(Prop(st, "AntivirusEnabled"), true) && (mode.Length == 0 || mode.Equals("Normal", StringComparison.OrdinalIgnoreCase));
+                r.RealTime = Flag(Prop(st, "RealTimeProtectionEnabled"), false);
+                r.Tamper = Flag(Prop(st, "IsTamperProtected"), false);
+                r.Behavior = Flag(Prop(st, "BehaviorMonitorEnabled"), false);
+                r.Downloads = Flag(Prop(st, "IoavProtectionEnabled"), false);
+                var pref = First(svc, "MSFT_MpPreference");
+                if (pref != null)
+                {
+                    r.Cloud = Number(Prop(pref, "MAPSReporting"), 2) != 0;
+                    int s = Number(Prop(pref, "SubmitSamplesConsent"), 1);
+                    r.Samples = s == 1 || s == 3;
+                }
+            }
+            catch (Exception ex) { Log.Write("defender: couldn't read its status: " + ex.Message); }
+            finally
+            {
+                try { if (svc != null) Marshal.ReleaseComObject(svc); } catch { }
+                try { if (loc != null) Marshal.ReleaseComObject(loc); } catch { }
+            }
+            return r;
+        }
+
+        static object Call(object o, string name, params object[] args) { return o.GetType().InvokeMember(name, BindingFlags.InvokeMethod, null, o, args); }
+        static object GetProp(object o, string name) { return o.GetType().InvokeMember(name, BindingFlags.GetProperty, null, o, null); }
+
+        static object First(object svc, string cls)
+        {
+            var set = Call(svc, "ExecQuery", "SELECT * FROM " + cls);
+            if (Convert.ToInt32(GetProp(set, "Count"), CultureInfo.InvariantCulture) == 0) return null;
+            return Call(set, "ItemIndex", 0);
+        }
+
+        static object Prop(object o, string name)
+        {
+            try { return GetProp(Call(GetProp(o, "Properties_"), "Item", name), "Value"); }
+            catch { return null; }
+        }
+
+        static bool Flag(object v, bool fallback) { return v is bool ? (bool)v : fallback; }
+        static int Number(object v, int fallback)
+        {
+            try { return v == null ? fallback : Convert.ToInt32(v, CultureInfo.InvariantCulture); }
+            catch { return fallback; }
+        }
+
+        // ---- changes (each one asks for administrator rights)
+
+        // The shared part of the scripts: the one-time task that puts things back.
+        const string Prelude = @"$ErrorActionPreference = 'Stop'
+$tp = '\OysterToolkit\'
+$tn = 'Turn Defender back on'
+function Get-Undo {
+  $t = Get-ScheduledTask -TaskPath $tp -TaskName $tn -ErrorAction SilentlyContinue
+  if (-not $t) { return '' }
+  $a = [string]$t.Actions[0].Arguments
+  return [Text.Encoding]::Unicode.GetString([Convert]::FromBase64String(($a -split ' ')[-1]))
+}
+function Save-Undo([string[]]$undo, [int]$minutes) {
+  $old = Get-Undo
+  $i = $old.IndexOf('; Unregister-ScheduledTask')
+  if ($i -gt 0) { $undo = @($old.Substring(0, $i)) + $undo }
+  $body = ($undo -join '; ') + ""; Unregister-ScheduledTask -TaskPath '$tp' -TaskName '$tn' -Confirm:`$false -ErrorAction SilentlyContinue""
+  $enc = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($body))
+  $act = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument ('-NoProfile -NonInteractive -WindowStyle Hidden -EncodedCommand ' + $enc)
+  $tr = @(New-ScheduledTaskTrigger -AtStartup)
+  if ($minutes -gt 0) { $tr += New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes($minutes) }
+  $pr = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
+  $st = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Minutes 5)
+  Register-ScheduledTask -TaskPath $tp -TaskName $tn -Action $act -Trigger $tr -Principal $pr -Settings $st -Force | Out-Null
+}
+function Undo-Now {
+  $b = Get-Undo
+  if ($b) { Invoke-Expression $b }
+}
+";
+
+        static string BoolPart(string name)
+        {
+            return "  if (-not $p." + name + ") { $do += '-" + name + " $true'; $undo += 'Set-MpPreference -" + name + " $false' }\r\n";
+        }
+
+        // Turns off real-time protection (or everything) for a while: minutes, or 0 for "until the next restart".
+        public static void TurnOff(bool everything, int minutes)
+        {
+            if (!Ready()) return;
+            if (Tamper) { TamperHelp(); return; }
+            var sb = new StringBuilder(Prelude);
+            sb.Append("try {\r\n  $p = Get-MpPreference\r\n  $undo = @(); $do = @()\r\n");
+            sb.Append(BoolPart("DisableRealtimeMonitoring"));
+            if (everything)
+            {
+                sb.Append(BoolPart("DisableBehaviorMonitoring"));
+                sb.Append(BoolPart("DisableIOAVProtection"));
+                sb.Append(BoolPart("DisableScriptScanning"));
+                sb.Append("  if ($p.MAPSReporting -ne 0) { $do += '-MAPSReporting 0'; $undo += ('Set-MpPreference -MAPSReporting ' + [int]$p.MAPSReporting) }\r\n");
+                sb.Append("  if ($p.SubmitSamplesConsent -ne 2) { $do += '-SubmitSamplesConsent 2'; $undo += ('Set-MpPreference -SubmitSamplesConsent ' + [int]$p.SubmitSamplesConsent) }\r\n");
+            }
+            sb.Append("  if ($do.Count -eq 0) { exit 0 }\r\n");
+            sb.Append("  Save-Undo $undo " + minutes.ToString(CultureInfo.InvariantCulture) + "\r\n");
+            sb.Append("  foreach ($d in $do) { Invoke-Expression ('Set-MpPreference ' + $d) }\r\n");
+            sb.Append("  Start-Sleep -Milliseconds 800\r\n");
+            sb.Append("  if ((Get-MpComputerStatus).RealTimeProtectionEnabled) { Undo-Now; exit 3 }\r\n");
+            sb.Append("  exit 0\r\n} catch { exit 2 }\r\n");
+            DateTime back = minutes > 0 ? DateTime.Now.AddMinutes(minutes) : DateTime.MaxValue;
+            Log.Write("defender: turning off " + (everything ? "everything" : "real-time protection") + (minutes > 0 ? " for " + minutes + " min" : " until restart"));
+            Run(sb.ToString(), delegate { SaveBackAt(back); RealTime = false; });
+        }
+
+        // Puts back everything the timer would, now, and makes sure real-time protection is on.
+        public static void TurnOn()
+        {
+            if (!Ready()) return;
+            Log.Write("defender: turning protection back on");
+            Run(Prelude + "try {\r\n  Undo-Now\r\n  Set-MpPreference -DisableRealtimeMonitoring $false\r\n  exit 0\r\n} catch { exit 2 }\r\n",
+                delegate { SaveBackAt(DateTime.MinValue); RealTime = true; });
+        }
+
+        // Cloud-delivered protection and automatic sample submission: the same two switches Windows Security has (they stay as you set them).
+        public static void SetCloud(bool on)
+        {
+            if (!Ready()) return;
+            if (Tamper && !on) { TamperHelp(); return; }
+            string v = on ? "2" : "0";
+            Run("$ErrorActionPreference = 'Stop'\r\ntry {\r\n  Set-MpPreference -MAPSReporting " + v + "\r\n  Start-Sleep -Milliseconds 500\r\n  if ([int](Get-MpPreference).MAPSReporting -ne " + v + ") { exit 3 }\r\n  exit 0\r\n} catch { exit 2 }\r\n",
+                delegate { Cloud = on; });
+        }
+
+        public static void SetSamples(bool on)
+        {
+            if (!Ready()) return;
+            string v = on ? "1" : "2";
+            Run("$ErrorActionPreference = 'Stop'\r\ntry {\r\n  Set-MpPreference -SubmitSamplesConsent " + v + "\r\n  Start-Sleep -Milliseconds 500\r\n  if ([int](Get-MpPreference).SubmitSamplesConsent -ne " + v + ") { exit 3 }\r\n  exit 0\r\n} catch { exit 2 }\r\n",
+                delegate { Samples = on; });
+        }
+
+        // An exclusion: a folder or file (ExclusionPath), or an app's files it opens (ExclusionProcess).
+        public static void AddExclusion(string path, bool app)
+        {
+            if (string.IsNullOrEmpty(path) || !Ready()) return;
+            string quoted = "'" + path.Replace("'", "''") + "'";
+            string name = Path.GetFileName(path.TrimEnd('\\'));
+            if (name.Length == 0) name = path;
+            Log.Write("defender: adding an exclusion" + (app ? " (app)" : ""));
+            Run("$ErrorActionPreference = 'Stop'\r\ntry {\r\n  Add-MpPreference -" + (app ? "ExclusionProcess " : "ExclusionPath ") + quoted + "\r\n  exit 0\r\n} catch { exit 2 }\r\n",
+                delegate { Say("Exclusion added", "Microsoft Defender now skips " + name + ". You can see or remove exclusions in Windows Security.", delegate { Procs.Open(SecurityPage); }); });
+        }
+
+        static bool Ready()
+        {
+            if (Busy) return false;
+            if (!Known) { Poll(true); return false; }
+            if (!Present) { Say("Microsoft Defender isn't on this PC", "Its settings can't be changed from here.", null); return false; }
+            if (!Primary) { Say("Another antivirus is in charge", "Microsoft Defender is standing by while another antivirus protects this PC, so change that one's settings instead.", null); return false; }
+            return true;
+        }
+
+        public static void TamperHelp()
+        {
+            Procs.Open(SecurityPage);
+            Say("Tamper Protection is on",
+                "Windows only lets you turn off Defender's protection yourself. Windows Security is open: switch off Real-time protection there. Windows turns it back on by itself after a while.",
+                delegate { Procs.Open(SecurityPage); });
+        }
+
+        static void Say(string title, string text, Action click)
+        {
+            var n = Notify;
+            if (n != null) n(title, text, click);
+        }
+
+        // Runs the script in a hidden Windows PowerShell after Windows' administrator prompt, one change at a time.
+        // Exit codes: 0 done, 2 failed, 3 Windows ignored it (Tamper Protection); cancelling the prompt changes nothing.
+        static void Run(string script, Action done)
+        {
+            if (Busy) return;
+            Busy = true;
+            BusyText = "Waiting for permission";
+            gen++;
+            Raise();
+            int code = 0;
+            Procs.Background(delegate
+            {
+                if (Shell.Demo) return;
+                try
+                {
+                    string ps = Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe");
+                    var psi = new ProcessStartInfo(ps, "-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -EncodedCommand " +
+                        Convert.ToBase64String(Encoding.Unicode.GetBytes(script)));
+                    psi.UseShellExecute = true;
+                    psi.Verb = "runas";
+                    psi.WindowStyle = ProcessWindowStyle.Hidden;
+                    using (var p = Process.Start(psi))
+                    {
+                        BusyText = "Changing";
+                        code = p.WaitForExit(120000) ? p.ExitCode : 2;
+                    }
+                }
+                catch (Win32Exception ex) { code = ex.NativeErrorCode == 1223 ? -1 : 2; if (code == 2) Log.Write("defender: " + ex.Message); }
+                catch (Exception ex) { code = 2; Log.Write("defender: " + ex.Message); }
+            }, delegate
+            {
+                Busy = false;
+                BusyText = "";
+                if (code == 0 && done != null) done();
+                else if (code == 3) { Tamper = true; TamperHelp(); }
+                else if (code == 2) Say("Couldn't change Microsoft Defender", "Windows didn't accept the change. Windows Security has the same switches.", delegate { Procs.Open(SecurityPage); });
+                if (code != 0) Log.Write("defender: change " + (code == -1 ? "cancelled at the prompt" : "ended with " + code));
+                Raise();
+                Poll(true);
+            });
+        }
+
+        // Sample data for the self-test.
+        public static void Sample()
+        {
+            Known = Present = Primary = true;
+            RealTime = false; Tamper = false; Cloud = true; Samples = true; Behavior = true; Downloads = true;
+            BackAt = DateTime.Today.AddHours(15).AddMinutes(40);
+        }
+    }
+
+    // Windows' own folder picker (the modern one, the same as File Explorer's), which .NET Framework doesn't offer.
+    static class FolderPicker
+    {
+        [ComImport, Guid("DC1C5A9C-E88A-4dde-A5A1-60F82A20AEF7")] class FileOpenDialogCo { }
+
+        [ComImport, Guid("42f85136-db7e-439c-85f1-e4075d135fc8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        interface IFileDialog
+        {
+            [PreserveSig] int Show(IntPtr parent);
+            void SetFileTypes(uint count, IntPtr specs);
+            void SetFileTypeIndex(uint index);
+            void GetFileTypeIndex(out uint index);
+            void Advise(IntPtr sink, out uint cookie);
+            void Unadvise(uint cookie);
+            void SetOptions(uint options);
+            void GetOptions(out uint options);
+            void SetDefaultFolder(IShellItem item);
+            void SetFolder(IShellItem item);
+            void GetFolder(out IShellItem item);
+            void GetCurrentSelection(out IShellItem item);
+            void SetFileName([MarshalAs(UnmanagedType.LPWStr)] string name);
+            void GetFileName([MarshalAs(UnmanagedType.LPWStr)] out string name);
+            void SetTitle([MarshalAs(UnmanagedType.LPWStr)] string title);
+            void SetOkButtonLabel([MarshalAs(UnmanagedType.LPWStr)] string text);
+            void SetFileNameLabel([MarshalAs(UnmanagedType.LPWStr)] string text);
+            void GetResult(out IShellItem item);
+        }
+
+        [ComImport, Guid("43826D1E-E718-42EE-BC55-A1E261C37BFE"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        interface IShellItem
+        {
+            void BindToHandler(IntPtr pbc, ref Guid bhid, ref Guid riid, out IntPtr ppv);
+            void GetParent(out IShellItem parent);
+            void GetDisplayName(uint sigdn, [MarshalAs(UnmanagedType.LPWStr)] out string name);
+        }
+
+        // The chosen folder, or null if you cancelled.
+        public static string Pick(string title)
+        {
+            if (Shell.Demo) return null;
+            try
+            {
+                var dlg = (IFileDialog)new FileOpenDialogCo();
+                uint opts;
+                dlg.GetOptions(out opts);
+                dlg.SetOptions(opts | 0x20 | 0x40); // pick folders, file system only
+                dlg.SetTitle(title);
+                IntPtr owner = IntPtr.Zero;
+                var w = Application.Current == null ? null : Application.Current.MainWindow;
+                if (w != null && w.IsVisible) owner = new System.Windows.Interop.WindowInteropHelper(w).Handle;
+                if (dlg.Show(owner) != 0) return null;
+                IShellItem item;
+                dlg.GetResult(out item);
+                string path;
+                item.GetDisplayName(0x80058000, out path); // SIGDN_FILESYSPATH
+                return path;
+            }
+            catch (Exception ex) { Log.Write("folder picker: " + ex.Message); return null; }
+        }
+    }
+
+    // The Privacy and security page.
+    class PrivacyVm : Obs
+    {
+        readonly Shell shell;
+        public List<PermRow> Perms { get { return Privacy.Rows; } }
+        public ICommand OpenSecurity { get; private set; }
+        public ICommand OffEverything { get; private set; }
+        public ICommand AddFolder { get; private set; }
+        public ICommand AddFile { get; private set; }
+        public ICommand AddApp { get; private set; }
+
+        public PrivacyVm(Shell shell)
+        {
+            this.shell = shell;
+            OpenSecurity = new Cmd(delegate { Procs.Open(Defender.SecurityPage); });
+            OffEverything = new Cmd(delegate { Defender.TurnOff(true, Minutes); });
+            AddFolder = new Cmd(delegate { PickExclusion("folder"); });
+            AddFile = new Cmd(delegate { PickExclusion("file"); });
+            AddApp = new Cmd(delegate { PickExclusion("app"); });
+        }
+
+        // How long a click on the switch (or the Defender circle) turns protection off: 15, 60, 240 minutes, or 0 = until a restart.
+        public static int Minutes
+        {
+            get
+            {
+                int m;
+                return int.TryParse(Ini.Get(Ini.Read(P.Settings), "DefenderMinutes", "60"), NumberStyles.Integer, CultureInfo.InvariantCulture, out m) && (m == 0 || m == 15 || m == 60 || m == 240) ? m : 60;
+            }
+        }
+        void SetMinutes(int m) { if (!Shell.Demo) Ini.Update(P.Settings, Ini.Pairs("DefenderMinutes", m.ToString(CultureInfo.InvariantCulture))); else demoMinutes = m; RaiseAll(); }
+        int demoMinutes = 60;
+        int Mins { get { return Shell.Demo ? demoMinutes : Minutes; } }
+        public bool For15 { get { return Mins == 15; } set { if (value) SetMinutes(15); } }
+        public bool For60 { get { return Mins == 60; } set { if (value) SetMinutes(60); } }
+        public bool For240 { get { return Mins == 240; } set { if (value) SetMinutes(240); } }
+        public bool ForRestart { get { return Mins == 0; } set { if (value) SetMinutes(0); } }
+
+        public static string ForText(int m)
+        {
+            return m == 0 ? "until you restart" : m == 15 ? "for 15 minutes" : m == 60 ? "for 1 hour" : "for " + (m / 60) + " hours";
+        }
+        public string OffEverythingText { get { return "Turn off everything " + ForText(Mins); } }
+
+        public bool DefReady { get { return Defender.Known && Defender.Present && Defender.Primary; } }
+        public bool DefCanChange { get { return DefReady && !Defender.Busy; } }
+        public bool DefIsOn
+        {
+            get { return !Defender.Known || Defender.RealTime; }
+            set
+            {
+                if (value != Defender.RealTime && DefCanChange)
+                {
+                    if (value) Defender.TurnOn(); else Defender.TurnOff(false, Minutes);
+                }
+                RaiseAll();
+            }
+        }
+        public string DefTitle
+        {
+            get
+            {
+                if (!Defender.Known) return "Checking Microsoft Defender";
+                if (!Defender.Present) return "Microsoft Defender isn't on this PC";
+                if (!Defender.Primary) return "Another antivirus is protecting this PC";
+                return Defender.RealTime ? "Real-time protection is on" : "Real-time protection is off";
+            }
+        }
+        public string DefSub
+        {
+            get
+            {
+                if (Defender.Busy) return Defender.BusyText + ".";
+                if (!DefReady) return "Microsoft Defender is standing by, so there's nothing to switch here.";
+                if (!Defender.RealTime) return Defender.BackText.Length > 0 ? Defender.BackText + ". Switch it on to turn everything back on now." : "Switch it on to turn it back on.";
+                return "Switching it off asks for administrator rights, and it turns itself back on " + ForText(Mins).Replace("for ", "after ").Replace("until you restart", "when you restart") + ".";
+            }
+        }
+        public bool ShowTamper { get { return DefReady && Defender.Tamper; } }
+        public bool DefCloud
+        {
+            get { return Defender.Cloud; }
+            set { if (value != Defender.Cloud && DefCanChange) Defender.SetCloud(value); RaiseAll(); }
+        }
+        public bool DefSamples
+        {
+            get { return Defender.Samples; }
+            set { if (value != Defender.Samples && DefCanChange) Defender.SetSamples(value); RaiseAll(); }
+        }
+
+        // The circles in the tray panel.
+        public bool PanelLocation { get { return shell.Fvm.InPanel("location"); } set { shell.Fvm.SetInPanel("location", value); RaiseAll(); } }
+        public bool PanelCamera { get { return shell.Fvm.InPanel("camera"); } set { shell.Fvm.SetInPanel("camera", value); RaiseAll(); } }
+        public bool PanelDefender { get { return shell.Fvm.InPanel("defender"); } set { shell.Fvm.SetInPanel("defender", value); RaiseAll(); } }
+
+        public static void PickExclusion(string kind)
+        {
+            if (Shell.Demo) return;
+            string path = null;
+            if (kind == "folder") path = FolderPicker.Pick("Choose a folder for Microsoft Defender to skip");
+            else
+            {
+                var dlg = new OpenFileDialog();
+                dlg.Title = kind == "app" ? "Choose an app for Microsoft Defender to skip" : "Choose a file for Microsoft Defender to skip";
+                if (kind == "app") dlg.Filter = "Apps (*.exe)|*.exe";
+                if (dlg.ShowDialog() == true) path = dlg.FileName;
+            }
+            if (path != null) Defender.AddExclusion(path, kind == "app");
+        }
+
+        public void Refresh()
+        {
+            foreach (var r in Privacy.Rows) r.RaiseAll();
+            RaiseAll();
+        }
+    }
+
     class MainVm : Obs
     {
         string page = "home";
@@ -8746,6 +10116,7 @@ namespace OysterToolkit
         public LookVm Look { get; private set; }
         public AboutVm About { get; private set; }
         public ProfilesVm Profiles { get; private set; }
+        public PrivacyVm PrivacyPage { get; private set; }
         public ObservableCollection<ToolCard> Tools { get; private set; }
 
         readonly Shell shell;
@@ -8768,6 +10139,7 @@ namespace OysterToolkit
             Game = new GameVm(shell);
             Look = new LookVm(shell);
             About = new AboutVm();
+            PrivacyPage = new PrivacyVm(shell);
             Tools = new ObservableCollection<ToolCard>();
 
             var lean = new ToolCard();
@@ -8870,7 +10242,7 @@ namespace OysterToolkit
         public string Page
         {
             get { return page; }
-            set { page = value == "mtj" && ShowSoundForMtj ? "sound" : value; RaiseAll(); }
+            set { page = value == "mtj" && ShowSoundForMtj ? "sound" : value; if (page == "privacy" && !Shell.Demo) { Privacy.Poll(); Defender.Poll(true); } RaiseAll(); }
         }
 
         // With both installed, Media Tab Jump's settings sit on Sound Mixer's page and its own page leaves the list.
@@ -8911,6 +10283,7 @@ namespace OysterToolkit
         public bool IsSound { get { return page == "sound"; } set { if (value) Page = "sound"; } }
         public bool IsWinTabs { get { return page == "tabs"; } set { if (value) Page = "tabs"; } }
         public bool IsGame { get { return page == "game"; } set { if (value) Page = "game"; } }
+        public bool IsPrivacy { get { return page == "privacy"; } set { if (value) Page = "privacy"; } }
         public bool IsProfiles { get { return page == "profiles"; } set { if (value) Page = "profiles"; } }
         public bool IsLook { get { return page == "look"; } set { if (value) Page = "look"; } }
         public bool IsAbout { get { return page == "about"; } set { if (value) Page = "about"; } }
@@ -8983,6 +10356,7 @@ namespace OysterToolkit
             Sound.StatusChanged();
             Sound.MtjChanged();
             Game.StatusChanged();
+            PrivacyPage.Refresh();
             RaiseAll();
         }
     }
@@ -9346,7 +10720,7 @@ namespace OysterToolkit
             Tiles.Add(MakeTile("focusguard", "Focus Guard", Glyphs.Focus, "ToolCyan",
                 delegate { return S.FgInstalled; },
                 delegate { return S.FgEnabled; },
-                delegate { return S.FgRunning ? "Guarding your typing" : "Starting\u2026"; },
+                delegate { return S.FgRunning || shell.Vm.Focus.Active ? shell.Vm.Focus.TileText : "Starting\u2026"; },
                 shell.SetFocusGuard));
             Tiles.Add(MakeTile("soundmixer", "Sound Mixer", Glyphs.Sound, "ToolTeal",
                 delegate { return S.SmxInstalled; },
@@ -9383,6 +10757,34 @@ namespace OysterToolkit
             game.SetOn = delegate(bool on) { if (on) shell.GameModeOn(shell.Vm.Game.HotkeyMode); else shell.GameModeOff(); };
             Tiles.Add(game);
 
+            // Location and Camera: Windows' "Let apps access" switches. Lit in their colour while apps may use them,
+            // red with a slash while they're off (like the microphone). Not tools, so they're always "installed".
+            Tiles.Add(PermTile("location", "Location", "locationoff"));
+            Tiles.Add(PermTile("camera", "Camera", "cameraoff"));
+
+            // Microsoft Defender's real-time protection: green while it protects, red while it's off for a while.
+            var def = new Tile();
+            def.Id = "defender"; def.OnId = "defender"; def.AlertId = "defenderoff"; def.Label = "Defender";
+            def.GetInstalled = delegate { return true; };
+            def.ColorKey = "ToolGreen";
+            def.GetEnabled = delegate { return !Defender.Busy && (!Defender.Known || Defender.Present); };
+            def.GetOn = delegate { return Defender.Known && Defender.Present && Defender.Primary; };
+            def.GetAlert = delegate { return Defender.Off; };
+            def.GetLabel = delegate { return Defender.Off ? "Protection off" : "Defender"; };
+            def.GetSub = delegate
+            {
+                if (Defender.Busy) return Defender.BusyText;
+                if (!Defender.Known) return "Checking";
+                if (!Defender.Present) return "Not on this PC";
+                if (!Defender.Primary) return "Another antivirus is on";
+                if (Defender.Off) return Defender.BackText.Length > 0 ? Defender.BackText : "Click to turn back on";
+                if (Defender.Tamper) return "Click to open Windows Security";
+                return "Click to turn off " + PrivacyVm.ForText(PrivacyVm.Minutes);
+            };
+            def.OnPress = shell.DefenderPress;
+            def.SetOn = delegate(bool on) { if (on != Defender.RealTime) shell.DefenderPress(); };
+            Tiles.Add(def);
+
             // A tool paused from its right-click menu shows grey with the time it comes back; a click turns it back on.
             foreach (var tile in Tiles)
             {
@@ -9411,9 +10813,45 @@ namespace OysterToolkit
                 foreach (var id in saved) foreach (var t in Tiles) if (t.Id == id.Trim() && !mine.Contains(t)) mine.Add(t);
                 foreach (var t in Tiles) if (!mine.Contains(t)) mine.Add(t);
                 order = mine;
-                foreach (var id in Ini.Get(Ini.Read(P.Settings), "PanelHidden", "").Split(','))
+                var st = Ini.Read(P.Settings);
+                foreach (var id in Ini.Get(st, "PanelHidden", "").Split(','))
                     if (id.Trim().Length > 0) hidden.Add(id.Trim());
+                // The privacy circles start out of the panel (in its "more" list, with Add), so nobody gets new circles they didn't ask for.
+                if (!Ini.Bool(st, "PrivacyTiles", false))
+                {
+                    hidden.Add("location"); hidden.Add("camera"); hidden.Add("defender");
+                    Ini.Update(P.Settings, Ini.Pairs("PrivacyTiles", "1", "PanelHidden", string.Join(",", hidden)));
+                }
             }
+        }
+
+        Tile PermTile(string id, string name, string offId)
+        {
+            string key = id == "camera" ? "webcam" : id;
+            var row = Privacy.Find(key);
+            var t = new Tile();
+            t.Id = id; t.OnId = id; t.AlertId = offId; t.Label = name;
+            t.ColorKey = "ToolBlue";
+            t.GetInstalled = delegate { return true; };
+            t.GetEnabled = delegate { return !row.DeviceOff; };
+            t.GetOn = delegate { return !row.DeviceOff; };
+            t.GetAlert = delegate { return !row.DeviceOff && !row.Allowed; };
+            t.GetLabel = delegate { return row.Allowed || row.DeviceOff ? name : name + " off"; };
+            t.GetSub = delegate
+            {
+                if (row.DeviceOff) return "Off for this PC in Windows Settings";
+                return row.Allowed ? "Apps can use it. Click to turn off" : "Apps can't use it. Click to allow";
+            };
+            t.OnPress = delegate { Privacy.Set(key, !row.Allowed); };
+            t.SetOn = delegate(bool on) { Privacy.Set(key, on); };
+            return t;
+        }
+
+        // For the switches on the Privacy and security page.
+        public bool InPanel(string id) { return !hidden.Contains(id); }
+        public void SetInPanel(string id, bool show)
+        {
+            foreach (var t in order) if (t.Id == id) { if (show) AddToPanel(t); else RemoveFromPanel(t); return; }
         }
 
         // ---- the round toggles: installed tools in your order, then one circle for the rest
@@ -9487,6 +10925,7 @@ namespace OysterToolkit
         public static string PageFor(string id)
         {
             if (id == "mic") return "mic";
+            if (id == "location" || id == "camera" || id == "defender") return "privacy";
             string page;
             return pages.TryGetValue(id, out page) ? page : null;
         }
@@ -9720,6 +11159,7 @@ namespace OysterToolkit
         Window main, flyout;
         DispatcherTimer poll;
         string lastKey;
+        DateTime fgSessionStamp, fgBlocksStamp, lastFgKick;
         DateTime statusStamp, leanStamp, mtjStamp, azStamp, smStamp, fgStamp, fgRecentStamp, smxStamp, wtStamp, wtGroupsStamp, wtStatusStamp, gmStamp, gmModesStamp, flyoutHidden;
         readonly List<string> pausedWhat = new List<string>();
         SD.Icon currentIcon;
@@ -9766,6 +11206,12 @@ namespace OysterToolkit
             vm.Profiles.Load();
             LoadAllOff();
             LoadToolPauses();
+            Defender.Load();
+            Defender.Notify = ShowNotice;
+            Defender.Changed += delegate { lastKey = null; Refresh(); };
+            Privacy.Changed += delegate { lastKey = null; Refresh(); };
+            Privacy.Poll();
+            Defender.Poll(true);
             Leanback.ShowOwnIcon(false); // one tray icon for everything
 
             trayMenu = new WF.ContextMenuStrip();
@@ -9775,7 +11221,7 @@ namespace OysterToolkit
             {
                 if (Updater.State == "checking") return;
                 if (notifyWhenFound && Updater.State == "ready" && tray != null)
-                    tray.ShowBalloonTip(8000, "Update ready", Updater.PendingText + ". Click to update now.", WF.ToolTipIcon.None);
+                { balloonClick = null; tray.ShowBalloonTip(8000, "Update ready", Updater.PendingText + ". Click to update now.", WF.ToolTipIcon.None); }
                 notifyWhenFound = false;
             };
             var tvItem = new WF.ToolStripMenuItem("Leanback mode", null, delegate { ToggleTv(); }) { Tag = "\uE7FC" };
@@ -9835,7 +11281,13 @@ namespace OysterToolkit
             tray = new WF.NotifyIcon();
             tray.Text = "Oyster Toolkit";
             tray.DoubleClick += delegate { HideFlyout(); ShowSettings(null); };
-            tray.BalloonTipClicked += delegate { if (Updater.State == "ready") Updater.UpdateNow(); };
+            tray.BalloonTipClicked += delegate
+            {
+                var click = balloonClick;
+                balloonClick = null;
+                if (click != null) click();
+                else if (Updater.State == "ready") Updater.UpdateNow();
+            };
             tray.MouseUp += delegate(object s, WF.MouseEventArgs e)
             {
                 if (e.Button == WF.MouseButtons.Left) ToggleFlyout();
@@ -9985,8 +11437,11 @@ namespace OysterToolkit
             try { return File.Exists(path) ? File.GetLastWriteTimeUtc(path) : DateTime.MinValue; } catch { return DateTime.MinValue; }
         }
 
+        public void RefreshTiles() { if (fvm != null) fvm.Refresh(); }
+
         public void NoteOwnWrite(string path)
         {
+            if (path == P.FgSession) fgSessionStamp = Stamp(path);
             if (path == P.LeanSettings) leanStamp = Stamp(path);
             if (path == P.AzSettings) azStamp = Stamp(path);
             if (path == P.SmSettings) smStamp = Stamp(path);
@@ -10079,6 +11534,10 @@ namespace OysterToolkit
                 if (fs != fgStamp) { fgStamp = fs; vm.Focus.Flush(); vm.Focus.Load(); fgRecentStamp = Stamp(P.FgRecent); }
                 var fr = Stamp(P.FgRecent);
                 if (fr != fgRecentStamp) { fgRecentStamp = fr; vm.Focus.LoadRecent(); }
+                var fss = Stamp(P.FgSession);
+                if (fss != fgSessionStamp) { fgSessionStamp = fss; vm.Focus.LoadSession(); }
+                var fb = Stamp(P.FgBlocks);
+                if (fb != fgBlocksStamp) { fgBlocksStamp = fb; vm.Focus.CountBlocks(); }
                 var xs = Stamp(P.SmxSettings);
                 if (xs != smxStamp) { smxStamp = xs; vm.Sound.Flush(); vm.Sound.Load(); }
                 var ws = Stamp(P.WtSettings);
@@ -10096,11 +11555,22 @@ namespace OysterToolkit
             if (Paused && DateTime.Now >= PausedUntil) Resume();
             vm.Profiles.Check();
 
+            // A locked focus session keeps Focus Guard running: if it was closed some other way, start it again.
+            if (s.FgInstalled && !s.FgRunning && vm.Focus.Locked && DateTime.Now - lastFgKick > TimeSpan.FromSeconds(10))
+            {
+                lastFgKick = DateTime.Now;
+                Log.Write("a locked focus session is running: starting Focus Guard again");
+                if (!s.FgEnabled) Startup.SetRun(Fg.RunName, true);
+                Procs.Background(Fg.Start, Refresh);
+            }
+
             // The display scale can change while we run (Leanback mode does it): redraw the icons for the new size.
             if (tray != null && TrayIconSize() != lastTraySize) UpdateIcon();
             if (main != null && main.IsVisible) SetWindowIcons(main);
 
-            string key = s.Key() + Paused + IsAllOff;
+            Privacy.Poll();
+            Defender.Poll(false);
+            string key = s.Key() + Paused + IsAllOff + Privacy.Key() + Defender.Key() + vm.Focus.Active + vm.Focus.Locked + vm.Focus.Paused;
             if (key == lastKey) return;
             lastKey = key;
             vm.Refresh();
@@ -10168,6 +11638,13 @@ namespace OysterToolkit
 
         public void SetFocusGuard(bool on)
         {
+            if (!on && Fg.Locked)
+            {
+                Log.Write("Focus Guard stays on: a locked focus session is running");
+                lastKey = null;
+                Refresh();
+                return;
+            }
             if (Paused) Resume();
             ClearToolPause("focusguard");
             Startup.SetRun(Fg.RunName, on);
@@ -10317,7 +11794,7 @@ namespace OysterToolkit
             if (s.AmxRunning) pausedWhat.Add("amx");
             if (s.MtjRunning) pausedWhat.Add("mtj");
             if (s.AzRunning) pausedWhat.Add("az");
-            if (s.FgRunning) pausedWhat.Add("fg");
+            if (s.FgRunning && !vm.Focus.Locked) pausedWhat.Add("fg");
             if (s.SmxRunning) pausedWhat.Add("smx");
             if (s.WtRunning) pausedWhat.Add("wt");
             if (s.GmRunning) pausedWhat.Add("gm");
@@ -10523,12 +12000,46 @@ namespace OysterToolkit
                     break;
 
                 case "focusguard":
+                    var focus = vm.Focus;
+                    if (focus.Locked)
+                    {
+                        var lockRowFg = Row(focus.LockText, "\uE72E", delegate { ShowSettings("focus"); });
+                        m.Add(lockRowFg);
+                        break;
+                    }
+                    if (focus.Active)
+                    {
+                        if (focus.CanSkip) m.Add(Row(focus.SkipText, "\uE893", delegate { focus.SkipPhase(); }));
+                        m.Add(Row(focus.Paused ? "Resume focus session" : "Pause focus session", focus.Paused ? "\uE768" : "\uE769", delegate { focus.PauseSession(); }));
+                        m.Add(Row("End focus session", "\uE71A", delegate { focus.StopSession(); }));
+                    }
+                    else if (s.FgInstalled)
+                    {
+                        string plan = focus.Pomodoro ? "Start a Pomodoro" : "Start a focus session";
+                        if (focus.LockSession) m.Add(Row("Start a locked session, until " + DateTime.Now.AddMinutes(focus.PlannedMinutesPublic).ToString(time, CultureInfo.CurrentCulture), "\uE72E", delegate { focus.StartSession(true); }));
+                        else m.Add(Row(plan, "\uE916", delegate { focus.StartSession(false); }));
+                    }
                     if (ToolPausedUntil(id, out until)) m.Add(Row("Paused until " + until.ToString(time, CultureInfo.CurrentCulture) + ", resume now", "\uE768", delegate { ResumeTool("focusguard"); }));
-                    else if (s.FgEnabled && s.FgRunning && !Paused)
+                    else if (s.FgEnabled && s.FgRunning && !Paused && !focus.Active)
                     {
                         m.Add(Row("Pause for 15 minutes", "\uE769", delegate { PauseTool("focusguard", 15); }));
                         m.Add(Row("Pause for 1 hour", "\uE769", delegate { PauseTool("focusguard", 60); }));
                     }
+                    break;
+
+                case "location":
+                case "camera":
+                    var perm = Privacy.Find(id == "camera" ? "webcam" : id);
+                    if (!perm.DeviceOff)
+                    {
+                        string what = id == "camera" ? "camera" : "location";
+                        m.Add(Row(perm.Allowed ? "Turn off " + what + " for all apps" : "Let apps use your " + what, id == "camera" ? "\uE722" : "\uE81D", delegate { Privacy.Set(perm.Key, !perm.Allowed); }));
+                    }
+                    m.Add(Row("Windows " + (id == "camera" ? "camera" : "location") + " settings", "\uE8A7", delegate { Procs.Open("ms-settings:" + perm.Uri); }));
+                    break;
+
+                case "defender":
+                    FillDefenderMenu(m);
                     break;
 
                 case "gamemode":
@@ -10546,16 +12057,84 @@ namespace OysterToolkit
 
             if (m.Count > 0) m.Add(new WF.ToolStripSeparator());
             string page = FlyoutVm.PageFor(id);
-            m.Add(Row(id == "mic" ? "Microphone settings" : id == "gamemode" ? "Edit modes" : "Go to settings", "\uE713", delegate { ShowSettings(page); }));
-            if (id != "mic")
+            bool own = id == "mic" || id == "location" || id == "camera" || id == "defender"; // not tools: nothing to turn off or restart
+            m.Add(Row(id == "mic" ? "Microphone settings" : id == "gamemode" ? "Edit modes" : own ? "Privacy and security settings" : "Go to settings", "\uE713", delegate { ShowSettings(page); }));
+            if (!own)
             {
                 bool on = ToolEnabled(id);
-                m.Add(Row(on ? "Turn off " + t.BaseLabel : "Turn on " + t.BaseLabel, "\uE7E8", delegate { SetTool(id, !ToolEnabled(id)); }));
+                var onOff = Row(on ? "Turn off " + t.BaseLabel : "Turn on " + t.BaseLabel, "\uE7E8", delegate { SetTool(id, !ToolEnabled(id)); });
+                if (id == "focusguard" && on && vm.Focus.Locked) onOff.Enabled = false;   // a locked session keeps it on
+                m.Add(onOff);
                 if (on && ToolRunning(id) && !Paused) m.Add(Row("Restart " + t.BaseLabel, "\uE72C", delegate { RestartTool(id); }));
             }
             m.Add(new WF.ToolStripSeparator());
             m.Add(Row("Remove from panel", "\uE77A", delegate { fvm.RemoveFromPanel(t); }));
             m.Add(tileUpdateItem);
+        }
+
+        // The Defender circle's menu: turn protection off for a while (or everything), back on, its two cloud switches, exclusions.
+        void FillDefenderMenu(WF.ToolStripItemCollection m)
+        {
+            if (Defender.Busy) { var wait = Row(Defender.BusyText, "\uE916", delegate { }); wait.Enabled = false; m.Add(wait); }
+            bool ok = Defender.Known && Defender.Present && Defender.Primary && !Defender.Busy;
+            if (Defender.Known && Defender.Present && Defender.Primary)
+            {
+                if (Defender.RealTime)
+                {
+                    m.Add(DurationMenu("Turn off real-time protection", "\uE7BA", false, ok));
+                    m.Add(DurationMenu("Turn off everything", "\uE7BA", true, ok));
+                }
+                else
+                {
+                    var on = Row(Defender.BackText.Length > 0 ? Defender.BackText + ", turn on now" : "Turn protection back on", "\uE83D", Defender.TurnOn);
+                    on.Enabled = ok;
+                    m.Add(on);
+                }
+                var cloud = Row("Cloud-delivered protection", null, delegate { Defender.SetCloud(!Defender.Cloud); });
+                cloud.Checked = Defender.Cloud; cloud.Enabled = ok;
+                m.Add(cloud);
+                var samples = Row("Automatic sample submission", null, delegate { Defender.SetSamples(!Defender.Samples); });
+                samples.Checked = Defender.Samples; samples.Enabled = ok;
+                m.Add(samples);
+                var ex = Sub("Add an exclusion", "\uE710");
+                ex.DropDownItems.Add(Row("Folder", "\uE8B7", delegate { PrivacyVm.PickExclusion("folder"); }));
+                ex.DropDownItems.Add(Row("File", "\uE8A5", delegate { PrivacyVm.PickExclusion("file"); }));
+                ex.DropDownItems.Add(Row("App", "\uE71D", delegate { PrivacyVm.PickExclusion("app"); }));
+                ex.Enabled = ok;
+                m.Add(ex);
+            }
+            m.Add(Row("Open Windows Security", "\uE83D", delegate { Procs.Open(Defender.SecurityPage); }));
+        }
+
+        WF.ToolStripMenuItem DurationMenu(string text, string glyph, bool everything, bool ok)
+        {
+            var sub = Sub(text, glyph);
+            foreach (int mins in new[] { 15, 60, 240, 0 })
+            {
+                int mm = mins;
+                string label = PrivacyVm.ForText(mm);
+                sub.DropDownItems.Add(Row(char.ToUpper(label[0]) + label.Substring(1), null, delegate { Defender.TurnOff(everything, mm); }));
+            }
+            sub.Enabled = ok;
+            return sub;
+        }
+
+        // A click on the Defender circle: off for the usual while, or back on.
+        public void DefenderPress()
+        {
+            if (Defender.Busy) return;
+            if (!Defender.Known) { Defender.Poll(true); return; }
+            if (Defender.Present && Defender.Primary && Defender.RealTime && Defender.Tamper) { HideFlyout(); Defender.TamperHelp(); return; }
+            if (Defender.RealTime) Defender.TurnOff(false, PrivacyVm.Minutes); else Defender.TurnOn();
+        }
+
+        // A Windows notification from the toolkit; a click on it does "click" (if any).
+        Action balloonClick;
+        void ShowNotice(string title, string text, Action click)
+        {
+            if (tray == null || Demo) return;
+            balloonClick = click;
+            tray.ShowBalloonTip(8000, title, text, WF.ToolTipIcon.None);
         }
 
         // Windows' own mute key: mutes (or unmutes) the speakers every app plays through, with Windows' volume pop-up.
@@ -10665,6 +12244,7 @@ namespace OysterToolkit
         {
             var stop = StopFor(id);
             if (stop == null) return;
+            if (id == "focusguard" && Fg.Locked) return;
             toolPauses[id] = DateTime.Now.AddMinutes(minutes);
             Log.Write(id + " paused until " + toolPauses[id].ToString("HH:mm", CultureInfo.InvariantCulture));
             SaveToolPauses();
@@ -10791,6 +12371,7 @@ namespace OysterToolkit
             if (main == null) main = BuildMain();
             if (page == "mic") { page = "sound"; vm.Sound.MicOpen = true; } // Mic Mute's page moved into Sound Mixer's
             if (page != null) vm.Page = page;
+            if (vm.Page == "privacy") { Privacy.Poll(); Defender.Poll(true); }
             Refresh();
             main.Show();
             if (main.WindowState == WindowState.Minimized) main.WindowState = WindowState.Normal;
@@ -10988,6 +12569,7 @@ namespace OysterToolkit
             appBehind = AppBehind.Find();
             if (flyout == null) flyout = BuildFlyout();
             fvm.MoreOpen = false; // always opens on the circles
+            if (fvm.InPanel("defender")) Defender.Poll(true);
             Refresh();
             fvm.Refresh();
 
@@ -11381,6 +12963,8 @@ namespace OysterToolkit
                 shell.Vm.Game.Sample();
                 shell.Vm.Sound.Sample();
                 shell.Vm.Profiles.Sample();
+                Defender.Sample();
+                Privacy.Find("location").Allowed = false;
                 s.Status = Ini.Pairs("Mode", "TV", "Why", "controller on", "Controller", "8BitDo (2DC8:301A)", "LastController", "8BitDo (2DC8:301A)", "Mouse", "on", "Hotkey", "Ctrl+Alt+T");
                 shell.Vm.Lean.LoadSettings();
                 shell.Vm.Lean.LoadLayout(layoutPath);
@@ -11389,7 +12973,7 @@ namespace OysterToolkit
                 report.AppendLine("controller layout " + (layoutPath != null && File.Exists(layoutPath) ? "loaded: " + shell.Vm.Lean.ActionLabel("A") + " on A" : "not given"));
 
                 var main = Detach(shell.BuildMain());
-                foreach (var page in new[] { "home", "lean", "mtj", "az", "sm", "focus", "sound", "tabs", "game", "profiles", "look", "about" })
+                foreach (var page in new[] { "home", "lean", "mtj", "az", "sm", "focus", "sound", "tabs", "game", "privacy", "profiles", "look", "about" })
                 {
                     shell.Vm.Page = page;
                     Save(main, 1100, Path.Combine(outDir, "settings-" + page + ".png"), report);
@@ -11835,6 +13419,13 @@ static class OysterGlyphs
             { "micon", new object[] { new int[] { 0xB6F2C4, 0x34C759, 0x1E8E3E, 0xB6F2C4 }, new string[] { "d|M5 10.6H7C7 13.9 9.2 16.2 12 16.2C14.8 16.2 17 13.9 17 10.6H19C19 14.6 16.3 17.6 13 18.1V20H16C16.6 20 17 20.4 17 21C17 21.6 16.6 22 16 22H8C7.4 22 7 21.6 7 21C7 20.4 7.4 20 8 20H11V18.1C7.7 17.6 5 14.6 5 10.6Z", "m|M12 2H12C13.988 2 15.6 3.612 15.6 5.6V10.4C15.6 12.388 13.988 14 12 14H12C10.012 14 8.4 12.388 8.4 10.4V5.6C8.4 3.612 10.012 2 12 2Z", "l|M11.1 4.2H11.1C11.597 4.2 12 4.603 12 5.1V8.3C12 8.797 11.597 9.2 11.1 9.2H11.1C10.603 9.2 10.2 8.797 10.2 8.3V5.1C10.2 4.603 10.603 4.2 11.1 4.2Z" } } },
             { "micoff", new object[] { new int[] { 0xFFC4CA, 0xFF5E6C, 0xC9264F, 0xFFC4CA }, new string[] { "d|M5 10.6H7C7 13.9 9.2 16.2 12 16.2C14.8 16.2 17 13.9 17 10.6H19C19 14.6 16.3 17.6 13 18.1V20H16C16.6 20 17 20.4 17 21C17 21.6 16.6 22 16 22H8C7.4 22 7 21.6 7 21C7 20.4 7.4 20 8 20H11V18.1C7.7 17.6 5 14.6 5 10.6Z", "m|M12 2H12C13.988 2 15.6 3.612 15.6 5.6V10.4C15.6 12.388 13.988 14 12 14H12C10.012 14 8.4 12.388 8.4 10.4V5.6C8.4 3.612 10.012 2 12 2Z", "l|M11.1 4.2H11.1C11.597 4.2 12 4.603 12 5.1V8.3C12 8.797 11.597 9.2 11.1 9.2H11.1C10.603 9.2 10.2 8.797 10.2 8.3V5.1C10.2 4.603 10.603 4.2 11.1 4.2Z", "w|P 3.8 3.4 20.2 20.6 4.8", "d|P 3.8 3.4 20.2 20.6 2.4" } } },
             { "desktop", new object[] { new int[] { 0xFFC4E4, 0xF0489E, 0xB0226B, 0xFFC4E4 }, new string[] { "m|M4.9 3.5H19.1C20.426 3.5 21.5 4.574 21.5 5.9V14.3C21.5 15.626 20.426 16.7 19.1 16.7H4.9C3.574 16.7 2.5 15.626 2.5 14.3V5.9C2.5 4.574 3.574 3.5 4.9 3.5Z", "l|M5.9 5.8H18.1C18.708 5.8 19.2 6.292 19.2 6.9V13.3C19.2 13.908 18.708 14.4 18.1 14.4H5.9C5.292 14.4 4.8 13.908 4.8 13.3V6.9C4.8 6.292 5.292 5.8 5.9 5.8Z", "d|M11 16.2H13C13.331 16.2 13.6 16.469 13.6 16.8V19.2C13.6 19.531 13.331 19.8 13 19.8H11C10.669 19.8 10.4 19.531 10.4 19.2V16.8C10.4 16.469 10.669 16.2 11 16.2Z", "d|M8.1 19.2H15.9C16.508 19.2 17 19.692 17 20.3V20.3C17 20.908 16.508 21.4 15.9 21.4H8.1C7.492 21.4 7 20.908 7 20.3V20.3C7 19.692 7.492 19.2 8.1 19.2Z" } } },
+            { "privacy", new object[] { new int[] { 0xBFE3FF, 0x3A9BF0, 0x1F5FC0, 0xBFE3FF }, new string[] { "d|M7.6 10.4V7.6C7.6 5.2 9.6 3.2 12 3.2C14.4 3.2 16.4 5.2 16.4 7.6V10.4H14.4V7.6C14.4 6.3 13.3 5.2 12 5.2C10.7 5.2 9.6 6.3 9.6 7.6V10.4Z", "m|M7 10H17C18.436 10 19.6 11.164 19.6 12.6V19C19.6 20.436 18.436 21.6 17 21.6H7C5.564 21.6 4.4 20.436 4.4 19V12.6C4.4 11.164 5.564 10 7 10Z", "l|O 12 14.9 1.7", "l|M12 15H12C12.442 15 12.8 15.358 12.8 15.8V17.8C12.8 18.242 12.442 18.6 12 18.6H12C11.558 18.6 11.2 18.242 11.2 17.8V15.8C11.2 15.358 11.558 15 12 15Z" } } },
+            { "location", new object[] { new int[] { 0xB8DCFF, 0x3D8BFF, 0x1D4FD1, 0xB8DCFF }, new string[] { "m|M12 2C8 2 4.8 5.1 4.8 9.1C4.8 14 12 22 12 22C12 22 19.2 14 19.2 9.1C19.2 5.1 16 2 12 2Z", "d|M12 2C16 2 19.2 5.1 19.2 9.1C19.2 14 12 22 12 22Z", "w|O 12 9.2 2.9" } } },
+            { "locationoff", new object[] { new int[] { 0xFFC4CA, 0xFF5E6C, 0xC9264F, 0xFFC4CA }, new string[] { "m|M12 2C8 2 4.8 5.1 4.8 9.1C4.8 14 12 22 12 22C12 22 19.2 14 19.2 9.1C19.2 5.1 16 2 12 2Z", "d|M12 2C16 2 19.2 5.1 19.2 9.1C19.2 14 12 22 12 22Z", "w|O 12 9.2 2.9", "w|P 3.8 3.4 20.2 20.6 4.8", "d|P 3.8 3.4 20.2 20.6 2.4" } } },
+            { "camera", new object[] { new int[] { 0xFFD9BD, 0xFF8A4C, 0xD4521C, 0xFFD9BD }, new string[] { "d|M8.2 6L9.3 4.2C9.6 3.7 10.1 3.4 10.7 3.4H13.3C13.9 3.4 14.4 3.7 14.7 4.2L15.8 6Z", "m|M5 5.4H19C20.657 5.4 22 6.743 22 8.4V17.4C22 19.057 20.657 20.4 19 20.4H5C3.343 20.4 2 19.057 2 17.4V8.4C2 6.743 3.343 5.4 5 5.4Z", "d|O 12 12.9 4.7", "l|O 12 12.9 2.7", "l|O 18.2 8.6 1" } } },
+            { "cameraoff", new object[] { new int[] { 0xFFC4CA, 0xFF5E6C, 0xC9264F, 0xFFC4CA }, new string[] { "d|M8.2 6L9.3 4.2C9.6 3.7 10.1 3.4 10.7 3.4H13.3C13.9 3.4 14.4 3.7 14.7 4.2L15.8 6Z", "m|M5 5.4H19C20.657 5.4 22 6.743 22 8.4V17.4C22 19.057 20.657 20.4 19 20.4H5C3.343 20.4 2 19.057 2 17.4V8.4C2 6.743 3.343 5.4 5 5.4Z", "d|O 12 12.9 4.7", "l|O 12 12.9 2.7", "l|O 18.2 8.6 1", "w|P 3.8 3.4 20.2 20.6 4.8", "d|P 3.8 3.4 20.2 20.6 2.4" } } },
+            { "defender", new object[] { new int[] { 0xB9F0C9, 0x2EBD62, 0x147A3C, 0xB9F0C9 }, new string[] { "m|M12 1.8L3.8 5V11.2C3.8 16.4 7.3 20.6 12 22.4C16.7 20.6 20.2 16.4 20.2 11.2V5Z", "d|M12 1.8L20.2 5V11.2C20.2 16.4 16.7 20.6 12 22.4Z", "l|M12 5.4L7 7.3V11.4C7 14.9 9.1 17.8 12 19.1Z" } } },
+            { "defenderoff", new object[] { new int[] { 0xFFC4CA, 0xFF5E6C, 0xC9264F, 0xFFC4CA }, new string[] { "m|M12 1.8L3.8 5V11.2C3.8 16.4 7.3 20.6 12 22.4C16.7 20.6 20.2 16.4 20.2 11.2V5Z", "d|M12 1.8L20.2 5V11.2C20.2 16.4 16.7 20.6 12 22.4Z", "l|M12 5.4L7 7.3V11.4C7 14.9 9.1 17.8 12 19.1Z", "w|P 3.8 3.4 20.2 20.6 4.8", "d|P 3.8 3.4 20.2 20.6 2.4" } } },
             { "mouse", new object[] { new int[] { 0xCFD6FF, 0x8B9BFF, 0x4F5BD5, 0xCFD6FF }, new string[] { "m|M12 2H12C15.59 2 18.5 4.91 18.5 8.5V15.5C18.5 19.09 15.59 22 12 22H12C8.41 22 5.5 19.09 5.5 15.5V8.5C5.5 4.91 8.41 2 12 2Z", "d|M12 2C8.4 2 5.5 4.9 5.5 8.5V10H12Z", "l|M12 5.2H12C12.552 5.2 13 5.648 13 6.2V8.8C13 9.352 12.552 9.8 12 9.8H12C11.448 9.8 11 9.352 11 8.8V6.2C11 5.648 11.448 5.2 12 5.2Z" } } },
             { "glow", new object[] { new int[] { 0xFFD0EA, 0xFF7AC6, 0xD63A9A, 0xFFD0EA }, new string[] { "m|M12 2.5L13.9 8.6C14.2 9.5 14.5 9.8 15.4 10.1L21.5 12L15.4 13.9C14.5 14.2 14.2 14.5 13.9 15.4L12 21.5L10.1 15.4C9.8 14.5 9.5 14.2 8.6 13.9L2.5 12L8.6 10.1C9.5 9.8 9.8 9.5 10.1 8.6Z", "l|O 12 12 2.4", "d|O 19 5 1.6" } } },
     };

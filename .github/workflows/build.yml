@@ -73,7 +73,8 @@ jobs:
             $exe = Join-Path $out ($cs.BaseName + '.exe')
             # Same references the tools' installers use. .xaml files next to the .cs are embedded (the tray app's layouts).
             $cscArgs = @('/nologo', '/target:winexe', "/lib:$wpf", '/r:System.Windows.Forms.dll', '/r:System.Drawing.dll',
-                         '/r:PresentationFramework.dll', '/r:PresentationCore.dll', '/r:WindowsBase.dll', '/r:System.Xaml.dll', '/r:System.Xml.dll')
+                         '/r:PresentationFramework.dll', '/r:PresentationCore.dll', '/r:WindowsBase.dll', '/r:System.Xaml.dll', '/r:System.Xml.dll',
+                         '/r:UIAutomationClient.dll', '/r:UIAutomationTypes.dll')
             foreach ($x in Get-ChildItem -Path $cs.DirectoryName -Filter *.xaml) { $cscArgs += "/resource:$($x.FullName),$($x.Name)" }
             $cscArgs += "/out:$exe"
             $cscArgs += $cs.FullName
@@ -131,7 +132,7 @@ jobs:
           $p = Start-Process -FilePath $exe -ArgumentList '--selftest', "`"$shots`"", "`"$layout`"" -Wait -PassThru
           Get-Content (Join-Path $shots 'selftest.txt') -ErrorAction SilentlyContinue
           # The website picture and the icon as text, so they can be read from the log too.
-          foreach ($f in 'site-toolkit.png', 'icon-oyster.png', 'icon-oyster-sizes.png', 'settings-thanks.png', 'settings-thanks-dark.png', 'tray-menu.png', 'tray-menu-dark.png') {
+          foreach ($f in 'site-toolkit.png', 'icon-oyster.png', 'icon-oyster-sizes.png', 'settings-thanks.png', 'settings-thanks-dark.png', 'tray-menu.png', 'tray-menu-dark.png', 'settings-focus.png') {
             $png = Join-Path $shots $f
             if (Test-Path $png) { Write-Host "PNG-BEGIN $f"; [Convert]::ToBase64String([IO.File]::ReadAllBytes($png)) -split '(.{4000})' | Where-Object { $_ } | ForEach-Object { Write-Host "PNG: $_" }; Write-Host "PNG-END $f" }
           }
@@ -151,6 +152,22 @@ jobs:
             if (Test-Path $png) { Write-Host "PNG-BEGIN $f"; [Convert]::ToBase64String([IO.File]::ReadAllBytes($png)) -split '(.{4000})' | Where-Object { $_ } | ForEach-Object { Write-Host "PNG: $_" }; Write-Host "PNG-END $f" }
           }
           if ($p.ExitCode -ne 0) { Write-Host "::error::Sound Mixer self-test failed (exit $($p.ExitCode))"; exit 1 }
+      - name: Check Focus Guard's timer and site matching, and that it blocks a site in Edge and Chrome
+        timeout-minutes: 5
+        shell: powershell
+        run: |
+          $exe = Join-Path $env:RUNNER_TEMP 'bin\FocusGuard.exe'
+          $dir = Join-Path $env:RUNNER_TEMP 'screenshots\focusguard'
+          $p = Start-Process -FilePath $exe -ArgumentList '--selftest', "`"$dir`"" -Wait -PassThru
+          Get-Content (Join-Path $dir 'selftest.txt') -ErrorAction SilentlyContinue
+          Write-Host '--- log ---'
+          Get-Content (Join-Path $dir 'log.txt') -ErrorAction SilentlyContinue
+          foreach ($f in @('notice.png', 'notice-dark.png', 'blocked-msedge.png', 'blocked-chrome.png')) {
+            $png = Join-Path $dir $f
+            if (Test-Path $png) { Write-Host "PNG-BEGIN $f"; [Convert]::ToBase64String([IO.File]::ReadAllBytes($png)) -split '(.{4000})' | Where-Object { $_ } | ForEach-Object { Write-Host "PNG: $_" }; Write-Host "PNG-END $f" }
+          }
+          if ($p.ExitCode -ne 0) { Write-Host "::error::Focus Guard self-test failed (exit $($p.ExitCode))"; exit 1 }
+
       - name: Check Window Tabs groups, switches and restores real windows
         timeout-minutes: 5
         shell: powershell
