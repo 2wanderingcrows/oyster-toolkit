@@ -136,7 +136,6 @@ jobs:
             $png = Join-Path $shots $f
             if (Test-Path $png) { Write-Host "PNG-BEGIN $f"; [Convert]::ToBase64String([IO.File]::ReadAllBytes($png)) -split '(.{4000})' | Where-Object { $_ } | ForEach-Object { Write-Host "PNG: $_" }; Write-Host "PNG-END $f" }
           }
-          foreach ($png in Get-ChildItem $shots -Filter 'settings-*.png') { $f = $png.Name; Write-Host "PNG-BEGIN $f"; [Convert]::ToBase64String([IO.File]::ReadAllBytes($png.FullName)) -split '(.{4000})' | Where-Object { $_ } | ForEach-Object { Write-Host "PNG: $_" }; Write-Host "PNG-END $f" }  # TEMP-SITE-SHOTS
           if ($p.ExitCode -ne 0) { Write-Host "::error::tray app self-test failed (exit $($p.ExitCode))"; exit 1 }
 
       - name: Draw Sound Mixer with sample data and try the audio parts (fails on layout or binding errors)
@@ -222,7 +221,6 @@ jobs:
           $png = Join-Path $shots 'leanback-quick-menu.png'
           $p = Start-Process -FilePath $exe -ArgumentList '--render-menu', "`"$png`"" -Wait -PassThru
           if (-not (Test-Path $png)) { Write-Host "::error::the quick menu wasn't drawn (exit $($p.ExitCode))"; exit 1 }
-          Write-Host "PNG-BEGIN leanback-quick-menu.png"; [Convert]::ToBase64String([IO.File]::ReadAllBytes($png)) -split '(.{4000})' | Where-Object { $_ } | ForEach-Object { Write-Host "PNG: $_" }; Write-Host "PNG-END leanback-quick-menu.png"  # TEMP-SITE-SHOTS
           $out = Join-Path $env:RUNNER_TEMP 'audio.txt'
           $p = Start-Process -FilePath $exe -ArgumentList '--list-audio', "`"$out`"" -Wait -PassThru
           if (-not (Test-Path $out)) { Write-Host "::error::--list-audio wrote nothing (exit $($p.ExitCode))"; exit 1 }

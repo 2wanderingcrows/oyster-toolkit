@@ -12,6 +12,8 @@ their next update and keep your settings.
 **[Install](#install)** ·
 [Releases](https://github.com/2wanderingcrows/oyster-toolkit/releases)
 
+<img src="site/assets/toolkit.png" alt="The toolkit's settings window on All tools, next to the tray panel with a round switch for each tool">
+
 ## Tools
 
 You don't need the whole toolkit. Every tool has an **Install just this** link, so pick only the ones you want.
