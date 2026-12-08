@@ -1,5 +1,8 @@
 # Toolkit tray app changelog
 
+## 1.91
+- The Support on Ko-fi pill no longer covers "Updates and about" when the settings window is short. The tool list now scrolls on its own while the Ko-fi pill stays pinned at the bottom of the sidebar.
+
 ## 1.90
 - Text in the tray panel's "More tools" list is readable in the dark theme again (the names were dark grey on dark). The cause was app-wide: any text inside a button or switch that didn't pick its own colour used Windows' classic black. All such text now follows the light and dark theme, including text added later.
 - Warning notes (a shortcut already taken, a problem with a tool) use a brighter orange in the dark theme, so they're easy to read.

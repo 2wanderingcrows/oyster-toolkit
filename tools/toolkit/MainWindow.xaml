@@ -67,6 +67,7 @@
             </Style>
           </TextBlock.Style>
         </TextBlock>
+        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
         <StackPanel>
           <TextBlock Text="Tools" Style="{StaticResource Section}"/>
           <RadioButton Style="{StaticResource Nav}" GroupName="Nav" IsChecked="{Binding IsHome, Mode=TwoWay}" AutomationProperties.Name="All tools">
@@ -149,6 +150,7 @@
             </StackPanel>
           </RadioButton>
         </StackPanel>
+        </ScrollViewer>
       </DockPanel>
     </Border>
 
