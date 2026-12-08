@@ -7166,9 +7166,10 @@ namespace OysterToolkit
         public bool Pomodoro
         {
             get { return Ini.Get(values, "SessionKind", "pomodoro") != "focus"; }
-            set { Put("SessionKind", value ? "pomodoro" : "focus"); }
+            // Radio buttons: only the one being picked counts (acting on the one being cleared too makes them fight).
+            set { if (value) Put("SessionKind", "pomodoro"); }
         }
-        public bool Plain { get { return !Pomodoro; } set { Pomodoro = !value; } }
+        public bool Plain { get { return !Pomodoro; } set { if (value) Put("SessionKind", "focus"); } }
         public string KindHint
         {
             get
