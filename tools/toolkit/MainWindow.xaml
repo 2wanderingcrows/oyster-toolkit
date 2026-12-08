@@ -123,6 +123,12 @@
               <TextBlock Text="Game Mode" Margin="12,0,0,0" VerticalAlignment="Center"/>
             </StackPanel>
           </RadioButton>
+          <RadioButton Style="{StaticResource Nav}" GroupName="Nav" IsChecked="{Binding IsPrivacy, Mode=TwoWay}" AutomationProperties.Name="Privacy and security">
+            <StackPanel Orientation="Horizontal">
+              <Image Style="{StaticResource NavIcon}" Source="{DynamicResource Icon.privacy}"/>
+              <TextBlock Text="Privacy and security" Margin="12,0,0,0" VerticalAlignment="Center"/>
+            </StackPanel>
+          </RadioButton>
           <TextBlock Text="Toolkit" Style="{StaticResource Section}"/>
           <RadioButton Style="{StaticResource Nav}" GroupName="Nav" IsChecked="{Binding IsProfiles, Mode=TwoWay}" AutomationProperties.Name="Profiles">
             <StackPanel Orientation="Horizontal">
@@ -961,6 +967,156 @@
             </StackPanel>
           </Border>
           <TextBlock Style="{StaticResource Hint}" TextWrapping="Wrap" Margin="4,14,0,0" Text="Changes apply the next time you sign in. Apps set to open later show as off in Task Manager's startup list, because Startup Minimizer opens them instead; turn it off or remove it and they go back to normal. If an app pops back up right after it's minimized, Startup Minimizer minimizes it again, unless you've started using the PC."/>
+        </StackPanel>
+        </Border>
+
+        <!-- Privacy and security -->
+        <Border Visibility="{Binding IsPrivacy, Converter={StaticResource Vis}}">
+        <StackPanel DataContext="{Binding PrivacyPage}">
+          <DockPanel>
+            <Image DockPanel.Dock="Left" Style="{StaticResource BigIcon}" Source="{DynamicResource Icon.privacy}" Margin="0,0,14,0"/>
+            <TextBlock Text="Privacy and security" Style="{StaticResource H1}" VerticalAlignment="Center"/>
+          </DockPanel>
+          <TextBlock Text="Quick switches for what apps may use, and for Microsoft Defender. They're the same switches Windows Settings has, so the two always agree." Style="{StaticResource Lede}" Margin="0,6,0,20"/>
+
+          <Border Style="{StaticResource Card}">
+            <StackPanel>
+              <Border Style="{StaticResource RowFirst}">
+                <DockPanel>
+                  <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" IsChecked="{Binding DefIsOn, Mode=TwoWay}" IsEnabled="{Binding DefCanChange}" VerticalAlignment="Center" AutomationProperties.Name="Real-time protection"/>
+                  <Image DockPanel.Dock="Left" Width="36" Height="36" Source="{DynamicResource Icon.defender}" VerticalAlignment="Center" Margin="0,0,12,0"/>
+                  <StackPanel Margin="0,0,12,0">
+                    <TextBlock Text="{Binding DefTitle}" Style="{StaticResource CardTitle}"/>
+                    <TextBlock Text="{Binding DefSub}" Style="{StaticResource Hint}" TextWrapping="Wrap"/>
+                  </StackPanel>
+                </DockPanel>
+              </Border>
+              <Border Style="{StaticResource Row}" Visibility="{Binding ShowTamper, Converter={StaticResource Vis}}">
+                <DockPanel>
+                  <Button DockPanel.Dock="Right" Style="{StaticResource Secondary}" Content="Open Windows Security" Command="{Binding OpenSecurity}" VerticalAlignment="Center" Margin="16,0,0,0"/>
+                  <StackPanel>
+                    <TextBlock Text="Tamper Protection is on" Style="{StaticResource Label}"/>
+                    <TextBlock Text="Windows only lets you switch real-time and cloud protection off yourself, in Windows Security. It's safest to leave Tamper Protection on. Exclusions and sample submission still work from here." Style="{StaticResource Hint}" TextWrapping="Wrap"/>
+                  </StackPanel>
+                </DockPanel>
+              </Border>
+              <Border Style="{StaticResource Row}" Visibility="{Binding DefReady, Converter={StaticResource Vis}}">
+                <DockPanel>
+                  <Border DockPanel.Dock="Right" Style="{StaticResource SegmentBox}" VerticalAlignment="Center">
+                    <StackPanel Orientation="Horizontal">
+                      <RadioButton Style="{StaticResource Seg}" GroupName="DefFor" Content="15 min" IsChecked="{Binding For15, Mode=TwoWay}"/>
+                      <RadioButton Style="{StaticResource Seg}" GroupName="DefFor" Content="1 hour" IsChecked="{Binding For60, Mode=TwoWay}"/>
+                      <RadioButton Style="{StaticResource Seg}" GroupName="DefFor" Content="4 hours" IsChecked="{Binding For240, Mode=TwoWay}"/>
+                      <RadioButton Style="{StaticResource Seg}" GroupName="DefFor" Content="Until restart" IsChecked="{Binding ForRestart, Mode=TwoWay}"/>
+                    </StackPanel>
+                  </Border>
+                  <StackPanel Margin="0,0,12,0">
+                    <TextBlock Text="Turn off for" Style="{StaticResource Label}"/>
+                    <TextBlock Text="Defender always comes back on by itself, even if the toolkit is closed, and at the latest when Windows restarts." Style="{StaticResource Hint}" TextWrapping="Wrap"/>
+                  </StackPanel>
+                </DockPanel>
+              </Border>
+              <Border Style="{StaticResource Row}" Visibility="{Binding DefReady, Converter={StaticResource Vis}}">
+                <DockPanel>
+                  <Button DockPanel.Dock="Right" Style="{StaticResource Secondary}" Content="{Binding OffEverythingText}" Command="{Binding OffEverything}" IsEnabled="{Binding DefCanChange}" VerticalAlignment="Center" Margin="16,0,0,0"/>
+                  <StackPanel>
+                    <TextBlock Text="Everything at once" Style="{StaticResource Label}"/>
+                    <TextBlock Text="Real-time protection, behavior monitoring, download and script scanning, cloud protection and sample submission. Each goes back to how it was." Style="{StaticResource Hint}" TextWrapping="Wrap"/>
+                  </StackPanel>
+                </DockPanel>
+              </Border>
+              <Border Style="{StaticResource Row}" Visibility="{Binding DefReady, Converter={StaticResource Vis}}">
+                <DockPanel>
+                  <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" IsChecked="{Binding DefCloud, Mode=TwoWay}" IsEnabled="{Binding DefCanChange}" AutomationProperties.Name="Cloud-delivered protection"/>
+                  <StackPanel Margin="0,0,12,0"><TextBlock Text="Cloud-delivered protection" Style="{StaticResource Label}"/><TextBlock Text="Checks new threats with Microsoft's cloud for faster protection." Style="{StaticResource Hint}" TextWrapping="Wrap"/></StackPanel>
+                </DockPanel>
+              </Border>
+              <Border Style="{StaticResource Row}" Visibility="{Binding DefReady, Converter={StaticResource Vis}}">
+                <DockPanel>
+                  <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" IsChecked="{Binding DefSamples, Mode=TwoWay}" IsEnabled="{Binding DefCanChange}" AutomationProperties.Name="Automatic sample submission"/>
+                  <StackPanel Margin="0,0,12,0"><TextBlock Text="Automatic sample submission" Style="{StaticResource Label}"/><TextBlock Text="Sends suspicious files to Microsoft to check them. Off means it never sends any." Style="{StaticResource Hint}" TextWrapping="Wrap"/></StackPanel>
+                </DockPanel>
+              </Border>
+              <Border Style="{StaticResource Row}" Visibility="{Binding DefReady, Converter={StaticResource Vis}}">
+                <DockPanel>
+                  <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,0,0">
+                    <Button Style="{StaticResource Secondary}" Content="Folder" Command="{Binding AddFolder}" IsEnabled="{Binding DefCanChange}" AutomationProperties.Name="Add a folder exclusion"/>
+                    <Button Style="{StaticResource Secondary}" Content="File" Command="{Binding AddFile}" IsEnabled="{Binding DefCanChange}" Margin="8,0,0,0" AutomationProperties.Name="Add a file exclusion"/>
+                    <Button Style="{StaticResource Secondary}" Content="App" Command="{Binding AddApp}" IsEnabled="{Binding DefCanChange}" Margin="8,0,0,0" AutomationProperties.Name="Add an app exclusion"/>
+                  </StackPanel>
+                  <StackPanel>
+                    <TextBlock Text="Add an exclusion" Style="{StaticResource Label}"/>
+                    <TextBlock Text="Defender skips it from then on. Only add things you trust. Windows Security lists them and can remove them." Style="{StaticResource Hint}" TextWrapping="Wrap"/>
+                  </StackPanel>
+                </DockPanel>
+              </Border>
+              <Border Style="{StaticResource Row}">
+                <DockPanel>
+                  <Button DockPanel.Dock="Right" Style="{StaticResource Secondary}" Content="Open" Command="{Binding OpenSecurity}" VerticalAlignment="Center" Margin="16,0,0,0" AutomationProperties.Name="Open Windows Security"/>
+                  <StackPanel>
+                    <TextBlock Text="Windows Security" Style="{StaticResource Label}"/>
+                    <TextBlock Text="Every Defender setting, your exclusions, and protection history." Style="{StaticResource Hint}" TextWrapping="Wrap"/>
+                  </StackPanel>
+                </DockPanel>
+              </Border>
+            </StackPanel>
+          </Border>
+
+          <Border Style="{StaticResource Card}">
+            <StackPanel>
+              <Border Style="{StaticResource RowFirst}">
+                <StackPanel>
+                  <TextBlock Text="In the tray panel" Style="{StaticResource CardTitle}"/>
+                  <TextBlock Text="Circles you can click to switch these in one go. Right-click one for more." Style="{StaticResource Hint}" TextWrapping="Wrap"/>
+                </StackPanel>
+              </Border>
+              <Border Style="{StaticResource Row}">
+                <DockPanel>
+                  <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" IsChecked="{Binding PanelLocation, Mode=TwoWay}" AutomationProperties.Name="Location circle"/>
+                  <TextBlock Text="Location" Style="{StaticResource Label}" VerticalAlignment="Center"/>
+                </DockPanel>
+              </Border>
+              <Border Style="{StaticResource Row}">
+                <DockPanel>
+                  <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" IsChecked="{Binding PanelCamera, Mode=TwoWay}" AutomationProperties.Name="Camera circle"/>
+                  <TextBlock Text="Camera" Style="{StaticResource Label}" VerticalAlignment="Center"/>
+                </DockPanel>
+              </Border>
+              <Border Style="{StaticResource Row}">
+                <DockPanel>
+                  <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" IsChecked="{Binding PanelDefender, Mode=TwoWay}" AutomationProperties.Name="Defender circle"/>
+                  <TextBlock Text="Microsoft Defender" Style="{StaticResource Label}" VerticalAlignment="Center"/>
+                </DockPanel>
+              </Border>
+            </StackPanel>
+          </Border>
+
+          <Border Style="{StaticResource Card}">
+            <StackPanel>
+              <Border Style="{StaticResource RowFirst}">
+                <StackPanel>
+                  <TextBlock Text="What apps can use" Style="{StaticResource CardTitle}"/>
+                  <TextBlock Text="For your account. Apps that are already using something may keep it until you close them, and a few older desktop apps don't ask Windows first." Style="{StaticResource Hint}" TextWrapping="Wrap"/>
+                </StackPanel>
+              </Border>
+              <ItemsControl ItemsSource="{Binding Perms}" Focusable="False">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate>
+                    <Border Style="{StaticResource Row}">
+                      <DockPanel>
+                        <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" IsChecked="{Binding IsOn, Mode=TwoWay}" IsEnabled="{Binding CanChange}" VerticalAlignment="Center" AutomationProperties.Name="{Binding Name}"/>
+                        <Button DockPanel.Dock="Right" Style="{StaticResource Link}" Content="Settings" Command="{Binding Open}" VerticalAlignment="Center" Margin="12,0,12,0" AutomationProperties.Name="Open in Windows Settings"/>
+                        <StackPanel>
+                          <TextBlock Text="{Binding Name}" Style="{StaticResource Label}"/>
+                          <TextBlock Text="{Binding Hint}" Style="{StaticResource Hint}" TextWrapping="Wrap"/>
+                        </StackPanel>
+                      </DockPanel>
+                    </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+          </Border>
         </StackPanel>
         </Border>
 
