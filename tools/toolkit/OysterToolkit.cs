@@ -69,7 +69,7 @@ namespace OysterToolkit
 
     static class Program
     {
-        public const string Version = "1.96";
+        public const string Version = "1.97";
         public const string Site = "https://2wanderingcrows.github.io/oyster-toolkit/";
         public const string Repo = "https://github.com/2wanderingcrows/oyster-toolkit";
         public const string Kofi = "https://ko-fi.com/wanderingcrow";
@@ -11021,7 +11021,26 @@ namespace OysterToolkit
         public static bool Blocked;
         static DateTime lastRead = DateTime.MinValue, watchUntil = DateTime.MinValue;
         static bool reading, again;
-        static int gen;
+        static int gen, readId;
+
+        // Windows' status report (MSFT_MpComputerStatus, what Get-MpComputerStatus shows) can say real-time protection
+        // is still off for a minute or more after it's back on, while the setting itself (MSFT_MpPreference) changes
+        // at once. So after a change, ours or one made in Windows Security, the switch shows the new setting with
+        // "Turning on" / "Turning off" and reads every 1.5 seconds until the status report agrees (at most 2 minutes;
+        // after that the status report wins). Expect: 0 nothing pending, 1 on, -1 off.
+        public static int Expect;
+        static DateTime expectUntil = DateTime.MinValue;
+        static int lastPrefOff = -1; // DisableRealtimeMonitoring at the last reading: 1 yes, 0 no, -1 not read yet
+        public const double SettleSeconds = 120;
+        public static bool Settling { get { return Expect != 0; } }
+        public static string SettleText { get { return Expect > 0 ? "Turning on" : Expect < 0 ? "Turning off" : ""; } }
+
+        static void ExpectState(bool on)
+        {
+            Expect = on ? 1 : -1;
+            expectUntil = DateTime.Now.AddSeconds(SettleSeconds);
+            RealTime = on;
+        }
 
         public const string SecurityPage = "windowsdefender://threatsettings";
         public static bool Off { get { return Known && Present && Primary && !RealTime; } }
@@ -11053,7 +11072,7 @@ namespace OysterToolkit
 
         public static string Key()
         {
-            return "" + Known + Present + Primary + RealTime + Tamper + Blocked + Cloud + Samples + Behavior + Downloads + Busy + BusyText + BackAt.Ticks;
+            return "" + Known + Present + Primary + RealTime + Tamper + Blocked + Cloud + Samples + Behavior + Downloads + Busy + BusyText + BackAt.Ticks + Expect;
         }
 
         // Every 20 seconds (every 3 once the timer is due, or while you're in Windows Security switching Tamper
@@ -11062,17 +11081,20 @@ namespace OysterToolkit
         public static void Poll(bool now)
         {
             if (Shell.Demo || Busy) return;
+            // A read that hangs (WMI can, rarely) is given up after 30 s so the switch never freezes on an old reading.
+            if (reading && (DateTime.Now - lastRead).TotalSeconds > 30) { Log.Write("defender: a status read hung, starting another"); reading = false; readId++; }
             if (reading) { if (now) again = true; return; }
             bool due = BackAt != DateTime.MinValue && BackAt != DateTime.MaxValue && DateTime.Now >= BackAt;
             bool quick = due || DateTime.Now < watchUntil;
-            if (!now && (DateTime.Now - lastRead).TotalSeconds < (quick ? 3 : 20)) return;
+            if (!now && (DateTime.Now - lastRead).TotalSeconds < (Settling ? 1.5 : quick ? 3 : 20)) return;
             reading = true;
             again = false;
             lastRead = DateTime.Now;
-            int g = gen;
+            int g = gen, id = ++readId;
             Reading r = null;
             Procs.Background(delegate { r = ReadNow(); }, delegate
             {
+                if (id != readId) return; // given up as hung; a newer read is on its way
                 reading = false;
                 if (r != null && g == gen) Take(r);
                 if (again) { again = false; Poll(true); }
@@ -11081,10 +11103,32 @@ namespace OysterToolkit
 
         static void Take(Reading r)
         {
+            Take(r, DateTime.Now);
+        }
+
+        // What a reading means for the switch (split out so the self-test can play readings through it).
+        static void Take(Reading r, DateTime now)
+        {
             bool wasBlocked = Blocked && Tamper;
             Known = true;
-            Present = r.Present; Primary = r.Primary; RealTime = r.RealTime; Tamper = r.Tamper;
+            Present = r.Present; Primary = r.Primary; Tamper = r.Tamper;
             Cloud = r.Cloud; Samples = r.Samples; Behavior = r.Behavior; Downloads = r.Downloads;
+            // The setting changed since the last reading (someone switched it in Windows Security, or the timer ran):
+            // show where it's going while the status report catches up. Not while Tamper Protection would undo a
+            // switch-off, and not on the first reading.
+            int prefOff = r.PrefKnown ? (r.PrefOff ? 1 : 0) : -1;
+            if (prefOff >= 0 && lastPrefOff >= 0 && prefOff != lastPrefOff && r.RealTime == (prefOff == 1) && !(prefOff == 1 && r.Tamper))
+            {
+                Expect = prefOff == 1 ? -1 : 1;
+                expectUntil = now.AddSeconds(SettleSeconds);
+            }
+            if (prefOff >= 0) lastPrefOff = prefOff;
+            if (Expect != 0 && (r.RealTime == (Expect > 0) || now >= expectUntil || !r.Present))
+            {
+                if (r.RealTime != (Expect > 0)) Log.Write("defender: status still says real-time protection is " + (r.RealTime ? "on" : "off") + " after " + SettleSeconds + " s, going by that");
+                Expect = 0;
+            }
+            RealTime = Expect != 0 ? Expect > 0 : r.RealTime;
             // Back on (the timer ran, or you switched it on in Windows Security): the timer is done.
             if (RealTime && BackAt != DateTime.MinValue) SaveBackAt(DateTime.MinValue);
             if (!Tamper)
@@ -11109,7 +11153,7 @@ namespace OysterToolkit
 
         static void Raise() { var h = Changed; if (h != null) h(); }
 
-        class Reading { public bool Present, Primary, RealTime, Tamper, Cloud, Samples, Behavior, Downloads; }
+        class Reading { public bool Present, Primary, RealTime, Tamper, Cloud, Samples, Behavior, Downloads, PrefKnown, PrefOff; }
 
         // WMI through Windows' scripting objects (late-bound, so the app needs no extra references).
         static Reading ReadNow()
@@ -11137,6 +11181,8 @@ namespace OysterToolkit
                     r.Cloud = Number(Prop(pref, "MAPSReporting"), 2) != 0;
                     int s = Number(Prop(pref, "SubmitSamplesConsent"), 1);
                     r.Samples = s == 1 || s == 3;
+                    object off = Prop(pref, "DisableRealtimeMonitoring");
+                    if (off is bool) { r.PrefKnown = true; r.PrefOff = (bool)off; }
                 }
             }
             catch (Exception ex) { Log.Write("defender: couldn't read its status: " + ex.Message); }
@@ -11231,7 +11277,7 @@ function Undo-Now {
             sb.Append("  exit 0\r\n} catch { exit 2 }\r\n");
             DateTime back = minutes > 0 ? DateTime.Now.AddMinutes(minutes) : DateTime.MaxValue;
             Log.Write("defender: turning off " + (everything ? "everything" : "real-time protection") + (minutes > 0 ? " for " + minutes + " min" : " until restart"));
-            Run(sb.ToString(), delegate { SaveBackAt(back); RealTime = false; });
+            Run(sb.ToString(), delegate { SaveBackAt(back); ExpectState(false); });
         }
 
         // Puts back everything the timer would, now, and makes sure real-time protection is on.
@@ -11239,8 +11285,11 @@ function Undo-Now {
         {
             if (!Ready()) return;
             Log.Write("defender: turning protection back on");
-            Run(Prelude + "try {\r\n  Undo-Now\r\n  Set-MpPreference -DisableRealtimeMonitoring $false\r\n  exit 0\r\n} catch { exit 2 }\r\n",
-                delegate { SaveBackAt(DateTime.MinValue); RealTime = true; });
+            // Waits (up to 20 s) for Windows to report it running again, so "Changing" covers the few seconds it takes.
+            Run(Prelude + "try {\r\n  Undo-Now\r\n  Set-MpPreference -DisableRealtimeMonitoring $false\r\n" +
+                "  for ($i = 0; $i -lt 40; $i++) { if ((Get-MpComputerStatus).RealTimeProtectionEnabled) { break }; Start-Sleep -Milliseconds 500 }\r\n" +
+                "  exit 0\r\n} catch { exit 2 }\r\n",
+                delegate { SaveBackAt(DateTime.MinValue); ExpectState(true); });
         }
 
         // Cloud-delivered protection and automatic sample submission: the same two switches Windows Security has (they stay as you set them).
@@ -11347,6 +11396,66 @@ function Undo-Now {
             Known = Present = Primary = true;
             RealTime = false; Tamper = false; Blocked = false; Cloud = true; Samples = true; Behavior = true; Downloads = true;
             BackAt = DateTime.Today.AddHours(15).AddMinutes(40);
+        }
+
+        // Self-test: plays readings through Take the way Windows reports them, with the status report lagging the
+        // setting by about a minute, and checks the switch follows the setting at once and never flips back.
+        public static int CheckSettling(StringBuilder report)
+        {
+            int rc = 0;
+            Action<bool, string> check = delegate(bool ok, string what) { report.AppendLine((ok ? "ok: " : "FAILED: ") + what); if (!ok) rc |= 1; };
+            Func<bool, bool, Reading> rd = delegate(bool status, bool prefOff)
+            {
+                var x = new Reading(); x.Present = x.Primary = true; x.RealTime = status; x.PrefKnown = true; x.PrefOff = prefOff; x.Cloud = x.Samples = true; return x;
+            };
+            DateTime t0 = DateTime.Now;
+            Known = Present = Primary = true; Tamper = false; Blocked = false; Busy = false; BackAt = DateTime.MinValue;
+            Expect = 0; lastPrefOff = -1;
+            Take(rd(false, true), t0);
+            check(!RealTime && !Settling, "Defender: off reading shows off");
+
+            // Turned back on from the toolkit: the change finishes, then the status report says off for 70 s.
+            ExpectState(true);
+            check(RealTime && Settling && SettleText == "Turning on", "Defender: right after turning on, the switch shows on with Turning on");
+            for (int i = 1; i <= 47; i++) Take(rd(false, false), t0.AddSeconds(i * 1.5));
+            check(RealTime && Settling, "Defender: a lagging status report for 70 s doesn't flip the switch back to off");
+            Take(rd(true, false), t0.AddSeconds(72));
+            check(RealTime && !Settling, "Defender: once the status report agrees, Turning on goes away");
+
+            // Switched off in Windows Security: the setting changes first.
+            Take(rd(true, true), t0.AddSeconds(80));
+            check(!RealTime && Settling && SettleText == "Turning off", "Defender: switched off in Windows Security shows off at once");
+            Take(rd(false, true), t0.AddSeconds(90));
+            check(!RealTime && !Settling, "Defender: off confirmed");
+
+            // Switched on in Windows Security.
+            Take(rd(false, false), t0.AddSeconds(100));
+            check(RealTime && Settling, "Defender: switched on in Windows Security shows on at once");
+            Take(rd(true, false), t0.AddSeconds(110));
+            check(RealTime && !Settling, "Defender: on confirmed");
+
+            // Fast toggling: off then straight back on before Windows confirms either.
+            ExpectState(false);
+            Take(rd(true, true), t0.AddSeconds(111));
+            check(!RealTime && Settling, "Defender: quick off shows off");
+            ExpectState(true);
+            Take(rd(true, false), t0.AddSeconds(112));
+            check(RealTime && !Settling, "Defender: quick back on settles on");
+
+            // The status report never agrees: after the limit it wins, so the switch can't show a state that isn't true.
+            ExpectState(true);
+            Take(rd(false, false), t0.AddSeconds(113));
+            Take(rd(false, false), t0.AddSeconds(113 + SettleSeconds + 1));
+            check(!RealTime && !Settling, "Defender: if Windows never confirms, the switch shows what Windows reports");
+
+            // Tamper Protection on: a setting that says off (Windows will undo it) doesn't show as off.
+            Tamper = true;
+            Take(rd(true, false), t0.AddSeconds(300));
+            var tr = rd(true, true); tr.Tamper = true;
+            Take(tr, t0.AddSeconds(301));
+            check(RealTime && !Settling, "Defender: with Tamper Protection on, a switched-off setting that Windows ignores still shows on");
+            Expect = 0; lastPrefOff = -1; Tamper = false;
+            return rc;
         }
 
         // Sample data for the self-test: on, with Tamper Protection on, just after a click it stopped.
@@ -11571,6 +11680,7 @@ function Undo-Now {
             get
             {
                 if (Defender.Busy) return Defender.BusyText + ".";
+                if (DefReady && Defender.Settling) return Defender.SettleText + ". Windows takes a moment to confirm it.";
                 if (!DefReady) return "Microsoft Defender is standing by, so there's nothing to switch here.";
                 if (!Defender.RealTime) return Defender.BackText.Length > 0 ? Defender.BackText + ". Switch it on to turn everything back on now." : "Switch it on to turn it back on.";
                 if (Defender.Tamper) return "Tamper Protection is on, so Windows won't let this switch turn it off yet. See below.";
@@ -12515,6 +12625,7 @@ function Undo-Now {
                 if (!Defender.Known) return "Checking";
                 if (!Defender.Present) return "Not on this PC";
                 if (!Defender.Primary) return "Another antivirus is on";
+                if (Defender.Settling) return Defender.SettleText;
                 if (Defender.Off) return Defender.BackText.Length > 0 ? Defender.BackText : "Click to turn back on";
                 if (Defender.Tamper) return "Blocked by Tamper Protection, click for how to unblock";
                 return "Click to turn off " + PrivacyVm.ForText(PrivacyVm.Minutes);
@@ -14936,6 +15047,8 @@ function Undo-Now {
                 // Focus Guard in a mode with no timer, editing a list; then a click on its circle goes through the modes.
                 shell.Vm.Page = "focus";
                 rc |= CheckFocusModes(shell, report);
+                rc |= Defender.CheckSettling(report);
+                Defender.Sample();
                 Save(main, 1100, Path.Combine(outDir, "settings-focus-modes.png"), report);
                 shell.Vm.Page = "about";
                 Save(WithThanks(shell.BuildMain()), 1100, Path.Combine(outDir, "settings-thanks.png"), report);

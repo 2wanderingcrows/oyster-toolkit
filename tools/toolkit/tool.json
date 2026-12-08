@@ -1,7 +1,7 @@
 {
   "id": "toolkit",
   "name": "Toolkit tray app",
-  "version": "1.96",
+  "version": "1.97",
   "summary": "One tray icon for the whole toolkit: quick switches and a settings page for every tool, plus how it all looks.",
   "install": "Install.ps1",
   "uninstall": "Uninstall.ps1",

@@ -1,5 +1,9 @@
 # Toolkit tray app changelog
 
+## 1.97
+- The Defender circle follows real-time protection straight away. After you turn it back on (from the circle, the Privacy page or Windows Security), the circle turns green within a second or two and says "Turning on" until Windows confirms it, instead of staying red on "Protection off" for a while. Turning it off works the same way, with "Turning off".
+- If Windows never confirms the change, the circle goes back to what Windows reports after two minutes, so it never shows a state that isn't true.
+
 ## 1.96
 - Buttons, switches and circles no longer keep a border after you click them, also when the click closes the panel or opens another window. As in Windows, the border only shows when you move around with Tab or the arrow keys. The setup app and the Updates window work the same way.
 - Long names on the settings pages wrap onto a second line instead of being cut off with "...".
