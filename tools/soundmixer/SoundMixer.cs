@@ -36,6 +36,7 @@
 //   SliderColors=Accent           slider colours: Accent, Ocean, Sunset, Aurora, Forest, Graphite or #RRGGBB
 //   SliderStyle=Standard          Standard, or AppColors: thick pill sliders, each app in its icon's colour
 //   GlassPanel=false              a frosted glass background with soft pools of colour behind the rows
+//   HiddenApps=                   apps left out of the list (right-click an app, Hide from mixer): key>name>path, joined with |
 //   PreferredOutputs=             pinned outputs, best first (device ids joined with |)
 //   MicHotkey=Ctrl+Alt+M          mute or unmute every microphone (empty = no shortcut)
 //   MicMode=Toggle|HoldToTalk     press to mute and unmute, or stay muted except while you hold the shortcut
@@ -371,6 +372,9 @@ namespace SoundMixer
         public bool MediaCard = true, MediaGlow = true;
         public string GlowStyle = "Shift", GlowColor = "";
         public int GlowBrightness = 100, GlowSize = 100;
+        // Apps hidden from the list: each is { key, name, path }. Their volume isn't touched.
+        public List<string[]> HiddenApps = new List<string[]>();
+        public HashSet<string> HiddenKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         public static string PathOf { get { return Path.Combine(Program.Dir, "settings.ini"); } }
 
@@ -417,7 +421,31 @@ namespace SoundMixer
             s.GlowColor = Ini.Get(d, "GlowColor", "");
             s.GlowBrightness = Ini.Int(d, "GlowBrightness", 100, 10, 150);
             s.GlowSize = Ini.Int(d, "GlowSize", 100, 50, 200);
+            s.HiddenApps = ParseHidden(Ini.Get(d, "HiddenApps", ""));
+            foreach (var h in s.HiddenApps) s.HiddenKeys.Add(h[0]);
             return s;
+        }
+
+        // HiddenApps=key>name>path|key>name>path. Neither | nor > can be in a program's path or an app id.
+        public static List<string[]> ParseHidden(string v)
+        {
+            var list = new List<string[]>();
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var entry in (v ?? "").Split('|'))
+            {
+                var f = entry.Split('>');
+                string key = f[0].Trim();
+                if (key.Length == 0 || !seen.Add(key)) continue;
+                string name = f.Length > 1 && f[1].Trim().Length > 0 ? f[1].Trim() : key;
+                list.Add(new[] { key, name, f.Length > 2 ? f[2].Trim() : "" });
+            }
+            return list;
+        }
+
+        public static string JoinHidden(List<string[]> list)
+        {
+            Func<string, string> clean = t => (t ?? "").Replace('|', ' ').Replace('>', ' ').Trim();
+            return string.Join("|", list.Select(h => clean(h[0]) + ">" + clean(h[1]) + ">" + clean(h[2])).ToArray());
         }
 
         public static void Save(string key, string value)
@@ -1290,6 +1318,7 @@ namespace SoundMixer
         readonly Mixer owner;
         public string Key = "", Path = "";
         public List<SessionInfo> Sessions = new List<SessionInfo>();
+        public bool Leaving; // hidden just now: its row is folding away
         bool playing, expanded, canRoute;
         string routeId = "";
         public ICommand ToggleRoutes { get; private set; }
@@ -1728,7 +1757,30 @@ namespace SoundMixer
             w.DataContext = Vm;
             WireMedia(w);
             if (demo) return w;
-            w.Deactivated += delegate { Hide(); };
+            w.Deactivated += delegate { if (!rowMenuUp) Hide(); };
+            // Right-click an app (or press the menu key on it) for Hide from mixer.
+            var appList = w.FindName("AppList") as UIElement;
+            if (appList != null)
+            {
+                appList.MouseRightButtonUp += delegate(object s, MouseButtonEventArgs e)
+                {
+                    var a = RowOf(e.OriginalSource as DependencyObject);
+                    if (a == null) return;
+                    e.Handled = true;
+                    ShowRowMenu(a, WF.Cursor.Position);
+                };
+                appList.PreviewKeyDown += delegate(object s, KeyEventArgs e)
+                {
+                    bool menuKey = e.Key == Key.Apps || (e.Key == Key.System && e.SystemKey == Key.F10 && (Keyboard.Modifiers & ModifierKeys.Shift) != 0);
+                    if (!menuKey) return;
+                    var el = e.OriginalSource as FrameworkElement;
+                    var a = RowOf(el);
+                    if (a == null || el == null) return;
+                    e.Handled = true;
+                    var pt = el.PointToScreen(new Point(0, el.ActualHeight));
+                    ShowRowMenu(a, new SD.Point((int)pt.X, (int)pt.Y));
+                };
+            }
             w.PreviewKeyDown += delegate(object s, KeyEventArgs e) { if (e.Key == Key.Escape) { Hide(); e.Handled = true; } };
             w.SizeChanged += delegate { Place(); };
             // Scroll over a slider to change it, a little at a time.
@@ -1740,6 +1792,105 @@ namespace SoundMixer
                 e.Handled = true;
             }), true);
             return w;
+        }
+
+        // ---- hiding apps from the list
+
+        bool rowMenuUp;
+        WF.ContextMenuStrip rowMenu;
+
+        // The app row something in the list belongs to (not the outputs listed under a row's pill).
+        static AppVm RowOf(DependencyObject d)
+        {
+            var fe = d as FrameworkElement ?? FindParent<FrameworkElement>(d);
+            return fe == null ? null : fe.DataContext as AppVm;
+        }
+
+        void ShowRowMenu(AppVm a, SD.Point at)
+        {
+            if (a.Leaving) return;
+            if (rowMenu != null && !rowMenu.Visible) { rowMenu.Dispose(); rowMenu = null; }
+            if (rowMenu != null) return; // one is still fading out
+            var m = new WF.ContextMenuStrip();
+            m.Items.Add(new WF.ToolStripMenuItem("Hide from mixer", null, delegate { HideApp(a); }) { Tag = "\uED1A", ToolTipText = "It keeps playing at its volume. Bring it back from this menu or the toolkit's Sound Mixer page." });
+            var hidden = cfg.HiddenApps;
+            if (hidden.Count > 0)
+            {
+                m.Items.Add(new WF.ToolStripSeparator());
+                foreach (var h in hidden.Take(8))
+                {
+                    string key = h[0];
+                    m.Items.Add(new WF.ToolStripMenuItem("Show " + h[1], null, delegate { ShowHiddenApp(key); }) { Tag = "\uE890" });
+                }
+            }
+            ModernMenuRenderer.Style(m, true);
+            bool picked = false;
+            m.ItemClicked += delegate { picked = true; };
+            m.Closed += delegate
+            {
+                panel.Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(delegate
+                {
+                    rowMenuUp = false;
+                    if (rowMenu == m) rowMenu = null;
+                    // The mixer stays open after a pick; a click somewhere else closes both, as usual.
+                    if (panel.IsVisible && !panel.IsActive)
+                    {
+                        if (picked) panel.Activate();
+                        else Hide();
+                    }
+                }));
+            };
+            rowMenu = m;
+            rowMenuUp = true;
+            ModernMenuRenderer.ShowAt(m, at);
+        }
+
+        public void HideApp(AppVm a)
+        {
+            if (a == null || a.Leaving) return;
+            var list = new List<string[]>(cfg.HiddenApps);
+            list.RemoveAll(h => string.Equals(h[0], a.Key, StringComparison.OrdinalIgnoreCase));
+            list.Add(new[] { a.Key, a.Name, a.Path });
+            Program.Log("Hid " + a.Name + " from the mixer (" + a.Key + ").");
+            SaveSettings(new Dictionary<string, string> { { "HiddenApps", Settings.JoinHidden(list) } });
+        }
+
+        public void ShowHiddenApp(string key)
+        {
+            var list = new List<string[]>(cfg.HiddenApps);
+            if (list.RemoveAll(h => string.Equals(h[0], key, StringComparison.OrdinalIgnoreCase)) == 0) return;
+            Program.Log("Showing " + key + " in the mixer again.");
+            SaveSettings(new Dictionary<string, string> { { "HiddenApps", Settings.JoinHidden(list) } });
+        }
+
+        // After the hidden list changes: hidden rows fold away; shown-again apps come back at once.
+        void ApplyHidden(HashSet<string> before)
+        {
+            if (panel == null) return;
+            foreach (var a in Vm.Apps.ToList()) if (!a.Leaving && cfg.HiddenKeys.Contains(a.Key)) Leave(a);
+            if (before != null && before.Any(k => !cfg.HiddenKeys.Contains(k)) && panel.IsVisible) Refresh(true);
+        }
+
+        // Folds the row away (height and opacity), then takes it out of the list. The app's volume isn't touched.
+        void Leave(AppVm a)
+        {
+            a.Leaving = true;
+            a.Expanded = false;
+            a.Sessions = new List<SessionInfo>(); // still held by the mixer, released with the rest
+            var list = panel.FindName("AppList") as ItemsControl;
+            var box = list == null ? null : list.ItemContainerGenerator.ContainerFromItem(a) as FrameworkElement;
+            Action gone = delegate
+            {
+                Vm.Apps.Remove(a);
+                Vm.AppsChanged();
+            };
+            if (box == null || !Look.Motion || !panel.IsVisible || box.ActualHeight <= 0) { gone(); return; }
+            box.ClipToBounds = true;
+            box.IsHitTestVisible = false;
+            var shrink = new DoubleAnimation(box.ActualHeight, 0, TimeSpan.FromMilliseconds(220)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseInOut } };
+            shrink.Completed += delegate { gone(); };
+            box.BeginAnimation(FrameworkElement.MaxHeightProperty, shrink);
+            box.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(box.Opacity, 0, TimeSpan.FromMilliseconds(140)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
         }
 
         static T FindParent<T>(DependencyObject d) where T : DependencyObject
@@ -1758,6 +1909,7 @@ namespace SoundMixer
             cfgStamp = stamp;
             bool wanted = cfg.ShowTray && cfg.ReplaceWindows && SystemIcon.Supported;
             bool kept = cfg.ShowTray && cfg.KeepInView;
+            var hiddenBefore = cfg.HiddenKeys;
             cfg = Settings.Load();
             if (!force && !kept && cfg.ShowTray && cfg.KeepInView) TrayPin.Soon();
             if (Look.SlidersDiffer(cfg.SliderColors, cfg.SliderGlow)) Look.Sliders(cfg.SliderColors, cfg.SliderGlow, !force);
@@ -1778,6 +1930,7 @@ namespace SoundMixer
                 SystemIcon.Apply(want);
             }
             foreach (var d in Vm.Devices) d.LoadPreferred(cfg.Preferred.Contains(d.Id));
+            if (!hiddenBefore.SetEquals(cfg.HiddenKeys)) ApplyHidden(hiddenBefore);
             if (!force) Program.Log("Settings changed.");
         }
 
@@ -2094,6 +2247,8 @@ namespace SoundMixer
             var groups = new Dictionary<string, List<SessionInfo>>();
             foreach (var s in sessions)
             {
+                // Apps hidden from the list (right-click, Hide from mixer) keep playing and keep their volume.
+                if (cfg.HiddenKeys.Contains(s.Key)) continue;
                 List<SessionInfo> g;
                 if (!groups.TryGetValue(s.Key, out g)) groups[s.Key] = g = new List<SessionInfo>();
                 g.Add(s);
@@ -2102,13 +2257,13 @@ namespace SoundMixer
             held = sessions;
 
             // Gone apps leave; new ones join in name order, with System sounds last.
-            for (int i = Vm.Apps.Count - 1; i >= 0; i--) if (!groups.ContainsKey(Vm.Apps[i].Key)) Vm.Apps.RemoveAt(i);
+            for (int i = Vm.Apps.Count - 1; i >= 0; i--) if (!groups.ContainsKey(Vm.Apps[i].Key) && !Vm.Apps[i].Leaving) Vm.Apps.RemoveAt(i);
             bool route = Routing.Available && Vm.Devices.Count > 1;
             var devices = Vm.Devices.ToList();
             foreach (var kv in groups)
             {
                 var first = kv.Value[0];
-                var app = Vm.Apps.FirstOrDefault(a => a.Key == kv.Key);
+                var app = Vm.Apps.FirstOrDefault(a => a.Key == kv.Key && !a.Leaving);
                 if (app == null)
                 {
                     var packaged = first.Aumid.Length > 0 ? MediaApps.Get(first.Aumid) : null;
@@ -3511,6 +3666,22 @@ namespace SoundMixer
             m.Show(new SD.Point(x, y));
         }
 
+        // Shows a menu the way Windows shows a right-click menu: its corner at the pointer, opening down and to
+        // the right, or up or left where there's no room, always fully on screen.
+        public static void ShowAt(WF.ToolStripDropDown m, SD.Point at)
+        {
+            Prepare(m);
+            var size = Measure(m);
+            var wa = WF.Screen.FromPoint(at).WorkingArea;
+            int edge = Px(4);
+            int x = at.X, y = at.Y;
+            if (x + size.Width > wa.Right - edge) x = at.X - size.Width;
+            if (y + size.Height > wa.Bottom - edge) y = at.Y - size.Height;
+            x = Math.Max(wa.Left + edge, Math.Min(x, wa.Right - edge - size.Width));
+            y = Math.Max(wa.Top + edge, Math.Min(y, wa.Bottom - edge - size.Height));
+            m.Show(new SD.Point(x, y));
+        }
+
         static int Px(double v) { return (int)Math.Round(v * scale); }
 
         static void ReadLook()
@@ -4688,6 +4859,15 @@ namespace SoundMixer
                 ok &= Hotkeys.Parse("Ctrl+Alt+M", out mods, out vk) && mods == 3 && vk == 0x4D;
                 report.AppendLine("shortcut parsing " + (ok ? "OK" : "FAILED"));
                 if (!ok) rc = 1;
+
+                // Hidden apps survive a save and load, names with | or > can't break the list, and doubles collapse.
+                var hid = Settings.ParseHidden(Settings.JoinHidden(new List<string[]> {
+                    new[] { "ticktick.exe", "Tick|Tick > Pro", @"C:\Program Files\TickTick\TickTick.exe" },
+                    new[] { "app:microsoft.teams_8wekyb3d8bbwe!app", "Microsoft Teams", "" } }) + "|ticktick.exe>Again>|");
+                bool hok = hid.Count == 2 && hid[0][0] == "ticktick.exe" && hid[0][1] == "Tick Tick   Pro" && hid[0][2].EndsWith("TickTick.exe")
+                    && hid[1][0] == "app:microsoft.teams_8wekyb3d8bbwe!app" && hid[1][1] == "Microsoft Teams" && Settings.ParseHidden("").Count == 0;
+                report.AppendLine("hidden apps list " + (hok ? "OK" : "FAILED"));
+                if (!hok) rc = 1;
 
                 // The real thing, on whatever this PC has (build machines often have no sound devices).
                 try
