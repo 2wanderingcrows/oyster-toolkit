@@ -1,5 +1,9 @@
 # Sound Mixer changelog
 
+## 1.41
+- When your speakers or headphones are muted, the tray icon shows a small x in its corner, like Windows' own speaker icon. It changes the moment you mute or unmute, from the keyboard, Windows' sound flyout, another app or the mixer.
+- The tray icon is a little sharper at every display scale.
+
 ## 1.40
 - Text inside any button or switch follows the light and dark theme (it fell back to Windows' classic black when it didn't pick its own colour), and the self-test checks all of Sound Mixer's text for contrast in both themes.
 - Grey and accent-coloured text (the output an app plays on, Put back, Clear) is a little stronger where it was too faint.
