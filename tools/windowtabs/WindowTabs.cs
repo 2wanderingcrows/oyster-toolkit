@@ -3573,9 +3573,9 @@ namespace WindowTabs
                 if (m.Msg == N.WM_COPYDATA)
                 {
                     var cds = (N.COPYDATASTRUCT)Marshal.PtrToStructure(m.LParam, typeof(N.COPYDATASTRUCT));
-                    string cmd = cds.cbData > 0 ? Marshal.PtrToStringUni(cds.lpData, cds.cbData / 2) : "";
-                    mgr.Command(cmd);
-                    m.Result = new IntPtr(1);
+                    // The sender counts the closing NUL in cbData: drop it, or the last word ("ungroup\0") never matches.
+                    string cmd = cds.cbData > 0 ? Marshal.PtrToStringUni(cds.lpData, cds.cbData / 2).TrimEnd('\0') : "";
+                    m.Result = new IntPtr(mgr.Command(cmd) ? 2 : 1); // 2: a "show" or "istab" that found the tab
                     return;
                 }
                 if (m.Msg == N.WM_QUERYENDSESSION) { mgr.ShowAll(false); m.Result = new IntPtr(1); return; }
@@ -3616,7 +3616,20 @@ namespace WindowTabs
             {
                 List<App> l = null;
                 try { l = Load(); } catch (Exception ex) { Program.Log("Couldn't list apps: " + ex.Message); }
+                if (l != null)
+                {
+                    // Keep the icons the old list already had, then fetch the rest here, so scrolling the list never
+                    // waits on the shell for an icon (that made it stutter).
+                    var old = Apps;
+                    if (old != null)
+                    {
+                        var had = new Dictionary<string, App>(StringComparer.OrdinalIgnoreCase);
+                        foreach (var o in old) if (o.IconTried && !had.ContainsKey(o.Id)) had[o.Id] = o;
+                        foreach (var a in l) { App o; if (had.TryGetValue(a.Id, out o)) { a.Icon = o.Icon; a.IconTried = true; } }
+                    }
+                }
                 lock (gate) { if (l != null) { apps = l; loadedAt = DateTime.UtcNow; } loading = false; }
+                if (l != null) foreach (var a in l) { try { IconFor(a, IconPx); } catch { } }
             });
             t.SetApartmentState(ApartmentState.STA);
             t.IsBackground = true;
@@ -3703,12 +3716,22 @@ namespace WindowTabs
         [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
         static extern int SHCreateItemFromParsingName(string path, IntPtr bc, ref Guid riid, [MarshalAs(UnmanagedType.Interface)] out IShellItemImageFactory f);
         [DllImport("gdi32.dll")] static extern int GetObject(IntPtr h, int size, IntPtr buffer);
+        [DllImport("gdi32.dll")] static extern int GetDIBits(IntPtr dc, IntPtr bmp, uint start, uint lines, IntPtr bits, IntPtr bmi, uint usage);
         static Guid IidFactory = new Guid("bcc18b79-ba16-442f-80c4-8a59c30c463b");
+
+        public const int IconPx = 48; // fetched once at this size, drawn smaller
+
+        // The icon if it's been fetched already, without waiting for it.
+        public static Bitmap IconIfReady(App a) { return a.IconTried ? a.Icon : null; }
 
         public static Bitmap IconFor(App a, int px)
         {
+            lock (a) return IconLocked(a, px);
+        }
+
+        static Bitmap IconLocked(App a, int px)
+        {
             if (a.IconTried) return a.Icon;
-            a.IconTried = true;
             IShellItemImageFactory f = null;
             IntPtr hb = IntPtr.Zero;
             try
@@ -3720,6 +3743,7 @@ namespace WindowTabs
             catch { }
             finally
             {
+                a.IconTried = true;
                 if (hb != IntPtr.Zero) N.DeleteObject(hb);
                 if (f != null) Marshal.ReleaseComObject(f);
             }
@@ -3727,25 +3751,38 @@ namespace WindowTabs
         }
 
         // A 32-bit bitmap from Windows, keeping its see-through edges (Image.FromHbitmap drops them).
-        static Bitmap WithAlpha(IntPtr hb)
+        internal static Bitmap WithAlpha(IntPtr hb)
         {
+            // The pixels are copied out with GetDIBits, asking for top-down rows. Reading them in place meant
+            // guessing which way up the bitmap is stored, and Windows doesn't say reliably (GetObject reports a
+            // positive height either way), so some icons came out upside down.
             int bsz = Marshal.SizeOf(typeof(BITMAP));
-            IntPtr buf = Marshal.AllocHGlobal(bsz + 64);
+            IntPtr buf = Marshal.AllocHGlobal(bsz), bmi = Marshal.AllocHGlobal(44), px = IntPtr.Zero, dc = IntPtr.Zero;
             try
             {
-                int got = GetObject(hb, bsz + 40, buf);
+                GetObject(hb, bsz, buf);
                 var bm = (BITMAP)Marshal.PtrToStructure(buf, typeof(BITMAP));
-                if (bm.bmBitsPixel != 32 || bm.bmBits == IntPtr.Zero) return Image.FromHbitmap(hb);
-                bool bottomUp = got >= bsz + 12 && Marshal.ReadInt32(buf, bsz + 8) > 0;
-                using (var wrap = new Bitmap(bm.bmWidth, bm.bmHeight, bm.bmWidthBytes, PixelFormat.Format32bppPArgb, bm.bmBits))
+                if (bm.bmBitsPixel != 32 || bm.bmWidth <= 0 || bm.bmHeight <= 0) return Image.FromHbitmap(hb);
+                int w = bm.bmWidth, h = bm.bmHeight;
+                for (int i = 0; i < 44; i++) Marshal.WriteByte(bmi, i, 0);
+                Marshal.WriteInt32(bmi, 0, 40); Marshal.WriteInt32(bmi, 4, w); Marshal.WriteInt32(bmi, 8, -h); // negative: top row first
+                Marshal.WriteInt16(bmi, 12, 1); Marshal.WriteInt16(bmi, 14, 32);
+                px = Marshal.AllocHGlobal(w * h * 4);
+                dc = N.GetDC(IntPtr.Zero);
+                if (GetDIBits(dc, hb, 0, (uint)h, px, bmi, 0) != h) return Image.FromHbitmap(hb);
+                using (var wrap = new Bitmap(w, h, w * 4, PixelFormat.Format32bppPArgb, px))
                 {
-                    var copy = new Bitmap(bm.bmWidth, bm.bmHeight, PixelFormat.Format32bppArgb);
-                    using (var g = Graphics.FromImage(copy)) { g.Clear(Color.Transparent); g.DrawImage(wrap, 0, 0, bm.bmWidth, bm.bmHeight); }
-                    if (bottomUp) copy.RotateFlip(RotateFlipType.RotateNoneFlipY);
+                    var copy = new Bitmap(w, h, PixelFormat.Format32bppArgb);
+                    using (var g = Graphics.FromImage(copy)) { g.Clear(Color.Transparent); g.DrawImageUnscaled(wrap, 0, 0); }
                     return copy;
                 }
             }
-            finally { Marshal.FreeHGlobal(buf); }
+            finally
+            {
+                if (dc != IntPtr.Zero) N.ReleaseDC(IntPtr.Zero, dc);
+                if (px != IntPtr.Zero) Marshal.FreeHGlobal(px);
+                Marshal.FreeHGlobal(bmi); Marshal.FreeHGlobal(buf);
+            }
         }
 
         // ---- the apps opened with "+" lately (newest first)
@@ -3833,16 +3870,22 @@ namespace WindowTabs
                 if (fg != Handle && fg != box.Handle) Close();
                 if (!ready && AppCatalog.Apps != null) Build();
             };
-            anim.Interval = 12;
+            // Eased by the time that really passed, not per tick: Windows' timer ticks unevenly (every 10 to 16 ms),
+            // and a fixed step per tick made the glide judder. A finer system timer runs only while it moves.
+            anim.Interval = 8;
             anim.Tick += delegate
             {
+                double now = clock.Elapsed.TotalMilliseconds, dt = Math.Max(1, Math.Min(50, now - lastFrame));
+                lastFrame = now;
+                float k = (float)(1 - Math.Exp(-dt / 55.0)), kb = (float)(1 - Math.Exp(-dt / 40.0));
                 float d = scrollTo - scroll;
                 bool moving = false;
-                if (Math.Abs(d) < 0.5f) scroll = scrollTo; else { scroll += d * 0.28f; moving = true; }
+                if (Math.Abs(d) < 0.5f) scroll = scrollTo; else { scroll += d * k; moving = true; }
                 float bt = barHot || barDrag ? 1 : 0, bd = bt - barW;
-                if (Math.Abs(bd) < 0.03f) barW = bt; else { barW += bd * 0.3f; moving = true; }
-                if (!moving) anim.Stop();
+                if (Math.Abs(bd) < 0.03f) barW = bt; else { barW += bd * kb; moving = true; }
+                if (!moving) StopAnim();
                 Invalidate();
+                Update(); // draw now, on this tick, rather than whenever the paint message gets its turn
             };
             AppCatalog.Warm();
             Build();
@@ -3956,8 +3999,29 @@ namespace WindowTabs
         {
             scrollTo = Math.Max(0, Math.Min(MaxScroll, v));
             if (!Fx.On) { scroll = scrollTo; Invalidate(); return; }
-            if (!anim.Enabled) anim.Start();
+            StartAnim();
         }
+
+        [DllImport("winmm.dll")] static extern int timeBeginPeriod(int ms);
+        [DllImport("winmm.dll")] static extern int timeEndPeriod(int ms);
+        readonly Stopwatch clock = Stopwatch.StartNew();
+        double lastFrame;
+        bool fineTimer;
+
+        void StartAnim()
+        {
+            if (anim.Enabled) return;
+            lastFrame = clock.Elapsed.TotalMilliseconds - 8;
+            if (!fineTimer) { try { timeBeginPeriod(1); fineTimer = true; } catch { } }
+            anim.Start();
+        }
+
+        void StopAnim()
+        {
+            anim.Stop();
+            if (fineTimer) { try { timeEndPeriod(1); } catch { } fineTimer = false; }
+        }
+
 
         void KeepInView(int i)
         {
@@ -4009,7 +4073,7 @@ namespace WindowTabs
             float w = S(6) + S(4) * barW;
             return new RectangleF(la.Right - S(3) - w, ty, w, th);
         }
-        void Animate() { if (!Fx.On) { barW = barHot || barDrag ? 1 : 0; Invalidate(); return; } if (!anim.Enabled) anim.Start(); }
+        void Animate() { if (!Fx.On) { barW = barHot || barDrag ? 1 : 0; Invalidate(); return; } StartAnim(); }
 
         protected override void OnMouseDown(MouseEventArgs e)
         {
@@ -4069,7 +4133,7 @@ namespace WindowTabs
 
         protected override void OnFormClosed(FormClosedEventArgs e)
         {
-            watch.Stop(); watch.Dispose(); anim.Stop(); anim.Dispose();
+            watch.Stop(); watch.Dispose(); StopAnim(); anim.Dispose();
             base.OnFormClosed(e);
             font.Dispose(); small.Dispose(); icons.Dispose();
             BeginInvoke(new MethodInvoker(Dispose));
@@ -4128,7 +4192,8 @@ namespace WindowTabs
                             using (var p = Look.Round(new RectangleF(r.Left + S(1), r.Top + r.Height / 2f - S(8), S(3), S(16)), S(1.5)))
                             using (var b = new SolidBrush(accent)) g.FillPath(b, p);
                         int ic = S(20);
-                        var icon = AppCatalog.IconFor(row.App, Math.Max(32, ic));
+                        // while the list glides, only icons already fetched are drawn (the rest come in the background)
+                        var icon = anim.Enabled ? AppCatalog.IconIfReady(row.App) : AppCatalog.IconFor(row.App, AppCatalog.IconPx);
                         var ir = new Rectangle(r.Left + S(12), r.Top + (r.Height - ic) / 2, ic, ic);
                         if (icon != null) g.DrawImage(icon, ir);
                         else using (var p = Look.Round(ir, S(4))) using (var b = new SolidBrush(Color.FromArgb(40, text))) g.FillPath(b, p);
@@ -4188,6 +4253,8 @@ namespace WindowTabs
         IntPtr moving, candidate, detached, movingGroup; // movingGroup: a tabbed window being dragged or resized
         DateTime candidateSince;
         Size movingSize;
+        bool movingByBar; // the move started on the title bar (or the window was maximized), so it can't be a resize
+        DateTime sizeWaitSince = DateTime.MinValue; // a size change seen while the window was still away from the pointer
         Point grab;
         readonly Dictionary<IntPtr, DateTime> fresh = new Dictionary<IntPtr, DateTime>();
         readonly HashSet<IntPtr> known = new HashSet<IntPtr>(); // windows that existed before (never "new", even when shown again)
@@ -4393,17 +4460,29 @@ namespace WindowTabs
             if (g != null) Cycle(g, id == 1 ? 1 : -1, true);
         }
 
-        public void Command(string cmd)
+        public bool Command(string cmd)
         {
-            Program.Log("Command: " + cmd);
             int tabAt = cmd.IndexOf('\t');
             string verb = (tabAt < 0 ? cmd : cmd.Substring(0, tabAt)).Trim().ToLowerInvariant();
             string arg = tabAt < 0 ? "" : cmd.Substring(tabAt + 1);
-            if (verb == "exit") { Exit(); return; }
-            if (verb == "open") { LoadFiles(false); OpenSaved(arg); return; }
-            if (verb == "ungroupall") { foreach (var g in Groups.ToArray()) Ungroup(g); return; }
-            if (verb == "reload") { LoadFiles(true); return; }
-            if (verb == "group") { GroupCommand(arg.Split('\t')); return; }
+            if (verb != "istab") Program.Log("Command: " + cmd);
+            if (verb == "exit") { Exit(); return true; }
+            if (verb == "open") { LoadFiles(false); OpenSaved(arg); return true; }
+            if (verb == "ungroupall") { foreach (var g in Groups.ToArray()) Ungroup(g); return true; }
+            if (verb == "reload") { LoadFiles(true); return true; }
+            if (verb == "group") { GroupCommand(arg.Split('\t')); return true; }
+            // From Media Tab Jump: is this window a tab (maybe hidden behind another), and bring a tab to the front.
+            if (verb == "istab" || verb == "show")
+            {
+                long v;
+                if (!long.TryParse(arg.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out v)) return false;
+                var h = new IntPtr(v);
+                var g = GroupOf(h);
+                if (g == null) return false;
+                if (verb == "show") { int i = g.IndexOf(h); if (i < 0) return false; SwitchTo(g, i, true); }
+                return true;
+            }
+            return false;
         }
 
         // ---------------------------------------------------------- the group's taskbar button
@@ -4495,7 +4574,7 @@ namespace WindowTabs
                 // The badge belongs to the button of the window in front; it's redrawn now and then in case Explorer restarted.
                 if ((now - g.BadgeAt).TotalSeconds > 20) g.BadgeKey = null;
                 BadgeNow(g);
-                var mk = new StringBuilder(g.AppId);
+                var mk = new StringBuilder(g.AppId).Append(Taskbar.DarkTaskbar() ? "|d" : "|l");
                 foreach (var t in g.Tabs) mk.Append('|').Append(t.H.ToInt64()).Append(MenuTitle(t));
                 string key = mk.ToString();
                 if (key != g.MenuKey && (now - g.MenuAt).TotalMilliseconds > 1500)
@@ -4528,6 +4607,58 @@ namespace WindowTabs
             return s.Length > 60 ? s.Substring(0, 59).TrimEnd() + "..." : s;
         }
 
+        // A small .ico of a Segoe Fluent Icons glyph, in the colour Windows uses for its own taskbar menu glyphs,
+        // written once to the data folder (the taskbar menu can only point at an icon file).
+        string MenuIcon(string name, string glyph, bool dark)
+        {
+            try
+            {
+                string folder = Path.Combine(Dir, "icons");
+                string path = Path.Combine(folder, name + (dark ? "-dark" : "-light") + ".ico");
+                if (File.Exists(path)) return path;
+                Directory.CreateDirectory(folder);
+                string face = "Segoe MDL2 Assets";
+                foreach (var f in FontFamily.Families) if (f.Name == "Segoe Fluent Icons") { face = f.Name; break; }
+                Color ink = dark ? Color.FromArgb(255, 255, 255) : Color.FromArgb(26, 26, 26);
+                int[] sizes = { 16, 20, 24, 32, 40, 48, 64 };
+                var pngs = new List<byte[]>();
+                foreach (int px in sizes)
+                {
+                    using (var bmp = new Bitmap(px, px, PixelFormat.Format32bppArgb))
+                    using (var gr = Graphics.FromImage(bmp))
+                    using (var font = new Font(face, px * 0.75f, FontStyle.Regular, GraphicsUnit.Pixel))
+                    using (var brush = new SolidBrush(ink))
+                    using (var fmt = new StringFormat(StringFormat.GenericTypographic))
+                    {
+                        gr.Clear(Color.Transparent);
+                        gr.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+                        fmt.Alignment = StringAlignment.Center; fmt.LineAlignment = StringAlignment.Center;
+                        gr.DrawString(glyph, font, brush, new RectangleF(0, 0, px, px), fmt);
+                        using (var ms = new MemoryStream()) { bmp.Save(ms, ImageFormat.Png); pngs.Add(ms.ToArray()); }
+                    }
+                }
+                string tmp = path + ".tmp";
+                using (var fs = new FileStream(tmp, FileMode.Create))
+                using (var w = new BinaryWriter(fs))
+                {
+                    w.Write((short)0); w.Write((short)1); w.Write((short)sizes.Length);
+                    int offset = 6 + 16 * sizes.Length;
+                    for (int i = 0; i < sizes.Length; i++)
+                    {
+                        w.Write((byte)(sizes[i] >= 256 ? 0 : sizes[i])); w.Write((byte)(sizes[i] >= 256 ? 0 : sizes[i]));
+                        w.Write((byte)0); w.Write((byte)0); w.Write((short)1); w.Write((short)32);
+                        w.Write(pngs[i].Length); w.Write(offset);
+                        offset += pngs[i].Length;
+                    }
+                    foreach (var b in pngs) w.Write(b);
+                }
+                if (File.Exists(path)) File.Delete(path);
+                File.Move(tmp, path);
+                return path;
+            }
+            catch (Exception ex) { Program.Log("Couldn't make a taskbar menu icon: " + ex.Message); return null; }
+        }
+
         bool SetGroupMenu(Group g)
         {
             string exe = Application.ExecutablePath;
@@ -4542,8 +4673,10 @@ namespace WindowTabs
                 items.Add(it);
             }
             items.Add(new Taskbar.Item { Separator = true });
-            items.Add(new Taskbar.Item { Title = "Ungroup", Args = "--group " + q + " ungroup", Icon = exe });
-            items.Add(new Taskbar.Item { Title = g.Saved.Length > 0 ? "Save group again..." : "Save group...", Args = "--group " + q + " save", Icon = exe });
+            // Window Tabs has no icon of its own, so these get glyph icons like Windows' own End task and Close window.
+            bool dark = Taskbar.DarkTaskbar();
+            items.Add(new Taskbar.Item { Title = "Ungroup", Args = "--group " + q + " ungroup", Icon = MenuIcon("ungroup", "\uE7A7", dark) ?? exe });
+            items.Add(new Taskbar.Item { Title = g.Saved.Length > 0 ? "Save group again..." : "Save group...", Args = "--group " + q + " save", Icon = MenuIcon("save", "\uE74E", dark) ?? exe });
             bool ok = Taskbar.SetMenu(g.AppId, exe, items);
             if (!ok) Program.Log("Couldn't set the taskbar menu for a group.");
             return ok;
@@ -5312,6 +5445,9 @@ namespace WindowTabs
             // The size as the move starts, read first: a maximized or snapped window is put back to its own size a
             // moment after this event, while the checks below run.
             var startSize = W.Bounds(h).Size;
+            // A maximized window has no edges to resize it by, and a pointer well inside the window as the move starts
+            // is on its title bar: either way this is a move, and later size changes are Windows restoring the window.
+            bool byBar = N.IsZoomed(h) || PointerInside(h);
             if (Quiet) Program.Log("Move started: " + W.Title(h) + ", " + W.Bounds(h) + (N.IsZoomed(h) ? ", maximized" : ""));
             var g = GroupOf(h);
             if (g != null && g.Current != null && g.Current.H == h)
@@ -5327,6 +5463,8 @@ namespace WindowTabs
             if (g == null && !W.Tabbable(h, true, S.Exclude)) return;
             moving = h;
             movingSize = startSize;
+            movingByBar = byBar;
+            sizeWaitSince = DateTime.MinValue;
             NoteSnapBars();
             candidate = IntPtr.Zero;
             dragTimer.Start();
@@ -5385,9 +5523,25 @@ namespace WindowTabs
                 // Dragging a maximized or snapped window away puts it back to its own size (and a window changes size
                 // as it crosses to a screen with other scaling). That is still a move: the pointer stays well inside
                 // the window, on its title bar. A resize keeps the pointer on an edge, and that cancels the drag here.
-                if (Quiet) Program.Log("Size changed during the move: " + movingSize + " -> " + size + ", pointer inside " + PointerInside(moving));
-                if (PointerInside(moving)) movingSize = size;
-                else { dragTimer.Stop(); hint.HideHint(); moving = IntPtr.Zero; DragHover(); return; }
+                // Windows puts the size back first, at the window's old restored spot, and only then moves it under
+                // the pointer, so this tick can catch it far from the pointer. Only a pointer on the window's edge
+                // means a resize; a pointer well away from the window means it hasn't caught up yet, so look again
+                // on the next ticks (for a short while) before deciding.
+                bool inside = movingByBar || PointerInside(moving), onEdge = !inside && PointerNearEdge(moving);
+                if (Quiet && (inside || onEdge || sizeWaitSince == DateTime.MinValue))
+                {
+                    N.POINT cp; N.GetCursorPos(out cp);
+                    Program.Log("Size changed during the move: " + movingSize + " -> " + size + ", frame " + W.Frame(moving) + ", pointer " + cp.X + "," + cp.Y +
+                        (movingByBar ? ", started on the title bar" : inside ? ", inside" : onEdge ? ", on the edge" : ", away from the window, waiting"));
+                }
+                if (inside) { movingSize = size; sizeWaitSince = DateTime.MinValue; }
+                else if (!onEdge && (sizeWaitSince == DateTime.MinValue || (DateTime.UtcNow - sizeWaitSince).TotalMilliseconds < 600))
+                {
+                    if (sizeWaitSince == DateTime.MinValue) sizeWaitSince = DateTime.UtcNow;
+                    hint.HideHint();
+                    return;
+                }
+                else { sizeWaitSince = DateTime.MinValue; dragTimer.Stop(); hint.HideHint(); moving = IntPtr.Zero; DragHover(); return; }
             }
             DragHover();
             Track(moving);
@@ -5402,6 +5556,17 @@ namespace WindowTabs
             double s = W.Scale(h);
             int edge = (int)Math.Ceiling(8 * s), top = (int)Math.Ceiling(3 * s); // a window is grabbed near its top, so that edge is thin
             return p.X >= f.Left + edge && p.X < f.Right - edge && p.Y >= f.Top + top && p.Y < f.Bottom - edge;
+        }
+
+        // True if the pointer is on (or just outside) one of the window's edges, where a resize grabs it.
+        static bool PointerNearEdge(IntPtr h)
+        {
+            N.POINT p;
+            N.GetCursorPos(out p);
+            var f = W.Frame(h);
+            int pad = (int)Math.Ceiling(16 * W.Scale(h));
+            f.Inflate(pad, pad);
+            return f.Contains(p.X, p.Y);
         }
 
         // Finds what the dragged window would drop on, and shows the highlight once it has hovered long enough.
@@ -6367,6 +6532,46 @@ namespace WindowTabs
         static readonly StringBuilder report = new StringBuilder();
         static int failures;
 
+        [DllImport("gdi32.dll")] static extern IntPtr CreateDIBSection(IntPtr dc, IntPtr bmi, uint usage, out IntPtr bits, IntPtr section, uint offset);
+
+        // A 4x4 32-bit DIB with only its top row drawn (opaque red), bottom-up as the shell's icons are, or top-down.
+        static IntPtr TestDib(bool bottomUp)
+        {
+            IntPtr bmi = Marshal.AllocHGlobal(44);
+            try
+            {
+                for (int i = 0; i < 44; i++) Marshal.WriteByte(bmi, i, 0);
+                Marshal.WriteInt32(bmi, 0, 40); Marshal.WriteInt32(bmi, 4, 4); Marshal.WriteInt32(bmi, 8, bottomUp ? 4 : -4);
+                Marshal.WriteInt16(bmi, 12, 1); Marshal.WriteInt16(bmi, 14, 32);
+                IntPtr bits;
+                IntPtr hb = CreateDIBSection(IntPtr.Zero, bmi, 0, out bits, IntPtr.Zero, 0);
+                if (hb == IntPtr.Zero) return hb;
+                int topRow = bottomUp ? 3 : 0; // bottom-up keeps the top row last in memory
+                for (int x = 0; x < 4; x++) Marshal.WriteInt32(bits, (topRow * 4 + x) * 4, unchecked((int)0xFFFF0000));
+                return hb;
+            }
+            finally { Marshal.FreeHGlobal(bmi); }
+        }
+
+        // The PNG frame of this size from an .ico file (System.Drawing's Icon can't read PNG frames).
+        static Bitmap IcoFrame(string path, int size)
+        {
+            try
+            {
+                var b = File.ReadAllBytes(path);
+                int n = BitConverter.ToInt16(b, 4);
+                for (int i = 0; i < n; i++)
+                {
+                    int e = 6 + 16 * i;
+                    if ((b[e] == 0 ? 256 : b[e]) != size) continue;
+                    int len = BitConverter.ToInt32(b, e + 8), off = BitConverter.ToInt32(b, e + 12);
+                    using (var ms = new MemoryStream(b, off, len)) using (var img = Image.FromStream(ms)) return new Bitmap(img);
+                }
+            }
+            catch { }
+            return null;
+        }
+
         static void Check(bool ok, string what)
         {
             report.AppendLine((ok ? "PASS  " : "FAIL  ") + what);
@@ -6494,6 +6699,20 @@ namespace WindowTabs
                 Pump(200);
                 Check(W.Tabbable(a, true, null), "a normal app window can be a tab");
                 Check(!W.Tabbable(N.FindWindow(null, Host.Title), false, null), "the toolkit's own windows can't");
+                foreach (bool up in new[] { true, false })
+                {
+                    IntPtr dib = TestDib(up);
+                    try
+                    {
+                        using (var bm = dib == IntPtr.Zero ? null : AppCatalog.WithAlpha(dib))
+                        {
+                            Color top = bm == null ? Color.Empty : bm.GetPixel(1, 0), bottom = bm == null ? Color.Empty : bm.GetPixel(1, 3);
+                            Program.Log("test: app icon from a " + (up ? "bottom-up" : "top-down") + " bitmap: top " + top + ", bottom " + bottom);
+                            Check(bm != null && top.A > 200 && top.R > 200 && bottom.A < 20, "app icons in the new-tab list are the right way up (" + (up ? "bottom-up" : "top-down") + " bitmap)");
+                        }
+                    }
+                    finally { if (dib != IntPtr.Zero) N.DeleteObject(dib); }
+                }
 
                 Rectangle frameA = W.Frame(a);
                 // Browsers put a relaunch icon on their windows; give Bravo one to check the group's button still follows the tab in front.
@@ -6508,6 +6727,20 @@ namespace WindowTabs
                     Program.Log("test: taskbar IDs " + ida + " / " + idb + ", menu " + (g.MenuKey != null));
                     Check(idb != null && idb.StartsWith(Taskbar.Prefix) && ida == idb, "both tabs share one taskbar button");
                     Check(g.MenuKey != null, "the group's taskbar button has its menu");
+                    {
+                        string icd = Path.Combine(dir, "icons");
+                        string[] icf = Directory.Exists(icd) ? Directory.GetFiles(icd, "*.ico") : new string[0];
+                        bool iconsOk = icf.Length >= 2;
+                        foreach (var f in icf) using (var bm = IcoFrame(f, 32))
+                        {
+                            if (bm == null) { iconsOk = false; continue; }
+                            int ink = 0;
+                            for (int y = 0; y < bm.Height; y++) for (int x = 0; x < bm.Width; x++) if (bm.GetPixel(x, y).A > 128) ink++;
+                            Program.Log("test: menu icon " + Path.GetFileName(f) + ": " + ink + " of " + (bm.Width * bm.Height) + " pixels drawn");
+                            if (ink < 12 || ink > bm.Width * bm.Height / 2) iconsOk = false;
+                        }
+                        Check(iconsOk, "the menu's Ungroup and Save group have icons");
+                    }
                     Check(Taskbar.GetRelaunch(b)[2] == null, "a grouped window's own relaunch icon is set aside while it's in the group");
                     try
                     {
@@ -6888,6 +7121,34 @@ namespace WindowTabs
                     m.Command("open\tTest group");
                     Pump(500);
                     Check(m.Groups.Count == 1 && m.Groups[0].Tabs.Count == 2 && m.Groups[0].Saved == "Test group", "opening a saved group regroups its windows");
+                    // The group's taskbar menu: each item starts a second copy, which passes it on with Program.Send.
+                    if (m.Groups.Count == 1)
+                    {
+                        var tg = m.Groups[0];
+                        string tid = tg.AppId;
+                        Program.Log("test: taskbar menu commands on " + (tid ?? "(no taskbar ID)"));
+                        if (tid != null)
+                        {
+                            var other = tg.Tabs[tg.Active == 0 ? 1 : 0];
+                            bool sent = Program.Send("group\t" + tid + "\tswitch\t" + other.H.ToInt64().ToString(CultureInfo.InvariantCulture), 8000);
+                            Pump(500);
+                            Check(sent && m.Groups.Count == 1 && tg.Current == other, "picking a tab in the taskbar menu switches to it");
+                            // Media Tab Jump asks the same way about a tab hidden behind another, then brings it forward.
+                            var behind = tg.Tabs[tg.Active == 0 ? 1 : 0];
+                            int isTab = Program.Ask("istab\t" + behind.H.ToInt64().ToString(CultureInfo.InvariantCulture), 8000);
+                            int notTab = Program.Ask("istab\t" + N.FindWindow(null, Host.Title).ToInt64().ToString(CultureInfo.InvariantCulture), 8000);
+                            int shown = Program.Ask("show\t" + behind.H.ToInt64().ToString(CultureInfo.InvariantCulture), 8000);
+                            Pump(500);
+                            Program.Log("test: Media Tab Jump asks: istab " + isTab + ", not a tab " + notTab + ", show " + shown + ", visible " + N.IsWindowVisible(behind.H));
+                            Check(isTab == 2 && notTab == 1 && shown == 2 && tg.Current == behind && N.IsWindowVisible(behind.H), "Media Tab Jump can bring a tab hidden behind another to the front");
+                            sent = Program.Send("group\t" + tid + "\tungroup", 8000);
+                            Pump(500);
+                            Check(sent && m.Groups.Count == 0 && N.IsWindowVisible(live[0]) && N.IsWindowVisible(live[1]), "Ungroup in the taskbar menu ungroups");
+                            m.Command("open\tTest group");
+                            Pump(500);
+                        }
+                        else Check(false, "a group has a taskbar ID for its menu");
+                    }
                     m.Command("ungroupall");
                     Pump(300);
                     Check(m.Groups.Count == 0, "ungroup all");
@@ -7350,10 +7611,13 @@ namespace WindowTabs
 
         [DllImport("user32.dll")] static extern bool AllowSetForegroundWindow(int pid);
 
-        static bool Send(string cmd, uint timeout)
+        internal static bool Send(string cmd, uint timeout) { return Ask(cmd, timeout) != 0; }
+
+        // Passes a command to the running copy: 0 if it couldn't, 1 if done, 2 if it found what was asked about.
+        internal static int Ask(string cmd, uint timeout)
         {
             IntPtr host = N.FindWindow(null, Host.Title);
-            if (host == IntPtr.Zero) return false;
+            if (host == IntPtr.Zero) return 0;
             IntPtr text = Marshal.StringToHGlobalUni(cmd);
             IntPtr block = Marshal.AllocHGlobal(Marshal.SizeOf(typeof(N.COPYDATASTRUCT)));
             try
@@ -7364,7 +7628,8 @@ namespace WindowTabs
                 cds.lpData = text;
                 Marshal.StructureToPtr(cds, block, false);
                 IntPtr res;
-                return N.SendMessageTimeout(host, N.WM_COPYDATA, IntPtr.Zero, block, 2, timeout, out res) != IntPtr.Zero;
+                if (N.SendMessageTimeout(host, N.WM_COPYDATA, IntPtr.Zero, block, 2, timeout, out res) == IntPtr.Zero) return 0;
+                return res.ToInt32() == 2 ? 2 : 1;
             }
             finally { Marshal.FreeHGlobal(block); Marshal.FreeHGlobal(text); }
         }
