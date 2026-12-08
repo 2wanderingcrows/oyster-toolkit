@@ -1128,8 +1128,8 @@ namespace SoundMixer
         protected override void ApplyVolume(double v01)
         {
             if (Endpoint == null) return;
-            try { Guid g = Audio.Context; Endpoint.SetMasterVolumeLevelScalar((float)v01, ref g); } catch { }
-            if (owner != null) { owner.OutputChanged(); if (IsDefault && !muted) owner.VolumeFeedback(); }
+            LevelWriter.Set(Id, v01);
+            if (owner != null) { if (IsDefault) owner.MasterMoved((float)v01); if (IsDefault && !muted) owner.VolumeFeedback(); }
         }
 
         protected override void ApplyMute(bool on)
@@ -1192,8 +1192,8 @@ namespace SoundMixer
         protected override void ApplyVolume(double v01)
         {
             if (Endpoint == null) return;
-            try { Guid g = Audio.Context; Endpoint.SetMasterVolumeLevelScalar((float)v01, ref g); } catch { }
             if (owner != null && owner.Guard != null && owner.Guard.Id == Id) owner.Guard.Own(v01);
+            LevelWriter.Set(Id, v01);
         }
 
         // ---- the lock beside the slider, and the history under it
@@ -2179,6 +2179,15 @@ namespace SoundMixer
 
         public void OutputChanged() { ReadMaster(); }
 
+        // The mixer's own slider moved the default output. The level is written on a thread of its own, so the
+        // tray icon takes the new level from the slider rather than reading Windows before it has it.
+        public void MasterMoved(float v)
+        {
+            if (Math.Abs(v - masterVol) <= 0.001) return;
+            masterVol = v;
+            if (tray != null) tray.Redraw();
+        }
+
         // Windows' own volume sound, played once you let go of the slider (or stop scrolling), like Windows does.
         public void VolumeFeedback() { if (cfg.VolumeSound) VolumeTone.Request(); }
 
@@ -2770,7 +2779,7 @@ namespace SoundMixer
         {
             string now = Audio.DefaultId(Audio.Capture);
             if (now != id) Bind(now);
-            if (ep == null || outside || Ramping) return;
+            if (ep == null || outside || Ramping || LevelWriter.Busy(id)) return;
             int lv = Read();
             if (lv >= 0 && lv != known) Seen(Guid.Empty, lv);
         }
@@ -2878,6 +2887,7 @@ namespace SoundMixer
         void PutBack()
         {
             if (!LockedHere || outside) return;
+            if (LevelWriter.Busy(id)) { putBack.Stop(); putBack.Interval = TimeSpan.FromMilliseconds(100); putBack.Start(); return; }
             int lv = Read();
             if (lv < 0 || lv == cfg.MicLockLevel) return;
             putBacks.Add(DateTime.UtcNow);
@@ -2901,8 +2911,8 @@ namespace SoundMixer
             double p = Math.Min(1, rampStep / 8.0);
             double e = 1 - Math.Pow(1 - p, 3);
             int lv = (int)Math.Round(rampFrom + (rampTo - rampFrom) * e);
-            try { Guid g = Audio.Context; ep.SetMasterVolumeLevelScalar(lv / 100f, ref g); } catch { }
             known = lv;
+            LevelWriter.Set(id, lv / 100.0);
             if (p >= 1) { ramp.Stop(); known = rampTo; owner.MicLevelShown(id, known); }
         }
 
@@ -2989,6 +2999,108 @@ namespace SoundMixer
         void Show() { owner.MicGuardChanged(); }
 
         public void Dispose() { saveLevel.Stop(); Unbind(); }
+    }
+
+    // Writes device volume levels on a thread of its own. Some microphones and headsets (USB and wireless ones
+    // especially) take tens of milliseconds to take each new level, and every change also wakes each app that
+    // listens for it. Writing every step of a slider drag on the window's thread froze the mixer and flooded the
+    // device, so the whole pointer stuttered. Now only the newest level is written, at most every 40 ms, and
+    // the window never waits for it.
+    static class LevelWriter
+    {
+        const int Gap = 40;
+        static readonly object gate = new object();
+        static readonly Dictionary<string, double> want = new Dictionary<string, double>();
+        static readonly Dictionary<string, DateTime> lastWrite = new Dictionary<string, DateTime>();
+        static readonly AutoResetEvent wake = new AutoResetEvent(false);
+        static Thread worker;
+        static string slowLogged = "";
+
+        public static void Set(string id, double v01)
+        {
+            if (string.IsNullOrEmpty(id)) return;
+            lock (gate)
+            {
+                want[id] = Math.Max(0, Math.Min(1, v01));
+                lastWrite[id] = DateTime.UtcNow;
+                if (worker == null)
+                {
+                    worker = new Thread(Run);
+                    worker.IsBackground = true;
+                    worker.Name = "Sound Mixer levels";
+                    worker.SetApartmentState(ApartmentState.MTA);
+                    worker.Start();
+                }
+            }
+            wake.Set();
+        }
+
+        // A level for this device is still on its way, or was written a moment ago (Windows may not show it yet).
+        public static bool Busy(string id)
+        {
+            if (string.IsNullOrEmpty(id)) return false;
+            lock (gate)
+            {
+                DateTime t;
+                return want.ContainsKey(id) || (lastWrite.TryGetValue(id, out t) && (DateTime.UtcNow - t).TotalMilliseconds < 400);
+            }
+        }
+
+        static void Run()
+        {
+            var en = (IMMDeviceEnumerator)new MMDeviceEnumeratorCom();
+            var eps = new Dictionary<string, IAudioEndpointVolume>();
+            Guid iid = new Guid("5CDF2C82-841E-4546-9722-0CF74078229A");
+            while (true)
+            {
+                wake.WaitOne(2000);
+                while (true)
+                {
+                    string id; double v;
+                    lock (gate)
+                    {
+                        if (want.Count == 0) break;
+                        var first = want.First();
+                        id = first.Key; v = first.Value;
+                        want.Remove(id);
+                    }
+                    var sw = Stopwatch.StartNew();
+                    try
+                    {
+                        IAudioEndpointVolume ep;
+                        if (!eps.TryGetValue(id, out ep))
+                        {
+                            IMMDevice dev = null;
+                            object o = null;
+                            try
+                            {
+                                if (en.GetDevice(id, out dev) == 0 && dev != null && dev.Activate(ref iid, 23, IntPtr.Zero, out o) == 0 && o != null)
+                                {
+                                    ep = (IAudioEndpointVolume)o;
+                                    eps[id] = ep;
+                                }
+                            }
+                            finally { Audio.Release(dev); }
+                        }
+                        if (ep != null)
+                        {
+                            Guid g = Audio.Context;
+                            if (ep.SetMasterVolumeLevelScalar((float)v, ref g) != 0) { eps.Remove(id); Audio.Release(ep); }
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        IAudioEndpointVolume bad;
+                        if (eps.TryGetValue(id, out bad)) { eps.Remove(id); Audio.Release(bad); }
+                        Program.Log("Couldn't set a volume level: " + ex.Message);
+                    }
+                    long ms = sw.ElapsedMilliseconds;
+                    lock (gate) { lastWrite[id] = DateTime.UtcNow; }
+                    if (ms >= 15 && slowLogged != id) { slowLogged = id; Program.Log("This device takes " + ms + " ms to change its volume; slider moves are sent at most every " + Gap + " ms."); }
+                    if (ms < Gap) Thread.Sleep((int)(Gap - ms));
+                }
+            }
+        }
     }
 
     // Windows calls this (on a thread of its own) when a microphone's level or mute changes.

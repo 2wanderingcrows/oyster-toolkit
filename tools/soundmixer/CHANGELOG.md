@@ -1,5 +1,7 @@
 # Sound Mixer changelog
 
+## 1.38
+- Dragging the microphone slider no longer makes the pointer stutter. Some headsets and USB microphones take a moment to accept each new level, and Sound Mixer used to wait for every single step of the drag. It now sends only the newest level, a few dozen times a second, in the background, so the slider and pointer stay smooth. The output slider works the same way.
 ## 1.37
 - The app list no longer shows rows you don't need: Sound Mixer itself (it showed up after playing its volume-change sound), the other Oyster Toolkit apps, PowerShell and other script windows that only make a sound while a background script runs, and System sounds. System sounds is still in Windows' own mixer (the "Windows mixer" link at the bottom).
 
