@@ -5208,6 +5208,19 @@ namespace SoundMixer
                     if (WebApps.OnlyWebApp("chrome.exe", new List<MediaItem> { pl("Chrome", "chrome", true), pl("Chrome._crx_abc", "chrome", true) }) != null) fails.Add("browser row: a tab plays too, should stay the browser");
                     if (WebApps.OnlyWebApp("msedge.exe", new List<MediaItem> { pl("Chrome._crx_abc", "chrome", true) }) != null) fails.Add("browser row: another browser's web app");
 
+                    // A web app Edge installed like a Store app: what its package manifest says.
+                    string man = "<?xml version=\"1.0\" encoding=\"utf-8\"?><Package xmlns=\"http://schemas.microsoft.com/appx/manifest/foundation/windows10\" xmlns:uap=\"http://schemas.microsoft.com/appx/manifest/uap/windows10\" xmlns:uap3=\"http://schemas.microsoft.com/appx/manifest/uap/windows10/3\" xmlns:uap10=\"http://schemas.microsoft.com/appx/manifest/uap/windows10/10\">" +
+                        "<Identity Name=\"music.youtube.com-5929F88E\" Publisher=\"CN=x\" Version=\"1.0.0.3\"/><Properties><DisplayName>YouTube Music</DisplayName><uap10:AllowExternalContent>true</uap10:AllowExternalContent></Properties>" +
+                        "<Dependencies><uap10:HostRuntimeDependency Name=\"Microsoft.MicrosoftEdge.Stable\" Publisher=\"CN=y\" MinVersion=\"1.0.0.0\"/></Dependencies>" +
+                        "<Applications><Application Id=\"App\" uap10:HostId=\"PWA\" uap10:Parameters=\"--app-id=cinhimbnkkaeohfgghhklpknlkffjgod --profile-directory=&quot;Profile 1&quot;\">" +
+                        "<uap:VisualElements DisplayName=\"YouTube Music\" Description=\"YouTube Music\" BackgroundColor=\"transparent\" Square150x150Logo=\"a.png\" Square44x44Logo=\"b.png\"/>" +
+                        "<Extensions><uap3:Extension Category=\"windows.appExtension\"><uap3:AppExtension Name=\"com.ms.webapp.internals.4\" Id=\"x\" DisplayName=\"x\" PublicFolder=\"Public\"><uap3:Properties><StartUrl>https://music.youtube.com/?source=pwa</StartUrl><Scope>https://music.youtube.com/</Scope></uap3:Properties></uap3:AppExtension></uap3:Extension></Extensions>" +
+                        "</Application></Applications></Package>";
+                    var pk = WebApps.FromManifest("music.youtube.com-5929F88E_1.0.0.3_neutral__vezhnr0wkvrcy", man);
+                    if (pk == null) fails.Add("Store-style web app: not read (is Edge on this PC?)");
+                    else if (pk.Aumid != "music.youtube.com-5929F88E_vezhnr0wkvrcy!App" || pk.Url != "https://music.youtube.com/?source=pwa" || pk.Name != "YouTube Music" || !pk.ProfileDir.EndsWith("Profile 1") || pk.AppId != "cinhimbnkkaeohfgghhklpknlkffjgod" || !pk.Browser.EndsWith("msedge.exe", StringComparison.OrdinalIgnoreCase))
+                        fails.Add("Store-style web app read wrong: " + pk.Aumid + " " + pk.Url + " " + pk.Name + " " + pk.ProfileDir + " " + pk.Browser);
+
                     // A shortcut, changed and read back with its taskbar id.
                     string lnk = Path.Combine(outDir, "webapp-test.lnk");
                     string exe = Path.Combine(Environment.SystemDirectory, "notepad.exe");
@@ -6387,7 +6400,9 @@ namespace SoundMixer
         }
 
         // A web app installed in a browser (from its shortcut).
-        public class Installed { public string Name = "", Browser = "", AppId = "", ProfileDir = "", Icon = "", Link = ""; }
+        // Aumid and Url are set for one installed like a Store app (Edge can do that): it has no shortcut of its
+        // own, its manifest gives its address, and its Start menu entry and pin belong to Windows.
+        public class Installed { public string Name = "", Browser = "", AppId = "", ProfileDir = "", Icon = "", Link = "", Aumid = "", Url = ""; }
 
         public static string Root { get { return Path.Combine(Program.Dir, "WebApps"); } }
         static readonly string[] Browsers = { "chrome.exe", "msedge.exe", "brave.exe" };
@@ -6540,6 +6555,10 @@ namespace SoundMixer
                         i.ProfileDir = Path.Combine(data, prof.Length > 0 ? prof : "Default");
                         found.Add(i);
                     }
+                    foreach (var i in Packaged()) if (seen.Add(i.AppId)) found.Add(i);
+                    var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                    foreach (var i in found) if (i.Aumid.Length > 0) map[i.Aumid] = Path.GetFileName(i.Browser).ToLowerInvariant();
+                    packaged = map;
                     foundAt = DateTime.UtcNow;
                 }
                 list = found;
@@ -6547,6 +6566,118 @@ namespace SoundMixer
             var mine = All();
             return list.Where(i => Path.GetFileName(i.Browser).Equals(browserKey, StringComparison.OrdinalIgnoreCase) && !mine.Any(a => a.AppId == i.AppId))
                        .OrderBy(i => i.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
+        }
+
+        // Web apps installed like Store apps: a package whose manifest starts a browser with --app-id. Windows
+        // lists packages for this account in the registry, with the folder each is in.
+        static Dictionary<string, string> packaged = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+        static List<Installed> Packaged()
+        {
+            var list = new List<Installed>();
+            try
+            {
+                using (var k = Registry.CurrentUser.OpenSubKey(@"Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\Repository\Packages"))
+                {
+                    if (k == null) return list;
+                    foreach (var full in k.GetSubKeyNames())
+                    {
+                        try
+                        {
+                            string root = "";
+                            using (var pk = k.OpenSubKey(full)) if (pk != null) root = (pk.GetValue("PackageRootFolder") as string) ?? "";
+                            if (root.Length == 0) root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "WindowsApps", full);
+                            string manifest = Path.Combine(root, "AppxManifest.xml");
+                            if (!File.Exists(manifest)) continue;
+                            string text = File.ReadAllText(manifest);
+                            if (text.IndexOf("--app-id=", StringComparison.OrdinalIgnoreCase) < 0) continue;
+                            var i = FromManifest(full, text);
+                            if (i != null) list.Add(i);
+                        }
+                        catch { }
+                    }
+                }
+            }
+            catch { }
+            return list;
+        }
+
+        public static Installed FromManifest(string fullName, string text)
+        {
+            var doc = new System.Xml.XmlDocument();
+            doc.LoadXml(text);
+            System.Xml.XmlElement app = null;
+            foreach (System.Xml.XmlNode n in doc.GetElementsByTagName("*"))
+            {
+                var e = n as System.Xml.XmlElement;
+                if (e != null && e.LocalName == "Application" && e.GetAttribute("Id").Length > 0) { app = e; break; }
+            }
+            if (app == null) return null;
+            string args = "";
+            foreach (System.Xml.XmlAttribute a in app.Attributes) if (a.LocalName == "Parameters") args = a.Value;
+            string appId = Arg(args, "--app-id");
+            if (appId.Length == 0) return null;
+            // The browser: Edge is the one that installs web apps like this.
+            string exe = text.IndexOf("Chrome", StringComparison.OrdinalIgnoreCase) >= 0 && text.IndexOf("MicrosoftEdge", StringComparison.OrdinalIgnoreCase) < 0 ? "chrome.exe" : "msedge.exe";
+            string browser = BrowserPath(exe);
+            if (browser.Length == 0) return null;
+            var parts = fullName.Split('_');
+            if (parts.Length < 2) return null;
+            string family = parts[0] + "_" + parts[parts.Length - 1];
+            var i = new Installed { Browser = browser, AppId = appId, Aumid = family + "!" + app.GetAttribute("Id") };
+            // Its name: the visual elements' display name, else the package's.
+            foreach (System.Xml.XmlNode n in doc.GetElementsByTagName("*"))
+            {
+                var e = n as System.Xml.XmlElement;
+                if (e == null) continue;
+                if (e.LocalName == "VisualElements" && e.GetAttribute("DisplayName").Length > 0 && !e.GetAttribute("DisplayName").StartsWith("ms-resource:")) { i.Name = e.GetAttribute("DisplayName"); break; }
+                if (e.LocalName == "DisplayName" && i.Name.Length == 0 && !e.InnerText.StartsWith("ms-resource:")) i.Name = e.InnerText.Trim();
+            }
+            if (i.Name.Length == 0) return null;
+            string data = Arg(args, "--user-data-dir");
+            if (data.Length == 0) data = UserData(exe);
+            string prof = Arg(args, "--profile-directory");
+            i.ProfileDir = Path.Combine(data, prof.Length > 0 ? prof : "Default");
+            // Its address: the web address in the manifest on the app's own site (the package is named after it).
+            string host = parts[0];
+            int dash = host.LastIndexOf('-');
+            if (dash > 0) host = host.Substring(0, dash);
+            var urls = System.Text.RegularExpressions.Regex.Matches(text, "https://[^\"'<>\\s]+");
+            foreach (System.Text.RegularExpressions.Match m in urls)
+            {
+                string u = System.Net.WebUtility.HtmlDecode(m.Value);
+                Uri uri;
+                if (!Uri.TryCreate(u, UriKind.Absolute, out uri) || uri.Host.EndsWith("schemas.microsoft.com", StringComparison.OrdinalIgnoreCase)) continue;
+                if (uri.Host.Equals(host, StringComparison.OrdinalIgnoreCase)) { i.Url = u; break; }
+                if (i.Url.Length == 0) i.Url = u;
+            }
+            return i;
+        }
+
+        static string BrowserPath(string exe)
+        {
+            try
+            {
+                using (var k = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\" + exe))
+                {
+                    string p = k == null ? null : k.GetValue("") as string;
+                    if (!string.IsNullOrEmpty(p) && File.Exists(p.Trim('"'))) return p.Trim('"');
+                }
+            }
+            catch { }
+            foreach (var pf in new[] { Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles) })
+            {
+                string p = Path.Combine(pf, exe == "msedge.exe" ? @"Microsoft\Edge\Application\msedge.exe" : @"Google\Chrome\Application\chrome.exe");
+                if (File.Exists(p)) return p;
+            }
+            return "";
+        }
+
+        // The browser (key "msedge.exe") a player from a Store-style web app belongs to, or null.
+        public static string PackagedBrowser(string aumid)
+        {
+            string b;
+            lock (gate) return packaged.TryGetValue(aumid ?? "", out b) ? b : null;
         }
 
         static string UserData(string exe)
@@ -6651,6 +6782,7 @@ namespace SoundMixer
 
         static string FindUrl(Installed i)
         {
+            if (i.Url.Length > 0) return i.Url;
             var files = new List<string>();
             try
             {
@@ -6706,8 +6838,16 @@ namespace SoundMixer
                     File.Copy(ico, mine, true);
                     a.Icon = mine;
                 }
+                else if (i.Aumid.Length > 0 && SaveIcon(MediaApps.Image(i.Aumid, 256), Path.Combine(a.Folder, "icon.ico"))) a.Icon = Path.Combine(a.Folder, "icon.ico");
                 else a.Icon = i.Browser;
-                Repoint(a);
+                if (i.Aumid.Length > 0)
+                {
+                    // Installed like a Store app: its Start menu entry and pin are Windows' own and can't be changed,
+                    // so the separate copy gets a Start menu shortcut of its own (taken away again when moved back).
+                    string lnk = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), Safe(a.Name) + " (own slider).lnk");
+                    if (Shortcut.Write(lnk, a.Browser, a.Args, "", a.Icon, 0)) a.Links.Add(lnk + ">>>>");
+                }
+                else Repoint(a);
                 Save(a);
             }
             catch (Exception ex)
@@ -6745,12 +6885,44 @@ namespace SoundMixer
             {
                 var p = x.Split('>');
                 if (p.Length < 5) continue;
+                if (p[1].Length == 0) { try { File.Delete(p[0]); Program.Log("Took away " + p[0] + "."); } catch { } continue; }
                 int comma = p[4].LastIndexOf(',');
                 int index = 0;
                 if (comma > 0) int.TryParse(p[4].Substring(comma + 1), out index);
                 bool ok = Shortcut.Write(p[0], p[1], p[2], p[3], comma > 0 ? p[4].Substring(0, comma) : p[4], index);
                 Program.Log((ok ? "Put back " : "Couldn't put back ") + p[0] + ".");
             }
+        }
+
+        static string Safe(string name)
+        {
+            foreach (var c in Path.GetInvalidFileNameChars()) name = name.Replace(c, ' ');
+            return name.Trim();
+        }
+
+        // An .ico file holding one PNG picture (Windows reads those since Vista).
+        static bool SaveIcon(ImageSource img, string path)
+        {
+            var src = img as BitmapSource;
+            if (src == null) return false;
+            try
+            {
+                var enc = new PngBitmapEncoder();
+                enc.Frames.Add(BitmapFrame.Create(src));
+                byte[] png;
+                using (var ms = new MemoryStream()) { enc.Save(ms); png = ms.ToArray(); }
+                using (var fs = new FileStream(path, FileMode.Create))
+                using (var w = new BinaryWriter(fs))
+                {
+                    w.Write((short)0); w.Write((short)1); w.Write((short)1);
+                    w.Write((byte)(src.PixelWidth >= 256 ? 0 : src.PixelWidth)); w.Write((byte)(src.PixelHeight >= 256 ? 0 : src.PixelHeight));
+                    w.Write((byte)0); w.Write((byte)0); w.Write((short)1); w.Write((short)32);
+                    w.Write(png.Length); w.Write(22);
+                    w.Write(png);
+                }
+                return true;
+            }
+            catch { return false; }
         }
 
         public static void Launch(App a)
@@ -6838,6 +7010,7 @@ namespace SoundMixer
         {
             try
             {
+                InstalledIn("");   // reads the installed web apps once, for the browsers' rows
                 if (!Directory.Exists(Root)) return;
                 foreach (var dir in Directory.GetDirectories(Root))
                     if (!File.Exists(Path.Combine(dir, "app.ini"))) { try { Directory.Delete(dir, true); } catch { } }
@@ -6862,7 +7035,7 @@ namespace SoundMixer
 
         // Is this player (from the media card) a web app installed in a browser? Its id then names the app,
         // like "Chrome._crx_<app id>".
-        public static bool IsWebAppPlayer(MediaItem i) { return i.Id.IndexOf("_crx_", StringComparison.OrdinalIgnoreCase) >= 0; }
+        public static bool IsWebAppPlayer(MediaItem i) { return i.Id.IndexOf("_crx_", StringComparison.OrdinalIgnoreCase) >= 0 || PackagedBrowser(i.Id) != null; }
 
         // Is this player one of the web apps with their own slider (so not the browser's)?
         public static bool IsSeparate(MediaItem i)
@@ -6882,7 +7055,7 @@ namespace SoundMixer
         {
             if (media == null) return null;
             string proc = Path.GetFileNameWithoutExtension(browserKey ?? "");
-            var mine = media.Where(i => i.Process.Equals(proc, StringComparison.OrdinalIgnoreCase) && !IsSeparate(i)).ToList();
+            var mine = media.Where(i => (i.Process.Equals(proc, StringComparison.OrdinalIgnoreCase) || string.Equals(PackagedBrowser(i.Id), browserKey, StringComparison.OrdinalIgnoreCase)) && !IsSeparate(i)).ToList();
             var pool = mine.Any(i => i.Playing) ? mine.Where(i => i.Playing).ToList() : mine;
             if (pool.Count == 0 || !pool.All(IsWebAppPlayer)) return null;
             if (pool.Select(i => i.Id.ToLowerInvariant()).Distinct().Count() != 1) return null;
@@ -7538,6 +7711,29 @@ namespace SoundMixer
             { "msedge", "msedge" }, { "chrome", "chrome" }, { "brave", "brave" }, { "firefox", "firefox" }, { "opera", "opera" },
             { "vivaldi", "vivaldi" }, { "spotify", "spotify" }, { "vlc", "vlc" }
         };
+
+        // The app's picture from the Start menu, at this size (Store apps' tiles, web apps' icons).
+        public static ImageSource Image(string aumid, int size)
+        {
+            try
+            {
+                Guid apps = new Guid("1e87508d-89c2-42f0-8a7e-645a0f50ca58"), iid = typeof(IShellItem).GUID;
+                object o;
+                if (SHCreateItemInKnownFolder(ref apps, 0, aumid, ref iid, out o) != 0 || o == null) return null;
+                try
+                {
+                    var f = o as IShellItemImageFactory;
+                    IntPtr bmp;
+                    if (f != null && f.GetImage(new SIZE { cx = size, cy = size }, 0x1 | 0x4, out bmp) == 0 && bmp != IntPtr.Zero)
+                    {
+                        try { return FromBitmap(bmp); } finally { DeleteObject(bmp); }
+                    }
+                }
+                finally { Marshal.ReleaseComObject(o); }
+            }
+            catch { }
+            return null;
+        }
 
         public static Info Get(string aumid)
         {
