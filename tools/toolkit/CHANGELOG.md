@@ -1,5 +1,11 @@
 # Toolkit tray app changelog
 
+## 1.94
+- Drag a circle in the tray panel onto the "N more" circle to tuck it away. The "more" circle lights up like a folder while you hold a circle over it, and when you let go the circle glides into it and the rest slide over to close the gap. It's the same as Remove from panel, and the count on the "more" circle goes up.
+- Drag a circle back out too: open the "more" list, press on a tool you took out of the panel and move it. The list slides away and the circle follows the pointer, so you can drop it in any spot.
+- Taking a circle out of the panel or adding one back no longer makes the other lit circles fade in again.
+- The self-test now drags circles onto the "more" circle and back out of its list on the real panel, including a quick second drag while the first is still going in, and checks the panel stays above the taskbar.
+
 ## 1.93
 - Clicking the Defender circle while Windows' Tamper Protection is on no longer jumps to the Privacy and security page. A small window explains that Windows blocks every app from turning off real-time protection until Tamper Protection is off, with an Open Tamper Protection button that goes straight to the switch in Windows Security. The Privacy page's real-time switch and the circle's right-click menu do the same, so a blocked click is never silent.
 - Once Tamper Protection is off (a one-time step), a click on the circle turns real-time protection off for the time you picked and back on, directly. It still turns itself back on when the timer runs out or Windows restarts.
