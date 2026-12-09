@@ -856,6 +856,14 @@
               </ItemsControl>
             </StackPanel>
           </Border>
+          <Border Style="{StaticResource Card}">
+            <Border Style="{StaticResource RowFirst}">
+              <DockPanel>
+                <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" IsChecked="{Binding PauseInLeanback, Mode=TwoWay}" AutomationProperties.Name="Pause in Leanback mode"/>
+                <StackPanel Margin="0,0,12,0"><TextBlock Text="Pause in Leanback mode" Style="{StaticResource CardTitle}"/><TextBlock Text="{Binding PauseInLeanbackHint}" Style="{StaticResource Hint}" TextWrapping="Wrap"/></StackPanel>
+              </DockPanel>
+            </Border>
+          </Border>
           <TextBlock Style="{StaticResource Hint}" TextWrapping="Wrap" Margin="4,14,0,0" Text="Works with apps that zoom with Ctrl and +, such as Claude, Teams, Discord, Slack, VS Code, Notepad and browsers. Each window keeps its own zoom, so two windows of the same app don't affect each other, and a window moved to another screen takes that screen's levels. Zoomed an app by hand? Press Ctrl+0 in it, then maximize or restore it once."/>
         </StackPanel>
         </Border>

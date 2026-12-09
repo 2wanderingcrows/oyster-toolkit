@@ -212,6 +212,15 @@ jobs:
           }
           if ($bad) { exit 1 }
 
+      - name: Check AutoZoom pauses only while Leanback Mode is in (or switching to or from) Leanback mode
+        shell: powershell
+        run: |
+          $exe = Join-Path $env:RUNNER_TEMP 'bin\AutoZoom.exe'
+          $out = Join-Path $env:RUNNER_TEMP 'autozoom-leanback-test.txt'
+          $p = Start-Process -FilePath $exe -ArgumentList '--leanback-test', "`"$out`"" -Wait -PassThru
+          Get-Content $out -ErrorAction SilentlyContinue
+          if ($p.ExitCode -ne 0) { Write-Host '::error::AutoZoom Leanback pause check failed'; exit 1 }
+
       - name: Draw Leanback Mode's quick menu, and check it can read sound outputs and HDR
         shell: powershell
         run: |
