@@ -5556,10 +5556,13 @@ namespace WindowTabs
                 // During a drag only the bar the pointer is near opens, so a window can be dropped on it.
                 // Once pointed at, the row stays down for a moment after the pointer leaves, so it doesn't vanish
                 // the instant you overshoot it.
-                if (g.Strip.Pointed) { var keep = now.AddMilliseconds(1200); if (keep > g.RevealUntil) g.RevealUntil = keep; }
+                // While another window is being dragged, pointing at the bar doesn't open it: only DragNear does, and
+                // that knows whether the window may be dropped here (Hold Shift).
+                bool dragging = (moving != IntPtr.Zero && moving != t.H) || (detached != IntPtr.Zero && detached != t.H);
+                if (!dragging && g.Strip.Pointed) { var keep = now.AddMilliseconds(1200); if (keep > g.RevealUntil) g.RevealUntil = keep; }
                 show = now < g.RevealUntil || g.DragNear;
                 N.POINT p;
-                if (!show && N.GetCursorPos(out p) && p.X >= f.Left && p.X < f.Right && p.Y >= f.Top - 2 && p.Y <= f.Top + (int)(6 * sc))
+                if (!show && !dragging && N.GetCursorPos(out p) && p.X >= f.Left && p.X < f.Right && p.Y >= f.Top - 2 && p.Y <= f.Top + (int)(6 * sc))
                 {
                     if (nearTopWindow != t.H) { nearTopWindow = t.H; nearTopSince = now; }
                     else if ((now - nearTopSince).TotalMilliseconds > 120) show = true;
@@ -6604,6 +6607,26 @@ namespace WindowTabs
     // A plain window from a separate process, for the self-test
     // ======================================================================
 
+    // Tells the test window the moment it's shown or hidden, however that's done (ShowWindow, SetWindowPos or
+    // SetWindowPlacement).
+    class ShowWatch : NativeWindow
+    {
+        public Action<bool> Shown;
+        bool vis;
+        protected override void WndProc(ref Message m)
+        {
+            bool? now = null;
+            if (m.Msg == 0x0018) now = m.WParam != IntPtr.Zero; // WM_SHOWWINDOW
+            else if (m.Msg == 0x0047) // WM_WINDOWPOSCHANGED
+            {
+                int flags = Marshal.ReadInt32(m.LParam, IntPtr.Size * 2 + 16);
+                if ((flags & 0x40) != 0) now = true; else if ((flags & 0x80) != 0) now = false;
+            }
+            if (now.HasValue && now.Value != vis) { vis = now.Value; if (Shown != null) Shown(vis); }
+            base.WndProc(ref m);
+        }
+    }
+
     static class TestWindow
     {
         public static void Run(string[] args)
@@ -6656,13 +6679,15 @@ namespace WindowTabs
                         e.Graphics.DrawString(f.Text, fnt, Brushes.White, 24, 24);
                     e.Graphics.FillRectangle(Brushes.DarkGreen, 0, f.ClientSize.Height / 2 - 20, f.ClientSize.Width, 12);
                 };
-                f.VisibleChanged += delegate
+                var watch = new ShowWatch();
+                watch.Shown = delegate(bool on)
                 {
-                    if (!f.Visible) { blank = true; return; } // drops what it drew while hidden
-                    blank = true;
+                    blank = true; // drops what it drew while hidden
+                    if (!on) { ready.Stop(); return; }
                     f.Invalidate();
                     ready.Stop(); ready.Start();
                 };
+                f.HandleCreated += delegate { watch.AssignHandle(f.Handle); };
             }
             if (f.Text.Contains("Slow"))
             {
@@ -7636,8 +7661,9 @@ namespace WindowTabs
                                     if ((N.GetAsyncKeyState(N.VK_SHIFT) & 0x8000) != 0) shiftSeen = true;
                                 });
                             }
-                            finally { m.S.HoldShift = hs; if (!fdOn) FullDrag(false); }
-                            Pump(900);
+                            finally { if (!fdOn) FullDrag(false); }
+                            Pump(900); // the drag's end arrives a moment after the button comes up
+                            m.S.HoldShift = hs;
                             Program.Log("test: Hold Shift drag without Shift: bar opened " + openedNoShift + ", grouped " + (m.GroupOf(fox) != null) + ", Shift seen down " + shiftSeen);
                             Check(!openedNoShift, "with Hold Shift on, dragging a window over compact tabs without Shift keeps them tucked away");
                             Check(m.GroupOf(fox) == null && g.Tabs.Count == sizeBefore, "with Hold Shift on, letting go there without Shift doesn't group");
