@@ -17,7 +17,7 @@
 //   OysterUpdater.exe --make-icon <file>    writes the app icon (the installer uses it)
 //
 // Installing an update downloads install.ps1 from the website and runs it hidden with
-// WUT_MODE=update, exactly as the tray app does: it reinstalls only the tools that changed and keeps
+// OYSTER_MODE=update, exactly as the tray app does: it reinstalls only the tools that changed and keeps
 // their settings. The "Update automatically" choice is AutoUpdate in %LOCALAPPDATA%\OysterToolkit\settings.ini,
 // the same setting the tray app uses, so it carries over if you install the tray app later.
 
@@ -470,7 +470,7 @@ namespace OysterUpdater
             if (!string.IsNullOrEmpty(installerUrl) && installerUrl.StartsWith(Site, StringComparison.OrdinalIgnoreCase))
                 try { text = Download(installerUrl + "?t=" + DateTime.UtcNow.Ticks); } catch { }
             if (text == null) text = Download(Site + "install.ps1?t=" + DateTime.UtcNow.Ticks);
-            if (text.IndexOf("##WUT-POWERSHELL-BELOW##", StringComparison.Ordinal) < 0) throw new Exception("the download wasn't the toolkit installer");
+            if (text.IndexOf("##OYSTER-POWERSHELL-BELOW##", StringComparison.Ordinal) < 0) throw new Exception("the download wasn't the toolkit installer");
             string work = Path.Combine(Dir, "work"), script = Path.Combine(work, "install.ps1"), log = Path.Combine(Data, "update-log.txt");
             Directory.CreateDirectory(work);
             File.WriteAllText(script, text, Encoding.ASCII);
@@ -481,7 +481,7 @@ namespace OysterUpdater
             psi.UseShellExecute = false;
             psi.CreateNoWindow = true;
             psi.WorkingDirectory = work;
-            psi.EnvironmentVariables["WUT_MODE"] = "update";
+            psi.EnvironmentVariables["OYSTER_MODE"] = "update";
             Ini.Set(Settings, "LastUpdateAttempt", DateTime.Now.ToString("o", CultureInfo.InvariantCulture));
             return Process.Start(psi);
         }

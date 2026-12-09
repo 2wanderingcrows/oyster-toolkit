@@ -9,7 +9,7 @@
     3. Starts it and opens the settings window.
 
     Safe to re-run: it replaces the app and keeps your settings.
-    When the setup app or an automatic update runs it (WUT_QUIET=1), it starts the app in the
+    When the setup app or an automatic update runs it (OYSTER_QUIET=1), it starts the app in the
     tray without opening the settings window, and leaves "Start with Windows" as you set it.
 
 .PARAMETER NoStart
@@ -25,7 +25,7 @@ $ErrorActionPreference = 'Stop'
 # Started from inside an MSIX-packaged app (Claude desktop, some terminals), AppData is redirected
 # into that app's package folder and Windows never sees the install. Run this script again outside
 # the package (Win32_Process.Create starts it unpackaged) and wait for it.
-if ($env:WUT_UNPACKAGED -ne '1' -and $MyInvocation.MyCommand.Path) {
+if ($env:OYSTER_UNPACKAGED -ne '1' -and $MyInvocation.MyCommand.Path) {
     $packaged = $false
     try {
         if (-not ('OysterPkg' -as [type])) {
@@ -36,8 +36,8 @@ if ($env:WUT_UNPACKAGED -ne '1' -and $MyInvocation.MyCommand.Path) {
     if ($packaged) {
         try {
             $winPS = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
-            $sets = "`$env:WUT_UNPACKAGED='1'; "
-            foreach ($n in 'WUT_MODE', 'WUT_TOOLS', 'WUT_QUIET') {
+            $sets = "`$env:OYSTER_UNPACKAGED='1'; "
+            foreach ($n in 'OYSTER_MODE', 'OYSTER_TOOLS', 'OYSTER_QUIET') {
                 $v = [Environment]::GetEnvironmentVariable($n)
                 if ($v) { $sets += "`$env:$n='" + $v.Replace("'", "''") + "'; " }
             }
@@ -60,7 +60,7 @@ if (-not (Test-Path -LiteralPath (Join-Path $fw 'csc.exe'))) { $fw = Join-Path $
 $csc     = Join-Path $fw 'csc.exe'
 $wpf     = Join-Path $fw 'WPF'
 $sources = 'OysterToolkit.cs', 'Theme.xaml', 'MainWindow.xaml', 'Flyout.xaml'
-$quiet   = $env:WUT_QUIET -eq '1'
+$quiet   = $env:OYSTER_QUIET -eq '1'
 # Before the rename (tray app 1.29) the toolkit was Windows Unlocked Toolkit, in its own folder.
 $oldName = 'WindowsUnlockedToolkit'
 $oldExe  = Join-Path $env:LOCALAPPDATA "$oldName\App\$oldName.exe"

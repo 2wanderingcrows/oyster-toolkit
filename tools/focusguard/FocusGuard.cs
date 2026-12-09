@@ -309,7 +309,7 @@ namespace FocusGuard
         // and anything opened from them does too.
         public static readonly HashSet<string> ShellProcs = new HashSet<string>(StringComparer.OrdinalIgnoreCase) {
             "SearchHost", "SearchApp", "SearchUI", "StartMenuExperienceHost", "ShellExperienceHost", "ShellHost", "LockApp", "LogonUI",
-            "TextInputHost", "consent", "CredentialUIBroker", "ScreenClippingHost", "Taskmgr", "FocusGuard", "OysterToolkit", "WindowsUnlockedToolkit",
+            "TextInputHost", "consent", "CredentialUIBroker", "ScreenClippingHost", "Taskmgr", "FocusGuard", "OysterToolkit",
             "PowerToys.PowerLauncher", "PowerToys.PowerAccent", "Flow.Launcher", "Keypirinha", "Listary", "Wox", "Everything"
         };
         static readonly HashSet<string> ShellClasses = new HashSet<string>(StringComparer.Ordinal) {

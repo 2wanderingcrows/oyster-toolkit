@@ -884,7 +884,7 @@ namespace WindowTabs
     static class Taskbar
     {
         public const string Prefix = "Oyster.WindowTabs.";
-        public static bool Ours(string id) { return id != null && (id.StartsWith(Prefix, StringComparison.Ordinal) || id.StartsWith("WindowsUnlocked.WindowTabs.", StringComparison.Ordinal)); }
+        public static bool Ours(string id) { return id != null && id.StartsWith(Prefix, StringComparison.Ordinal); }
 
         [StructLayout(LayoutKind.Sequential, Pack = 4)]
         public struct PropKey

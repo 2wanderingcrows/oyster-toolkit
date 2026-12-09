@@ -57,7 +57,7 @@ Create `tools/<id>/` (lowercase id, no spaces) with:
   in a hidden window: never prompt (no `Read-Host`, no `pause`), keep the
   user's settings, and if the tool was turned off in the tray app (its startup
   entry is in `%LOCALAPPDATA%\OysterToolkit\turned-off`), keep it off.
-  When `WUT_QUIET=1` is set (setup app and updates), don't open windows.
+  When `OYSTER_QUIET=1` is set (setup app and updates), don't open windows.
 - `Install.cmd` and `Uninstall.cmd` wrappers so the folder works on its own.
 - `README.md` written for a non-technical user: what it does, install, use,
   remove, privacy (what it watches, whether it goes online), troubleshooting.

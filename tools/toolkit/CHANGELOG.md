@@ -1,5 +1,9 @@
 # Toolkit tray app changelog
 
+## 1.98
+- Profiles you save or export are now .oysterprofile files. Profiles you already have are renamed for you, and older profile files can still be imported.
+- The toolkit's old name is gone from the installer, the setup app and the settings it passes around. Copies installed before this still update as usual.
+
 ## 1.97
 - The toolkit no longer switches Microsoft Defender off. Microsoft Defender flagged the toolkit as a threat after it turned real-time protection off, because that is what harmful apps do. The Defender circle and the Privacy and security page now only show whether real-time protection is on, and a click opens Windows Security, where you change it. Cloud protection, sample submission and exclusions are gone from the toolkit too; they're all in Windows Security.
 - The Defender circle follows changes you make in Windows Security straight away. It shows "Turning on" or "Turning off" until Windows confirms the change, instead of staying on the old state for a while.
