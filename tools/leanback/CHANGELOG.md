@@ -1,5 +1,8 @@
 # Leanback Mode changelog
 
+## 1.24
+- New controller icon in the tray: rounder grips, a d-pad and four buttons, in two shades of blue.
+
 ## 1.23
 - Tells the other tools when it's switching between desktop and Leanback mode, so AutoZoom can hold off while Windows resizes every app.
 
