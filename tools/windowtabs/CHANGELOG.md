@@ -1,5 +1,9 @@
 # Window Tabs changelog
 
+## 1.25
+- Switching to a tab no longer flashes white or black. Apps like the new Outlook and Teams throw away what they've drawn while their window is hidden, so when a tab was shown they appeared as a blank window for a moment. Now the new tab is put right behind the one you're looking at, and comes to the front once it has drawn itself (usually a split second).
+- With "Hold Shift to group" on, dragging a window over a group with compact tabs (or a snapped or full-screen group) no longer pops its tabs open. They open only while you hold Shift.
+
 ## 1.24
 - The Oyster Toolkit window can be a tab now. Before, Window Tabs left it out on purpose, along with the toolkit's own helper windows, so dragging it onto a title bar (or another window onto it) did nothing.
 
