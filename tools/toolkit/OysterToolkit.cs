@@ -9122,7 +9122,7 @@ namespace OysterToolkit
 
     class TabsVm : Obs
     {
-        static readonly string[] Known = { "DragToGroup", "HoldShift", "DropDelayMs", "NextTab", "PrevTab", "TopTabs", "Theme", "Glass", "CompactTabs", "TabStyle", "TaskbarGroups", "BadgeSize", "NewTabButton" };
+        static readonly string[] Known = { "DragToGroup", "HoldShift", "DropDelayMs", "NextTab", "PrevTab", "TopTabs", "Theme", "Glass", "CompactTabs", "HideDelayMs", "TabStyle", "TaskbarGroups", "BadgeSize", "NewTabButton" };
         readonly Shell shell;
         readonly Debounce save;
         readonly List<string> other = new List<string>(); // comments, Exclude= lines and other settings, kept as they are
@@ -9379,6 +9379,13 @@ namespace OysterToolkit
             get { return Ini.Bool(values, "CompactTabs", false); }
             set { Put("CompactTabs", value ? "true" : "false"); }
         }
+
+        public double HideDelay
+        {
+            get { return Math.Max(0, Math.Min(2000, Ini.Num(values, "HideDelayMs", 700))); }
+            set { Put("HideDelayMs", ((int)(Math.Round(value / 100) * 100)).ToString(CultureInfo.InvariantCulture)); }
+        }
+        public string HideDelayText { get { return HideDelay < 1 ? "At once" : (HideDelay / 1000).ToString("0.0#", CultureInfo.CurrentCulture) + " s"; } }
 
         public double Glass
         {
