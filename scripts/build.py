@@ -282,8 +282,25 @@ def check_presets():
             seen.add(t)
 
 
+def check_no_ellipses():
+    """Max's rule: UI text never ends in "..." because it didn't fit. Long labels wrap between words instead,
+    so TextTrimming (WPF) and ellipsis flags (WinForms, GDI) aren't allowed anywhere in the apps' sources."""
+    banned = re.compile(r"TextTrimming|EndEllipsis|PathEllipsis|WordEllipsis|AutoEllipsis|DT_END_ELLIPSIS|DT_WORD_ELLIPSIS|DT_PATH_ELLIPSIS")
+    found = []
+    for folder in (TOOLS, ROOT / "setup", ROOT / "updater"):
+        for f in sorted(folder.rglob("*")):
+            if f.suffix.lower() not in (".cs", ".xaml"):
+                continue
+            for n, line in enumerate(f.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
+                if banned.search(line):
+                    found.append(f"{f.relative_to(ROOT)}:{n}")
+    if found:
+        fail("text is cut off with an ellipsis (wrap it between words instead): " + ", ".join(found))
+
+
 def main():
     check_presets()
+    check_no_ellipses()
     sys.path.insert(0, str(ROOT / "scripts"))
     import icons
     stale = icons.check()

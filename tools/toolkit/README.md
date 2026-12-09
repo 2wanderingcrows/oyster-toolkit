@@ -45,11 +45,10 @@ One icon in the system tray for the whole toolkit.
     mode to the desktop, and change the shortcut.
   - **Privacy and security:** Windows' "Let apps use" switches in one list (location, camera,
     microphone access, notifications, contacts, calendar, radios, screenshots, files, documents,
-    pictures and personalized ads), and Microsoft Defender: turn real-time protection (or everything)
-    off for 15 minutes, an hour, four hours or until you restart, cloud protection and sample
-    submission, and adding a folder, file or app as an exclusion. Location, Camera and Defender can
-    also be circles in the tray panel (add them from its "more" list or from this page); right-click
-    the Defender circle for the same options.
+    pictures and personalized ads), and Microsoft Defender's status: whether real-time protection
+    is on, with a button to Windows Security, where you change it. Location, Camera and Defender can
+    also be circles in the tray panel (add them from its "more" list or from this page). The
+    Defender circle turns red if real-time protection is off; a click opens Windows Security.
   - **Profiles:** save your current setup as a profile (Desk, Couch, Work or any name),
     switch between them, save changes back into one, export and import them.
   - **Appearance:** light or dark, an accent colour (one of thirteen, your Windows accent, or any colour by its hex code), how much the accent tints the background, a see-through window on Windows 11, and the tray icon's style.
@@ -131,18 +130,12 @@ at sign-in, and Leanback Mode shows its own tray icon again.
   under `HKCU\Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore`,
   so Windows Settings and the toolkit always show the same thing. If an administrator turned one
   off for the whole PC, the page says so and leaves it alone.
-- **Microsoft Defender.** Reading its status needs nothing special. Changing it shows Windows'
-  administrator prompt each time, then runs Defender's own PowerShell commands in a hidden window.
-  Turning protection off first saves a one-time task in Task Scheduler (`\OysterToolkit\Turn
-  Defender back on`, runs as SYSTEM) that puts every setting back the way it was at the time you
-  picked, or when Windows next starts, even if the toolkit is closed; it deletes itself when done.
-  With **Tamper Protection** on (Windows' default), Windows ignores other apps' attempts to turn off
-  real-time or cloud protection. The toolkit doesn't try to get around that: a click shows a
-  short note with an **Open Tamper Protection** button. Switch Tamper Protection off there once,
-  and from then on a click on the Defender circle turns real-time protection off and on directly.
+- **Microsoft Defender.** The toolkit only reads Defender's status (through WMI, which needs no
+  administrator rights) and never changes Defender's settings. Earlier versions (up to 1.96) could
+  turn real-time protection off; Defender treats any app that does that as a threat, so it's gone.
 - It's built on your PC from `OysterToolkit.cs` and the `.xaml`
   layout files (readable source) with the C# compiler that comes with Windows.
-  No admin rights needed, except for the Defender changes above.
+  No admin rights needed.
 - It lives in `%LOCALAPPDATA%\OysterToolkit\App`, with its settings
   and a small log (`log.txt`) one folder up.
 

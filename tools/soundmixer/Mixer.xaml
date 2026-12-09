@@ -593,12 +593,12 @@
             <Button DockPanel.Dock="Right" Style="{StaticResource Pill}" Command="{Binding ToggleRoutes}" Visibility="{Binding CanRoute, Converter={StaticResource Vis}}"
                     ToolTip="Choose where this app plays" AutomationProperties.Name="{Binding RouteTip}">
               <StackPanel Orientation="Horizontal">
-                <TextBlock Text="{Binding RouteText}" FontSize="11.5" Foreground="{Binding RouteInk}" MaxWidth="120" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                <TextBlock Text="{Binding RouteText}" FontSize="11.5" Foreground="{Binding RouteInk}" MaxWidth="120" TextWrapping="Wrap" VerticalAlignment="Center"/>
                 <Path Width="8" Height="8" Margin="5,1,0,0" Stretch="Uniform" Stroke="{DynamicResource Mut}" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Data="M 6,9 L 12,15 L 18,9" VerticalAlignment="Center"/>
               </StackPanel>
             </Button>
             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-              <TextBlock Text="{Binding Name}" FontSize="13.5" TextTrimming="CharacterEllipsis" MaxWidth="190" VerticalAlignment="Center"/>
+              <TextBlock Text="{Binding Name}" FontSize="13.5" TextWrapping="Wrap" MaxWidth="190" VerticalAlignment="Center"/>
               <Ellipse Width="6" Height="6" Margin="7,1,0,0" Fill="{DynamicResource Live}" VerticalAlignment="Center" Visibility="{Binding Playing, Converter={StaticResource Vis}}" ToolTip="Playing now"/>
             </StackPanel>
           </DockPanel>
@@ -755,7 +755,7 @@
                   <Path Width="17" Height="17" Stretch="Uniform" Stroke="{DynamicResource AccentInk}" StrokeThickness="1.8" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Data="{Binding KindGlyph}"/>
                 </Border>
                 <StackPanel Margin="11,0,0,0" VerticalAlignment="Center">
-                  <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="14" MaxWidth="250" TextTrimming="CharacterEllipsis"/>
+                  <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="14" MaxWidth="250" TextWrapping="Wrap"/>
                   <TextBlock Text="{Binding DataContext.OutputSub, ElementName=Panel}" FontSize="12" Foreground="{DynamicResource Mut}"/>
                 </StackPanel>
                 <Path Width="10" Height="10" Margin="10,0,0,0" Stretch="Uniform" Stroke="{DynamicResource Mut}" StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
@@ -830,11 +830,11 @@
                 <StackPanel Orientation="Horizontal">
                   <Path Width="11" Height="11" Margin="0,0,5,0" Stretch="Uniform" Stroke="{DynamicResource Mut}" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" VerticalAlignment="Center"
                         Data="M 3,6.5 H 21 M 3,12 H 21 M 3,17.5 H 21 M 8,4.5 V 8.5 M 16,10 V 14 M 10,15.5 V 19.5"/>
-                  <TextBlock Text="{Binding ShortcutChip}" FontSize="11.5" Foreground="{DynamicResource Ink2}" MaxWidth="120" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                  <TextBlock Text="{Binding ShortcutChip}" FontSize="11.5" Foreground="{DynamicResource Ink2}" MaxWidth="120" TextWrapping="Wrap" VerticalAlignment="Center"/>
                   <Path Width="8" Height="8" Margin="5,1,0,0" Stretch="Uniform" Stroke="{DynamicResource Mut}" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Data="{Binding OptionsChevron}" VerticalAlignment="Center"/>
                 </StackPanel>
               </Button>
-              <TextBlock FontSize="13.5" TextTrimming="CharacterEllipsis" Text="{Binding Name}" VerticalAlignment="Center"/>
+              <TextBlock FontSize="13.5" TextWrapping="Wrap" Text="{Binding Name}" VerticalAlignment="Center"/>
             </DockPanel>
             <Slider Grid.Row="1" Grid.Column="1" Style="{DynamicResource VolStyle}" Margin="2,0,4,0" Value="{Binding Volume, Mode=TwoWay}" AutomationProperties.Name="{Binding VolumeTip}"/>
             <CheckBox Grid.Row="1" Grid.Column="2" Style="{StaticResource Lock}" Margin="0,0,-6,0" IsChecked="{Binding Locked, Mode=TwoWay}" ToolTip="{Binding LockTip}" AutomationProperties.Name="{Binding LockTip}"/>

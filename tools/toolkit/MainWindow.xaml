@@ -490,7 +490,7 @@
                       <Button Style="{StaticResource Secondary}" Command="{Binding Cycle}" IsEnabled="{Binding Editable}" HorizontalContentAlignment="Stretch" Padding="10,0" AutomationProperties.Name="{Binding Aria}">
                         <DockPanel>
                           <Path DockPanel.Dock="Right" Data="M 0,0 L 4,4 L 8,0" Stroke="{DynamicResource Mut}" StrokeThickness="1.6" VerticalAlignment="Center" Margin="6,0,0,0"/>
-                          <TextBlock Text="{Binding Action}" FontSize="13" TextTrimming="CharacterEllipsis" ToolTip="{Binding Action}"/>
+                          <TextBlock Text="{Binding Action}" FontSize="13" TextWrapping="Wrap" ToolTip="{Binding Action}"/>
                         </DockPanel>
                       </Button>
                     </DockPanel>
@@ -846,7 +846,7 @@
                           </Grid>
                         </Border>
                         <StackPanel Margin="12,0,0,0" VerticalAlignment="Center">
-                          <TextBlock Text="{Binding Name}" Style="{StaticResource Label}" TextTrimming="CharacterEllipsis"/>
+                          <TextBlock Text="{Binding Name}" Style="{StaticResource Label}" TextWrapping="Wrap"/>
                           <TextBlock Text="{Binding Meta}" Style="{StaticResource Hint}" Margin="0"/>
                         </StackPanel>
                       </DockPanel>
@@ -904,8 +904,8 @@
                           </Grid>
                         </Border>
                         <StackPanel Margin="12,0,0,0" VerticalAlignment="Center">
-                          <TextBlock Text="{Binding Name}" Style="{StaticResource Label}" TextTrimming="CharacterEllipsis"/>
-                          <TextBlock Text="{Binding Meta}" Style="{StaticResource Hint}" Margin="0" TextTrimming="CharacterEllipsis"/>
+                          <TextBlock Text="{Binding Name}" Style="{StaticResource Label}" TextWrapping="Wrap"/>
+                          <TextBlock Text="{Binding Meta}" Style="{StaticResource Hint}" Margin="0" TextWrapping="Wrap"/>
                         </StackPanel>
                       </DockPanel>
                     </Border>
@@ -939,8 +939,8 @@
                           </Grid>
                         </Border>
                         <StackPanel Margin="12,0,0,0" VerticalAlignment="Center">
-                          <TextBlock Text="{Binding Name}" Style="{StaticResource Label}" TextTrimming="CharacterEllipsis"/>
-                          <TextBlock Text="{Binding Meta}" Style="{StaticResource Hint}" Margin="0" TextTrimming="CharacterEllipsis"/>
+                          <TextBlock Text="{Binding Name}" Style="{StaticResource Label}" TextWrapping="Wrap"/>
+                          <TextBlock Text="{Binding Meta}" Style="{StaticResource Hint}" Margin="0" TextWrapping="Wrap"/>
                         </StackPanel>
                       </DockPanel>
                     </Border>
@@ -979,13 +979,13 @@
             <Image DockPanel.Dock="Left" Style="{StaticResource BigIcon}" Source="{DynamicResource Icon.privacy}" Margin="0,0,14,0"/>
             <TextBlock Text="Privacy and security" Style="{StaticResource H1}" VerticalAlignment="Center"/>
           </DockPanel>
-          <TextBlock Text="Quick switches for what apps may use, and for Microsoft Defender. They're the same switches Windows Settings has, so the two always agree." Style="{StaticResource Lede}" Margin="0,6,0,20"/>
+          <TextBlock Text="Quick switches for what apps may use, and Microsoft Defender's status at a glance. They're the same switches Windows Settings has, so the two always agree." Style="{StaticResource Lede}" Margin="0,6,0,20"/>
 
           <Border Style="{StaticResource Card}">
             <StackPanel>
               <Border Style="{StaticResource RowFirst}">
                 <DockPanel>
-                  <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" IsChecked="{Binding DefIsOn, Mode=TwoWay}" IsEnabled="{Binding DefCanChange}" VerticalAlignment="Center" AutomationProperties.Name="Real-time protection"/>
+                  <Button DockPanel.Dock="Right" Style="{StaticResource Secondary}" Content="Open Windows Security" Command="{Binding OpenSecurity}" VerticalAlignment="Center" Margin="16,0,0,0"/>
                   <Image DockPanel.Dock="Left" Width="36" Height="36" Source="{DynamicResource Icon.defender}" VerticalAlignment="Center" Margin="0,0,12,0"/>
                   <StackPanel Margin="0,0,12,0">
                     <TextBlock Text="{Binding DefTitle}" Style="{StaticResource CardTitle}"/>
@@ -993,73 +993,11 @@
                   </StackPanel>
                 </DockPanel>
               </Border>
-              <Border Style="{StaticResource Row}" Visibility="{Binding ShowTamper, Converter={StaticResource Vis}}">
-                <DockPanel>
-                  <Button DockPanel.Dock="Right" Style="{StaticResource Primary}" Content="Open Tamper Protection" Command="{Binding OpenTamper}" VerticalAlignment="Center" Margin="16,0,0,0" ToolTip="Opens Windows Security at Virus &amp; threat protection settings, where the Tamper Protection switch is"/>
-                  <StackPanel>
-                    <TextBlock Text="{Binding TamperTitle}" Style="{StaticResource Label}"/>
-                    <TextBlock Text="{Binding TamperText}" Style="{StaticResource Hint}" TextWrapping="Wrap"/>
-                  </StackPanel>
-                </DockPanel>
-              </Border>
-              <Border Style="{StaticResource Row}" Visibility="{Binding DefReady, Converter={StaticResource Vis}}">
-                <DockPanel>
-                  <Border DockPanel.Dock="Right" Style="{StaticResource SegmentBox}" VerticalAlignment="Center">
-                    <StackPanel Orientation="Horizontal">
-                      <RadioButton Style="{StaticResource Seg}" GroupName="DefFor" Content="15 min" IsChecked="{Binding For15, Mode=TwoWay}"/>
-                      <RadioButton Style="{StaticResource Seg}" GroupName="DefFor" Content="1 hour" IsChecked="{Binding For60, Mode=TwoWay}"/>
-                      <RadioButton Style="{StaticResource Seg}" GroupName="DefFor" Content="4 hours" IsChecked="{Binding For240, Mode=TwoWay}"/>
-                      <RadioButton Style="{StaticResource Seg}" GroupName="DefFor" Content="Until restart" IsChecked="{Binding ForRestart, Mode=TwoWay}"/>
-                    </StackPanel>
-                  </Border>
-                  <StackPanel Margin="0,0,12,0">
-                    <TextBlock Text="Turn off for" Style="{StaticResource Label}"/>
-                    <TextBlock Text="Defender always comes back on by itself, even if the toolkit is closed, and at the latest when Windows restarts." Style="{StaticResource Hint}" TextWrapping="Wrap"/>
-                  </StackPanel>
-                </DockPanel>
-              </Border>
-              <Border Style="{StaticResource Row}" Visibility="{Binding DefReady, Converter={StaticResource Vis}}">
-                <DockPanel>
-                  <Button DockPanel.Dock="Right" Style="{StaticResource Secondary}" Content="{Binding OffEverythingText}" Command="{Binding OffEverything}" IsEnabled="{Binding DefCanChange}" VerticalAlignment="Center" Margin="16,0,0,0"/>
-                  <StackPanel>
-                    <TextBlock Text="Everything at once" Style="{StaticResource Label}"/>
-                    <TextBlock Text="Real-time protection, behavior monitoring, download and script scanning, cloud protection and sample submission. Each goes back to how it was." Style="{StaticResource Hint}" TextWrapping="Wrap"/>
-                  </StackPanel>
-                </DockPanel>
-              </Border>
-              <Border Style="{StaticResource Row}" Visibility="{Binding DefReady, Converter={StaticResource Vis}}">
-                <DockPanel>
-                  <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" IsChecked="{Binding DefCloud, Mode=TwoWay}" IsEnabled="{Binding DefCanChange}" AutomationProperties.Name="Cloud-delivered protection"/>
-                  <StackPanel Margin="0,0,12,0"><TextBlock Text="Cloud-delivered protection" Style="{StaticResource Label}"/><TextBlock Text="Checks new threats with Microsoft's cloud for faster protection." Style="{StaticResource Hint}" TextWrapping="Wrap"/></StackPanel>
-                </DockPanel>
-              </Border>
-              <Border Style="{StaticResource Row}" Visibility="{Binding DefReady, Converter={StaticResource Vis}}">
-                <DockPanel>
-                  <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" IsChecked="{Binding DefSamples, Mode=TwoWay}" IsEnabled="{Binding DefCanChange}" AutomationProperties.Name="Automatic sample submission"/>
-                  <StackPanel Margin="0,0,12,0"><TextBlock Text="Automatic sample submission" Style="{StaticResource Label}"/><TextBlock Text="Sends suspicious files to Microsoft to check them. Off means it never sends any." Style="{StaticResource Hint}" TextWrapping="Wrap"/></StackPanel>
-                </DockPanel>
-              </Border>
-              <Border Style="{StaticResource Row}" Visibility="{Binding DefReady, Converter={StaticResource Vis}}">
-                <DockPanel>
-                  <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,0,0">
-                    <Button Style="{StaticResource Secondary}" Content="Folder" Command="{Binding AddFolder}" IsEnabled="{Binding DefCanChange}" AutomationProperties.Name="Add a folder exclusion"/>
-                    <Button Style="{StaticResource Secondary}" Content="File" Command="{Binding AddFile}" IsEnabled="{Binding DefCanChange}" Margin="8,0,0,0" AutomationProperties.Name="Add a file exclusion"/>
-                    <Button Style="{StaticResource Secondary}" Content="App" Command="{Binding AddApp}" IsEnabled="{Binding DefCanChange}" Margin="8,0,0,0" AutomationProperties.Name="Add an app exclusion"/>
-                  </StackPanel>
-                  <StackPanel>
-                    <TextBlock Text="Add an exclusion" Style="{StaticResource Label}"/>
-                    <TextBlock Text="Defender skips it from then on. Only add things you trust. Windows Security lists them and can remove them." Style="{StaticResource Hint}" TextWrapping="Wrap"/>
-                  </StackPanel>
-                </DockPanel>
-              </Border>
               <Border Style="{StaticResource Row}">
-                <DockPanel>
-                  <Button DockPanel.Dock="Right" Style="{StaticResource Secondary}" Content="Open" Command="{Binding OpenSecurity}" VerticalAlignment="Center" Margin="16,0,0,0" AutomationProperties.Name="Open Windows Security"/>
-                  <StackPanel>
-                    <TextBlock Text="Windows Security" Style="{StaticResource Label}"/>
-                    <TextBlock Text="Every Defender setting, your exclusions, and protection history." Style="{StaticResource Hint}" TextWrapping="Wrap"/>
-                  </StackPanel>
-                </DockPanel>
+                <StackPanel>
+                  <TextBlock Text="Changing Defender's settings" Style="{StaticResource Label}"/>
+                  <TextBlock Text="Real-time protection, cloud protection, exclusions and protection history are all in Windows Security. The toolkit only shows Defender's status, so it never needs administrator rights for it and never changes your protection." Style="{StaticResource Hint}" TextWrapping="Wrap"/>
+                </StackPanel>
               </Border>
             </StackPanel>
           </Border>
@@ -1243,7 +1181,7 @@
                 <Path Width="24" Height="24" Stretch="Uniform" Data="M 3.5,9 H 7.5 L 12.5,4.5 V 19.5 L 7.5,15 H 3.5 Z M 15.5,9.5 A 3.5,3.5 0 0 1 15.5,14.5 M 18,6.5 A 7.5,7.5 0 0 1 18,17.5" Stroke="#FFFFFF" StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
               </Border>
               <StackPanel Margin="16,0,16,0" VerticalAlignment="Center">
-                <TextBlock Text="{Binding HeroTitle}" FontSize="19" FontWeight="SemiBold" Foreground="#FFFFFF" TextTrimming="CharacterEllipsis"/>
+                <TextBlock Text="{Binding HeroTitle}" FontSize="19" FontWeight="SemiBold" Foreground="#FFFFFF" TextWrapping="Wrap"/>
                 <TextBlock Text="{Binding HeroSub}" FontSize="13" Foreground="#E6FFFFFF" TextWrapping="Wrap" Margin="0,3,0,0"/>
               </StackPanel>
             </DockPanel>
@@ -1270,8 +1208,8 @@
                           <Path Width="18" Height="18" Stretch="Uniform" Data="{Binding Glyph}" Stroke="{DynamicResource Ink}" StrokeThickness="1.7" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
                         </Border>
                         <StackPanel Margin="14,0,12,0" VerticalAlignment="Center">
-                          <TextBlock Text="{Binding NameText}" Style="{StaticResource Label}" TextTrimming="CharacterEllipsis"/>
-                          <TextBlock Text="{Binding DetailText}" Style="{StaticResource Hint}" TextTrimming="CharacterEllipsis"/>
+                          <TextBlock Text="{Binding NameText}" Style="{StaticResource Label}" TextWrapping="Wrap"/>
+                          <TextBlock Text="{Binding DetailText}" Style="{StaticResource Hint}" TextWrapping="Wrap"/>
                         </StackPanel>
                       </DockPanel>
                     </Border>
@@ -1651,7 +1589,7 @@
               </Border>
               <StackPanel Margin="14,0,12,0" VerticalAlignment="Center">
                 <TextBlock Text="Microphone" Style="{StaticResource CardTitle}"/>
-                <TextBlock Text="{Binding MicSummary}" Style="{StaticResource Hint}" TextTrimming="CharacterEllipsis"/>
+                <TextBlock Text="{Binding MicSummary}" Style="{StaticResource Hint}" TextWrapping="Wrap"/>
               </StackPanel>
             </DockPanel>
           </Button>
@@ -2357,8 +2295,8 @@
                           </Grid>
                         </Border>
                         <StackPanel Margin="12,0,0,0" VerticalAlignment="Center">
-                          <TextBlock Text="{Binding Name}" Style="{StaticResource Label}" TextTrimming="CharacterEllipsis"/>
-                          <TextBlock Text="{Binding Meta}" Style="{StaticResource Hint}" Margin="0" TextTrimming="CharacterEllipsis"/>
+                          <TextBlock Text="{Binding Name}" Style="{StaticResource Label}" TextWrapping="Wrap"/>
+                          <TextBlock Text="{Binding Meta}" Style="{StaticResource Hint}" Margin="0" TextWrapping="Wrap"/>
                         </StackPanel>
                       </DockPanel>
                     </Border>
@@ -2519,10 +2457,10 @@
                           <TextBlock Text="{Binding Mono}" Foreground="#FFFFFF" FontWeight="Bold" FontSize="14" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </Border>
                         <StackPanel Margin="10,0,0,0" VerticalAlignment="Center">
-                          <TextBlock Text="{Binding Name}" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource Ink}" TextTrimming="CharacterEllipsis"/>
+                          <TextBlock Text="{Binding Name}" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource Ink}" TextWrapping="Wrap"/>
                           <StackPanel Orientation="Horizontal">
                             <Ellipse Width="7" Height="7" Fill="{DynamicResource Good}" Margin="0,1,5,0" VerticalAlignment="Center" Visibility="{Binding IsActive, Converter={StaticResource Vis}}"/>
-                            <TextBlock Text="{Binding Meta}" FontSize="12" Foreground="{DynamicResource Mut}" TextTrimming="CharacterEllipsis"/>
+                            <TextBlock Text="{Binding Meta}" FontSize="12" Foreground="{DynamicResource Mut}" TextWrapping="Wrap"/>
                           </StackPanel>
                         </StackPanel>
                       </DockPanel>
@@ -2557,8 +2495,8 @@
                     </Grid>
                   </Border>
                   <StackPanel Margin="12,0,12,0" VerticalAlignment="Center">
-                    <TextBlock Text="{Binding NameText}" Style="{StaticResource Label}" TextTrimming="CharacterEllipsis"/>
-                    <TextBlock Text="{Binding Meta}" Style="{StaticResource Hint}" Margin="0" TextTrimming="CharacterEllipsis"/>
+                    <TextBlock Text="{Binding NameText}" Style="{StaticResource Label}" TextWrapping="Wrap"/>
+                    <TextBlock Text="{Binding Meta}" Style="{StaticResource Hint}" Margin="0" TextWrapping="Wrap"/>
                     <TextBlock Text="{Binding Caution}" Style="{StaticResource Hint}" Foreground="{DynamicResource Warn}" Margin="0,2,0,0" TextWrapping="Wrap" Visibility="{Binding HasCaution, Converter={StaticResource Vis}}"/>
                   </StackPanel>
                 </DockPanel>
