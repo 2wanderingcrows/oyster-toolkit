@@ -363,7 +363,9 @@ jobs:
           if-no-files-found: ignore
 
   deploy:
-    if: github.event_name != 'pull_request'
+    # Only main publishes the website. Manual runs on other branches still build and test everything,
+    # but skip this step, because GitHub Pages refuses uploads from any branch but main.
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     needs: [build, compile, setup]
     runs-on: ubuntu-latest
     # One website upload at a time, from any branch or manual run: a second upload waits for the first
