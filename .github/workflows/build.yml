@@ -385,6 +385,7 @@ jobs:
     permissions:
       pages: write
       id-token: write
+      actions: read
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
@@ -403,6 +404,19 @@ jobs:
         uses: actions/upload-pages-artifact@v3
         with:
           path: dist/
+
+      # deploy-pages looks the package up right away, and GitHub's artifact list can lag behind an upload (three
+      # deploys failed on 2026-12-09 with "No artifacts named github-pages" while it had been uploaded that second).
+      - name: Wait until GitHub lists the website package
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for i in $(seq 1 36); do
+            n=$(gh api "repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/artifacts?name=github-pages" --jq '.total_count' || echo 0)
+            if [ "${n:-0}" -ge 1 ]; then echo "listed after $(( (i - 1) * 5 )) s"; sleep 10; exit 0; fi
+            sleep 5
+          done
+          echo "::warning::the github-pages package still isn't listed after 3 minutes; trying to deploy anyway"
 
       - name: Publish to GitHub Pages
         id: deployment
