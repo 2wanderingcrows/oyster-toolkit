@@ -16,8 +16,7 @@
 //   Sound Mixer      %LOCALAPPDATA%\SoundMixer\settings.ini (it reloads on save), status.ini (it writes); also the microphone switch (it was Mic Mute)
 //   Window Tabs      %LOCALAPPDATA%\WindowTabs\settings.ini (it reloads on save), groups.ini (saved groups, both edit), status.ini (it writes)
 // Privacy and security: Windows' "Let apps use" switches (HKCU ConsentStore, the same as Windows Settings) and
-// Microsoft Defender (read through WMI; changed by Defender's PowerShell commands after Windows' administrator
-// prompt, with a one-time SYSTEM task that turns protection back on). See the Privacy and Defender classes.
+// Microsoft Defender's status (read through WMI; the toolkit never changes Defender). See the Privacy and Defender classes.
 // Its own settings and log are in %LOCALAPPDATA%\OysterToolkit.
 // Automatic updates (on unless you turn them off): every few hours it downloads the small manifest.ini
 // from the toolkit's website to compare versions. When a tool you have is newer there, it downloads
@@ -69,7 +68,7 @@ namespace OysterToolkit
 
     static class Program
     {
-        public const string Version = "1.96";
+        public const string Version = "1.97";
         public const string Site = "https://2wanderingcrows.github.io/oyster-toolkit/";
         public const string Repo = "https://github.com/2wanderingcrows/oyster-toolkit";
         public const string Kofi = "https://ko-fi.com/wanderingcrow";
@@ -10997,119 +10996,88 @@ namespace OysterToolkit
         }
     }
 
-    // Microsoft Defender Antivirus: reads what Windows Security shows (through WMI, which needs no administrator
-    // rights) and changes it with Defender's own PowerShell commands in a hidden window that asks for administrator
-    // rights each time (Windows' usual prompt). Nothing runs elevated in the background.
-    //
-    // Turning protection off is always for a while: before anything changes, a one-time task (Task Scheduler,
-    // \OysterToolkit\Turn Defender back on, runs as SYSTEM) is saved that puts every setting back the way it was, at the
-    // time you picked and at the next start of Windows, whichever comes first, even if the toolkit is closed by then.
-    // Tamper Protection (on by default) makes Windows ignore other apps' changes to real-time and cloud protection; the
-    // toolkit can't and doesn't get around it. A click on the switch while it's on shows a small window
-    // (TamperPrompt) that says so plainly and has a button to Windows Security's Tamper Protection switch. Once you
-    // turn Tamper Protection off there (once), the toolkit notices within seconds and its switch works directly.
+    // Microsoft Defender Antivirus: shows what Windows Security shows (through WMI, which needs no administrator
+    // rights). The toolkit only reads it: every change goes through Windows Security. (Up to tray 1.96 the toolkit
+    // could switch real-time protection off with Defender's own PowerShell commands; Defender itself treats an app that
+    // does that as a threat, so that's gone.)
     static class Defender
     {
-        public static bool Known, Present, Primary, RealTime, Tamper, Cloud, Samples, Behavior, Downloads;
-        public static bool Busy;
-        public static string BusyText = "";
-        public static DateTime BackAt = DateTime.MinValue; // MinValue: no timer; MaxValue: at the next restart
-        public static Action<string, string, Action> Notify; // title, text, what a click on it does
-        public static Action ShowHelp;                       // shows the window that explains Tamper Protection (TamperPrompt)
+        public static bool Known, Present, Primary, RealTime, Tamper;
         public static event Action Changed;
-        // Blocked: you just tried a change that Tamper Protection stopped (the page then says how to unblock it).
-        public static bool Blocked;
-        static DateTime lastRead = DateTime.MinValue, watchUntil = DateTime.MinValue;
+        static DateTime lastRead = DateTime.MinValue;
         static bool reading, again;
-        static int gen;
+        static int readId;
+
+        // Windows' status report (MSFT_MpComputerStatus, what Get-MpComputerStatus shows) can say real-time protection
+        // is still off for a while after it's back on, while the setting itself (MSFT_MpPreference) changes at once.
+        // So when the setting flips (you switched it in Windows Security), the circle shows the new setting with
+        // "Turning on" / "Turning off" and reads every 1.5 seconds until the status report agrees (at most 2 minutes;
+        // after that the status report wins). Expect: 0 nothing pending, 1 on, -1 off.
+        public static int Expect;
+        static DateTime expectUntil = DateTime.MinValue;
+        static int lastPrefOff = -1; // DisableRealtimeMonitoring at the last reading: 1 yes, 0 no, -1 not read yet
+        public const double SettleSeconds = 120;
+        public static bool Settling { get { return Expect != 0; } }
+        public static string SettleText { get { return Expect > 0 ? "Turning on" : Expect < 0 ? "Turning off" : ""; } }
 
         public const string SecurityPage = "windowsdefender://threatsettings";
         public static bool Off { get { return Known && Present && Primary && !RealTime; } }
 
-        public static void Load()
-        {
-            string v = Ini.Get(Ini.Read(P.Settings), "DefenderBackAt", "");
-            DateTime t;
-            if (v == "restart") BackAt = DateTime.MaxValue;
-            else if (DateTime.TryParseExact(v, "yyyy-MM-ddTHH:mm:ss", CultureInfo.InvariantCulture, DateTimeStyles.None, out t)) BackAt = t;
-            else BackAt = DateTime.MinValue;
-        }
-
-        static void SaveBackAt(DateTime t)
-        {
-            BackAt = t;
-            Ini.Update(P.Settings, Ini.Pairs("DefenderBackAt", t == DateTime.MinValue ? "" : t == DateTime.MaxValue ? "restart" : t.ToString("yyyy-MM-ddTHH:mm:ss", CultureInfo.InvariantCulture)));
-        }
-
-        public static string BackText
-        {
-            get
-            {
-                if (BackAt == DateTime.MinValue) return "";
-                if (BackAt == DateTime.MaxValue) return "Back on when you restart";
-                return "Back on at " + BackAt.ToString(BackAt.Date == DateTime.Today ? "t" : "g", CultureInfo.CurrentCulture);
-            }
-        }
-
         public static string Key()
         {
-            return "" + Known + Present + Primary + RealTime + Tamper + Blocked + Cloud + Samples + Behavior + Downloads + Busy + BusyText + BackAt.Ticks;
+            return "" + Known + Present + Primary + RealTime + Tamper + Expect;
         }
 
-        // Every 20 seconds (every 3 once the timer is due, or while you're in Windows Security switching Tamper
-        // Protection), and straight away when asked (the panel or page opening, a change finishing). A read asked for
-        // while one is already running runs again right after it, so the switches never stay on an old reading.
+        // Every 20 seconds (every 1.5 while a change settles), and straight away when asked (the panel or page opening).
+        // A read asked for while one is already running runs again right after it, so the circle never stays on an old reading.
         public static void Poll(bool now)
         {
-            if (Shell.Demo || Busy) return;
+            if (Shell.Demo) return;
+            // A read that hangs (WMI can, rarely) is given up after 30 s so the circle never freezes on an old reading.
+            if (reading && (DateTime.Now - lastRead).TotalSeconds > 30) { Log.Write("defender: a status read hung, starting another"); reading = false; readId++; }
             if (reading) { if (now) again = true; return; }
-            bool due = BackAt != DateTime.MinValue && BackAt != DateTime.MaxValue && DateTime.Now >= BackAt;
-            bool quick = due || DateTime.Now < watchUntil;
-            if (!now && (DateTime.Now - lastRead).TotalSeconds < (quick ? 3 : 20)) return;
+            if (!now && (DateTime.Now - lastRead).TotalSeconds < (Settling ? 1.5 : 20)) return;
             reading = true;
             again = false;
             lastRead = DateTime.Now;
-            int g = gen;
+            int id = ++readId;
             Reading r = null;
             Procs.Background(delegate { r = ReadNow(); }, delegate
             {
+                if (id != readId) return; // given up as hung; a newer read is on its way
                 reading = false;
-                if (r != null && g == gen) Take(r);
+                if (r != null) Take(r, DateTime.Now);
                 if (again) { again = false; Poll(true); }
             });
         }
 
-        static void Take(Reading r)
+        // What a reading means for the circle (the self-test plays readings through it).
+        static void Take(Reading r, DateTime now)
         {
-            bool wasBlocked = Blocked && Tamper;
             Known = true;
-            Present = r.Present; Primary = r.Primary; RealTime = r.RealTime; Tamper = r.Tamper;
-            Cloud = r.Cloud; Samples = r.Samples; Behavior = r.Behavior; Downloads = r.Downloads;
-            // Back on (the timer ran, or you switched it on in Windows Security): the timer is done.
-            if (RealTime && BackAt != DateTime.MinValue) SaveBackAt(DateTime.MinValue);
-            if (!Tamper)
+            Present = r.Present; Primary = r.Primary; Tamper = r.Tamper;
+            // The setting changed since the last reading while the status report still says the old state: show where
+            // it's going while the report catches up. Not when Tamper Protection would undo a switch-off, and not on
+            // the first reading.
+            int prefOff = r.PrefKnown ? (r.PrefOff ? 1 : 0) : -1;
+            if (prefOff >= 0 && lastPrefOff >= 0 && prefOff != lastPrefOff && r.RealTime == (prefOff == 1) && !(prefOff == 1 && r.Tamper))
             {
-                Blocked = false;
-                if (wasBlocked)
-                {
-                    watchUntil = DateTime.MinValue;
-                    Say("Tamper Protection is off", "Click the Defender circle to turn real-time protection off and on.", null);
-                }
+                Expect = prefOff == 1 ? -1 : 1;
+                expectUntil = now.AddSeconds(SettleSeconds);
             }
+            if (prefOff >= 0) lastPrefOff = prefOff;
+            if (Expect != 0 && (r.RealTime == (Expect > 0) || now >= expectUntil || !r.Present))
+            {
+                if (r.RealTime != (Expect > 0)) Log.Write("defender: status still says real-time protection is " + (r.RealTime ? "on" : "off") + " after " + SettleSeconds + " s, going by that");
+                Expect = 0;
+            }
+            RealTime = Expect != 0 ? Expect > 0 : r.RealTime;
             Raise();
-        }
-
-        // Windows Security's page with the Tamper Protection switch ("Virus & threat protection settings"). Watches
-        // closely for a few minutes, so the toolkit catches the change within seconds.
-        public static void OpenTamperSettings()
-        {
-            Procs.Open(SecurityPage);
-            watchUntil = DateTime.Now.AddMinutes(5);
         }
 
         static void Raise() { var h = Changed; if (h != null) h(); }
 
-        class Reading { public bool Present, Primary, RealTime, Tamper, Cloud, Samples, Behavior, Downloads; }
+        class Reading { public bool Present, Primary, RealTime, Tamper, PrefKnown, PrefOff; }
 
         // WMI through Windows' scripting objects (late-bound, so the app needs no extra references).
         static Reading ReadNow()
@@ -11129,14 +11097,11 @@ namespace OysterToolkit
                 r.Primary = Flag(Prop(st, "AntivirusEnabled"), true) && (mode.Length == 0 || mode.Equals("Normal", StringComparison.OrdinalIgnoreCase));
                 r.RealTime = Flag(Prop(st, "RealTimeProtectionEnabled"), false);
                 r.Tamper = Flag(Prop(st, "IsTamperProtected"), false);
-                r.Behavior = Flag(Prop(st, "BehaviorMonitorEnabled"), false);
-                r.Downloads = Flag(Prop(st, "IoavProtectionEnabled"), false);
                 var pref = First(svc, "MSFT_MpPreference");
                 if (pref != null)
                 {
-                    r.Cloud = Number(Prop(pref, "MAPSReporting"), 2) != 0;
-                    int s = Number(Prop(pref, "SubmitSamplesConsent"), 1);
-                    r.Samples = s == 1 || s == 3;
+                    object off = Prop(pref, "DisableRealtimeMonitoring");
+                    if (off is bool) { r.PrefKnown = true; r.PrefOff = (bool)off; }
                 }
             }
             catch (Exception ex) { Log.Write("defender: couldn't read its status: " + ex.Message); }
@@ -11165,334 +11130,62 @@ namespace OysterToolkit
         }
 
         static bool Flag(object v, bool fallback) { return v is bool ? (bool)v : fallback; }
-        static int Number(object v, int fallback)
+
+        // Self-test: plays readings through Take the way Windows reports them, with the status report lagging the
+        // setting by about a minute, and checks the circle follows the setting at once and never flips back.
+        public static int CheckSettling(StringBuilder report)
         {
-            try { return v == null ? fallback : Convert.ToInt32(v, CultureInfo.InvariantCulture); }
-            catch { return fallback; }
-        }
-
-        // ---- changes (each one asks for administrator rights)
-
-        // The shared part of the scripts: the one-time task that puts things back.
-        const string Prelude = @"$ErrorActionPreference = 'Stop'
-$tp = '\OysterToolkit\'
-$tn = 'Turn Defender back on'
-function Get-Undo {
-  $t = Get-ScheduledTask -TaskPath $tp -TaskName $tn -ErrorAction SilentlyContinue
-  if (-not $t) { return '' }
-  $a = [string]$t.Actions[0].Arguments
-  return [Text.Encoding]::Unicode.GetString([Convert]::FromBase64String(($a -split ' ')[-1]))
-}
-function Save-Undo([string[]]$undo, [int]$minutes) {
-  $old = Get-Undo
-  $i = $old.IndexOf('; Unregister-ScheduledTask')
-  if ($i -gt 0) { $undo = @($old.Substring(0, $i)) + $undo }
-  $body = ($undo -join '; ') + ""; Unregister-ScheduledTask -TaskPath '$tp' -TaskName '$tn' -Confirm:`$false -ErrorAction SilentlyContinue""
-  $enc = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($body))
-  $act = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument ('-NoProfile -NonInteractive -WindowStyle Hidden -EncodedCommand ' + $enc)
-  $tr = @(New-ScheduledTaskTrigger -AtStartup)
-  if ($minutes -gt 0) { $tr += New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes($minutes) }
-  $pr = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
-  $st = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Minutes 5)
-  Register-ScheduledTask -TaskPath $tp -TaskName $tn -Action $act -Trigger $tr -Principal $pr -Settings $st -Force | Out-Null
-}
-function Undo-Now {
-  $b = Get-Undo
-  if ($b) { Invoke-Expression $b }
-}
-";
-
-        static string BoolPart(string name)
-        {
-            return "  if (-not $p." + name + ") { $do += '-" + name + " $true'; $undo += 'Set-MpPreference -" + name + " $false' }\r\n";
-        }
-
-        // Turns off real-time protection (or everything) for a while: minutes, or 0 for "until the next restart".
-        public static void TurnOff(bool everything, int minutes)
-        {
-            if (!Ready()) return;
-            if (Tamper) { TamperHelp(); return; }
-            var sb = new StringBuilder(Prelude);
-            sb.Append("try {\r\n  $p = Get-MpPreference\r\n  $undo = @(); $do = @()\r\n");
-            sb.Append(BoolPart("DisableRealtimeMonitoring"));
-            if (everything)
+            int rc = 0;
+            Action<bool, string> check = delegate(bool ok, string what) { report.AppendLine((ok ? "ok: " : "FAILED: ") + what); if (!ok) rc |= 1; };
+            Func<bool, bool, Reading> rd = delegate(bool status, bool prefOff)
             {
-                sb.Append(BoolPart("DisableBehaviorMonitoring"));
-                sb.Append(BoolPart("DisableIOAVProtection"));
-                sb.Append(BoolPart("DisableScriptScanning"));
-                sb.Append("  if ($p.MAPSReporting -ne 0) { $do += '-MAPSReporting 0'; $undo += ('Set-MpPreference -MAPSReporting ' + [int]$p.MAPSReporting) }\r\n");
-                sb.Append("  if ($p.SubmitSamplesConsent -ne 2) { $do += '-SubmitSamplesConsent 2'; $undo += ('Set-MpPreference -SubmitSamplesConsent ' + [int]$p.SubmitSamplesConsent) }\r\n");
-            }
-            sb.Append("  if ($do.Count -eq 0) { exit 0 }\r\n");
-            sb.Append("  Save-Undo $undo " + minutes.ToString(CultureInfo.InvariantCulture) + "\r\n");
-            sb.Append("  foreach ($d in $do) { Invoke-Expression ('Set-MpPreference ' + $d) }\r\n");
-            sb.Append("  Start-Sleep -Milliseconds 800\r\n");
-            sb.Append("  if ((Get-MpComputerStatus).RealTimeProtectionEnabled) { Undo-Now; exit 3 }\r\n");
-            sb.Append("  exit 0\r\n} catch { exit 2 }\r\n");
-            DateTime back = minutes > 0 ? DateTime.Now.AddMinutes(minutes) : DateTime.MaxValue;
-            Log.Write("defender: turning off " + (everything ? "everything" : "real-time protection") + (minutes > 0 ? " for " + minutes + " min" : " until restart"));
-            Run(sb.ToString(), delegate { SaveBackAt(back); RealTime = false; });
+                var x = new Reading(); x.Present = x.Primary = true; x.RealTime = status; x.PrefKnown = true; x.PrefOff = prefOff; return x;
+            };
+            DateTime t0 = DateTime.Now;
+            Expect = 0; lastPrefOff = -1;
+            Take(rd(false, true), t0);
+            check(Known && !RealTime && !Settling && Off, "Defender: an off reading shows off");
+
+            // Switched back on in Windows Security: the setting flips at once, the status report says off for 70 s more.
+            for (int i = 1; i <= 47; i++) Take(rd(false, false), t0.AddSeconds(i * 1.5));
+            check(RealTime && Settling && SettleText == "Turning on", "Defender: a lagging status report for 70 s shows on with Turning on, not off");
+            Take(rd(true, false), t0.AddSeconds(72));
+            check(RealTime && !Settling, "Defender: once the status report agrees, Turning on goes away");
+
+            // Switched off in Windows Security.
+            Take(rd(true, true), t0.AddSeconds(80));
+            check(!RealTime && Settling && SettleText == "Turning off", "Defender: switched off in Windows Security shows off at once");
+            Take(rd(false, true), t0.AddSeconds(90));
+            check(!RealTime && !Settling, "Defender: off confirmed");
+
+            // Fast toggling: off and straight back on before Windows confirms either.
+            Take(rd(false, false), t0.AddSeconds(100));
+            Take(rd(false, true), t0.AddSeconds(101));
+            Take(rd(false, false), t0.AddSeconds(102));
+            check(RealTime && Settling, "Defender: quick on, off, on ends on");
+            Take(rd(true, false), t0.AddSeconds(104));
+            check(RealTime && !Settling, "Defender: and settles on");
+
+            // The status report never agrees: after the limit it wins, so the circle can't show a state that isn't true.
+            Take(rd(true, true), t0.AddSeconds(110));
+            Take(rd(true, true), t0.AddSeconds(110 + SettleSeconds + 1));
+            check(RealTime && !Settling, "Defender: if Windows never confirms, the circle shows what Windows reports");
+
+            // Tamper Protection on: a setting that says off (Windows undoes it) doesn't show as off.
+            Take(rd(true, false), t0.AddSeconds(300));
+            var tr = rd(true, true); tr.Tamper = true;
+            Take(tr, t0.AddSeconds(301));
+            check(RealTime && !Settling, "Defender: with Tamper Protection on, a switched-off setting that Windows ignores still shows on");
+            Expect = 0; lastPrefOff = -1;
+            return rc;
         }
 
-        // Puts back everything the timer would, now, and makes sure real-time protection is on.
-        public static void TurnOn()
-        {
-            if (!Ready()) return;
-            Log.Write("defender: turning protection back on");
-            Run(Prelude + "try {\r\n  Undo-Now\r\n  Set-MpPreference -DisableRealtimeMonitoring $false\r\n  exit 0\r\n} catch { exit 2 }\r\n",
-                delegate { SaveBackAt(DateTime.MinValue); RealTime = true; });
-        }
-
-        // Cloud-delivered protection and automatic sample submission: the same two switches Windows Security has (they stay as you set them).
-        public static void SetCloud(bool on)
-        {
-            if (!Ready()) return;
-            if (Tamper && !on) { TamperHelp(); return; }
-            string v = on ? "2" : "0";
-            Run("$ErrorActionPreference = 'Stop'\r\ntry {\r\n  Set-MpPreference -MAPSReporting " + v + "\r\n  Start-Sleep -Milliseconds 500\r\n  if ([int](Get-MpPreference).MAPSReporting -ne " + v + ") { exit 3 }\r\n  exit 0\r\n} catch { exit 2 }\r\n",
-                delegate { Cloud = on; });
-        }
-
-        public static void SetSamples(bool on)
-        {
-            if (!Ready()) return;
-            string v = on ? "1" : "2";
-            Run("$ErrorActionPreference = 'Stop'\r\ntry {\r\n  Set-MpPreference -SubmitSamplesConsent " + v + "\r\n  Start-Sleep -Milliseconds 500\r\n  if ([int](Get-MpPreference).SubmitSamplesConsent -ne " + v + ") { exit 3 }\r\n  exit 0\r\n} catch { exit 2 }\r\n",
-                delegate { Samples = on; });
-        }
-
-        // An exclusion: a folder or file (ExclusionPath), or an app's files it opens (ExclusionProcess).
-        public static void AddExclusion(string path, bool app)
-        {
-            if (string.IsNullOrEmpty(path) || !Ready()) return;
-            string quoted = "'" + path.Replace("'", "''") + "'";
-            string name = Path.GetFileName(path.TrimEnd('\\'));
-            if (name.Length == 0) name = path;
-            Log.Write("defender: adding an exclusion" + (app ? " (app)" : ""));
-            Run("$ErrorActionPreference = 'Stop'\r\ntry {\r\n  Add-MpPreference -" + (app ? "ExclusionProcess " : "ExclusionPath ") + quoted + "\r\n  exit 0\r\n} catch { exit 2 }\r\n",
-                delegate { Say("Exclusion added", "Microsoft Defender now skips " + name + ". You can see or remove exclusions in Windows Security.", delegate { Procs.Open(SecurityPage); }); });
-        }
-
-        static bool Ready()
-        {
-            if (Busy) return false;
-            if (!Known) { Poll(true); return false; }
-            if (!Present) { Say("Microsoft Defender isn't on this PC", "Its settings can't be changed from here.", null); return false; }
-            if (!Primary) { Say("Another antivirus is in charge", "Microsoft Defender is standing by while another antivirus protects this PC, so change that one's settings instead.", null); return false; }
-            return true;
-        }
-
-        // A change Tamper Protection stops: nothing changes, and a small window explains why, with a button to
-        // unblock it (nothing else opens behind your back).
-        public static void TamperHelp()
-        {
-            Blocked = true;
-            Raise();
-            var h = ShowHelp;
-            if (h != null) h();
-            else Say("Tamper Protection is on", "Windows won't let apps switch off Defender while Tamper Protection is on. Turn it off once in Windows Security, then the toolkit's switch works.", OpenTamperSettings);
-        }
-
-        static void Say(string title, string text, Action click)
-        {
-            var n = Notify;
-            if (n != null) n(title, text, click);
-        }
-
-        // Runs the script in a hidden Windows PowerShell after Windows' administrator prompt, one change at a time.
-        // Exit codes: 0 done, 2 failed, 3 Windows ignored it (Tamper Protection); cancelling the prompt changes nothing.
-        static void Run(string script, Action done)
-        {
-            if (Busy) return;
-            Busy = true;
-            BusyText = "Waiting for permission";
-            gen++;
-            Raise();
-            int code = 0;
-            Procs.Background(delegate
-            {
-                if (Shell.Demo) return;
-                try
-                {
-                    string ps = Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe");
-                    var psi = new ProcessStartInfo(ps, "-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -EncodedCommand " +
-                        Convert.ToBase64String(Encoding.Unicode.GetBytes(script)));
-                    psi.UseShellExecute = true;
-                    psi.Verb = "runas";
-                    psi.WindowStyle = ProcessWindowStyle.Hidden;
-                    using (var p = Process.Start(psi))
-                    {
-                        BusyText = "Changing";
-                        code = p.WaitForExit(120000) ? p.ExitCode : 2;
-                    }
-                }
-                catch (Win32Exception ex) { code = ex.NativeErrorCode == 1223 ? -1 : 2; if (code == 2) Log.Write("defender: " + ex.Message); }
-                catch (Exception ex) { code = 2; Log.Write("defender: " + ex.Message); }
-            }, delegate
-            {
-                Busy = false;
-                BusyText = "";
-                if (code == 0 && done != null) done();
-                else if (code == 3) { Tamper = true; TamperHelp(); }
-                else if (code == 2) Say("Couldn't change Microsoft Defender", "Windows didn't accept the change. Windows Security has the same switches.", delegate { Procs.Open(SecurityPage); });
-                if (code != 0) Log.Write("defender: change " + (code == -1 ? "cancelled at the prompt" : "ended with " + code));
-                Raise();
-                Poll(true);
-            });
-        }
-
-        // Sample data for the self-test.
+        // Sample data for the self-test: real-time protection off.
         public static void Sample()
         {
             Known = Present = Primary = true;
-            RealTime = false; Tamper = false; Blocked = false; Cloud = true; Samples = true; Behavior = true; Downloads = true;
-            BackAt = DateTime.Today.AddHours(15).AddMinutes(40);
-        }
-
-        // Sample data for the self-test: on, with Tamper Protection on, just after a click it stopped.
-        public static void SampleTamper()
-        {
-            Known = Present = Primary = true;
-            RealTime = true; Tamper = true; Blocked = true; Cloud = true; Samples = true; Behavior = true; Downloads = true;
-            BackAt = DateTime.MinValue;
+            RealTime = false; Tamper = false; Expect = 0;
             Raise();
-        }
-    }
-
-    // What a click on the Defender circle (or the Privacy page's switch) shows while Tamper Protection is on: a small
-    // Windows 11 style window that says plainly why nothing changed, with a button straight to Windows Security's
-    // Tamper Protection switch. It opens only when you click, never by itself, and nothing else opens behind it.
-    // Once Tamper Protection is off, clicks change real-time protection directly and this never shows.
-    static class TamperPrompt
-    {
-        static Window open;
-
-        public const string Title = "Turn off Tamper Protection first";
-        public const string Text = "Windows doesn't let any app switch off real-time protection while Tamper Protection is on. " +
-            "Turn it off once in Windows Security: open it below, scroll to Tamper Protection and switch it off. " +
-            "After that, the Defender circle turns real-time protection off and on with one click.";
-
-        public static void Show()
-        {
-            if (Shell.Demo) return;
-            if (open != null) { open.Activate(); return; }
-            var w = new Window();
-            w.Title = "Microsoft Defender";
-            w.Width = 460;
-            w.SizeToContent = SizeToContent.Height;
-            w.ResizeMode = ResizeMode.NoResize;
-            w.WindowStartupLocation = WindowStartupLocation.CenterScreen;
-            w.ShowInTaskbar = true;
-            w.Topmost = true;
-            w.SetResourceReference(Window.BackgroundProperty, "BgWin");
-            w.Content = Build(delegate { Defender.OpenTamperSettings(); w.Close(); }, delegate { w.Close(); });
-            w.SourceInitialized += delegate { Theme.Dress(w); };
-            w.KeyDown += delegate(object sender, KeyEventArgs e) { if (e.Key == Key.Escape) w.Close(); };
-            w.Closed += delegate { open = null; };
-            open = w;
-            if (Theme.Animate)
-            {
-                w.Opacity = 0;
-                w.Loaded += delegate { w.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(160))); };
-            }
-            w.Show();
-            w.Activate();
-        }
-
-        // The window's contents (the self-test draws them in light and dark).
-        public static FrameworkElement Build(Action openTamper, Action notNow)
-        {
-            var root = new StackPanel { Margin = new Thickness(24, 22, 24, 20) };
-            root.SetResourceReference(TextElement.FontFamilyProperty, "UiFont");
-
-            var head = new DockPanel { LastChildFill = true };
-            var icon = new Image { Width = 32, Height = 32, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 0, 14, 0) };
-            icon.SetResourceReference(Image.SourceProperty, "Icon.defender");
-            DockPanel.SetDock(icon, Dock.Left);
-            head.Children.Add(icon);
-            var words = new StackPanel();
-            var title = new TextBlock { Text = Title };
-            title.SetResourceReference(FrameworkElement.StyleProperty, "CardTitle");
-            var text = new TextBlock { Text = Text, Margin = new Thickness(0, 6, 0, 0) };
-            text.SetResourceReference(FrameworkElement.StyleProperty, "Label");
-            words.Children.Add(title);
-            words.Children.Add(text);
-            head.Children.Add(words);
-            root.Children.Add(head);
-
-            var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 20, 0, 0) };
-            var later = new Button { Content = "Not now", IsCancel = true, Margin = new Thickness(0, 0, 8, 0), MinWidth = 96 };
-            later.SetResourceReference(FrameworkElement.StyleProperty, "Secondary");
-            later.Click += delegate { if (notNow != null) notNow(); };
-            var go = new Button { Content = "Open Tamper Protection", IsDefault = true };
-            go.SetResourceReference(FrameworkElement.StyleProperty, "Primary");
-            go.ToolTip = "Opens Windows Security at Virus & threat protection settings, where the Tamper Protection switch is";
-            go.Click += delegate { if (openTamper != null) openTamper(); };
-            buttons.Children.Add(later);
-            buttons.Children.Add(go);
-            root.Children.Add(buttons);
-            return root;
-        }
-    }
-
-    // Windows' own folder picker (the modern one, the same as File Explorer's), which .NET Framework doesn't offer.
-    static class FolderPicker
-    {
-        [ComImport, Guid("DC1C5A9C-E88A-4dde-A5A1-60F82A20AEF7")] class FileOpenDialogCo { }
-
-        [ComImport, Guid("42f85136-db7e-439c-85f1-e4075d135fc8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-        interface IFileDialog
-        {
-            [PreserveSig] int Show(IntPtr parent);
-            void SetFileTypes(uint count, IntPtr specs);
-            void SetFileTypeIndex(uint index);
-            void GetFileTypeIndex(out uint index);
-            void Advise(IntPtr sink, out uint cookie);
-            void Unadvise(uint cookie);
-            void SetOptions(uint options);
-            void GetOptions(out uint options);
-            void SetDefaultFolder(IShellItem item);
-            void SetFolder(IShellItem item);
-            void GetFolder(out IShellItem item);
-            void GetCurrentSelection(out IShellItem item);
-            void SetFileName([MarshalAs(UnmanagedType.LPWStr)] string name);
-            void GetFileName([MarshalAs(UnmanagedType.LPWStr)] out string name);
-            void SetTitle([MarshalAs(UnmanagedType.LPWStr)] string title);
-            void SetOkButtonLabel([MarshalAs(UnmanagedType.LPWStr)] string text);
-            void SetFileNameLabel([MarshalAs(UnmanagedType.LPWStr)] string text);
-            void GetResult(out IShellItem item);
-        }
-
-        [ComImport, Guid("43826D1E-E718-42EE-BC55-A1E261C37BFE"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-        interface IShellItem
-        {
-            void BindToHandler(IntPtr pbc, ref Guid bhid, ref Guid riid, out IntPtr ppv);
-            void GetParent(out IShellItem parent);
-            void GetDisplayName(uint sigdn, [MarshalAs(UnmanagedType.LPWStr)] out string name);
-        }
-
-        // The chosen folder, or null if you cancelled.
-        public static string Pick(string title)
-        {
-            if (Shell.Demo) return null;
-            try
-            {
-                var dlg = (IFileDialog)new FileOpenDialogCo();
-                uint opts;
-                dlg.GetOptions(out opts);
-                dlg.SetOptions(opts | 0x20 | 0x40); // pick folders, file system only
-                dlg.SetTitle(title);
-                IntPtr owner = IntPtr.Zero;
-                var w = Application.Current == null ? null : Application.Current.MainWindow;
-                if (w != null && w.IsVisible) owner = new System.Windows.Interop.WindowInteropHelper(w).Handle;
-                if (dlg.Show(owner) != 0) return null;
-                IShellItem item;
-                dlg.GetResult(out item);
-                string path;
-                item.GetDisplayName(0x80058000, out path); // SIGDN_FILESYSPATH
-                return path;
-            }
-            catch (Exception ex) { Log.Write("folder picker: " + ex.Message); return null; }
         }
     }
 
@@ -11502,60 +11195,13 @@ function Undo-Now {
         readonly Shell shell;
         public List<PermRow> Perms { get { return Privacy.Rows; } }
         public ICommand OpenSecurity { get; private set; }
-        public ICommand OpenTamper { get; private set; }
-        public ICommand OffEverything { get; private set; }
-        public ICommand AddFolder { get; private set; }
-        public ICommand AddFile { get; private set; }
-        public ICommand AddApp { get; private set; }
 
         public PrivacyVm(Shell shell)
         {
             this.shell = shell;
             OpenSecurity = new Cmd(delegate { Procs.Open(Defender.SecurityPage); });
-            OpenTamper = new Cmd(delegate { Defender.OpenTamperSettings(); });
-            OffEverything = new Cmd(delegate { Defender.TurnOff(true, Minutes); });
-            AddFolder = new Cmd(delegate { PickExclusion("folder"); });
-            AddFile = new Cmd(delegate { PickExclusion("file"); });
-            AddApp = new Cmd(delegate { PickExclusion("app"); });
         }
 
-        // How long a click on the switch (or the Defender circle) turns protection off: 15, 60, 240 minutes, or 0 = until a restart.
-        public static int Minutes
-        {
-            get
-            {
-                int m;
-                return int.TryParse(Ini.Get(Ini.Read(P.Settings), "DefenderMinutes", "60"), NumberStyles.Integer, CultureInfo.InvariantCulture, out m) && (m == 0 || m == 15 || m == 60 || m == 240) ? m : 60;
-            }
-        }
-        void SetMinutes(int m) { if (!Shell.Demo) Ini.Update(P.Settings, Ini.Pairs("DefenderMinutes", m.ToString(CultureInfo.InvariantCulture))); else demoMinutes = m; RaiseAll(); }
-        int demoMinutes = 60;
-        int Mins { get { return Shell.Demo ? demoMinutes : Minutes; } }
-        public bool For15 { get { return Mins == 15; } set { if (value) SetMinutes(15); } }
-        public bool For60 { get { return Mins == 60; } set { if (value) SetMinutes(60); } }
-        public bool For240 { get { return Mins == 240; } set { if (value) SetMinutes(240); } }
-        public bool ForRestart { get { return Mins == 0; } set { if (value) SetMinutes(0); } }
-
-        public static string ForText(int m)
-        {
-            return m == 0 ? "until you restart" : m == 15 ? "for 15 minutes" : m == 60 ? "for 1 hour" : "for " + (m / 60) + " hours";
-        }
-        public string OffEverythingText { get { return "Turn off everything " + ForText(Mins); } }
-
-        public bool DefReady { get { return Defender.Known && Defender.Present && Defender.Primary; } }
-        public bool DefCanChange { get { return DefReady && !Defender.Busy; } }
-        public bool DefIsOn
-        {
-            get { return !Defender.Known || Defender.RealTime; }
-            set
-            {
-                if (value != Defender.RealTime && DefCanChange)
-                {
-                    if (value) Defender.TurnOn(); else Defender.TurnOff(false, Minutes);
-                }
-                RaiseAll();
-            }
-        }
         public string DefTitle
         {
             get
@@ -11570,55 +11216,18 @@ function Undo-Now {
         {
             get
             {
-                if (Defender.Busy) return Defender.BusyText + ".";
-                if (!DefReady) return "Microsoft Defender is standing by, so there's nothing to switch here.";
-                if (!Defender.RealTime) return Defender.BackText.Length > 0 ? Defender.BackText + ". Switch it on to turn everything back on now." : "Switch it on to turn it back on.";
-                if (Defender.Tamper) return "Tamper Protection is on, so Windows won't let this switch turn it off yet. See below.";
-                return "Switching it off asks for administrator rights, and it turns itself back on " + ForText(Mins).Replace("for ", "after ").Replace("until you restart", "when you restart") + ".";
+                if (!Defender.Known) return "Reading what Windows Security shows.";
+                if (!Defender.Present || !Defender.Primary) return "Microsoft Defender is standing by.";
+                if (Defender.Settling) return Defender.SettleText + ". Windows takes a moment to confirm it.";
+                if (!Defender.RealTime) return "Your PC isn't being scanned as files open. Turn it back on in Windows Security.";
+                return Defender.Tamper ? "Tamper Protection is on too." : "Tamper Protection is off. You can turn it on in Windows Security.";
             }
-        }
-        public bool ShowTamper { get { return DefReady && Defender.Tamper; } }
-        public string TamperTitle { get { return Defender.Blocked ? "Turn off Tamper Protection first" : "Tamper Protection is on"; } }
-        public string TamperText
-        {
-            get
-            {
-                return (Defender.Blocked ? "Windows stopped that change. " : "") +
-                    "Tamper Protection keeps every app, this one included, from switching off Defender's protection. To use the switch above, " +
-                    "turn it off once: open Windows Security, scroll to Tamper Protection and switch it off. The switch above then works " +
-                    "straight away. Exclusions and sample submission work either way.";
-            }
-        }
-        public bool DefCloud
-        {
-            get { return Defender.Cloud; }
-            set { if (value != Defender.Cloud && DefCanChange) Defender.SetCloud(value); RaiseAll(); }
-        }
-        public bool DefSamples
-        {
-            get { return Defender.Samples; }
-            set { if (value != Defender.Samples && DefCanChange) Defender.SetSamples(value); RaiseAll(); }
         }
 
         // The circles in the tray panel.
         public bool PanelLocation { get { return shell.Fvm.InPanel("location"); } set { shell.Fvm.SetInPanel("location", value); RaiseAll(); } }
         public bool PanelCamera { get { return shell.Fvm.InPanel("camera"); } set { shell.Fvm.SetInPanel("camera", value); RaiseAll(); } }
         public bool PanelDefender { get { return shell.Fvm.InPanel("defender"); } set { shell.Fvm.SetInPanel("defender", value); RaiseAll(); } }
-
-        public static void PickExclusion(string kind)
-        {
-            if (Shell.Demo) return;
-            string path = null;
-            if (kind == "folder") path = FolderPicker.Pick("Choose a folder for Microsoft Defender to skip");
-            else
-            {
-                var dlg = new OpenFileDialog();
-                dlg.Title = kind == "app" ? "Choose an app for Microsoft Defender to skip" : "Choose a file for Microsoft Defender to skip";
-                if (kind == "app") dlg.Filter = "Apps (*.exe)|*.exe";
-                if (dlg.ShowDialog() == true) path = dlg.FileName;
-            }
-            if (path != null) Defender.AddExclusion(path, kind == "app");
-        }
 
         public void Refresh()
         {
@@ -11922,7 +11531,7 @@ function Undo-Now {
         public bool IsOn
         {
             get { return !IsMore && GetOn(); }
-            set { if (!IsMore) SetOn(value); RaiseAll(); }
+            set { if (!IsMore && SetOn != null) SetOn(value); RaiseAll(); }
         }
 
         // The tool's own colour: a soft fill and a ring while it's on.
@@ -12500,27 +12109,27 @@ function Undo-Now {
             Tiles.Add(PermTile("location", "Location", "locationoff"));
             Tiles.Add(PermTile("camera", "Camera", "cameraoff"));
 
-            // Microsoft Defender's real-time protection: green while it protects, red while it's off for a while.
+            // Microsoft Defender's real-time protection: green while it protects, red while it's off. Status only: a
+            // click opens Windows Security, where every Defender setting is.
             var def = new Tile();
             def.Id = "defender"; def.OnId = "defender"; def.AlertId = "defenderoff"; def.Label = "Defender";
             def.GetInstalled = delegate { return true; };
             def.ColorKey = "ToolGreen";
-            def.GetEnabled = delegate { return !Defender.Busy && (!Defender.Known || Defender.Present); };
+            def.GetEnabled = delegate { return !Defender.Known || Defender.Present; };
             def.GetOn = delegate { return Defender.Known && Defender.Present && Defender.Primary; };
             def.GetAlert = delegate { return Defender.Off; };
             def.GetLabel = delegate { return Defender.Off ? "Protection off" : "Defender"; };
             def.GetSub = delegate
             {
-                if (Defender.Busy) return Defender.BusyText;
                 if (!Defender.Known) return "Checking";
                 if (!Defender.Present) return "Not on this PC";
                 if (!Defender.Primary) return "Another antivirus is on";
-                if (Defender.Off) return Defender.BackText.Length > 0 ? Defender.BackText : "Click to turn back on";
-                if (Defender.Tamper) return "Blocked by Tamper Protection, click for how to unblock";
-                return "Click to turn off " + PrivacyVm.ForText(PrivacyVm.Minutes);
+                if (Defender.Settling) return Defender.SettleText;
+                if (Defender.Off) return "Click to open Windows Security";
+                return "Real-time protection is on";
             };
             def.OnPress = shell.DefenderPress;
-            def.SetOn = delegate(bool on) { if (on != Defender.RealTime) shell.DefenderPress(); };
+            def.SetOn = null; // a click opens Windows Security instead
             Tiles.Add(def);
 
             // A tool paused from its right-click menu shows grey with the time it comes back; a click turns it back on.
@@ -12964,9 +12573,6 @@ function Undo-Now {
             vm.Profiles.Load();
             LoadAllOff();
             LoadToolPauses();
-            Defender.Load();
-            Defender.Notify = ShowNotice;
-            Defender.ShowHelp = TamperPrompt.Show;
             Defender.Changed += delegate { lastKey = null; Refresh(); };
             Privacy.Changed += delegate { lastKey = null; Refresh(); };
             Privacy.Poll();
@@ -13839,61 +13445,17 @@ function Undo-Now {
             m.Add(tileUpdateItem);
         }
 
-        // The Defender circle's menu: turn protection off for a while (or everything), back on, its two cloud switches, exclusions.
+        // The Defender circle's menu: Windows Security, where every Defender setting is.
         void FillDefenderMenu(WF.ToolStripItemCollection m)
         {
-            if (Defender.Busy) { var wait = Row(Defender.BusyText, "\uE916", delegate { }); wait.Enabled = false; m.Add(wait); }
-            bool ok = Defender.Known && Defender.Present && Defender.Primary && !Defender.Busy;
-            if (Defender.Known && Defender.Present && Defender.Primary)
-            {
-                if (Defender.RealTime)
-                {
-                    m.Add(DurationMenu("Turn off real-time protection", "\uE7BA", false, ok));
-                    m.Add(DurationMenu("Turn off everything", "\uE7BA", true, ok));
-                    if (Defender.Tamper) m.Add(Row("Turn off Tamper Protection first", "\uE72E", Defender.OpenTamperSettings));
-                }
-                else
-                {
-                    var on = Row(Defender.BackText.Length > 0 ? Defender.BackText + ", turn on now" : "Turn protection back on", "\uE83D", Defender.TurnOn);
-                    on.Enabled = ok;
-                    m.Add(on);
-                }
-                var cloud = Row("Cloud-delivered protection", null, delegate { Defender.SetCloud(!Defender.Cloud); });
-                cloud.Checked = Defender.Cloud; cloud.Enabled = ok;
-                m.Add(cloud);
-                var samples = Row("Automatic sample submission", null, delegate { Defender.SetSamples(!Defender.Samples); });
-                samples.Checked = Defender.Samples; samples.Enabled = ok;
-                m.Add(samples);
-                var ex = Sub("Add an exclusion", "\uE710");
-                ex.DropDownItems.Add(Row("Folder", "\uE8B7", delegate { PrivacyVm.PickExclusion("folder"); }));
-                ex.DropDownItems.Add(Row("File", "\uE8A5", delegate { PrivacyVm.PickExclusion("file"); }));
-                ex.DropDownItems.Add(Row("App", "\uE71D", delegate { PrivacyVm.PickExclusion("app"); }));
-                ex.Enabled = ok;
-                m.Add(ex);
-            }
             m.Add(Row("Open Windows Security", "\uE83D", delegate { Procs.Open(Defender.SecurityPage); }));
         }
 
-        WF.ToolStripMenuItem DurationMenu(string text, string glyph, bool everything, bool ok)
-        {
-            var sub = Sub(text, glyph);
-            foreach (int mins in new[] { 15, 60, 240, 0 })
-            {
-                int mm = mins;
-                string label = PrivacyVm.ForText(mm);
-                sub.DropDownItems.Add(Row(char.ToUpper(label[0]) + label.Substring(1), null, delegate { Defender.TurnOff(everything, mm); }));
-            }
-            sub.Enabled = ok;
-            return sub;
-        }
-
-        // A click on the Defender circle: off for the usual while, or back on.
+        // A click on the Defender circle opens Windows Security at Virus & threat protection settings.
         public void DefenderPress()
         {
-            if (Defender.Busy) return;
-            if (!Defender.Known) { Defender.Poll(true); return; }
-            if (Defender.Present && Defender.Primary && Defender.RealTime && Defender.Tamper) { Defender.TamperHelp(); return; }
-            if (Defender.RealTime) Defender.TurnOff(false, PrivacyVm.Minutes); else Defender.TurnOn();
+            Procs.Open(Defender.SecurityPage);
+            Defender.Poll(true);
         }
 
         // A Windows notification from the toolkit; a click on it does "click" (if any).
@@ -14917,15 +14479,14 @@ function Undo-Now {
                     shell.Vm.Page = page;
                     Save(main, 1100, Path.Combine(outDir, "settings-" + page + ".png"), report);
                 }
-                // Defender with Tamper Protection on, just after a click on its switch that Windows stopped.
-                shell.Vm.Page = "privacy";
-                Defender.SampleTamper();
-                shell.Vm.Refresh();
-                Save(main, 1100, Path.Combine(outDir, "settings-privacy-tamper.png"), report);
-                Save(TamperPromptShot(), 460, Path.Combine(outDir, "defender-tamper-prompt.png"), report);
-                if (!shell.Vm.PrivacyPage.ShowTamper || !shell.Vm.PrivacyPage.DefIsOn) { report.AppendLine("FAILED: Tamper Protection row missing, or the switch doesn't show protection on"); rc |= 1; }
-                Defender.Sample();
-                shell.Vm.Refresh();
+                // The Defender circle only shows status: its menu just opens Windows Security, and Turn off all leaves it alone.
+                {
+                    string dm = "";
+                    foreach (var t in shell.Fvm.Tiles) if (t.Id == "defender") dm = shell.TileMenuText(t) + (t.SetOn == null ? "" : " [switchable]");
+                    bool ok = dm.Contains("Open Windows Security") && !dm.Contains("Turn off") && !dm.Contains("exclusion") && !dm.Contains("[switchable]");
+                    report.AppendLine((ok ? "ok: " : "FAILED: ") + "the Defender circle only opens Windows Security: " + dm);
+                    if (!ok) rc |= 1;
+                }
                 shell.Vm.Page = "sound";
                 shell.Vm.Sound.MicOpen = true;
                 Save(main, 1100, Path.Combine(outDir, "settings-sound-mic.png"), report);
@@ -14936,6 +14497,8 @@ function Undo-Now {
                 // Focus Guard in a mode with no timer, editing a list; then a click on its circle goes through the modes.
                 shell.Vm.Page = "focus";
                 rc |= CheckFocusModes(shell, report);
+                rc |= Defender.CheckSettling(report);
+                Defender.Sample();
                 Save(main, 1100, Path.Combine(outDir, "settings-focus-modes.png"), report);
                 shell.Vm.Page = "about";
                 Save(WithThanks(shell.BuildMain()), 1100, Path.Combine(outDir, "settings-thanks.png"), report);
@@ -15023,13 +14586,6 @@ function Undo-Now {
                         shell.Vm.Page = page;
                         Save(mainDark, 1100, Path.Combine(outDir, tag + "-settings-" + page + ".png"), report);
                     }
-                    shell.Vm.Page = "privacy";
-                    Defender.SampleTamper();
-                    shell.Vm.Refresh();
-                    Save(mainDark, 1100, Path.Combine(outDir, tag + "-settings-privacy-tamper.png"), report);
-                    Save(TamperPromptShot(), 460, Path.Combine(outDir, tag + "-defender-tamper-prompt.png"), report);
-                    Defender.Sample();
-                    shell.Vm.Refresh();
                     shell.Vm.Page = "sound";
                     shell.Vm.Sound.MicOpen = true;
                     Save(mainDark, 1100, Path.Combine(outDir, tag + "-settings-sound-mic.png"), report);
@@ -15055,7 +14611,7 @@ function Undo-Now {
                 Theme.Mode = "Light"; Theme.AccentKey = "#3B6CF6"; Theme.Apply();
 
                 // The picture on the website: All tools with the tray menu beside it, with every circle on.
-                Defender.RealTime = true; Defender.BackAt = DateTime.MinValue;
+                Defender.RealTime = true;
                 Privacy.Find("location").Allowed = true;
                 shell.Vm.Page = "home";
                 SaveSite(Detach(shell.BuildMain()), Detach(shell.BuildFlyout()), Path.Combine(outDir, "site-toolkit.png"), report);
@@ -15333,14 +14889,6 @@ function Undo-Now {
             if (card == null) throw new Exception("ThanksCard is missing from MainWindow.xaml");
             card.Visibility = Visibility.Visible;
             return Detach(w);
-        }
-
-        // The window a blocked Defender click shows, on the window colour, the way it looks on screen.
-        static FrameworkElement TamperPromptShot()
-        {
-            var b = new Border { Child = TamperPrompt.Build(null, null) };
-            b.SetResourceReference(Border.BackgroundProperty, "BgWin");
-            return b;
         }
 
         static FrameworkElement Detach(Window w)
