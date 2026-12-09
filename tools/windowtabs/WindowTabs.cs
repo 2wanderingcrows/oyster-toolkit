@@ -234,6 +234,14 @@ namespace WindowTabs
         // front window carries that mark for a moment. It changes nothing on screen (the mark only means something
         // for layered windows and child windows), and it's taken off as soon as the switch is done.
         public static readonly HashSet<IntPtr> SeeThrough = new HashSet<IntPtr>();
+
+        // True if window a is somewhere above window b in the z-order.
+        public static bool Above(IntPtr a, IntPtr b)
+        {
+            IntPtr h = b;
+            for (int i = 0; i < 600; i++) { h = N.GetWindow(h, N.GW_HWNDPREV); if (h == IntPtr.Zero) return false; if (h == a) return true; }
+            return false;
+        }
         public static bool SetSeeThrough(IntPtr h)
         {
             if (SeeThrough.Contains(h)) return true;
@@ -1705,6 +1713,9 @@ namespace WindowTabs
     {
         readonly Manager mgr;
         public readonly Group G;
+        // The tab drawn as the one in front: the tab being switched to as soon as it's clicked, even while it's still
+        // drawing behind the window in front (Manager.Stage), so the row never goes clicked, back, then selected.
+        int Lit { get { int s = G.Staged != null ? G.IndexOf(G.Staged.H) : -1; return s >= 0 ? s : G.Active; } }
         public Rectangle Capsule;   // the visible pill, in screen pixels
         public bool IsUp, Inside;   // Inside: the row sits in the window's title bar; otherwise it is attached above the window
         double s = 1;
@@ -1916,7 +1927,7 @@ namespace WindowTabs
             }
 
             var key = new StringBuilder();
-            key.Append(inside).Append(capW).Append('x').Append(capH).Append('|').Append(G.Active).Append('|').Append(hover).Append(hoverClose)
+            key.Append(inside).Append(capW).Append('x').Append(capH).Append('|').Append(Lit).Append('|').Append(hover).Append(hoverClose)
                .Append('|').Append(dark).Append(accent.ToArgb()).Append('|').Append(s);
             foreach (var t in G.Tabs) key.Append('|').Append(t.Title).Append(t.Icon != null);
             if (dragTab != null || slideX.Count > 0) key.Append("|anim").Append(dragX).Append(slideX.Count).Append(DateTime.UtcNow.Ticks);
@@ -2319,7 +2330,7 @@ namespace WindowTabs
                             float total = n * dot + (n - 1) * dgap, dx0 = hr.X + (hr.Width - total) / 2f, dy0 = hr.Y + (hr.Height - dot) / 2f;
                             for (int k = 0; k < n; k++)
                             {
-                                bool cur = k == Math.Min(G.Active, n - 1);
+                                bool cur = k == Math.Min(Lit, n - 1);
                                 Color dc = cur ? lastAccent : (lastDark ? Color.FromArgb(170, 255, 255, 255) : Color.FromArgb(120, 0, 0, 0));
                                 using (var b = new SolidBrush(Color.FromArgb(a * dc.A / 255, dc.R, dc.G, dc.B)))
                                     g.FillEllipse(b, dx0 + k * (dot + dgap), dy0, dot, dot);
@@ -2478,7 +2489,7 @@ namespace WindowTabs
                     var t = G.Tabs[i];
                     var r = TabRect(i);
                     r.X = (float)Math.Round(DrawX(i)); // whole pixels, even while sliding, so edges and text stay sharp
-                    bool active = i == G.Active, hov = i == hover && !animating;
+                    bool active = i == Lit, hov = i == hover && !animating;
                     if (t == dragTab && !active)
                     {
                         // lifted: a soft card under the dragged tab so it reads as picked up
@@ -2524,7 +2535,7 @@ namespace WindowTabs
                         using (var p = Look.Round(r, R(8)))
                         using (var b = new SolidBrush(Color.FromArgb((int)(hoverBg.A * hl * 1.6f), hoverBg.R, hoverBg.G, hoverBg.B))) g.FillPath(b, p);
                     }
-                    else if (gl <= 0 && !animating && i > 0 && i - 1 != G.Active && i - 1 != hover && !IsPicked(i - 1))
+                    else if (gl <= 0 && !animating && i > 0 && i - 1 != Lit && i - 1 != hover && !IsPicked(i - 1))
                     {
                         using (var pen = new Pen(Color.FromArgb(dark ? 30 : 24, fg.R, fg.G, fg.B), 1f))
                             g.DrawLine(pen, r.X - gap / 2f, r.Y + R(8), r.X - gap / 2f, r.Bottom - R(8));
@@ -2617,7 +2628,7 @@ namespace WindowTabs
                 {
                     g.ResetClip();
                     bool actL = false, actR = false;
-                    if (G.Active >= 0 && G.Active < G.Tabs.Count && !Shown(G.Active)) { if (SlotX(G.Active) < clipL - 0.5f) actL = true; else actR = true; }
+                    if (Lit >= 0 && Lit < G.Tabs.Count && !Shown(Lit)) { if (SlotX(Lit) < clipL - 0.5f) actL = true; else actR = true; }
                     DrawPill(g, pillL, nL, aL, pillHover == 0, actL, dark, accent);
                     DrawPill(g, pillR, nR, aR, pillHover == 1, actR, dark, accent);
                 }
@@ -2664,7 +2675,7 @@ namespace WindowTabs
                 {
                     var c = CloseCenter(r);
                     double dx = client.X - c.X, dy = client.Y - c.Y;
-                    onClose = !mgr.S.IconTabs && (i == G.Active || i == hover) && dx * dx + dy * dy <= R(10) * R(10);
+                    onClose = !mgr.S.IconTabs && (i == Lit || i == hover) && dx * dx + dy * dy <= R(10) * R(10);
                     return i;
                 }
             }
@@ -5097,12 +5108,20 @@ namespace WindowTabs
             g.Active = i;
             to.Hidden = false;
             to.Grace = DateTime.UtcNow.AddMilliseconds(700);
+            // The new tab comes to the front by being activated, which puts it above everything, the tab row included,
+            // until UpdateStrip puts the row back on top a moment later: on snapped, compact and full-screen groups the
+            // row sits inside the window, so for that moment it vanished (the tab "flickered" when clicked). So the row
+            // is kept always-on-top just for the switch; PlaceZ (in UpdateStrip below) takes that off again.
+            bool rowUp = focus && g.Strip != null && g.Strip.IsUp;
+            if (rowUp && RowOnTop && (W.ExStyle(g.Strip.Handle) & N.WS_EX_TOPMOST) == 0)
+                N.SetWindowPos(g.Strip.Handle, N.HWND_TOPMOST, 0, 0, 0, 0, N.SWP_NOMOVE | N.SWP_NOSIZE | N.SWP_NOACTIVATE | N.SWP_NOOWNERZORDER);
             // Snapped (or just moved) windows: the next tab takes the exact spot and size, not the size it had before snapping.
             bool keepSpot = g.HavePlace && !g.Spot.IsEmpty && g.Place.showCmd != N.SW_SHOWMAXIMIZED;
             if (g.HavePlace) W.ShowPlaced(to.H, keepSpot ? W.PlacementAt(to.H, g.Place, g.Spot) : g.Place, focus);
             else N.ShowWindow(to.H, focus ? N.SW_SHOW : N.SW_SHOWNA);
             if (keepSpot) W.FitFrame(to.H, g.Spot);
             if (focus) W.Focus(to.H);
+            if (rowUp && !W.Above(g.Strip.Handle, to.H)) { RowCovered++; if (Quiet) Program.Log("Switch to \"" + to.Title + "\": the tab row was under the window for a moment"); }
             BadgeNow(g);
             if (from != null && N.IsWindow(from.H))
             {
@@ -5194,6 +5213,7 @@ namespace WindowTabs
                 stageTimer.Tick += delegate { Safe(StageTick); };
             }
             stageTimer.Start();
+            UpdateStrip(g); // the clicked tab lights up now, not once the switch is done
         }
 
         // The tab waiting behind goes back into hiding (unless it's "keep", which is about to show anyway).
@@ -5222,6 +5242,8 @@ namespace WindowTabs
         }
 
         public int StagedSwitches, StageTimeouts; // for the self-test and the log
+        public int RowCovered; // switches where the new tab came up over its own tab row (self-test)
+        public bool RowOnTop = true; // (self-test turns it off to compare)
         void StageTick()
         {
             bool any = false;
@@ -8074,7 +8096,7 @@ namespace WindowTabs
                             }
                             Program.Log("test: flash test: snapped by Windows " + really + ", frame " + W.Frame(g.Current.H));
                         }
-                        int flashes = 0, looks = 0, worst = 0, missed = 0;
+                        int flashes = 0, looks = 0, worst = 0, missed = 0, covered0 = m.RowCovered;
                         var notes = new List<string>();
                         for (int round = 0; round < 3; round++)
                             for (int dir2 = 0; dir2 < 2; dir2++)
@@ -8094,9 +8116,20 @@ namespace WindowTabs
                                 worst = Math.Max(worst, res[3]);
                                 if (res[1] > 0) notes.Add((toH == edge ? "to Edge" : "to the plain window") + ": " + res[1] + " odd looks from " + res[2] + " ms, like #" + res[4].ToString("x6"));
                             }
+                        if (snap && !dark)
+                        {
+                            // For comparison: without keeping the row on top, does the check above notice it going under?
+                            int c1 = m.RowCovered;
+                            m.RowOnTop = false;
+                            try { for (int k = 0; k < 2; k++) { m.Activate(g, g.Current.H == edge ? g.IndexOf(win) : g.IndexOf(edge), true); Pump(1200); } }
+                            finally { m.RowOnTop = true; }
+                            Program.Log("test: flash test: without keeping the row on top it went under the window in " + (m.RowCovered - c1) + " of 2 switches");
+                            covered0 += m.RowCovered - c1;
+                        }
                         Program.Log("test: flash test (" + mode + (snap ? (really ? ", snapped by Windows" : ", placed like a snapped window") : "") + "): " + flashes + " flash looks in " + looks
                             + ", slowest switch " + worst + " ms, staged " + m.StagedSwitches + ", timeouts " + m.StageTimeouts + (notes.Count > 0 ? "; " + string.Join("; ", notes.ToArray()) : ""));
                         Check(missed == 0, "flash test (" + mode + "): every switch shows the new tab");
+                        Check(m.RowCovered == covered0, "flash test (" + mode + "): the tab row stays on top of the window during every switch (covered " + (m.RowCovered - covered0) + " times)");
                         Check(flashes == 0, "flash test (" + mode + "): switching between a Chromium tab and another tab never flashes");
                         Check(W.SeeThrough.Count == 0 && (W.ExStyle(edge) & N.WS_EX_TRANSPARENT) == 0 && (W.ExStyle(win) & N.WS_EX_TRANSPARENT) == 0,
                             "flash test (" + mode + "): no window is left marked see-through after switching");
