@@ -68,8 +68,9 @@ switch everything to it.
 
 When something is playing, a media card sits above the mixer, like the one in
 Windows 11's volume flyout: the song or video, its picture, the app, and
-previous, play or pause, and next. With more than one player, the arrows at
-its top right switch between them. Click the card itself to go straight to the
+previous, play or pause, and next. It follows what's playing: start a song
+somewhere else and the card switches to it. With more than one player, the
+arrows at its top right switch between them. Click the card itself to go straight to the
 browser tab or window that's playing. A soft glow lights up around it while
 your pointer is on it (it stays off over the buttons).
 
@@ -116,6 +117,18 @@ becomes the level it keeps. Under the slider, the last few changes show when
 the level changed, from what to what, the app that likely did it, and
 whether the lock put it back. The toolkit's Sound page shows the same history,
 lets you set the level to keep, and can turn the history off.
+
+Web apps with a slider of their own: Chrome, Edge and Brave send every tab and
+every installed web app (YouTube Music, say) through one audio stream, so
+Windows can only give them one volume. While a web app is the only thing the
+browser is playing, the browser's row shows that app's name and icon. To give it
+a volume of its own, right-click the browser's row and choose "Give YouTube
+Music its own slider". From then on it opens in a separate window of its own
+(its Start menu, desktop and taskbar shortcuts are changed to open it there),
+and it gets its own row, name and icon, while your other tabs stay under the
+browser. That window keeps its own sign-in and settings, so sign in there once;
+your browser's extensions aren't in it. Right-click its row and choose "Move
+back into Google Chrome" to undo it.
 
 Hide an app you never adjust: right-click it in the mixer and choose Hide
 from mixer. It keeps playing at the volume it has; it just isn't listed. To
@@ -203,6 +216,12 @@ WHAT IT DOES (AND DOESN'T DO)
   apps that had the microphone open at that moment ("likely Zoom"). The
   history is kept in %LOCALAPPDATA%\SoundMixer\mic-changes.txt (the last 60
   changes) and never leaves your PC.
+- A web app you give its own slider runs in a separate copy of its browser,
+  kept in %LOCALAPPDATA%\SoundMixer\WebApps. To find the app's web address,
+  Sound Mixer reads the browser's own list of installed web apps on your PC
+  (or uses a short built-in list of well-known ones). It changes that app's
+  Start menu, desktop and taskbar shortcuts, and puts them back when you move
+  it back or remove Sound Mixer.
 - It remembers each app's volume in %LOCALAPPDATA%\SoundMixer\volumes.ini, by
   program name (like spotify.exe). Delete a line to make it forget an app.
 - Sending an app to another output needs Windows 10 (April 2018 update) or

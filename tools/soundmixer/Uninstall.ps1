@@ -20,6 +20,10 @@ try {
 } catch { }
 if (Test-Path -LiteralPath $exe) { Start-Process -FilePath $exe -ArgumentList '--exit' -WindowStyle Hidden -ErrorAction SilentlyContinue; Start-Sleep -Milliseconds 900 }
 Get-Process -Name $AppName -ErrorAction SilentlyContinue | Stop-Process -Force
+# Web apps given their own slider: point their shortcuts back at the browser before their folder goes.
+if ((Test-Path -LiteralPath $exe) -and (Test-Path -LiteralPath (Join-Path $target 'WebApps'))) {
+    Start-Process -FilePath $exe -ArgumentList '--web-apps-back' -WindowStyle Hidden -Wait -ErrorAction SilentlyContinue
+}
 Remove-ItemProperty -Path $runKey -Name $AppName -ErrorAction SilentlyContinue
 
 # If Sound Mixer took the place of Windows' volume icon, give it back.

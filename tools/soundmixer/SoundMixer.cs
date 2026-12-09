@@ -56,6 +56,7 @@
 //   GlowColor=#3B6CF6             the colour GlowStyle=Accent uses
 //   GlowBrightness=100            10 to 150 (percent)
 //   GlowSize=100                  50 to 200 (percent)
+// WebApps\<id>\: a web app with its own slider (app.ini, its icon, and the browser profile it runs in).
 // volumes.ini: the volume each app had last time (RememberVolumes). status.ini: written for the toolkit tray app.
 // mic-changes.txt: the microphone level history (MicLog), newest last.
 // The tray app mutes the microphone with the named events Local\SoundMixer_MicToggle, _MicMute and _MicUnmute.
@@ -63,6 +64,7 @@
 // Options:  --exit                       close the running copy
 //           --open                       open the mixer of the running copy
 //           --set-output <id or name>    make a device the default output for everything, then quit
+//           --web-apps-back              move every web app with its own slider back into its browser (the uninstaller)
 //           --selftest <folder>          draw the mixer with sample data into PNG files (used by CI)
 //
 // Built on your PC with the C# compiler that ships with Windows (.NET Framework 4.x, C# 5) and WPF.
@@ -119,6 +121,7 @@ namespace SoundMixer
             if (first == "--exit") { Signal("Exit"); return 0; }
             if (first == "--selftest") return SelfTest.Run(args.Length > 1 ? args[1] : ".");
             if (first == "--policy") return SystemIcon.Helper(args);
+            if (first == "--web-apps-back") { foreach (var w in WebApps.All()) WebApps.Merge(w); return 0; }
             if (first == "--set-output") return SetOutput(args.Length > 1 ? string.Join(" ", args, 1, args.Length - 1) : "");
 
             bool created;
@@ -1364,11 +1367,27 @@ namespace SoundMixer
             ToggleRoutes = new Cmd(delegate { Expanded = !Expanded; if (owner != null && Expanded) owner.CollapseOthers(this); });
         }
 
-        public ImageSource Icon { get; set; }
+        ImageSource icon;
+        public ImageSource Icon { get { return icon; } set { if (icon == value) return; icon = value; Raise("Icon"); Raise("HasIcon"); Raise("ShowInitial"); RaisePills(); } }
         public bool HasIcon { get { return Icon != null; } }
         public bool ShowInitial { get { return Icon == null; } }
         public Brush Tint { get; set; }
         public string Initial { get; set; }
+
+        // A browser's row can go by the web app it's playing for a while (null: its own name and icon again).
+        string ownName, shownAs;
+        ImageSource ownIcon;
+        public void ShowAs(string name, ImageSource img)
+        {
+            if (shownAs == name) return;
+            if (ownName == null) { ownName = Name; ownIcon = Icon; }
+            shownAs = name;
+            Name = name ?? ownName;
+            Icon = name != null ? (img ?? ownIcon) : ownIcon;
+            Raise("RouteTip"); Raise("RouteHeading");
+        }
+        // The browser's own name, even while its row goes by a web app.
+        public string OwnName { get { return ownName ?? Name; } }
 
         // The icon's own colour; an app without an icon has the coloured letter tile, so its colour; System sounds
         // and grey icons get the slider colour.
@@ -1627,6 +1646,11 @@ namespace SoundMixer
             Vm.OpenSettings = new Cmd(OpenToolkit);
             panel = BuildPanel();
             StartMedia();
+            // Web apps with their own slider: point shortcuts the browser wrote again back at them.
+            var tidy = new Thread(delegate() { WebApps.Tidy(); });
+            tidy.IsBackground = true;
+            tidy.SetApartmentState(ApartmentState.STA);
+            tidy.Start();
             osd = new Osd();
             tray = new Tray(this);
             keys = new Hotkeys(this);
@@ -1713,6 +1737,8 @@ namespace SoundMixer
                         bool was = Vm.Media.Show;
                         Vm.Media.Load(list);
                         if (was != Vm.Media.Show) Place();
+                        media = list ?? new List<MediaItem>();
+                        LabelBrowsers();
                     }
                     catch (Exception ex) { Program.Log("Media card: " + ex.Message); }
                 }));
@@ -1841,6 +1867,25 @@ namespace SoundMixer
             if (rowMenu != null && !rowMenu.Visible) { rowMenu.Dispose(); rowMenu = null; }
             if (rowMenu != null) return; // one is still fading out
             var m = new WF.ContextMenuStrip();
+            // Web apps: a browser's row offers its installed web apps a slider of their own; such an app's row
+            // offers to move it back.
+            if (a.Key.StartsWith("web:", StringComparison.Ordinal))
+            {
+                var web = WebApps.All().FirstOrDefault(w => w.Key == a.Key);
+                if (web != null)
+                    m.Items.Add(new WF.ToolStripMenuItem("Move back into " + web.BrowserName, null, delegate { MergeWebApp(web); })
+                    { Tag = "\uE7A7", ToolTipText = web.Name + " goes back to sharing " + web.BrowserName + "'s slider. Its shortcuts open it in " + web.BrowserName + " again." });
+            }
+            else if (WebApps.IsBrowser(a.Key))
+            {
+                foreach (var inst in WebApps.InstalledIn(a.Key).Take(6))
+                {
+                    var i = inst;
+                    m.Items.Add(new WF.ToolStripMenuItem("Give " + i.Name + " its own slider", null, delegate { SeparateWebApp(i); })
+                    { Tag = "\uE8A7", ToolTipText = i.Name + " opens in a window of its own, so Windows can set its volume apart from your other tabs. You sign in there once." });
+                }
+            }
+            if (m.Items.Count > 0) m.Items.Add(new WF.ToolStripSeparator());
             m.Items.Add(new WF.ToolStripMenuItem("Hide from mixer", null, delegate { HideApp(a); }) { Tag = "\uED1A", ToolTipText = "It keeps playing at its volume. Bring it back from this menu or the toolkit's Sound Mixer page." });
             var hidden = cfg.HiddenApps;
             if (hidden.Count > 0)
@@ -1874,12 +1919,45 @@ namespace SoundMixer
             ModernMenuRenderer.ShowAt(m, at);
         }
 
+        // ---- web apps with a slider of their own
+
+        // Reads the browser's files and starts the app's own window off the mixer's thread; a note says how it went.
+        void SeparateWebApp(WebApps.Installed i)
+        {
+            var d = Dispatcher.CurrentDispatcher;
+            var t = new Thread(delegate()
+            {
+                string problem;
+                WebApps.App made = null;
+                try { problem = WebApps.Separate(i, out made); }
+                catch (Exception ex) { problem = "Couldn't give " + i.Name + " its own slider"; Program.Log(problem + ": " + ex.Message); }
+                var icon = made != null ? WebApps.IconOf(made) : null;
+                d.BeginInvoke(new Action(delegate
+                {
+                    osd.Show(icon, null, problem ?? i.Name + " has its own slider now", -1);
+                    if (panel != null && panel.IsVisible) Refresh(true);
+                }));
+                if (made != null) WebApps.Learn(made);
+            });
+            t.IsBackground = true;
+            t.SetApartmentState(ApartmentState.STA);
+            t.Name = "Sound Mixer web app";
+            t.Start();
+        }
+
+        void MergeWebApp(WebApps.App web)
+        {
+            WebApps.Merge(web);
+            osd.Show(WebApps.IconOf(web), null, web.Name + " is back in " + web.BrowserName, -1);
+            if (panel != null && panel.IsVisible) Refresh(true);
+        }
+
         public void HideApp(AppVm a)
         {
             if (a == null || a.Leaving) return;
             var list = new List<string[]>(cfg.HiddenApps);
             list.RemoveAll(h => string.Equals(h[0], a.Key, StringComparison.OrdinalIgnoreCase));
-            list.Add(new[] { a.Key, a.Name, a.Path });
+            list.Add(new[] { a.Key, a.OwnName, a.Path });
             Program.Log("Hid " + a.Name + " from the mixer (" + a.Key + ").");
             SaveSettings(new Dictionary<string, string> { { "HiddenApps", Settings.JoinHidden(list) } });
         }
@@ -2336,6 +2414,7 @@ namespace SoundMixer
                         : packaged != null && packaged.Name.Length > 0 ? packaged.Name : Glyphs.AppName(first.Path);
                     app = new AppVm(this, kv.Key, first.Path, name);
                     if (packaged != null && packaged.Icon != null) app.Icon = packaged.Icon;
+                    if (first.Web != null) { var ic = WebApps.IconOf(first.Web); if (ic != null) app.Icon = ic; }
                     int at = 0;
                     while (at < Vm.Apps.Count && Order(Vm.Apps[at]).CompareTo(Order(app)) <= 0) at++;
                     Vm.Apps.Insert(at, app);
@@ -2351,7 +2430,24 @@ namespace SoundMixer
                 }
             }
             foreach (var s in oldHeld) Audio.Release(s.Simple);
+            LabelBrowsers();
             Vm.AppsChanged();
+        }
+
+        // What the media card last saw, for the browsers' rows.
+        List<MediaItem> media = new List<MediaItem>();
+
+        // A browser's row goes by the web app it's playing (YouTube Music, say) while that's the only thing
+        // the browser has in the media card; otherwise by the browser's own name.
+        void LabelBrowsers()
+        {
+            foreach (var a in Vm.Apps)
+            {
+                if (!WebApps.IsBrowser(a.Key)) continue;
+                var only = cfg.MediaCard ? WebApps.OnlyWebApp(a.Key, media) : null;
+                if (only != null && only.AppName.Length > 0) a.ShowAs(only.AppName, only.Icon);
+                else a.ShowAs(null, null);
+            }
         }
 
         static string Order(AppVm a) { return (a.Key == "#system" ? "1" : "0") + a.Name.ToLowerInvariant(); }
@@ -2504,14 +2600,18 @@ namespace SoundMixer
             string path = Procs.ForegroundPath();
             string key = Path.GetFileName(path).ToLowerInvariant();
             string name = path.Length > 0 ? Glyphs.AppName(path) : "This app";
+            ImageSource icon = Glyphs.AppIcon(path);
+            // A web app with its own slider is in front: its sound, not the browser's.
+            var web = WebApps.ForProcess(Procs.ForegroundPid(), path);
+            if (web != null) { key = web.Key; name = web.Name; icon = WebApps.IconOf(web) ?? icon; }
             var outs = Audio.Devices(Audio.Render, false);
             var all = Audio.Sessions(outs);
-            var mine = all.Where(s => key.Length > 0 && (s.Key == key || (!s.System && Path.GetFileName(s.Path).ToLowerInvariant() == key))).ToList();
+            var mine = all.Where(s => key.Length > 0 && (s.Key == key || (web == null && s.Web == null && !s.System && Path.GetFileName(s.Path).ToLowerInvariant() == key))).ToList();
             try
             {
                 if (mine.Count == 0)
                 {
-                    if (cfg.Osd) osd.Show(Glyphs.AppIcon(path), null, name + " isn't making sound", -1);
+                    if (cfg.Osd) osd.Show(icon, null, name + " isn't making sound", -1);
                     return;
                 }
                 float vol = mine.Max(s => s.Volume);
@@ -2528,7 +2628,7 @@ namespace SoundMixer
                     foreach (var s in mine) { try { s.Simple.SetMasterVolume(vol, ref g); if (muted && dir > 0) s.Simple.SetMute(false, ref g); } catch { } }
                     if (dir > 0) muted = false;
                 }
-                if (cfg.Osd) osd.Show(Glyphs.AppIcon(path), null, name, muted ? 0 : vol * 100, muted);
+                if (cfg.Osd) osd.Show(icon, null, name, muted ? 0 : vol * 100, muted);
             }
             finally { foreach (var s in all) Audio.Release(s.Simple); }
             if (panel.IsVisible) Refresh(true);
@@ -5375,6 +5475,63 @@ namespace SoundMixer
                 report.AppendLine("hidden apps list " + (hok ? "OK" : "FAILED"));
                 if (!hok) rc = 1;
 
+                // The media card follows what's playing, and web apps: the pieces that don't need a real player.
+                {
+                    var fails = new List<string>();
+                    Func<string, bool, MediaItem> mk = (id, on) => new MediaItem { Id = id, AppName = id, Title = id, Playing = on };
+                    var none = new HashSet<string>();
+                    if (MediaVm.Follow(new List<MediaItem> { mk("A", false), mk("B", true) }, "", none, true, false) != "B") fails.Add("first look: not the one playing");
+                    if (MediaVm.Follow(new List<MediaItem> { mk("A", false), mk("B", true) }, "A", none, false, true) != "B") fails.Add("just started: not shown");
+                    if (MediaVm.Follow(new List<MediaItem> { mk("A", false), mk("B", true) }, "A", new HashSet<string> { "B" }, false, true) != "A") fails.Add("picked with the arrows: jumped away");
+                    if (MediaVm.Follow(new List<MediaItem> { mk("A", false), mk("B", true) }, "A", new HashSet<string> { "B" }, false, false) != "B") fails.Add("paused on the card while another plays: stayed");
+                    if (MediaVm.Follow(new List<MediaItem> { mk("A", true), mk("B", true) }, "A", new HashSet<string> { "A" }, false, false) != "B") fails.Add("second player started: not shown");
+                    if (MediaVm.Follow(new List<MediaItem> { mk("A", true), mk("B", true) }, "A", new HashSet<string> { "A", "B" }, false, false) != "A") fails.Add("both playing: jumped");
+
+                    string ytId = WebApps.AppIdOf("https://music.youtube.com/?source=pwa");
+                    if (ytId != "hdlinipmgijhmcflchogagdngjpcmmhp") fails.Add("web app id: " + ytId);
+                    var rec = new List<byte> { 0x0A, 0x20 };
+                    rec.AddRange(Encoding.ASCII.GetBytes("https://www.example.com/x"));
+                    rec.Add(0x12); rec.Add((byte)"https://music.youtube.com/?source=pwa".Length);
+                    rec.AddRange(Encoding.ASCII.GetBytes("https://music.youtube.com/?source=pwa"));
+                    rec.AddRange(Encoding.ASCII.GetBytes("\"YouTube Music*"));
+                    string url = WebApps.Scan(rec.ToArray(), ytId);
+                    if (url != "https://music.youtube.com/?source=pwa") fails.Add("finding a web app's address: " + (url ?? "nothing"));
+                    if (WebApps.Arg("--profile-directory=\"Profile 1\" --app-id=abc", "--app-id") != "abc" || WebApps.Arg("--profile-directory=\"Profile 1\" --app-id=abc", "--profile-directory") != "Profile 1") fails.Add("reading a shortcut's switches");
+
+                    Func<string, string, bool, MediaItem> pl = (pid, proc, on) => new MediaItem { Id = pid, AppName = pid, Process = proc, Title = "t", Playing = on };
+                    var only = WebApps.OnlyWebApp("chrome.exe", new List<MediaItem> { pl("Chrome", "chrome", false), pl("Chrome._crx_abc", "chrome", true) });
+                    if (only == null || only.Id != "Chrome._crx_abc") fails.Add("browser row: should go by the web app playing");
+                    if (WebApps.OnlyWebApp("chrome.exe", new List<MediaItem> { pl("Chrome", "chrome", true), pl("Chrome._crx_abc", "chrome", true) }) != null) fails.Add("browser row: a tab plays too, should stay the browser");
+                    if (WebApps.OnlyWebApp("msedge.exe", new List<MediaItem> { pl("Chrome._crx_abc", "chrome", true) }) != null) fails.Add("browser row: another browser's web app");
+
+                    // A web app Edge installed like a Store app: what its package manifest says.
+                    string man = "<?xml version=\"1.0\" encoding=\"utf-8\"?><Package xmlns=\"http://schemas.microsoft.com/appx/manifest/foundation/windows10\" xmlns:uap=\"http://schemas.microsoft.com/appx/manifest/uap/windows10\" xmlns:uap3=\"http://schemas.microsoft.com/appx/manifest/uap/windows10/3\" xmlns:uap10=\"http://schemas.microsoft.com/appx/manifest/uap/windows10/10\">" +
+                        "<Identity Name=\"music.youtube.com-5929F88E\" Publisher=\"CN=x\" Version=\"1.0.0.3\"/><Properties><DisplayName>YouTube Music</DisplayName><uap10:AllowExternalContent>true</uap10:AllowExternalContent></Properties>" +
+                        "<Dependencies><uap10:HostRuntimeDependency Name=\"Microsoft.MicrosoftEdge.Stable\" Publisher=\"CN=y\" MinVersion=\"1.0.0.0\"/></Dependencies>" +
+                        "<Applications><Application Id=\"App\" uap10:HostId=\"PWA\" uap10:Parameters=\"--app-id=cinhimbnkkaeohfgghhklpknlkffjgod --profile-directory=&quot;Profile 1&quot;\">" +
+                        "<uap:VisualElements DisplayName=\"YouTube Music\" Description=\"YouTube Music\" BackgroundColor=\"transparent\" Square150x150Logo=\"a.png\" Square44x44Logo=\"b.png\"/>" +
+                        "<Extensions><uap3:Extension Category=\"windows.appExtension\"><uap3:AppExtension Name=\"com.ms.webapp.internals.4\" Id=\"x\" DisplayName=\"x\" PublicFolder=\"Public\"><uap3:Properties><StartUrl>https://music.youtube.com/?source=pwa</StartUrl><Scope>https://music.youtube.com/</Scope></uap3:Properties></uap3:AppExtension></uap3:Extension></Extensions>" +
+                        "</Application></Applications></Package>";
+                    var pk = WebApps.FromManifest("music.youtube.com-5929F88E_1.0.0.3_neutral__vezhnr0wkvrcy", man);
+                    if (pk == null) fails.Add("Store-style web app: not read (is Edge on this PC?)");
+                    else if (pk.Aumid != "music.youtube.com-5929F88E_vezhnr0wkvrcy!App" || pk.Url != "https://music.youtube.com/?source=pwa" || pk.Name != "YouTube Music" || !pk.ProfileDir.EndsWith("Profile 1") || pk.AppId != "cinhimbnkkaeohfgghhklpknlkffjgod" || !pk.Browser.EndsWith("msedge.exe", StringComparison.OrdinalIgnoreCase))
+                        fails.Add("Store-style web app read wrong: " + pk.Aumid + " " + pk.Url + " " + pk.Name + " " + pk.ProfileDir + " " + pk.Browser);
+
+                    // A shortcut, changed and read back with its taskbar id.
+                    string lnk = Path.Combine(outDir, "webapp-test.lnk");
+                    string exe = Path.Combine(Environment.SystemDirectory, "notepad.exe");
+                    if (!Shortcut.Write(lnk, exe, "--app-id=abc", "Test.WebApp", exe, 0)) fails.Add("writing a shortcut");
+                    else
+                    {
+                        var back = Shortcut.Read(lnk);
+                        if (back == null || back.Args != "--app-id=abc" || back.Aumid != "Test.WebApp" || !back.Target.Equals(exe, StringComparison.OrdinalIgnoreCase)) fails.Add("shortcut read back wrong: " + (back == null ? "null" : back.Target + " " + back.Args + " " + back.Aumid));
+                        try { File.Delete(lnk); } catch { }
+                    }
+                    report.AppendLine("media card follows playing + web app pieces: " + (fails.Count == 0 ? "ok" : "FAILED: " + string.Join("; ", fails.ToArray())));
+                    if (fails.Count > 0) rc = 1;
+                    report.AppendLine("web app in a browser copy of its own: " + WebAppCheck());
+                }
+
                 // The real thing, on whatever this PC has (build machines often have no sound devices).
                 try
                 {
@@ -5418,6 +5575,60 @@ namespace SoundMixer
             report.AppendLine(rc == 0 ? "OK" : "FAILED");
             try { File.WriteAllText(Path.Combine(outDir, "selftest.txt"), report.ToString()); } catch { }
             return rc;
+        }
+
+        // With Chrome or Edge on this PC: starts a separate copy the way a web app with its own slider runs, and
+        // checks that its helper processes (the audio one among them) are recognised, and what its window is called.
+        static string WebAppCheck()
+        {
+            string exe = "";
+            foreach (var c in new[] {
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), @"Google\Chrome\Application\chrome.exe"),
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), @"Google\Chrome\Application\chrome.exe"),
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), @"Microsoft\Edge\Application\msedge.exe") })
+                if (File.Exists(c)) { exe = c; break; }
+            if (exe.Length == 0) return "no Chrome or Edge here, skipped";
+            var a = new WebApps.App { Id = "selftest", Name = "Self Test", Browser = exe, AppId = "x" };
+            var sb = new StringBuilder();
+            try
+            {
+                Directory.CreateDirectory(a.Profile);
+                string page = Path.Combine(a.Folder, "page.html");
+                File.WriteAllText(page, "<!doctype html><title>Self Test</title><p>Sound Mixer self-test");
+                a.Url = new Uri(page).AbsoluteUri;
+                File.WriteAllText(Path.Combine(a.Folder, "app.ini"), "Name=Self Test\r\nUrl=" + a.Url + "\r\nBrowser=" + exe + "\r\nAppId=x\r\n");
+                WebApps.Reset();
+                WebApps.Launch(a);
+                Thread.Sleep(8000);
+                int helpers = 0, known = 0;
+                foreach (var p in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(exe)))
+                {
+                    uint pid = (uint)p.Id;
+                    string cl = Procs.CommandLine(pid);
+                    bool ours = cl.IndexOf(a.Profile, StringComparison.OrdinalIgnoreCase) >= 0;
+                    if (!ours)
+                    {
+                        // a helper that doesn't repeat the folder: its parent might
+                        uint par = Procs.ParentPid(pid);
+                        ours = par != 0 && Procs.CommandLine(par).IndexOf(a.Profile, StringComparison.OrdinalIgnoreCase) >= 0;
+                    }
+                    if (!ours || cl.IndexOf("--type=", StringComparison.OrdinalIgnoreCase) < 0) continue;
+                    helpers++;
+                    var w = WebApps.ForProcess(pid, exe);
+                    if (w != null && w.Id == "selftest") known++;
+                    if (cl.IndexOf("audio", StringComparison.OrdinalIgnoreCase) >= 0) sb.Append("audio process " + (w != null ? "recognised" : "NOT recognised") + "; ");
+                }
+                sb.Append(known + " of " + helpers + " helper processes recognised; window app id: " + WebApps.WindowAumid(a) + "; windows: " + WebApps.Describe(a));
+            }
+            catch (Exception ex) { sb.Append("error: " + ex.Message); }
+            finally
+            {
+                foreach (var p in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(exe)))
+                    try { if (Procs.CommandLine((uint)p.Id).IndexOf(a.Profile, StringComparison.OrdinalIgnoreCase) >= 0) p.Kill(); } catch { }
+                Thread.Sleep(1500);
+                try { Directory.Delete(a.Folder, true); } catch { }
+            }
+            return sb.ToString();
         }
 
         const double W = 436;   // the window: the panel plus room for the media card's glow
@@ -5890,6 +6101,7 @@ namespace SoundMixer
         public bool Muted;
         public ISimpleAudioVolume Simple;
         public IAudioMeterInformation Meter;
+        public WebApps.App Web;   // a web app running in a separate copy of its browser (it has its own row)
     }
 
     static class Audio
@@ -6132,6 +6344,9 @@ namespace SoundMixer
                                 if (aumid.Length > 0) { s.Aumid = aumid; s.Key = "app:" + aumid.ToLowerInvariant(); }
                                 string dn;
                                 if (c.GetDisplayName(out dn) == 0 && !string.IsNullOrEmpty(dn) && !dn.StartsWith("@")) s.Name = dn;
+                                // A web app given its own slider: the browser copy it runs in goes by the app.
+                                var web = aumid.Length == 0 ? WebApps.ForProcess(s.Pid, s.Path) : null;
+                                if (web != null) { s.Web = web; s.Key = web.Key; s.Name = web.Name; }
                             }
                             s.Simple = (ISimpleAudioVolume)c;
                             s.Simple.GetMasterVolume(out s.Volume);
@@ -6351,6 +6566,85 @@ namespace SoundMixer
             return path;
         }
 
+        [DllImport("ntdll.dll")] static extern int NtQueryInformationProcess(IntPtr h, int infoClass, IntPtr info, int length, out int returned);
+        static readonly Dictionary<uint, KeyValuePair<DateTime, string>> lines = new Dictionary<uint, KeyValuePair<DateTime, string>>();
+
+        // The process that started this one (0 if Windows won't say).
+        public static uint ParentPid(uint pid)
+        {
+            IntPtr h = OpenProcess(0x1000, false, pid); // PROCESS_QUERY_LIMITED_INFORMATION
+            if (h == IntPtr.Zero) return 0;
+            int size = IntPtr.Size * 6;   // PROCESS_BASIC_INFORMATION
+            IntPtr buf = Marshal.AllocHGlobal(size);
+            try
+            {
+                int got;
+                if (NtQueryInformationProcess(h, 0, buf, size, out got) != 0) return 0;
+                return (uint)Marshal.ReadIntPtr(buf, IntPtr.Size * 5).ToInt64();   // InheritedFromUniqueProcessId
+            }
+            catch { return 0; }
+            finally { Marshal.FreeHGlobal(buf); CloseHandle(h); }
+        }
+
+        // A process's command line ("" if Windows won't say). Windows 8.1 and later.
+        public static string CommandLine(uint pid)
+        {
+            KeyValuePair<DateTime, string> hit;
+            lock (lines) if (lines.TryGetValue(pid, out hit) && (DateTime.UtcNow - hit.Key).TotalSeconds < 30) return hit.Value;
+            string text = "";
+            IntPtr h = OpenProcess(0x1000, false, pid);
+            if (h != IntPtr.Zero)
+            {
+                IntPtr buf = IntPtr.Zero;
+                try
+                {
+                    int need;
+                    NtQueryInformationProcess(h, 60, IntPtr.Zero, 0, out need);   // ProcessCommandLineInformation
+                    if (need > 0 && need < 1 << 20)
+                    {
+                        buf = Marshal.AllocHGlobal(need);
+                        int got;
+                        if (NtQueryInformationProcess(h, 60, buf, need, out got) == 0)
+                        {
+                            int len = (ushort)Marshal.ReadInt16(buf);             // UNICODE_STRING: Length in bytes,
+                            IntPtr str = Marshal.ReadIntPtr(buf, IntPtr.Size);   // then (aligned) the text
+                            if (len > 0 && str != IntPtr.Zero) text = Marshal.PtrToStringUni(str, len / 2);
+                        }
+                    }
+                }
+                catch { }
+                finally { if (buf != IntPtr.Zero) Marshal.FreeHGlobal(buf); CloseHandle(h); }
+            }
+            lock (lines)
+            {
+                if (lines.Count > 400) lines.Clear();
+                lines[pid] = new KeyValuePair<DateTime, string>(DateTime.UtcNow, text);
+            }
+            return text;
+        }
+
+        // The process of the window in front (Store apps: the app inside ApplicationFrameHost).
+        public static uint ForegroundPid()
+        {
+            IntPtr w = GetForegroundWindow();
+            if (w == IntPtr.Zero) return 0;
+            uint pid;
+            GetWindowThreadProcessId(w, out pid);
+            if (System.IO.Path.GetFileName(ImagePath(pid)).Equals("ApplicationFrameHost.exe", StringComparison.OrdinalIgnoreCase))
+            {
+                uint inner = 0;
+                EnumChildWindows(w, delegate(IntPtr c, IntPtr p)
+                {
+                    uint cp;
+                    GetWindowThreadProcessId(c, out cp);
+                    if (cp != pid) { inner = cp; return false; }
+                    return true;
+                }, IntPtr.Zero);
+                if (inner != 0) pid = inner;
+            }
+            return pid;
+        }
+
         // The program of the window in front. Store apps run inside ApplicationFrameHost; look past it.
         public static string ForegroundPath()
         {
@@ -6376,6 +6670,824 @@ namespace SoundMixer
     }
 
     // ======================================================================
+    // Web apps with a slider of their own
+    // ======================================================================
+    //
+    // Chrome, Edge and Brave play every tab and every installed web app through one audio process, so Windows
+    // (and so the mixer) hears them all as one app. Right-click the browser's row for "Give <web app> its own
+    // slider": the web app then runs in a separate copy of its browser, with a settings folder of its own
+    // (WebApps\<id>\Profile next to this program), which Windows hears as an app of its own. Its Start menu,
+    // desktop and taskbar shortcuts are pointed at that copy, and put back as they were if you move it back.
+    // The web address comes from the browser's own record of the app (or a short list of well-known ones);
+    // nothing goes online.
+
+    static class WebApps
+    {
+        public class App
+        {
+            public string Id = "", Name = "", Url = "", Browser = "", Icon = "", AppId = "", Aumid = "";
+            public List<string> Links = new List<string>();   // path>target>args>aumid>icon, as each shortcut was
+            public string Folder { get { return Path.Combine(Root, Id); } }
+            // The browser names its windows on the taskbar after this folder's name, so it's the app's own id.
+            public string Profile { get { return Path.Combine(Folder, Id); } }
+            public string Key { get { return "web:" + Id; } }
+            public string Args { get { return "--user-data-dir=\"" + Profile + "\" --app=\"" + Url + "\" --no-first-run --no-default-browser-check"; } }
+            public string BrowserName { get { return File.Exists(Browser) ? Glyphs.AppName(Browser) : "the browser"; } }
+        }
+
+        // A web app installed in a browser (from its shortcut).
+        // Aumid and Url are set for one installed like a Store app (Edge can do that): it has no shortcut of its
+        // own, its manifest gives its address, and its Start menu entry and pin belong to Windows.
+        public class Installed { public string Name = "", Browser = "", AppId = "", ProfileDir = "", Icon = "", Link = "", Aumid = "", Url = ""; }
+
+        public static string Root { get { return Path.Combine(Program.Dir, "WebApps"); } }
+        static readonly string[] Browsers = { "chrome.exe", "msedge.exe", "brave.exe" };
+
+        public static bool IsBrowser(string pathOrKey)
+        {
+            string f = Path.GetFileName(pathOrKey ?? "").ToLowerInvariant();
+            return Array.IndexOf(Browsers, f) >= 0;
+        }
+
+        // ---- the web apps that have their own slider
+
+        static List<App> apps;
+        static DateTime readAt;
+        static readonly object gate = new object();
+
+        public static List<App> All()
+        {
+            lock (gate)
+            {
+                if (apps != null && (DateTime.UtcNow - readAt).TotalSeconds < 5) return apps;
+                var list = new List<App>();
+                try
+                {
+                    if (Directory.Exists(Root))
+                        foreach (var dir in Directory.GetDirectories(Root))
+                        {
+                            var d = Ini.Read(Path.Combine(dir, "app.ini"));
+                            if (d.Count == 0) continue;
+                            var a = new App
+                            {
+                                Id = Path.GetFileName(dir), Name = Ini.Get(d, "Name", ""), Url = Ini.Get(d, "Url", ""), Browser = Ini.Get(d, "Browser", ""),
+                                Icon = Ini.Get(d, "Icon", ""), AppId = Ini.Get(d, "AppId", ""), Aumid = Ini.Get(d, "Aumid", "")
+                            };
+                            for (int i = 0; i < 16; i++) { string l = Ini.Get(d, "Link" + i, ""); if (l.Length > 0) a.Links.Add(l); }
+                            if (a.Name.Length > 0 && a.Url.Length > 0) list.Add(a);
+                        }
+                }
+                catch { }
+                apps = list;
+                readAt = DateTime.UtcNow;
+                return apps;
+            }
+        }
+
+        static void Save(App a)
+        {
+            var lines = new List<string>
+            {
+                "# A web app with its own slider in Sound Mixer. Delete this folder (with the app closed) to forget it.",
+                "Name=" + a.Name, "Url=" + a.Url, "Browser=" + a.Browser, "Icon=" + a.Icon, "AppId=" + a.AppId, "Aumid=" + a.Aumid
+            };
+            for (int i = 0; i < a.Links.Count; i++) lines.Add("Link" + i + "=" + a.Links[i]);
+            Directory.CreateDirectory(a.Folder);
+            File.WriteAllLines(Path.Combine(a.Folder, "app.ini"), lines.ToArray());
+            lock (gate) apps = null;
+        }
+
+        static readonly Dictionary<string, ImageSource> icons = new Dictionary<string, ImageSource>(StringComparer.OrdinalIgnoreCase);
+        public static ImageSource IconOf(App a)
+        {
+            if (a == null || a.Icon.Length == 0) return null;
+            lock (icons)
+            {
+                ImageSource hit;
+                if (icons.TryGetValue(a.Icon, out hit)) return hit;
+                hit = Glyphs.ExtractIcon(a.Icon);
+                icons[a.Icon] = hit;
+                return hit;
+            }
+        }
+
+        // The web app a browser process (or the audio process under it) runs, or null. It goes by the settings
+        // folder on the browser's command line, which the browser's helper processes don't always repeat, so it
+        // also looks at the process that started it.
+        static readonly Dictionary<uint, KeyValuePair<DateTime, App>> byPid = new Dictionary<uint, KeyValuePair<DateTime, App>>();
+
+        public static App ForProcess(uint pid, string path)
+        {
+            if (pid == 0 || !IsBrowser(path)) return null;
+            var all = All();
+            if (all.Count == 0) return null;
+            lock (byPid)
+            {
+                KeyValuePair<DateTime, App> hit;
+                if (byPid.TryGetValue(pid, out hit) && (DateTime.UtcNow - hit.Key).TotalSeconds < 30) return hit.Value;
+            }
+            App match = null;
+            string root = Root + "\\";
+            uint p = pid;
+            for (int depth = 0; depth < 4 && p != 0; depth++)
+            {
+                string cl = Procs.CommandLine(p);
+                int at = cl.IndexOf(root, StringComparison.OrdinalIgnoreCase);
+                if (at >= 0)
+                {
+                    string rest = cl.Substring(at + root.Length);
+                    int end = rest.IndexOfAny(new[] { '\\', '"', ' ' });
+                    string id = end < 0 ? rest : rest.Substring(0, end);
+                    match = all.FirstOrDefault(a => a.Id.Equals(id, StringComparison.OrdinalIgnoreCase));
+                    break;
+                }
+                if (cl.IndexOf("--type=", StringComparison.OrdinalIgnoreCase) < 0) break;   // the browser itself: not one of ours
+                uint parent = Procs.ParentPid(p);
+                if (parent == 0 || !IsBrowser(Procs.ImagePath(parent))) break;
+                p = parent;
+            }
+            lock (byPid)
+            {
+                if (byPid.Count > 400) byPid.Clear();
+                byPid[pid] = new KeyValuePair<DateTime, App>(DateTime.UtcNow, match);
+            }
+            return match;
+        }
+
+        // Forget what was read (the self-test changes the folder under it).
+        public static void Reset()
+        {
+            lock (gate) { apps = null; found = null; }
+            lock (byPid) byPid.Clear();
+        }
+
+        // ---- the web apps installed in a browser
+
+        static List<Installed> found;
+        static DateTime foundAt;
+
+        // Web apps installed in this browser (key "chrome.exe") that don't have their own slider yet.
+        public static List<Installed> InstalledIn(string browserKey)
+        {
+            List<Installed> list;
+            lock (gate)
+            {
+                if (found == null || (DateTime.UtcNow - foundAt).TotalSeconds > 30)
+                {
+                    found = new List<Installed>();
+                    var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    foreach (var f in Shortcuts())
+                    {
+                        var l = Shortcut.Read(f);
+                        if (l == null) continue;
+                        string appId = Arg(l.Args, "--app-id");
+                        if (appId.Length == 0 || !seen.Add(appId)) continue;
+                        string exe = Path.GetFileName(l.Target).ToLowerInvariant().Replace("_proxy", "");
+                        if (!IsBrowser(exe)) continue;
+                        var i = new Installed { Name = Path.GetFileNameWithoutExtension(f), Browser = Path.Combine(Path.GetDirectoryName(l.Target), exe), AppId = appId, Icon = l.Icon, Link = f };
+                        string data = Arg(l.Args, "--user-data-dir");
+                        if (data.Length == 0) data = UserData(exe);
+                        string prof = Arg(l.Args, "--profile-directory");
+                        i.ProfileDir = Path.Combine(data, prof.Length > 0 ? prof : "Default");
+                        found.Add(i);
+                    }
+                    foreach (var i in Packaged()) if (seen.Add(i.AppId)) found.Add(i);
+                    var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                    foreach (var i in found) if (i.Aumid.Length > 0) map[i.Aumid] = Path.GetFileName(i.Browser).ToLowerInvariant();
+                    packaged = map;
+                    foundAt = DateTime.UtcNow;
+                }
+                list = found;
+            }
+            var mine = All();
+            return list.Where(i => Path.GetFileName(i.Browser).Equals(browserKey, StringComparison.OrdinalIgnoreCase) && !mine.Any(a => a.AppId == i.AppId))
+                       .OrderBy(i => i.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
+        }
+
+        // Web apps installed like Store apps: a package whose manifest starts a browser with --app-id. Windows
+        // lists packages for this account in the registry, with the folder each is in.
+        static Dictionary<string, string> packaged = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+        static List<Installed> Packaged()
+        {
+            var list = new List<Installed>();
+            try
+            {
+                using (var k = Registry.CurrentUser.OpenSubKey(@"Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\Repository\Packages"))
+                {
+                    if (k == null) return list;
+                    foreach (var full in k.GetSubKeyNames())
+                    {
+                        try
+                        {
+                            string root = "";
+                            using (var pk = k.OpenSubKey(full)) if (pk != null) root = (pk.GetValue("PackageRootFolder") as string) ?? "";
+                            if (root.Length == 0) root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "WindowsApps", full);
+                            string manifest = Path.Combine(root, "AppxManifest.xml");
+                            if (!File.Exists(manifest)) continue;
+                            string text = File.ReadAllText(manifest);
+                            if (text.IndexOf("--app-id=", StringComparison.OrdinalIgnoreCase) < 0) continue;
+                            var i = FromManifest(full, text);
+                            if (i != null) list.Add(i);
+                        }
+                        catch { }
+                    }
+                }
+            }
+            catch { }
+            return list;
+        }
+
+        public static Installed FromManifest(string fullName, string text)
+        {
+            var doc = new System.Xml.XmlDocument();
+            doc.LoadXml(text);
+            System.Xml.XmlElement app = null;
+            foreach (System.Xml.XmlNode n in doc.GetElementsByTagName("*"))
+            {
+                var e = n as System.Xml.XmlElement;
+                if (e != null && e.LocalName == "Application" && e.GetAttribute("Id").Length > 0) { app = e; break; }
+            }
+            if (app == null) return null;
+            string args = "";
+            foreach (System.Xml.XmlAttribute a in app.Attributes) if (a.LocalName == "Parameters") args = a.Value;
+            string appId = Arg(args, "--app-id");
+            if (appId.Length == 0) return null;
+            // The browser: Edge is the one that installs web apps like this.
+            string exe = text.IndexOf("Chrome", StringComparison.OrdinalIgnoreCase) >= 0 && text.IndexOf("MicrosoftEdge", StringComparison.OrdinalIgnoreCase) < 0 ? "chrome.exe" : "msedge.exe";
+            string browser = BrowserPath(exe);
+            if (browser.Length == 0) return null;
+            var parts = fullName.Split('_');
+            if (parts.Length < 2) return null;
+            string family = parts[0] + "_" + parts[parts.Length - 1];
+            var i = new Installed { Browser = browser, AppId = appId, Aumid = family + "!" + app.GetAttribute("Id") };
+            // Its name: the visual elements' display name, else the package's.
+            foreach (System.Xml.XmlNode n in doc.GetElementsByTagName("*"))
+            {
+                var e = n as System.Xml.XmlElement;
+                if (e == null) continue;
+                if (e.LocalName == "VisualElements" && e.GetAttribute("DisplayName").Length > 0 && !e.GetAttribute("DisplayName").StartsWith("ms-resource:")) { i.Name = e.GetAttribute("DisplayName"); break; }
+                if (e.LocalName == "DisplayName" && i.Name.Length == 0 && !e.InnerText.StartsWith("ms-resource:")) i.Name = e.InnerText.Trim();
+            }
+            if (i.Name.Length == 0) return null;
+            string data = Arg(args, "--user-data-dir");
+            if (data.Length == 0) data = UserData(exe);
+            string prof = Arg(args, "--profile-directory");
+            i.ProfileDir = Path.Combine(data, prof.Length > 0 ? prof : "Default");
+            // Its address: the web address in the manifest on the app's own site (the package is named after it).
+            string host = parts[0];
+            int dash = host.LastIndexOf('-');
+            if (dash > 0) host = host.Substring(0, dash);
+            var urls = System.Text.RegularExpressions.Regex.Matches(text, "https://[^\"'<>\\s]+");
+            foreach (System.Text.RegularExpressions.Match m in urls)
+            {
+                string u = System.Net.WebUtility.HtmlDecode(m.Value);
+                Uri uri;
+                if (!Uri.TryCreate(u, UriKind.Absolute, out uri) || uri.Host.EndsWith("schemas.microsoft.com", StringComparison.OrdinalIgnoreCase)) continue;
+                if (uri.Host.Equals(host, StringComparison.OrdinalIgnoreCase)) { i.Url = u; break; }
+                if (i.Url.Length == 0) i.Url = u;
+            }
+            return i;
+        }
+
+        static string BrowserPath(string exe)
+        {
+            try
+            {
+                using (var k = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\" + exe))
+                {
+                    string p = k == null ? null : k.GetValue("") as string;
+                    if (!string.IsNullOrEmpty(p) && File.Exists(p.Trim('"'))) return p.Trim('"');
+                }
+            }
+            catch { }
+            foreach (var pf in new[] { Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles) })
+            {
+                string p = Path.Combine(pf, exe == "msedge.exe" ? @"Microsoft\Edge\Application\msedge.exe" : @"Google\Chrome\Application\chrome.exe");
+                if (File.Exists(p)) return p;
+            }
+            return "";
+        }
+
+        // The browser (key "msedge.exe") a player from a Store-style web app belongs to, or null.
+        public static string PackagedBrowser(string aumid)
+        {
+            string b;
+            lock (gate) return packaged.TryGetValue(aumid ?? "", out b) ? b : null;
+        }
+
+        static string UserData(string exe)
+        {
+            string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            if (exe == "msedge.exe") return Path.Combine(local, @"Microsoft\Edge\User Data");
+            if (exe == "brave.exe") return Path.Combine(local, @"BraveSoftware\Brave-Browser\User Data");
+            return Path.Combine(local, @"Google\Chrome\User Data");
+        }
+
+        // A switch's value on a command line: --app-id=abc or --user-data-dir="C:\x y".
+        public static string Arg(string args, string name)
+        {
+            if (string.IsNullOrEmpty(args)) return "";
+            int at = args.IndexOf(name + "=", StringComparison.OrdinalIgnoreCase);
+            if (at < 0) return "";
+            int start = at + name.Length + 1;
+            if (start < args.Length && args[start] == '"')
+            {
+                int close = args.IndexOf('"', start + 1);
+                return close < 0 ? args.Substring(start + 1) : args.Substring(start + 1, close - start - 1);
+            }
+            int end = args.IndexOf(' ', start);
+            return (end < 0 ? args.Substring(start) : args.Substring(start, end - start)).Trim();
+        }
+
+        // Shortcuts that could start a web app: the Start menu, the desktop and the taskbar's pinned ones.
+        static IEnumerable<string> Shortcuts()
+        {
+            var dirs = new List<string>
+            {
+                Environment.GetFolderPath(Environment.SpecialFolder.Programs),
+                Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), @"Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar")
+            };
+            var files = new List<string>();
+            foreach (var d in dirs) Collect(d, 0, files);
+            return files;
+        }
+
+        static void Collect(string dir, int depth, List<string> files)
+        {
+            if (files.Count > 3000 || string.IsNullOrEmpty(dir) || !Directory.Exists(dir)) return;
+            try
+            {
+                files.AddRange(Directory.GetFiles(dir, "*.lnk"));
+                if (depth < 3) foreach (var d in Directory.GetDirectories(dir)) Collect(d, depth + 1, files);
+            }
+            catch { }
+        }
+
+        // ---- finding a web app's address
+
+        // Browsers name an installed web app by a fingerprint of its address: SHA-256, first 16 bytes, each half
+        // byte written as a letter from a to p.
+        public static string AppIdOf(string url)
+        {
+            using (var sha = System.Security.Cryptography.SHA256.Create()) return AppIdOf(url, sha);
+        }
+
+        static string AppIdOf(string url, System.Security.Cryptography.SHA256 sha)
+        {
+            var h = sha.ComputeHash(Encoding.UTF8.GetBytes(url));
+            var sb = new StringBuilder(32);
+            for (int i = 0; i < 16; i++) { sb.Append((char)('a' + (h[i] >> 4))); sb.Append((char)('a' + (h[i] & 15))); }
+            return sb.ToString();
+        }
+
+        // Every web address in these bytes whose fingerprint is the app's id: that address is the app.
+        public static string Scan(byte[] b, string appId)
+        {
+            using (var sha = System.Security.Cryptography.SHA256.Create()) return Scan(b, appId, sha);
+        }
+
+        static string Scan(byte[] b, string appId, System.Security.Cryptography.SHA256 sha)
+        {
+            for (int i = 0; i + 8 < b.Length; i++)
+            {
+                if (b[i] != 'h' || b[i + 1] != 't' || b[i + 2] != 't' || b[i + 3] != 'p') continue;
+                int end = i;
+                while (end < b.Length && end - i < 512 && b[end] > 0x20 && b[end] < 0x7F) end++;
+                int max = end - i;
+                if (max < 10) continue;
+                string s = Encoding.ASCII.GetString(b, i, max);
+                // Records usually give the length just before the text.
+                int len = i > 0 ? b[i - 1] : 0;
+                if (len >= 10 && len <= max && AppIdOf(s.Substring(0, len), sha) == appId) return s.Substring(0, len);
+                for (int n = max; n >= 10; n--) if (AppIdOf(s.Substring(0, n), sha) == appId) return s.Substring(0, n);
+                i = end - 1;
+            }
+            return null;
+        }
+
+        static readonly string[,] Known =
+        {
+            { "YouTube Music", "https://music.youtube.com/" }, { "YouTube", "https://www.youtube.com/" }, { "Spotify", "https://open.spotify.com/" },
+            { "SoundCloud", "https://soundcloud.com/" }, { "Apple Music", "https://music.apple.com/" }, { "Amazon Music", "https://music.amazon.com/" },
+            { "Pandora", "https://www.pandora.com/" }, { "TIDAL", "https://listen.tidal.com/" }, { "Deezer", "https://www.deezer.com/" },
+            { "Twitch", "https://www.twitch.tv/" }, { "Netflix", "https://www.netflix.com/" }, { "Disney+", "https://www.disneyplus.com/" },
+            { "Prime Video", "https://www.primevideo.com/" }, { "Discord", "https://discord.com/app" }, { "Plex", "https://app.plex.tv/" }
+        };
+
+        static string FindUrl(Installed i)
+        {
+            if (i.Url.Length > 0) return i.Url;
+            var files = new List<string>();
+            try
+            {
+                string db = Path.Combine(i.ProfileDir, @"Sync Data\LevelDB");
+                if (Directory.Exists(db)) files.AddRange(Directory.GetFiles(db).Where(f => f.EndsWith(".log", StringComparison.OrdinalIgnoreCase) || f.EndsWith(".ldb", StringComparison.OrdinalIgnoreCase)));
+                files.Add(Path.Combine(i.ProfileDir, "Preferences"));
+            }
+            catch { }
+            foreach (var f in files)
+            {
+                try
+                {
+                    var fi = new FileInfo(f);
+                    if (!fi.Exists || fi.Length > 32 * 1024 * 1024) continue;
+                    byte[] bytes;
+                    using (var fs = new FileStream(f, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                    {
+                        bytes = new byte[fs.Length];
+                        int got = 0;
+                        while (got < bytes.Length) { int n = fs.Read(bytes, got, bytes.Length - got); if (n <= 0) break; got += n; }
+                    }
+                    string url = Scan(bytes, i.AppId);
+                    if (url != null) { Program.Log("Web app " + i.Name + ": found its address in " + Path.GetFileName(f) + "."); return url; }
+                }
+                catch { }
+            }
+            for (int k = 0; k < Known.GetLength(0); k++)
+                if (Known[k, 0].Equals(i.Name, StringComparison.OrdinalIgnoreCase)) { Program.Log("Web app " + i.Name + ": using its well-known address."); return Known[k, 1]; }
+            return null;
+        }
+
+        // ---- giving a web app its own slider, and taking it back
+
+        // Runs on a thread of its own (it reads files and waits for the window). Returns a problem to show, or null.
+        public static string Separate(Installed i, out App made)
+        {
+            made = null;
+            string url = FindUrl(i);
+            if (url == null) return "Couldn't find " + i.Name + "'s web address";
+            var a = new App { Name = i.Name, Url = url, Browser = i.Browser, AppId = i.AppId };
+            string baseId = new string(i.Name.ToLowerInvariant().Where(char.IsLetterOrDigit).Take(24).ToArray());
+            if (baseId.Length == 0) baseId = "webapp";
+            a.Id = baseId;
+            for (int n = 2; Directory.Exists(a.Folder); n++) a.Id = baseId + n;
+            try
+            {
+                Directory.CreateDirectory(a.Profile);
+                // Its icon stays with it, even if the browser's copy of the app goes.
+                string ico = i.Icon;
+                if (File.Exists(ico))
+                {
+                    string mine = Path.Combine(a.Folder, "icon" + Path.GetExtension(ico));
+                    File.Copy(ico, mine, true);
+                    a.Icon = mine;
+                }
+                else if (i.Aumid.Length > 0 && SaveIcon(MediaApps.Image(i.Aumid, 256), Path.Combine(a.Folder, "icon.ico"))) a.Icon = Path.Combine(a.Folder, "icon.ico");
+                else a.Icon = i.Browser;
+                if (i.Aumid.Length > 0)
+                {
+                    // Installed like a Store app: its Start menu entry and pin are Windows' own and can't be changed,
+                    // so the separate copy gets a Start menu shortcut of its own (taken away again when moved back).
+                    string lnk = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), Safe(a.Name) + " (own slider).lnk");
+                    if (Shortcut.Write(lnk, a.Browser, a.Args, "", a.Icon, 0)) a.Links.Add(lnk + ">>>>");
+                }
+                else Repoint(a);
+                Save(a);
+            }
+            catch (Exception ex)
+            {
+                Program.Log("Couldn't give " + i.Name + " its own slider: " + ex.Message);
+                Restore(a);
+                try { Directory.Delete(a.Folder, true); } catch { }
+                return "Couldn't give " + i.Name + " its own slider";
+            }
+            Program.Log("Gave " + a.Name + " (" + a.Url + ") its own slider: it runs in " + a.Folder + ".");
+            lock (gate) found = null;
+            Launch(a);
+            made = a;
+            return null;
+        }
+
+        // Points the browser's shortcuts for the web app at the separate copy, keeping how each was.
+        static void Repoint(App a)
+        {
+            foreach (var f in Shortcuts())
+            {
+                var l = Shortcut.Read(f);
+                if (l == null || !Arg(l.Args, "--app-id").Equals(a.AppId, StringComparison.OrdinalIgnoreCase)) continue;
+                string was = string.Join(">", new[] { f, l.Target, l.Args, l.Aumid, l.Icon + "," + l.IconIndex });
+                a.Links.RemoveAll(x => x.StartsWith(f + ">", StringComparison.OrdinalIgnoreCase));
+                a.Links.Add(was);
+                bool ok = Shortcut.Write(f, a.Browser, a.Args, a.Aumid, a.Icon, 0);
+                Program.Log((ok ? "Pointed " : "Couldn't point ") + f + " at " + a.Name + "'s own window.");
+            }
+        }
+
+        static void Restore(App a)
+        {
+            foreach (var x in a.Links)
+            {
+                var p = x.Split('>');
+                if (p.Length < 5) continue;
+                if (p[1].Length == 0) { try { File.Delete(p[0]); Program.Log("Took away " + p[0] + "."); } catch { } continue; }
+                int comma = p[4].LastIndexOf(',');
+                int index = 0;
+                if (comma > 0) int.TryParse(p[4].Substring(comma + 1), out index);
+                bool ok = Shortcut.Write(p[0], p[1], p[2], p[3], comma > 0 ? p[4].Substring(0, comma) : p[4], index);
+                Program.Log((ok ? "Put back " : "Couldn't put back ") + p[0] + ".");
+            }
+        }
+
+        static string Safe(string name)
+        {
+            foreach (var c in Path.GetInvalidFileNameChars()) name = name.Replace(c, ' ');
+            return name.Trim();
+        }
+
+        // An .ico file holding one PNG picture (Windows reads those since Vista).
+        static bool SaveIcon(ImageSource img, string path)
+        {
+            var src = img as BitmapSource;
+            if (src == null) return false;
+            try
+            {
+                var enc = new PngBitmapEncoder();
+                enc.Frames.Add(BitmapFrame.Create(src));
+                byte[] png;
+                using (var ms = new MemoryStream()) { enc.Save(ms); png = ms.ToArray(); }
+                using (var fs = new FileStream(path, FileMode.Create))
+                using (var w = new BinaryWriter(fs))
+                {
+                    w.Write((short)0); w.Write((short)1); w.Write((short)1);
+                    w.Write((byte)(src.PixelWidth >= 256 ? 0 : src.PixelWidth)); w.Write((byte)(src.PixelHeight >= 256 ? 0 : src.PixelHeight));
+                    w.Write((byte)0); w.Write((byte)0); w.Write((short)1); w.Write((short)32);
+                    w.Write(png.Length); w.Write(22);
+                    w.Write(png);
+                }
+                return true;
+            }
+            catch { return false; }
+        }
+
+        public static void Launch(App a)
+        {
+            try { Process.Start(new ProcessStartInfo(a.Browser, a.Args) { UseShellExecute = false }); }
+            catch (Exception ex) { Program.Log("Couldn't start " + a.Name + ": " + ex.Message); }
+        }
+
+        // The taskbar groups windows by their app id. Once the separate copy's window is up, its id goes on the
+        // shortcuts too, so the pinned button and the window are one button.
+        public static void Learn(App a)
+        {
+            for (int tries = 0; tries < 60 && a.Aumid.Length == 0; tries++)
+            {
+                Thread.Sleep(500);
+                a.Aumid = WindowAumid(a);
+            }
+            if (a.Aumid.Length == 0) { Program.Log(a.Name + ": its window didn't say what it's called on the taskbar."); return; }
+            Program.Log(a.Name + " is " + a.Aumid + " on the taskbar.");
+            foreach (var x in a.Links)
+            {
+                string f = x.Split('>')[0];
+                Shortcut.Write(f, a.Browser, a.Args, a.Aumid, a.Icon, 0);
+            }
+            try { Save(a); } catch { }
+        }
+
+        delegate bool EnumWin(IntPtr h, IntPtr p);
+        [DllImport("user32.dll")] static extern bool EnumWindows(EnumWin f, IntPtr p);
+        [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+        [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+
+        public static string WindowAumid(App a)
+        {
+            string id = "";
+            EnumWindows(delegate(IntPtr h, IntPtr p)
+            {
+                if (!IsWindowVisible(h)) return true;
+                uint pid;
+                GetWindowThreadProcessId(h, out pid);
+                if (!IsBrowser(Procs.ImagePath(pid))) return true;
+                if (Procs.CommandLine(pid).IndexOf(a.Profile, StringComparison.OrdinalIgnoreCase) < 0) return true;
+                string v = Shortcut.WindowAumid(h);
+                if (!string.IsNullOrEmpty(v)) { id = v; return false; }
+                return true;
+            }, IntPtr.Zero);
+            return id;
+        }
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder sb, int max);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder sb, int max);
+
+        // For the self-test: the copy's top-level windows, with their class, title and app id.
+        public static string Describe(App a)
+        {
+            var sb = new StringBuilder();
+            int n = 0;
+            EnumWindows(delegate(IntPtr h, IntPtr p)
+            {
+                uint pid;
+                GetWindowThreadProcessId(h, out pid);
+                if (Procs.CommandLine(pid).IndexOf(a.Profile, StringComparison.OrdinalIgnoreCase) < 0) return true;
+                var c = new StringBuilder(128); GetClassName(h, c, 128);
+                var t = new StringBuilder(128); GetWindowText(h, t, 128);
+                if (n++ < 8) sb.Append("[" + c + " '" + t + "' " + (IsWindowVisible(h) ? "visible" : "hidden") + " id=" + Shortcut.WindowAumid(h) + "] ");
+                return true;
+            }, IntPtr.Zero);
+            return n + " " + sb;
+        }
+
+        // Moves the web app back into its browser: its shortcuts go back as they were, and its folder goes
+        // (now, or the next time Sound Mixer starts if its window is still open).
+        public static void Merge(App a)
+        {
+            Restore(a);
+            try { File.Delete(Path.Combine(a.Folder, "app.ini")); } catch { }
+            Reset();
+            try { Directory.Delete(a.Folder, true); } catch { }
+            Program.Log("Moved " + a.Name + " back into " + a.BrowserName + ".");
+        }
+
+        // At start: browsers sometimes write their shortcuts again (after an update to the app); point them back
+        // at the separate copy. Folders left from apps moved back go now.
+        public static void Tidy()
+        {
+            try
+            {
+                InstalledIn("");   // reads the installed web apps once, for the browsers' rows
+                if (!Directory.Exists(Root)) return;
+                foreach (var dir in Directory.GetDirectories(Root))
+                    if (!File.Exists(Path.Combine(dir, "app.ini"))) { try { Directory.Delete(dir, true); } catch { } }
+                foreach (var a in All())
+                {
+                    bool stale = false;
+                    foreach (var f in Shortcuts())
+                    {
+                        var l = Shortcut.Read(f);
+                        if (l != null && Arg(l.Args, "--app-id").Equals(a.AppId, StringComparison.OrdinalIgnoreCase)) { stale = true; break; }
+                    }
+                    if (!stale) continue;
+                    Repoint(a);
+                    if (a.Aumid.Length > 0) foreach (var x in a.Links) Shortcut.Write(x.Split('>')[0], a.Browser, a.Args, a.Aumid, a.Icon, 0);
+                    Save(a);
+                }
+            }
+            catch (Exception ex) { Program.Log("Web apps: " + ex.Message); }
+        }
+
+        // ---- labelling the browser's row
+
+        // Is this player (from the media card) a web app installed in a browser? Its id then names the app,
+        // like "Chrome._crx_<app id>".
+        public static bool IsWebAppPlayer(MediaItem i) { return i.Id.IndexOf("_crx_", StringComparison.OrdinalIgnoreCase) >= 0 || PackagedBrowser(i.Id) != null; }
+
+        // Is this player one of the web apps with their own slider (so not the browser's)?
+        public static bool IsSeparate(MediaItem i)
+        {
+            foreach (var a in All())
+            {
+                if (a.Aumid.Length > 0 && a.Aumid.Equals(i.Id, StringComparison.OrdinalIgnoreCase)) return true;
+                // The separate copy isn't an installed app, so its player has no _crx_ id; it may go by the app's name.
+                if (!IsWebAppPlayer(i) && i.AppName.Equals(a.Name, StringComparison.OrdinalIgnoreCase)) return true;
+            }
+            return false;
+        }
+
+        // The one web app behind everything this browser is playing (or, with nothing playing, everything it
+        // has open in the media card), or null when it's tabs, several apps, or nothing.
+        public static MediaItem OnlyWebApp(string browserKey, List<MediaItem> media)
+        {
+            if (media == null) return null;
+            string proc = Path.GetFileNameWithoutExtension(browserKey ?? "");
+            var mine = media.Where(i => (i.Process.Equals(proc, StringComparison.OrdinalIgnoreCase) || string.Equals(PackagedBrowser(i.Id), browserKey, StringComparison.OrdinalIgnoreCase)) && !IsSeparate(i)).ToList();
+            var pool = mine.Any(i => i.Playing) ? mine.Where(i => i.Playing).ToList() : mine;
+            if (pool.Count == 0 || !pool.All(IsWebAppPlayer)) return null;
+            if (pool.Select(i => i.Id.ToLowerInvariant()).Distinct().Count() != 1) return null;
+            return pool[0];
+        }
+    }
+
+    // A shortcut (.lnk) file: read and write its program, arguments, icon and taskbar app id; and a window's app id.
+    static class Shortcut
+    {
+        public class Info { public string Target = "", Args = "", Icon = "", Aumid = ""; public int IconIndex; }
+
+        [ComImport, Guid("000214F9-0000-0000-C000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        interface IShellLinkW
+        {
+            [PreserveSig] int GetPath([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder file, int cch, IntPtr fd, int flags);
+            [PreserveSig] int GetIDList(out IntPtr pidl);
+            [PreserveSig] int SetIDList(IntPtr pidl);
+            [PreserveSig] int GetDescription([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder name, int cch);
+            [PreserveSig] int SetDescription([MarshalAs(UnmanagedType.LPWStr)] string name);
+            [PreserveSig] int GetWorkingDirectory([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder dir, int cch);
+            [PreserveSig] int SetWorkingDirectory([MarshalAs(UnmanagedType.LPWStr)] string dir);
+            [PreserveSig] int GetArguments([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder args, int cch);
+            [PreserveSig] int SetArguments([MarshalAs(UnmanagedType.LPWStr)] string args);
+            [PreserveSig] int GetHotkey(out short key);
+            [PreserveSig] int SetHotkey(short key);
+            [PreserveSig] int GetShowCmd(out int cmd);
+            [PreserveSig] int SetShowCmd(int cmd);
+            [PreserveSig] int GetIconLocation([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder path, int cch, out int index);
+            [PreserveSig] int SetIconLocation([MarshalAs(UnmanagedType.LPWStr)] string path, int index);
+            [PreserveSig] int SetRelativePath([MarshalAs(UnmanagedType.LPWStr)] string path, int reserved);
+            [PreserveSig] int Resolve(IntPtr hwnd, int flags);
+            [PreserveSig] int SetPath([MarshalAs(UnmanagedType.LPWStr)] string file);
+        }
+
+        struct PropKey { public Guid Fmt; public int Pid; public PropKey(Guid g, int p) { Fmt = g; Pid = p; } }
+
+        [StructLayout(LayoutKind.Sequential)]
+        struct PropVar { public ushort vt; ushort r1, r2, r3; public IntPtr p; public IntPtr p2; }
+
+        [ComImport, Guid("886D8EEB-8CF2-4446-8D02-CDBA1DBDCF99"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        interface IPropertyStore
+        {
+            [PreserveSig] int GetCount(out uint c);
+            [PreserveSig] int GetAt(uint i, out PropKey k);
+            [PreserveSig] int GetValue(ref PropKey k, out PropVar v);
+            [PreserveSig] int SetValue(ref PropKey k, ref PropVar v);
+            [PreserveSig] int Commit();
+        }
+
+        [DllImport("shell32.dll")] static extern int SHGetPropertyStoreForWindow(IntPtr h, ref Guid riid, [MarshalAs(UnmanagedType.Interface)] out IPropertyStore store);
+        [DllImport("ole32.dll")] static extern int PropVariantClear(ref PropVar v);
+
+        static PropKey KeyId = new PropKey(new Guid("9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3"), 5);
+        static Guid IidStore = new Guid("886D8EEB-8CF2-4446-8D02-CDBA1DBDCF99");
+        static readonly Guid ClsidLink = new Guid("00021401-0000-0000-C000-000000000046");
+
+        static string ReadId(IPropertyStore st)
+        {
+            PropVar v;
+            if (st.GetValue(ref KeyId, out v) != 0) return "";
+            string id = v.vt == 31 ? Marshal.PtrToStringUni(v.p) : "";
+            PropVariantClear(ref v);
+            return id ?? "";
+        }
+
+        public static Info Read(string path)
+        {
+            object o = null;
+            try
+            {
+                o = Activator.CreateInstance(Type.GetTypeFromCLSID(ClsidLink));
+                ((System.Runtime.InteropServices.ComTypes.IPersistFile)o).Load(path, 0);
+                var l = (IShellLinkW)o;
+                var i = new Info();
+                var sb = new StringBuilder(1024);
+                if (l.GetPath(sb, sb.Capacity, IntPtr.Zero, 0x4) == 0) i.Target = sb.ToString();   // SLGP_RAWPATH
+                sb = new StringBuilder(4096);
+                if (l.GetArguments(sb, sb.Capacity) == 0) i.Args = sb.ToString();
+                sb = new StringBuilder(1024);
+                int idx;
+                if (l.GetIconLocation(sb, sb.Capacity, out idx) == 0) { i.Icon = Environment.ExpandEnvironmentVariables(sb.ToString()); i.IconIndex = idx; }
+                i.Target = Environment.ExpandEnvironmentVariables(i.Target);
+                var st = o as IPropertyStore;
+                if (st != null) i.Aumid = ReadId(st);
+                return i;
+            }
+            catch { return null; }
+            finally { if (o != null) try { Marshal.ReleaseComObject(o); } catch { } }
+        }
+
+        // Changes a shortcut in place (or makes it). An empty aumid takes the app id off.
+        public static bool Write(string path, string target, string args, string aumid, string icon, int iconIndex)
+        {
+            object o = null;
+            try
+            {
+                o = Activator.CreateInstance(Type.GetTypeFromCLSID(ClsidLink));
+                var pf = (System.Runtime.InteropServices.ComTypes.IPersistFile)o;
+                if (File.Exists(path)) pf.Load(path, 2);   // STGM_READWRITE
+                var l = (IShellLinkW)o;
+                l.SetIDList(IntPtr.Zero);
+                l.SetPath(target);
+                l.SetArguments(args ?? "");
+                l.SetWorkingDirectory(Path.GetDirectoryName(target) ?? "");
+                if (!string.IsNullOrEmpty(icon)) l.SetIconLocation(icon, iconIndex);
+                var st = o as IPropertyStore;
+                if (st != null)
+                {
+                    var v = new PropVar();
+                    if (!string.IsNullOrEmpty(aumid)) { v.vt = 31; v.p = Marshal.StringToCoTaskMemUni(aumid); }
+                    st.SetValue(ref KeyId, ref v);
+                    if (!string.IsNullOrEmpty(aumid)) PropVariantClear(ref v);
+                    st.Commit();
+                }
+                pf.Save(path, true);
+                return true;
+            }
+            catch (Exception ex) { Program.Log("Couldn't change " + path + ": " + ex.Message); return false; }
+            finally { if (o != null) try { Marshal.ReleaseComObject(o); } catch { } }
+        }
+
+        public static string WindowAumid(IntPtr h)
+        {
+            IPropertyStore st = null;
+            try
+            {
+                if (SHGetPropertyStoreForWindow(h, ref IidStore, out st) != 0 || st == null) return "";
+                return ReadId(st);
+            }
+            catch { return ""; }
+            finally { if (st != null) try { Marshal.ReleaseComObject(st); } catch { } }
+        }
+    }
+
+    // ======================================================================
     // The media card: what's playing, at the top of the mixer, like the card in Windows 11's volume flyout
     // ======================================================================
     //
@@ -6397,7 +7509,11 @@ namespace SoundMixer
     {
         List<MediaItem> items = new List<MediaItem>();
         string pickedId = "";
-        bool enabled = true, alive = true;
+        bool enabled = true, alive = true, loaded;
+        // What was playing at the last look, to see what has just started.
+        HashSet<string> wasPlaying = new HashSet<string>();
+        // When you last picked a player with the arrows or pressed play/pause on the card.
+        DateTime touched = DateTime.MinValue;
         public Action<MediaItem, string> Send;   // (player, "toggle" | "prev" | "next")
 
         public MediaVm()
@@ -6409,6 +7525,7 @@ namespace SoundMixer
                 var c = Current;
                 if (c == null || !c.CanToggle) return;
                 c.Playing = !c.Playing;   // shows at once; the next look at Windows confirms it
+                touched = DateTime.UtcNow;
                 Raise("PlayGlyph"); Raise("PlayTip");
                 Do("toggle");
             });
@@ -6434,18 +7551,42 @@ namespace SoundMixer
             int at = Math.Max(0, items.FindIndex(i => i.Id == pickedId));
             at = (at + dir + items.Count) % items.Count;
             pickedId = items[at].Id;
+            touched = DateTime.UtcNow;
             RaiseAll();
         }
 
-        // A new list from the background thread. The player you picked with the arrows stays picked.
+        // A new list from the background thread. The card follows what's playing: a player that has just started
+        // is shown at once, and when the one on the card isn't playing but another is, the card moves to that one
+        // (Windows puts the player it calls current first). A player you picked with the arrows, or just paused or
+        // played on the card, stays for a few seconds, so the card doesn't jump away under your pointer.
         public void Load(List<MediaItem> list)
         {
             bool had = Show;
             string before = Signature;
             items = list ?? new List<MediaItem>();
-            if (items.Count > 0 && !items.Any(i => i.Id == pickedId)) pickedId = items[0].Id;
+            string pick = Follow(items, pickedId, wasPlaying, !loaded, (DateTime.UtcNow - touched).TotalSeconds < 8);
+            if (pick != null) pickedId = pick;
+            wasPlaying = new HashSet<string>(items.Where(i => i.Playing).Select(i => i.Id));
+            loaded = true;
             if (Signature == before && had == Show) return;
             RaiseAll();
+        }
+
+        // Which player the card should show (null: none). Kept apart from the card so the self-test can check it.
+        public static string Follow(List<MediaItem> items, string picked, HashSet<string> wasPlaying, bool first, bool recentlyTouched)
+        {
+            if (items.Count == 0) return null;
+            var cur = items.FirstOrDefault(i => i.Id == picked);
+            // Something just started playing: show it (whatever you touched last; you started it, or it started itself).
+            var started = first ? null : items.FirstOrDefault(i => i.Playing && !wasPlaying.Contains(i.Id) && i.Id != picked);
+            if (started != null) return started.Id;
+            if (cur == null) return (items.FirstOrDefault(i => i.Playing) ?? items[0]).Id;
+            if (!cur.Playing && !recentlyTouched)
+            {
+                var playing = items.FirstOrDefault(i => i.Playing);
+                if (playing != null) return playing.Id;
+            }
+            return cur.Id;
         }
 
         string Signature
@@ -6866,6 +8007,29 @@ namespace SoundMixer
             { "msedge", "msedge" }, { "chrome", "chrome" }, { "brave", "brave" }, { "firefox", "firefox" }, { "opera", "opera" },
             { "vivaldi", "vivaldi" }, { "spotify", "spotify" }, { "vlc", "vlc" }
         };
+
+        // The app's picture from the Start menu, at this size (Store apps' tiles, web apps' icons).
+        public static ImageSource Image(string aumid, int size)
+        {
+            try
+            {
+                Guid apps = new Guid("1e87508d-89c2-42f0-8a7e-645a0f50ca58"), iid = typeof(IShellItem).GUID;
+                object o;
+                if (SHCreateItemInKnownFolder(ref apps, 0, aumid, ref iid, out o) != 0 || o == null) return null;
+                try
+                {
+                    var f = o as IShellItemImageFactory;
+                    IntPtr bmp;
+                    if (f != null && f.GetImage(new SIZE { cx = size, cy = size }, 0x1 | 0x4, out bmp) == 0 && bmp != IntPtr.Zero)
+                    {
+                        try { return FromBitmap(bmp); } finally { DeleteObject(bmp); }
+                    }
+                }
+                finally { Marshal.ReleaseComObject(o); }
+            }
+            catch { }
+            return null;
+        }
 
         public static Info Get(string aumid)
         {

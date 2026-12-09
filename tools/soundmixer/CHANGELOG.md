@@ -1,5 +1,11 @@
 # Sound Mixer changelog
 
+## 1.43
+- Give a web app like YouTube Music a slider of its own: right-click Chrome's (or Edge's) row and choose "Give YouTube Music its own slider". It then opens in a window of its own, with its own row, name and icon in the mixer, while your other tabs stay under Chrome. Sign in there once. "Move back into Google Chrome" on its row undoes it.
+- While a web app is the only thing Chrome or Edge is playing, the browser's row shows that app's name and icon.
+- The media card follows what's playing: when you pause one video and start a song somewhere else, the card switches to the song by itself, so play, pause and skip control what you're listening to.
+- The shortcuts for the app in front work on a web app with its own slider.
+
 ## 1.42
 - Buttons no longer keep a coloured border after you click them. Before, a button that opened another window or closed the mixer (like "Windows mixer") showed the border again the next time the mixer opened. Now a mouse click never gives a button the keyboard focus, so there's nothing to come back. As in Windows, the border only shows when you move around with Tab or the arrow keys.
 - Long names wrap onto a second line instead of being cut off with "...", like a microphone called "HyperX Cloud III Wireless".
