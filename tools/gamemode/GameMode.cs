@@ -157,7 +157,7 @@ namespace GameMode
             "msedgewebview2", "WidgetService", "CrossDeviceService",
             "EasyAntiCheat", "EasyAntiCheat_EOS", "EasyAntiCheat_EOS_Setup", "BEService", "BEService_x64", "vgc", "vgtray", "vgk",
             "FACEIT", "FACEITService", "faceitclient", "EAAntiCheat.GameService", "EAAntiCheat.GameServiceLauncher", "PnkBstrA", "PnkBstrB",
-            "GameMode", "OysterToolkit", "WindowsUnlockedToolkit", "LeanbackMode", "MediaTabJump", "AutoZoom", "MicMute", "FocusGuard", "SoundMixer",
+            "GameMode", "OysterToolkit", "LeanbackMode", "MediaTabJump", "AutoZoom", "MicMute", "FocusGuard", "SoundMixer",
             "WindowTabs", "StartupMinimizer", "antimicrox"
         };
 

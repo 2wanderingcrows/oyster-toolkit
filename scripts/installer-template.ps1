@@ -1,4 +1,5 @@
-##WUT-POWERSHELL-BELOW##
+##OYSTER-POWERSHELL-BELOW##
+# Tray apps and updaters before tray 1.98 check for this old marker before running an update: ##WUT-POWERSHELL-BELOW##
 # Oyster Toolkit - all-in-one installer
 # Build: __BUILD__
 # Source: __REPO_URL__
@@ -15,10 +16,10 @@
 #
 # Run it with no settings for a menu. The setup app (OysterToolkitSetup.exe)
 # and the tray app's automatic updates run it without the menu, using:
-#   WUT_MODE   install | uninstall | update
-#   WUT_TOOLS  tool ids, like leanback,toolkit (install and uninstall)
+#   OYSTER_MODE   install | uninstall | update
+#   OYSTER_TOOLS  tool ids, like leanback,toolkit (install and uninstall)
 # A first install that includes the tray app installs every tool switched off,
-# for you to turn on from the tray app. WUT_START_ON=1 starts them on instead.
+# for you to turn on from the tray app. OYSTER_START_ON=1 starts them on instead.
 # "update" reinstalls each tool that is installed and has a newer version in
 # this file. It skips tools that need administrator rights.
 #
@@ -29,6 +30,10 @@
 
 & {
 $ErrorActionPreference = 'Stop'
+# Tray apps and updaters before tray 1.98 start updates with the old names WUT_MODE and WUT_TOOLS.
+foreach ($n in 'MODE', 'TOOLS') {
+    if (-not [Environment]::GetEnvironmentVariable("OYSTER_$n")) { $v = [Environment]::GetEnvironmentVariable("WUT_$n"); if ($v) { Set-Item -Path "env:OYSTER_$n" -Value $v } }
+}
 $ToolkitName  = 'Oyster Toolkit'
 $ToolkitBuild = '__BUILD__'
 $RepoUrl      = '__REPO_URL__'
@@ -53,7 +58,7 @@ function Test-Packaged {
         return ([OysterPkg]::Check() -ne 15700) # 15700 = APPMODEL_ERROR_NO_PACKAGE
     } catch { return $false }
 }
-if ($env:WUT_UNPACKAGED -ne '1' -and (Test-Packaged)) {
+if ($env:OYSTER_UNPACKAGED -ne '1' -and (Test-Packaged)) {
     $tmpDir = $env:PUBLIC; if (-not $tmpDir -or -not (Test-Path -LiteralPath $tmpDir)) { $tmpDir = $env:TEMP }
     $stamp  = [guid]::NewGuid().ToString('N').Substring(0, 8)
     $tmpPs1 = Join-Path $tmpDir "oyster-setup-$stamp.ps1"
@@ -61,8 +66,8 @@ if ($env:WUT_UNPACKAGED -ne '1' -and (Test-Packaged)) {
     try {
         # $PSCommandPath is empty when piped to iex, so save this script's own text.
         [IO.File]::WriteAllText($tmpPs1, $MyInvocation.MyCommand.ScriptBlock.ToString(), (New-Object Text.UTF8Encoding $true))
-        $sets = "`$env:WUT_UNPACKAGED='1'; "
-        foreach ($n in 'WUT_MODE', 'WUT_TOOLS', 'WUT_QUIET', 'WUT_START_ON') {
+        $sets = "`$env:OYSTER_UNPACKAGED='1'; "
+        foreach ($n in 'OYSTER_MODE', 'OYSTER_TOOLS', 'OYSTER_QUIET', 'OYSTER_START_ON') {
             $v = [Environment]::GetEnvironmentVariable($n)
             if ($v) { $sets += "`$env:$n='" + $v.Replace("'", "''") + "'; " }
         }
@@ -86,8 +91,8 @@ __TOOLS__
 )
 
 function Say([string]$Text = '', [string]$Color = 'Gray') { Write-Host $Text -ForegroundColor $Color }
-# Lines the setup app reads to show progress. They look like:  ##WUT begin leanback
-function Mark([string]$Text) { if ($quiet) { Write-Host "##WUT $Text" } }
+# Lines the setup app reads to show progress. They look like:  ##OYSTER begin leanback
+function Mark([string]$Text) { if ($quiet) { Write-Host "##OYSTER $Text" } }
 
 function Test-Admin {
     $id = [Security.Principal.WindowsIdentity]::GetCurrent()
@@ -258,9 +263,9 @@ function Get-PicksById([string]$List) {
 
 if ($env:OS -ne 'Windows_NT') { Say 'This toolkit only works on Windows.' 'Red'; return }
 
-$mode = ([string]$env:WUT_MODE).Trim().ToLowerInvariant()
+$mode = ([string]$env:OYSTER_MODE).Trim().ToLowerInvariant()
 $quiet = $mode -ne ''
-if ($quiet) { $env:WUT_QUIET = '1' } # tools' installers then skip opening windows when they finish
+if ($quiet) { $env:OYSTER_QUIET = '1' } # tools' installers then skip opening windows when they finish
 
 # One install at a time (the setup app, an automatic update and this menu could overlap).
 $lock = New-Object Threading.Mutex($false, 'Local\OysterToolkitInstaller')
@@ -269,7 +274,7 @@ try { $haveLock = $lock.WaitOne([TimeSpan]::FromMinutes(10)) } catch [Threading.
 if (-not $haveLock) { Say 'Another toolkit install is still running. Try again in a few minutes.' 'Yellow'; Mark 'done fail'; return }
 
 try {
-# The toolkit was called Windows Unlocked Toolkit before. Bring that folder's settings, profiles,
+# The toolkit's folder had an older name before tray 1.29. Bring that folder's settings, profiles,
 # turned-off tools and installed versions over (never overwriting). The tray app removes the old
 # folder once nothing from the old version is running.
 $LegacyRoot = Join-Path $env:LOCALAPPDATA 'WindowsUnlockedToolkit'
@@ -304,11 +309,11 @@ if ($mode -eq 'update') {
     $isUpdate = $true
 }
 elseif ($mode -eq 'install' -or $mode -eq 'uninstall') {
-    $picks = Get-PicksById ([string]$env:WUT_TOOLS)
+    $picks = Get-PicksById ([string]$env:OYSTER_TOOLS)
     $isUpdate = $false
 }
 elseif ($mode -ne '') {
-    Say "Unknown WUT_MODE '$mode'. Use install, uninstall or update." 'Red'
+    Say "Unknown OYSTER_MODE '$mode'. Use install, uninstall or update." 'Red'
     Mark 'done fail'
     return
 }
@@ -382,7 +387,7 @@ if ($picks.Count -eq 0) { Say "That didn't match any tool. Nothing changed." 'Ye
 # startup entry is waiting in the turned-off folder, so a placeholder goes there before it runs.
 # Updates, tools added once the tray app is there, and the one-tool installers start tools on as before.
 $startOff = @{}   # tool id -> placeholders made for it
-if ($mode -eq 'install' -and -not $isUpdate -and $Tools.Count -gt 1 -and $env:WUT_START_ON -ne '1') {
+if ($mode -eq 'install' -and -not $isUpdate -and $Tools.Count -gt 1 -and $env:OYSTER_START_ON -ne '1') {
     try {
         $tray = $null
         foreach ($n in $picks) { if ($Tools[$n - 1].Id -eq 'toolkit') { $tray = $Tools[$n - 1] } }

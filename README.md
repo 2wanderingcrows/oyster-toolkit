@@ -5,9 +5,6 @@
 Small, free tools that open up more of Windows and give you back a little time
 every day. Install the ones you want, skip the rest. The world is your oyster!
 
-Formerly Windows Unlocked Toolkit. Installed copies switch to the new name on
-their next update and keep your settings.
-
 **[Website](https://2wanderingcrows.github.io/oyster-toolkit/)** ·
 **[Install](#install)** ·
 [Releases](https://github.com/2wanderingcrows/oyster-toolkit/releases)

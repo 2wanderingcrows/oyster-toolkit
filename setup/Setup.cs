@@ -3,8 +3,8 @@
 // A small window for installing, updating and removing the toolkit's tools, so nobody has to answer
 // prompts in a command window. It holds the same all-in-one installer as the website (install.ps1,
 // with every tool's source inside) and runs it hidden, without its menu:
-//   WUT_MODE=install|uninstall  WUT_TOOLS=leanback,toolkit,...
-// It reads the "##WUT begin/end <tool>" lines the installer prints to show progress.
+//   OYSTER_MODE=install|uninstall  OYSTER_TOOLS=leanback,toolkit,...
+// It reads the "##OYSTER begin/end <tool>" lines the installer prints to show progress.
 //
 // After an install it copies itself to %LOCALAPPDATA%\OysterToolkit\Setup and adds
 // "Oyster Toolkit" to Settings > Apps (for this user only, no admin rights), so the toolkit
@@ -612,8 +612,8 @@ namespace OysterToolkitSetup
             psi.RedirectStandardOutput = true;
             psi.RedirectStandardError = true;
             psi.WorkingDirectory = Path.GetTempPath();
-            psi.EnvironmentVariables["WUT_MODE"] = mode;
-            psi.EnvironmentVariables["WUT_TOOLS"] = ids;
+            psi.EnvironmentVariables["OYSTER_MODE"] = mode;
+            psi.EnvironmentVariables["OYSTER_TOOLS"] = ids;
             var p = new Process();
             p.StartInfo = psi;
             p.EnableRaisingEvents = true;
@@ -630,7 +630,7 @@ namespace OysterToolkitSetup
         {
             bool ok = false;
             var done = new ManualResetEvent(false);
-            using (var p = Start(mode, ids, delegate(string l) { lock (log) { log.AppendLine(l); if (l.Trim() == "##WUT done ok") ok = true; } }, delegate { done.Set(); }))
+            using (var p = Start(mode, ids, delegate(string l) { lock (log) { log.AppendLine(l); if (l.Trim() == "##OYSTER done ok") ok = true; } }, delegate { done.Set(); }))
                 done.WaitOne();
             return ok ? 0 : 1;
         }
@@ -967,9 +967,9 @@ namespace OysterToolkitSetup
         void OnLine(string line)
         {
             string l = line.Trim();
-            if (l.StartsWith("##WUT ", StringComparison.Ordinal))
+            if (l.StartsWith("##OYSTER ", StringComparison.Ordinal))
             {
-                var parts = l.Substring(6).Split(' ');
+                var parts = l.Substring(9).Split(' ');
                 ToolItem t = parts.Length > 1 ? Find(parts[1]) : null;
                 if (parts[0] == "begin" && t != null) t.State = "running";
                 else if (parts[0] == "end" && t != null) t.State = parts.Length > 2 && parts[2] == "ok" ? "ok" : "fail";
@@ -1218,7 +1218,7 @@ namespace OysterToolkitSetup
                 report.AppendLine("manifest: build " + m.Build + ", " + m.Tools.Count + " tools: " + string.Join(", ", m.Ids.ToArray()));
                 if (m.Tools.Count == 0) { report.AppendLine("no tools in manifest.ini"); rc = 1; }
                 string script = Manifest.Resource("install.ps1");
-                if (script.IndexOf("##WUT-POWERSHELL-BELOW##", StringComparison.Ordinal) < 0) { report.AppendLine("install.ps1 isn't the toolkit installer"); rc = 1; }
+                if (script.IndexOf("##OYSTER-POWERSHELL-BELOW##", StringComparison.Ordinal) < 0) { report.AppendLine("install.ps1 isn't the toolkit installer"); rc = 1; }
 
                 foreach (var dark in new[] { false, true })
                 {

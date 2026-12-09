@@ -68,7 +68,7 @@ namespace OysterToolkit
 
     static class Program
     {
-        public const string Version = "1.97";
+        public const string Version = "1.98";
         public const string Site = "https://2wanderingcrows.github.io/oyster-toolkit/";
         public const string Repo = "https://github.com/2wanderingcrows/oyster-toolkit";
         public const string Kofi = "https://ko-fi.com/wanderingcrow";
@@ -5025,7 +5025,7 @@ namespace OysterToolkit
     {
         public static readonly HashSet<string> NotApps = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
-            "OysterToolkit", "WindowsUnlockedToolkit", "ApplicationFrameHost", "TextInputHost", "ShellExperienceHost", "StartMenuExperienceHost",
+            "OysterToolkit", "ApplicationFrameHost", "TextInputHost", "ShellExperienceHost", "StartMenuExperienceHost",
             "SearchHost", "LockApp", "SystemSettings", "explorer", "AutoZoom", "LeanbackMode", "MediaTabJump", "MicMute", "StartupMinimizer", "FocusGuard", "SoundMixer", "WindowTabs", "GameMode"
         };
 
@@ -5443,7 +5443,7 @@ namespace OysterToolkit
         // The toolkit's own startup entries aren't listed: they're managed on their own pages.
         static readonly HashSet<string> Ours = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
-            "OysterToolkit", "WindowsUnlockedToolkit", "MediaTabJump", "AutoZoom", "StartupMinimizer", "MicMute", "FocusGuard", "SoundMixer", "WindowTabs", "GameMode", "Leanback Mode.lnk", "AntiMicroX (controller mouse).lnk", "desktop.ini"
+            "OysterToolkit", "MediaTabJump", "AutoZoom", "StartupMinimizer", "MicMute", "FocusGuard", "SoundMixer", "WindowTabs", "GameMode", "Leanback Mode.lnk", "AntiMicroX (controller mouse).lnk", "desktop.ini"
         };
         static readonly string[][] Tiles =
         {
@@ -6470,7 +6470,7 @@ namespace OysterToolkit
 
     // ------------------------------------------------------------------ Profiles
     // A profile is a snapshot of which tools are on and of each tool's settings file, kept as a small text file:
-    //   %LOCALAPPDATA%\OysterToolkit\profiles\<name>.wutprofile
+    //   %LOCALAPPDATA%\OysterToolkit\profiles\<name>.oysterprofile
     //     Name=Couch   Color=#3B6CF6   Order=2   On.leanback=true   On.micmute=false ...
     //     [[leanback]]  then the lines of LeanbackMode\settings.ini as they were, and so on for each tool
     // Switching writes those files back (every tool reloads its settings file when it changes) and turns
@@ -6488,7 +6488,9 @@ namespace OysterToolkit
 
     static class Profiles
     {
-        public const string Ext = ".wutprofile";
+        public const string Ext = ".oysterprofile";
+        const string OldExt = ".wutprofile"; // profiles saved before tray 1.98; renamed on first look, still importable
+        public static string FileFilter { get { return "Oyster profile (*" + Ext + ")|*" + Ext + ";*" + OldExt; } }
         public static string Dir { get { return Path.Combine(P.Data, "profiles"); } }
         static string UndoFile { get { return Path.Combine(Dir, "before-switch.txt"); } }
 
@@ -6562,6 +6564,12 @@ namespace OysterToolkit
             if (Shell.Demo) return list;
             try
             {
+                if (Directory.Exists(Dir))
+                    foreach (var old in Directory.GetFiles(Dir, "*" + OldExt))
+                    {
+                        string f = Path.ChangeExtension(old, Ext);
+                        try { if (!File.Exists(f)) File.Move(old, f); } catch (Exception ex) { Log.Write("couldn't rename profile " + Path.GetFileName(old) + ": " + ex.Message); }
+                    }
                 if (Directory.Exists(Dir))
                     foreach (var f in Directory.GetFiles(Dir, "*" + Ext))
                     {
@@ -7091,7 +7099,7 @@ namespace OysterToolkit
             var dlg = new SaveFileDialog();
             dlg.Title = "Export " + row.Name;
             dlg.FileName = Profiles.SafeName(row.Name) + Profiles.Ext;
-            dlg.Filter = "Toolkit profile (*" + Profiles.Ext + ")|*" + Profiles.Ext;
+            dlg.Filter = "Oyster profile (*" + Profiles.Ext + ")|*" + Profiles.Ext;
             if (dlg.ShowDialog() != true) return;
             Say(Profiles.WriteTo(row.Data, dlg.FileName) ? "Exported " + row.Name + "." : "Couldn’t export " + row.Name + ".", false);
             RaiseAll();
@@ -7102,7 +7110,7 @@ namespace OysterToolkit
             if (Shell.Demo) return;
             var dlg = new OpenFileDialog();
             dlg.Title = "Import a profile";
-            dlg.Filter = "Toolkit profile (*" + Profiles.Ext + ")|*" + Profiles.Ext + "|All files (*.*)|*.*";
+            dlg.Filter = Profiles.FileFilter + "|All files (*.*)|*.*";
             if (dlg.ShowDialog() != true) return;
             var p = Profiles.Read(dlg.FileName);
             if (p == null) { Say("That file isn’t a toolkit profile.", false); RaiseAll(); return; }
@@ -9444,7 +9452,7 @@ namespace OysterToolkit
             "msedgewebview2", "WidgetService", "CrossDeviceService",
             "EasyAntiCheat", "EasyAntiCheat_EOS", "EasyAntiCheat_EOS_Setup", "BEService", "BEService_x64", "vgc", "vgtray", "vgk",
             "FACEIT", "FACEITService", "faceitclient", "EAAntiCheat.GameService", "EAAntiCheat.GameServiceLauncher", "PnkBstrA", "PnkBstrB",
-            "GameMode", "OysterToolkit", "WindowsUnlockedToolkit", "LeanbackMode", "MediaTabJump", "AutoZoom", "MicMute", "FocusGuard", "SoundMixer",
+            "GameMode", "OysterToolkit", "LeanbackMode", "MediaTabJump", "AutoZoom", "MicMute", "FocusGuard", "SoundMixer",
             "WindowTabs", "StartupMinimizer", "antimicrox"
         };
         static readonly string[] Calls = { "Discord", "Zoom", "Teams", "ms-teams", "Slack", "Skype", "3CXSoftphone", "3CXDesktopApp", "WhatsApp", "Signal", "Webex", "CiscoCollabHost" };
@@ -10368,7 +10376,7 @@ namespace OysterToolkit
     // Every few hours: download manifest.ini from the website (a few hundred bytes) and compare each
     // tool's version with %LOCALAPPDATA%\OysterToolkit\installed.ini (written by the installer).
     // When something you have is newer, and you've been away from the PC for 10 minutes, it downloads
-    // install.ps1 from the same site and runs it hidden with WUT_MODE=update. That reinstalls only the
+    // install.ps1 from the same site and runs it hidden with OYSTER_MODE=update. That reinstalls only the
     // tools that changed and keeps their settings. The installer writes update-status.ini when it's done.
     // Updating the tray app itself closes this copy; the installer starts the new one.
     static class Updater
@@ -10683,7 +10691,7 @@ namespace OysterToolkit
                     if (!string.IsNullOrEmpty(url) && Array.Exists(Sites, delegate(string w) { return url.StartsWith(w, StringComparison.OrdinalIgnoreCase); }))
                         try { text = Download(url + "?t=" + DateTime.UtcNow.Ticks); } catch { }
                     if (text == null) text = DownloadFromSite("install.ps1");
-                    if (text.IndexOf("##WUT-POWERSHELL-BELOW##", StringComparison.Ordinal) < 0) throw new Exception("the download wasn't the toolkit installer");
+                    if (text.IndexOf("##OYSTER-POWERSHELL-BELOW##", StringComparison.Ordinal) < 0) throw new Exception("the download wasn't the toolkit installer");
                     Directory.CreateDirectory(WorkDir);
                     File.WriteAllText(script, text, Encoding.ASCII);
                     string ps = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), @"WindowsPowerShell\v1.0\powershell.exe");
@@ -10693,8 +10701,8 @@ namespace OysterToolkit
                     psi.UseShellExecute = false;
                     psi.CreateNoWindow = true;
                     psi.WorkingDirectory = WorkDir;
-                    psi.EnvironmentVariables["WUT_MODE"] = mode;
-                    if (tools != null) psi.EnvironmentVariables["WUT_TOOLS"] = tools;
+                    psi.EnvironmentVariables["OYSTER_MODE"] = mode;
+                    if (tools != null) psi.EnvironmentVariables["OYSTER_TOOLS"] = tools;
                     proc = Process.Start(psi);
                 }
                 catch (Exception ex) { err = ex.Message; }

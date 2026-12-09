@@ -40,7 +40,7 @@ jobs:
           # Each .cmd runs the part of itself after the marker; check that part too.
           foreach ($c in Get-ChildItem -Path dist -Filter *.cmd) {
             $t = [IO.File]::ReadAllText($c.FullName)
-            $ps = $t.Substring($t.IndexOf('##WUT-POWERSHELL-BELOW##'))
+            $ps = $t.Substring($t.IndexOf('##OYSTER-POWERSHELL-BELOW##'))
             $errors = $null
             [System.Management.Automation.Language.Parser]::ParseInput($ps, [ref]$null, [ref]$errors) | Out-Null
             if ($errors) { $bad++; $errors | ForEach-Object { Write-Host "::error::$($c.Name) payload: $($_.Message)" } }
@@ -257,7 +257,7 @@ jobs:
           $run = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
           $script:bad = 0
           function Run-Installer([string]$Mode, [string]$Tools) {
-            $env:WUT_MODE = $Mode; $env:WUT_TOOLS = $Tools
+            $env:OYSTER_MODE = $Mode; $env:OYSTER_TOOLS = $Tools
             & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Resolve-Path 'dist\install.ps1').Path 2>&1 | ForEach-Object { Write-Host "  $_" }
           }
           function Check([string]$What, [bool]$Ok) { if ($Ok) { Write-Host "OK  $What" } else { Write-Host "::error::$What"; $script:bad++ } }
@@ -276,6 +276,15 @@ jobs:
           Run-Installer 'update' ''
           Check 'update mode reinstalled the tool' (@(Get-Content $ini | Where-Object { $_ -match '^focusguard=' -and $_ -ne 'focusguard=0.1' }).Count -eq 1)
           Check 'the updater is still there after an update' (Test-Path $upd)
+
+          # Tray apps and updaters before tray 1.98 look for the old marker and start updates with WUT_MODE.
+          Check 'install.ps1 still has the marker older tray apps look for' ((Get-Content 'dist\install.ps1' -Raw).Contains('##WUT-POWERSHELL-BELOW##'))
+          (Get-Content $ini) -replace '^focusguard=.*', 'focusguard=0.1' | Set-Content $ini
+          Remove-Item env:OYSTER_MODE, env:OYSTER_TOOLS -ErrorAction SilentlyContinue
+          $env:WUT_MODE = 'update'
+          & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Resolve-Path 'dist\install.ps1').Path 2>&1 | ForEach-Object { Write-Host "  $_" }
+          Remove-Item env:WUT_MODE
+          Check 'an update started with the old WUT_MODE name still works' (@(Get-Content $ini | Where-Object { $_ -match '^focusguard=' -and $_ -ne 'focusguard=0.1' }).Count -eq 1)
 
           # The tray app takes over: the updater goes away.
           Run-Installer 'install' 'toolkit'
