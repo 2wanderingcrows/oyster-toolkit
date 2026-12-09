@@ -5322,6 +5322,18 @@ namespace SoundMixer
             Rect r;
             try { r = tb.TransformToAncestor(root).TransformBounds(new Rect(0, 0, tb.ActualWidth, tb.ActualHeight)); }
             catch { return; }
+            // Only the part that shows: a row scrolled partly out of a list is cut off there, and what is drawn
+            // where its hidden part would be is not what's behind it. Text mostly out of view is not judged.
+            double fullHeight = r.Height;
+            for (var p = VisualTreeHelper.GetParent(tb) as UIElement; p != null && p != root; p = VisualTreeHelper.GetParent(p) as UIElement)
+            {
+                if (!(p is ScrollContentPresenter) && !p.ClipToBounds) continue;
+                Rect clip;
+                try { clip = p.TransformToAncestor(root).TransformBounds(new Rect(p.RenderSize)); }
+                catch { continue; }
+                r.Intersect(clip);
+                if (r.IsEmpty || r.Height < fullHeight * 0.6) return;
+            }
             r.Offset(origin);
             int x0 = Math.Max(0, (int)Math.Floor(r.Left * scale)), y0 = Math.Max(0, (int)Math.Floor(r.Top * scale));
             int x1 = Math.Min(w, (int)Math.Ceiling(r.Right * scale)), y1 = Math.Min(h, (int)Math.Ceiling(r.Bottom * scale));
