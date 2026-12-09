@@ -5092,6 +5092,47 @@ namespace OysterToolkit
 
         Snap S { get { return shell.State; } }
 
+        // PauseInLeanback=true: AutoZoom changes no zoom while Leanback Mode has the PC in Leanback mode.
+        // The line lives with the other settings AutoZoom reads, so it works with or without the toolkit open.
+        public bool PauseInLeanback
+        {
+            get
+            {
+                foreach (var raw in other)
+                {
+                    string line = raw.Trim();
+                    int eq = line.IndexOf('=');
+                    if (eq > 0 && line.Substring(0, eq).Trim().Equals("PauseInLeanback", StringComparison.OrdinalIgnoreCase))
+                    {
+                        string v = line.Substring(eq + 1).Trim().ToLowerInvariant();
+                        return v == "1" || v == "true" || v == "on" || v == "yes";
+                    }
+                }
+                return false;
+            }
+            set
+            {
+                if (value == PauseInLeanback) return;
+                other.RemoveAll(delegate(string raw)
+                {
+                    string line = raw.Trim();
+                    int eq = line.IndexOf('=');
+                    return eq > 0 && line.Substring(0, eq).Trim().Equals("PauseInLeanback", StringComparison.OrdinalIgnoreCase);
+                });
+                other.Add("PauseInLeanback=" + (value ? "true" : "false"));
+                Log.Write("AutoZoom pause in Leanback mode turned " + (value ? "on" : "off"));
+                Changed();
+            }
+        }
+        public string PauseInLeanbackHint
+        {
+            get
+            {
+                if (PauseInLeanback && S != null && S.Tv) return "Paused right now: you're in Leanback mode. Zoom comes back when you switch to desktop mode.";
+                return "Leave apps as they are while you're in Leanback mode, which already makes everything bigger. Zoom comes back when you switch to desktop mode.";
+            }
+        }
+
         public void Load()
         {
             Apps.Clear();

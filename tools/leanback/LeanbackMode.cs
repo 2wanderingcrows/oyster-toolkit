@@ -4810,6 +4810,8 @@ namespace LeanbackMode
             }
 
             busy = true;
+            switchingTo = tv ? "TV" : "Desktop";
+            UpdateUi(); // status.ini says Switching= while Windows rescales every app, so AutoZoom can hold off
             try
             {
                 var t = new Transition(tv, reason, work, settings);
@@ -4820,6 +4822,7 @@ namespace LeanbackMode
             {
                 // If the overlay can't be shown for some reason, still switch.
                 busy = false;
+                switchingTo = null;
                 Log.Write("transition failed, switching directly: " + ex.Message);
                 Done(tv, work());
             }
@@ -4847,6 +4850,7 @@ namespace LeanbackMode
 
         void Done(bool tv, string err)
         {
+            switchingTo = null;
             bool entering = tv && !(appliedTv.HasValue && appliedTv.Value);
             appliedTv = tv;
             if (entering) { BringPointer(); OpenOnEnter(); }
@@ -4922,6 +4926,7 @@ namespace LeanbackMode
 
         // status.ini: what the toolkit app shows. Only rewritten when something changed.
         string lastStatus;
+        string switchingTo; // "TV" or "Desktop" while a switch is under way
         void WriteStatus(bool tv, string why)
         {
             string mouse = mousePausedByUs ? "paused" : MouseMapper.IsRunning() ? "on" : "off";
@@ -4932,7 +4937,8 @@ namespace LeanbackMode
                           "Mouse=" + mouse + (mousePausedByUs && pausedFor != null ? " (" + pausedFor + ")" : "") + Environment.NewLine +
                           "Hotkey=" + (hotkey != null && hotkey.Current != null ? hotkey.Current : "") + Environment.NewLine +
                           "Screen=" + settings.ScreenName + Environment.NewLine +
-                          "ScreenConnected=" + (activeDevice != null ? "true" : "false") + Environment.NewLine;
+                          "ScreenConnected=" + (activeDevice != null ? "true" : "false") + Environment.NewLine +
+                          "Switching=" + (switchingTo ?? "") + Environment.NewLine;
             if (text == lastStatus) return;
             lastStatus = text;
             try { File.WriteAllText(Path.Combine(Settings.Dir, "status.ini"), text); } catch { }

@@ -17,6 +17,9 @@
 //   PollMs=10     how often the window in front is checked, in ms
 //   KeyGapMs=0    pause between key presses; raise to 10-20 if a switch lands on the wrong size
 //   Log=true      write one line per zoom change to log.txt (process names only, never window titles)
+//   PauseInLeanback=false   true: change no zoom while Leanback Mode has the PC in Leanback mode (or is
+//                 switching into or out of it). Back in desktop mode, each window gets its levels again
+//                 the next time it's in front.
 // The file is re-read within a second of being saved, so changes apply right away.
 //
 // Every window is tracked on its own, so two windows of the same app (for example two
@@ -76,6 +79,8 @@ namespace AutoZoomApp
         static Dictionary<string, Rule> rules = new Dictionary<string, Rule>(StringComparer.OrdinalIgnoreCase);
         static int pollMs = 10, gapMs = 0;
         static bool logOn = true;
+        static bool pauseInLeanback;
+        static string LeanStatusPath = Path.Combine(Path.GetDirectoryName(Dir), "LeanbackMode", "status.ini");
         static DateTime stamp;
         static List<ScreenInfo> screens = new List<ScreenInfo>();
         static DateTime screensAt = DateTime.MinValue;
@@ -85,6 +90,7 @@ namespace AutoZoomApp
         [STAThread]
         static int Main(string[] args)
         {
+            if (args.Length >= 2 && args[0] == "--leanback-test") return LeanbackTest(args[1]);
             Directory.CreateDirectory(Dir);
             bool created;
             var mutex = new Mutex(true, "Local\\AutoZoom", out created);
@@ -104,7 +110,8 @@ namespace AutoZoomApp
 
             var names = new Dictionary<uint, string>();
             var wins = new Dictionary<IntPtr, WinState>();
-            DateTime nextCheck = DateTime.UtcNow, nextPrune = DateTime.UtcNow.AddMinutes(1);
+            DateTime nextCheck = DateTime.UtcNow, nextPrune = DateTime.UtcNow.AddMinutes(1), nextLean = DateTime.UtcNow;
+            bool leanPaused = false;
 
             while (true)
             {
@@ -126,6 +133,21 @@ namespace AutoZoomApp
                     names.Clear(); // process ids get reused
                     foreach (var k in new List<IntPtr>(wins.Keys)) if (!IsWindow(k)) wins.Remove(k);
                 }
+
+                if (DateTime.UtcNow >= nextLean)
+                {
+                    nextLean = DateTime.UtcNow.AddMilliseconds(200);
+                    bool now = pauseInLeanback && InLeanback();
+                    if (now != leanPaused)
+                    {
+                        leanPaused = now;
+                        // Back in desktop mode: look at every window again. Nothing was pressed while paused, so
+                        // each window is still at the level AutoZoom last set and only the difference is sent.
+                        if (!now) foreach (var w in wins.Values) w.Last = -1;
+                        Log(now ? "paused: Leanback mode" : "resumed: desktop mode");
+                    }
+                }
+                if (leanPaused) continue;
 
                 IntPtr h = GetForegroundWindow();
                 if (h == IntPtr.Zero || IsIconic(h)) continue;
@@ -204,7 +226,7 @@ namespace AutoZoomApp
             }
             var next = new Dictionary<string, Rule>(StringComparer.OrdinalIgnoreCase);
             int poll = 10, gap = 0;
-            bool log = true;
+            bool log = true, lean = false;
             string[] lines;
             for (int attempt = 0; ; attempt++)
             {
@@ -238,12 +260,89 @@ namespace AutoZoomApp
                 else if (key.Equals("PollMs", StringComparison.OrdinalIgnoreCase)) { int v; if (TryInt(value, out v)) poll = Math.Max(5, Math.Min(1000, v)); }
                 else if (key.Equals("KeyGapMs", StringComparison.OrdinalIgnoreCase)) { int v; if (TryInt(value, out v)) gap = Math.Max(0, Math.Min(200, v)); }
                 else if (key.Equals("Log", StringComparison.OrdinalIgnoreCase)) { string v = value.ToLowerInvariant(); log = !(v == "0" || v == "false" || v == "off" || v == "no"); }
+                else if (key.Equals("PauseInLeanback", StringComparison.OrdinalIgnoreCase)) { string v = value.ToLowerInvariant(); lean = v == "1" || v == "true" || v == "on" || v == "yes"; }
             }
             rules = next;
             pollMs = poll;
             gapMs = gap;
             logOn = log;
+            pauseInLeanback = lean;
             stamp = Stamp();
+        }
+
+        // Leanback Mode's status.ini says Mode=TV while the PC is in Leanback mode, and Switching=TV or Desktop while
+        // it's changing over (Windows is rescaling every app then). It's only trusted while Leanback Mode is running,
+        // so a file left behind by a crash can't keep AutoZoom paused.
+        static DateTime leanStamp = DateTime.MinValue;
+        static bool leanTv;
+        static bool InLeanback()
+        {
+            try
+            {
+                Mutex m;
+                if (!Mutex.TryOpenExisting("Local\\LeanbackMode_SingleInstance", out m)) return false;
+                m.Dispose();
+                DateTime st = File.Exists(LeanStatusPath) ? File.GetLastWriteTimeUtc(LeanStatusPath) : DateTime.MinValue;
+                if (st == DateTime.MinValue) return false;
+                if (st != leanStamp)
+                {
+                    bool tv = false;
+                    foreach (var raw in File.ReadAllLines(LeanStatusPath))
+                    {
+                        string line = raw.Trim();
+                        if (line.Equals("Mode=TV", StringComparison.OrdinalIgnoreCase)) tv = true;
+                        else if (line.StartsWith("Switching=", StringComparison.OrdinalIgnoreCase) && line.Length > 10) tv = true;
+                    }
+                    leanTv = tv;
+                    leanStamp = st;
+                }
+                return leanTv;
+            }
+            catch { return leanTv; } // being rewritten right now: keep the last answer
+        }
+
+        // CI: checks InLeanback against a pretend Leanback Mode (its mutex, and a status.ini in a test folder).
+        // Writes one line per case to <out>; returns 0 when every case gives the expected answer.
+        static int LeanbackTest(string outPath)
+        {
+            var report = new StringBuilder();
+            int bad = 0;
+            string dir = Path.Combine(Path.GetTempPath(), "AutoZoomLeanbackTest");
+            Directory.CreateDirectory(dir);
+            LeanStatusPath = Path.Combine(dir, "status.ini");
+            Func<string, bool, string, bool> check = delegate(string status, bool running, string what)
+            {
+                if (status == null) { if (File.Exists(LeanStatusPath)) File.Delete(LeanStatusPath); }
+                else File.WriteAllText(LeanStatusPath, status.Replace("|", Environment.NewLine) + Environment.NewLine);
+                leanStamp = DateTime.MinValue;
+                leanTv = false;
+                Mutex m = running ? new Mutex(true, "Local\\LeanbackMode_SingleInstance") : null;
+                bool got;
+                try { got = InLeanback(); }
+                finally { if (m != null) { m.ReleaseMutex(); m.Dispose(); } }
+                return got;
+            };
+            var cases = new object[][]
+            {
+                new object[] { "Mode=TV|Switching=", false, false, "Leanback Mode not running, stale status says TV" },
+                new object[] { "Mode=Desktop|Switching=", true, false, "desktop mode" },
+                new object[] { "Mode=TV|Switching=", true, true, "Leanback mode" },
+                new object[] { "Mode=Desktop|Switching=TV", true, true, "switching into Leanback mode" },
+                new object[] { "Mode=TV|Switching=Desktop", true, true, "switching back to desktop mode" },
+                new object[] { "Mode=TV", true, true, "Leanback mode, status from before Switching= existed" },
+                new object[] { null, true, false, "no status file" },
+            };
+            foreach (var c in cases)
+            {
+                bool got = check((string)c[0], (bool)c[1], (string)c[3]);
+                bool ok = got == (bool)c[2];
+                if (!ok) bad++;
+                report.AppendLine((ok ? "ok    " : "FAIL  ") + c[3] + ": paused=" + got);
+            }
+            try { Directory.Delete(dir, true); } catch { }
+            report.AppendLine(bad == 0 ? "all passed" : bad + " failed");
+            File.WriteAllText(outPath, report.ToString());
+            return bad == 0 ? 0 : 1;
         }
 
         static bool TryInt(string s, out int v) { return int.TryParse(s.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out v); }

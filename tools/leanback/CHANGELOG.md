@@ -3,6 +3,9 @@
 ## 1.24
 - New controller icon in the tray: rounder grips, a d-pad and four buttons, in two shades of blue.
 
+## 1.23
+- Tells the other tools when it's switching between desktop and Leanback mode, so AutoZoom can hold off while Windows resizes every app.
+
 ## 1.22
 - Tooltips in the right-click menus (such as the Ko-fi one) now look like the other tooltips: Windows 11 colours and rounded corners, just above the item, after half a second. They were the old yellow box.
 

@@ -4,6 +4,9 @@
 - Leanback has a new controller icon: rounder grips, a d-pad and four buttons, in two shades of blue. It shows in the panel, the sidebar and on the Leanback page.
 - The oyster in the panel header, the sidebar and the setup app now has the same shape as the taskbar icon.
 
+## 1.99
+- AutoZoom's page has a new switch, Pause in Leanback mode. Turn it on and AutoZoom leaves apps alone while you're in Leanback mode; the page says when it's paused right now.
+
 ## 1.98
 - Profiles you save or export are now .oysterprofile files. Profiles you already have are renamed for you, and older profile files can still be imported.
 - The toolkit's old name is gone from the installer, the setup app and the settings it passes around. Copies installed before this still update as usual.

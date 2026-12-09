@@ -1,5 +1,8 @@
 # AutoZoom changelog
 
+## 1.5
+- New setting, Pause in Leanback mode (off unless you turn it on): AutoZoom leaves every app's zoom alone while Leanback Mode has your PC in Leanback mode, and while it switches in or out. Back in desktop mode, each app gets its levels again the next time you use it.
+
 ## 1.4
 - After you let go of a window you dragged, AutoZoom waits a moment for it to settle (snapped, maximized, or added to a Window Tabs group) and then zooms once, straight to the right level. Before, it could zoom for the size the window had while you dragged it and then again a moment later.
 
