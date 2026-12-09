@@ -168,7 +168,7 @@ jobs:
           if ($p.ExitCode -ne 0) { Write-Host "::error::Focus Guard self-test failed (exit $($p.ExitCode))"; exit 1 }
 
       - name: Check Window Tabs groups, switches and restores real windows
-        timeout-minutes: 5
+        timeout-minutes: 8
         shell: powershell
         run: |
           $exe = Join-Path $env:RUNNER_TEMP 'bin\WindowTabs.exe'

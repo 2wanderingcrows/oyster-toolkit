@@ -1,5 +1,8 @@
 # Toolkit tray app changelog
 
+## 2.01
+- The Window Tabs page has a new slider, Tuck tabs away after, for how long tucked-away tabs (compact tabs, snapped and full-screen windows) stay down after the pointer leaves or you switch tabs. It starts at 0.7 seconds.
+
 ## 2.00
 - Leanback has a new controller icon: rounder grips, a d-pad and four buttons, in two shades of blue. It shows in the panel, the sidebar and on the Leanback page.
 - The oyster in the panel header, the sidebar and the setup app now has the same shape as the taskbar icon.

@@ -2406,6 +2406,13 @@
               </Border>
               <Border Style="{StaticResource Row}">
                 <DockPanel>
+                  <TextBlock DockPanel.Dock="Right" Text="{Binding HideDelayText}" Style="{StaticResource Value}"/>
+                  <Slider DockPanel.Dock="Right" Style="{StaticResource Range}" Minimum="0" Maximum="2000" TickFrequency="100" IsSnapToTickEnabled="True" Value="{Binding HideDelay, Mode=TwoWay}" AutomationProperties.Name="Tuck tabs away after"/>
+                  <StackPanel Margin="0,0,12,0"><TextBlock Text="Tuck tabs away after" Style="{StaticResource Label}"/><TextBlock Text="How long tucked-away tabs (compact, snapped or full-screen windows) stay down after the pointer leaves or you switch tabs." Style="{StaticResource Hint}" TextWrapping="Wrap"/></StackPanel>
+                </DockPanel>
+              </Border>
+              <Border Style="{StaticResource Row}">
+                <DockPanel>
                   <Border DockPanel.Dock="Right" Style="{StaticResource SegmentBox}">
                     <StackPanel Orientation="Horizontal">
                       <RadioButton Style="{StaticResource Seg}" GroupName="WtTheme" Content="Auto" IsChecked="{Binding ThemeAuto, Mode=TwoWay}"/>

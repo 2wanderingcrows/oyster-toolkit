@@ -1,5 +1,10 @@
 # Window Tabs changelog
 
+## 1.26
+- Switching to a tab no longer flashes in Claude, Discord, Slack, VS Code, Chrome, Edge and other apps built on Chromium. These apps stop drawing while another window fully covers them, so the tab that waits behind the one in front (since 1.25) stayed blank and came to the front blank. Now the window in front is marked as see-through for that moment, so they keep drawing. Nothing changes on screen, and the mark comes off as soon as the switch is done.
+- This works the same for snapped windows and free-floating ones.
+- Tucked-away tabs (compact tabs, snapped and full-screen windows) fold back up sooner: 0.7 seconds after the pointer leaves or you switch tabs, instead of 1.2. You can set this yourself on the Window Tabs page in the toolkit (Tuck tabs away after), or with HideDelayMs in settings.ini.
+
 ## 1.25
 - Switching to a tab no longer flashes white or black. Apps like the new Outlook and Teams throw away what they've drawn while their window is hidden, so when a tab was shown they appeared as a blank window for a moment. Now the new tab is put right behind the one you're looking at, and comes to the front once it has drawn itself (usually a split second).
 - With "Hold Shift to group" on, dragging a window over a group with compact tabs (or a snapped or full-screen group) no longer pops its tabs open. They open only while you hold Shift.
