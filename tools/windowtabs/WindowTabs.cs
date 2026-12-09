@@ -8103,7 +8103,7 @@ namespace WindowTabs
                         IntPtr win = WaitWindow(pt);
                         string et = "WT Flash " + (dark ? "D" : "L") + (snap ? "S" : "F");
                         var before = new HashSet<IntPtr>(W.TopLevel());
-                        var psi = new ProcessStartInfo("msedge.exe", "--no-first-run --no-default-browser-check --disable-features=msEdgeSidebarV2 --user-data-dir=\"" + prof + "\" --new-window \"data:text/html,<title>" + et
+                        var psi = new ProcessStartInfo("msedge.exe", "--no-first-run --no-default-browser-check --hide-crash-restore-bubble --disable-features=msEdgeSidebarV2 --user-data-dir=\"" + prof + "\" --new-window \"data:text/html,<title>" + et
                             + "</title><body style='background:%23" + page.R.ToString("x2") + page.G.ToString("x2") + page.B.ToString("x2") + ";margin:0'></body>\"");
                         psi.UseShellExecute = true;
                         try { Process.Start(psi); } catch (Exception ex) { Program.Log("test: flash test: Edge didn't start: " + ex.Message); return; }
@@ -8194,9 +8194,11 @@ namespace WindowTabs
                             "flash test (" + mode + "): no window is left marked see-through after switching");
                         m.Ungroup(g);
                         Pump(300);
-                        // Edge is ended completely between rounds: a new window asked of an Edge that's still shutting
-                        // down after its last window closed never opens.
-                        KillRecentEdge();
+                        // Edge is closed completely between rounds: a new window asked of an Edge that's still shutting
+                        // down after its last window closed never opens. Closed, not ended by force: after that, Edge
+                        // opens with a white "Restore pages?" bubble over its page.
+                        try { N.PostMessage(edge, 0x0010, IntPtr.Zero, IntPtr.Zero); } catch { } // WM_CLOSE
+                        WaitEdgeGone();
                         try { if (!pp.HasExited) { pp.Kill(); pp.WaitForExit(3000); } } catch { }
                         Pump(800);
                     }
@@ -8254,6 +8256,20 @@ namespace WindowTabs
             }
             return new[] { looks, odd, firstOdd, shownAt, oddColor };
         }
+        static void WaitEdgeGone()
+        {
+            var sw = Stopwatch.StartNew();
+            while (sw.ElapsedMilliseconds < 15000)
+            {
+                bool any = false;
+                try { foreach (var p in Process.GetProcessesByName("msedge")) { try { if (p.StartTime > DateTime.Now.AddMinutes(-15)) any = true; } catch { } } } catch { }
+                if (!any) { Pump(300); return; }
+                Pump(200);
+            }
+            Program.Log("test: Edge didn't close by itself within 15 s, ended it");
+            KillRecentEdge();
+        }
+
         static void KillRecentEdge()
         {
             var ps = new List<Process>();
