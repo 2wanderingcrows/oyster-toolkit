@@ -64,6 +64,7 @@
   .heads-up { margin:22px auto 0; max-width:720px; padding:14px 18px; border-radius:14px; background:var(--bg); border:1px solid var(--line, rgba(127,127,127,.25)); font-size:.92rem; text-align:left; }
   .heads-up .lead { display:block; margin-bottom:4px; font-weight:700; }
   .hero-shot { margin:52px auto 0; max-width:1040px; border-radius:28px; overflow:hidden; box-shadow:0 40px 80px -30px rgba(30,40,90,.5); position:relative; }
+  .hero-shot picture, .shot picture { display:block; }
   .hero-shot img { display:block; width:100%; height:auto; }
 
   /* section heads */
@@ -231,7 +232,7 @@
     </div>
     <p class="fine">{{TOOL_COUNT}} tools · updates itself · no account, no ads, no tracking</p>
     <!-- A real render of the tray app, made by its self-test (tools/toolkit, SelfTest.SaveSite) with sample data. -->
-    <div class="hero-shot"><img src="assets/toolkit.png" alt="The toolkit's settings window on All tools, with a greeting banner and a card for each tool, next to the tray panel with profiles and a round switch for each tool" width="1200" height="640"></div>
+    <div class="hero-shot">{{HERO_IMG}}</div>
   </div>
 </header>
 

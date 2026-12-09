@@ -40,6 +40,7 @@ SITE_URL = "https://oystertoolkit.com"
 # The GitHub Pages address that installed apps have built in. GitHub redirects it to SITE_URL, and it keeps
 # working on its own if the domain ever lapses, so updates stay on it.
 PAGES_URL = "https://2wanderingcrows.github.io/oyster-toolkit"
+HERO_ALT = "The toolkit's settings window on All tools, with a greeting banner and a card for each tool, next to the tray panel with profiles and a round switch for each tool"
 REQUIRED = ["id", "name", "version", "summary", "install", "uninstall"]
 
 
@@ -154,6 +155,21 @@ def rich(text):
     return "".join(f"<b>{p}</b>" if i % 2 else p for i, p in enumerate(parts))
 
 
+def picture(src, alt, attrs, sizes):
+    """<picture> with the WebP copies from scripts/site-images.py and the PNG as a fallback."""
+    e = html.escape
+    path = ROOT / "site" / src
+    if not path.exists():
+        fail(f"{src} is missing")
+    stem = src[:-4]
+    stamp = path.with_suffix(".webp.src")
+    if not stamp.exists() or stamp.read_text().strip() != hashlib.sha256(path.read_bytes()).hexdigest()[:16]:
+        fail(f"{src} has no up-to-date WebP copies: run python scripts/site-images.py")
+    srcset = ", ".join(f"{e(stem)}-{w}.webp {w}w" for w in (1200, 2400))
+    return (f"<picture><source type=\"image/webp\" srcset=\"{srcset}\" sizes=\"{sizes}\">"
+            f"<img src=\"{e(src)}\" alt=\"{e(alt)}\" {attrs}></picture>")
+
+
 def tool_card(t, show, index):
     e = html.escape
     show = show or {}
@@ -175,8 +191,11 @@ def tool_card(t, show, index):
     figure = ""
     if image:
         badge = "<span class=\"mock\">Illustration</span>" if show.get("mockup") else ""
-        figure = (f"      <figure class=\"shot\">{badge}<img src=\"{e(image)}\" alt=\"{e(show.get('alt', ''))}\""
-                  " loading=\"lazy\" width=\"1200\" height=\"640\"></figure>\n")
+        # Not lazy: the pictures sit in closed <details>, and lazy ones would only start loading when a tool is
+        # opened. Low priority instead, so they load right after the hero, small WebP first.
+        img = picture(image, show.get("alt", ""), "width=\"1200\" height=\"640\" decoding=\"async\" fetchpriority=\"low\"",
+                      "(max-width: 800px) 100vw, 560px")
+        figure = f"      <figure class=\"shot\">{badge}{img}</figure>\n"
     return (
         f"    <details class=\"tool\" id=\"{e(t['id'])}\"{style}>\n"
         "      <summary>\n"
@@ -213,7 +232,9 @@ def build_site(tools, build):
                     .replace("{{TOOL_COUNT}}", str(len(tools)))
                     .replace("{{BUILD}}", html.escape(build))
                     .replace("{{REPO_URL}}", REPO_URL)
-                    .replace("{{SITE_URL}}", SITE_URL))
+                    .replace("{{SITE_URL}}", SITE_URL)
+                    .replace("{{HERO_IMG}}", picture("assets/toolkit.png", HERO_ALT,
+                             "width=\"1200\" height=\"640\" fetchpriority=\"high\"", "(max-width: 1100px) 100vw, 1040px")))
 
 
 def build_manifest(tools, build):
@@ -326,7 +347,7 @@ def main():
     (DIST / "index.html").write_text(build_site(tools, build), encoding="utf-8")
     assets = ROOT / "site" / "assets"
     if assets.is_dir():
-        shutil.copytree(assets, DIST / "assets", dirs_exist_ok=True)
+        shutil.copytree(assets, DIST / "assets", dirs_exist_ok=True, ignore=shutil.ignore_patterns("*.webp.src"))
     print(f"Built {len(tools)} tool(s): {', '.join(t['name'] for t in tools)}")
     print(f"Build {build} -> {DIST}")
 
