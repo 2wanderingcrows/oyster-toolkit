@@ -1393,6 +1393,62 @@ namespace WindowTabs
             catch { return null; }
         }
 
+        // Whether the window has drawn something: its client area, as Windows would put it on screen, isn't all one
+        // flat colour. Apps built on a browser engine (the new Outlook, Teams, Discord, Edge) throw away what they
+        // drew while hidden and come back as a plain white or black window until they've drawn again. False also when
+        // the window can't be captured; "slow" is set when capturing took long (then don't keep asking).
+        static Bitmap paintBuf;
+        [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr h, out N.RECT r);
+        [DllImport("user32.dll")] static extern bool ClientToScreen(IntPtr h, ref Point p);
+        public static bool Drawn(IntPtr h, out bool slow)
+        {
+            slow = false;
+            if (!N.IsWindow(h) || N.IsHungAppWindow(h)) { slow = true; return false; }
+            var wr = W.Bounds(h);
+            N.RECT cr;
+            if (wr.Width < 16 || wr.Height < 16 || wr.Width > 16384 || wr.Height > 16384 || !GetClientRect(h, out cr)) return true;
+            var o = Point.Empty;
+            ClientToScreen(h, ref o);
+            var c = Rectangle.Intersect(new Rectangle(o.X - wr.X, o.Y - wr.Y, cr.Right - cr.Left, cr.Bottom - cr.Top), new Rectangle(0, 0, wr.Width, wr.Height));
+            if (c.Width < 16 || c.Height < 16) return true;
+            var sw = Stopwatch.StartNew();
+            try
+            {
+                if (paintBuf == null || paintBuf.Width != wr.Width || paintBuf.Height != wr.Height)
+                {
+                    if (paintBuf != null) paintBuf.Dispose();
+                    paintBuf = new Bitmap(wr.Width, wr.Height, PixelFormat.Format32bppRgb);
+                }
+                bool ok;
+                using (var g = Graphics.FromImage(paintBuf))
+                {
+                    IntPtr dc = g.GetHdc();
+                    try { ok = PrintWindow(h, dc, 2); }
+                    finally { g.ReleaseHdc(dc); }
+                }
+                if (!ok) { slow = true; return false; }
+                var bd = paintBuf.LockBits(new Rectangle(0, 0, wr.Width, wr.Height), ImageLockMode.ReadOnly, PixelFormat.Format32bppRgb);
+                try
+                {
+                    // A grid of points across the client area (a little in from its edges).
+                    int first = -1, differ = 0;
+                    for (int gy = 0; gy < 24; gy++)
+                        for (int gx = 0; gx < 32; gx++)
+                        {
+                            int x = c.X + c.Width * (2 * gx + 1) / 64, y = c.Y + c.Height * (2 * gy + 1) / 48;
+                            int v = Marshal.ReadInt32(bd.Scan0, y * bd.Stride + x * 4) & 0xFFFFFF;
+                            if (first < 0) { first = v; continue; }
+                            int d = Math.Abs((v & 255) - (first & 255)) + Math.Abs(((v >> 8) & 255) - ((first >> 8) & 255)) + Math.Abs(((v >> 16) & 255) - ((first >> 16) & 255));
+                            if (d > 24) differ++;
+                        }
+                    return differ >= 2;
+                }
+                finally { paintBuf.UnlockBits(bd); }
+            }
+            catch { slow = true; return false; }
+            finally { if (sw.ElapsedMilliseconds > 120) slow = true; }
+        }
+
         // "img" fitted inside w x h (keeping its shape), or a card with the app's icon when there's no picture yet.
         public static Bitmap Fit(Bitmap img, Bitmap icon, int w, int h, bool dark)
         {
@@ -1564,6 +1620,7 @@ namespace WindowTabs
         public Point ShotAt;     // where its visible frame sits inside its window rectangle (for peeking)
         public DateTime Grace;   // ignore visibility changes until then (we just changed it)
         public DateTime GoneAt;  // when the tab in front was first seen hidden by its app
+        public bool Plain;       // it looked like one flat colour the last time it went behind (so flat isn't "not drawn yet")
     }
 
     class Group
@@ -1587,6 +1644,13 @@ namespace WindowTabs
         public IntPtr UnderFor;    // the front window it is waiting behind
         public bool UnderByClose;  // we asked that window to close (its tab's x, middle-click, a preview's close)
         public DateTime UnderAt;
+        public Tab Staged;         // the tab being switched to, shown just behind the front one until it has drawn (still Hidden)
+        public IntPtr StagedFrom;  // the front window it waits behind
+        public bool StagedFocus;
+        public DateTime StagedAt;
+        public int StagedSeen;     // how many looks in a row found it drawn
+        public int StagedLooks;
+        public bool StagedCovered; // an app that doesn't draw while it's covered
         public Tab Current { get { return Active >= 0 && Active < Tabs.Count ? Tabs[Active] : null; } }
         public int IndexOf(IntPtr h) { for (int i = 0; i < Tabs.Count; i++) if (Tabs[i].H == h) return i; return -1; }
         public string Apps()
@@ -4962,16 +5026,25 @@ namespace WindowTabs
         }
 
         // Shows tab i (at the group's place and size) and hides the one that was showing.
-        void SwitchTo(Group g, int i, bool focus)
+        void SwitchTo(Group g, int i, bool focus) { SwitchTo(g, i, focus, false); }
+
+        // now: switch at once, without waiting for the new tab to draw first (see Stage).
+        void SwitchTo(Group g, int i, bool focus, bool now)
         {
             if (i < 0 || i >= g.Tabs.Count) return;
             var from = g.Current;
             var to = g.Tabs[i];
+            if (g.Staged != null)
+            {
+                if (g.Staged == to && !now) { g.StagedFocus |= focus; return; } // already on its way
+                Unstage(g, to);
+            }
             if (g.Under != null)
             {
                 if (g.Under == to) { g.Under = null; g.UnderFor = IntPtr.Zero; g.UnderByClose = false; } // already showing, right where it goes
                 else HideUnder(g);
             }
+            if (!now && CanStage(g, from, to)) { Stage(g, from, to, focus); return; }
             if (from == to)
             {
                 if (to.Hidden || !N.IsWindowVisible(to.H)) { to.Hidden = false; to.Grace = DateTime.UtcNow.AddMilliseconds(700); if (g.HavePlace) W.ShowPlaced(to.H, g.Place, focus); else N.ShowWindow(to.H, N.SW_SHOW); }
@@ -5001,6 +5074,7 @@ namespace WindowTabs
             BadgeNow(g);
             if (from != null && N.IsWindow(from.H))
             {
+                if (StageSwitch && N.IsWindowVisible(from.H) && !N.IsIconic(from.H)) { bool sl; from.Plain = !Shots.Drawn(from.H, out sl) && !sl; }
                 from.Hidden = true;
                 from.Grace = DateTime.UtcNow.AddMilliseconds(700);
                 W.Hide(from.H);
@@ -5014,6 +5088,128 @@ namespace WindowTabs
             Dirty();
         }
 
+        // Switching tabs without a flash. A hidden window has nothing on screen: apps built on a browser engine (the
+        // new Outlook, Teams, Discord, Edge) drop what they drew while hidden, and when shown again they're a plain
+        // white or black window for a moment until they've drawn. Shown in front straight away, that blank window is
+        // the flash. So the new tab is first shown right behind the one in front, at its exact spot and size, where
+        // it's covered; it comes to the front (and the old one hides) once it has drawn, or after StageMaxMs at most.
+        public bool StageSwitch = true;   // (self-test turns it off to compare)
+        public int StageMaxMs = 500;
+        System.Windows.Forms.Timer stageTimer;
+
+        bool CanStage(Group g, Tab from, Tab to)
+        {
+            if (!StageSwitch || frozen || from == null || from == to) return false;
+            if (!N.IsWindow(from.H) || from.Hidden || !N.IsWindowVisible(from.H) || N.IsIconic(from.H) || W.Cloaked(from.H)) return false;
+            if (from.H == moving || from.H == movingGroup || to.H == moving) return false;
+            if (!to.Hidden || !N.IsWindow(to.H) || N.IsWindowVisible(to.H) || N.IsHungAppWindow(to.H)) return false;
+            return true;
+        }
+
+        void Stage(Group g, Tab from, Tab to, bool focus)
+        {
+            g.Place = W.Placement(from.H);
+            g.HavePlace = true;
+            bool max = N.IsZoomed(from.H);
+            g.Spot = max ? Rectangle.Empty : W.Frame(from.H);
+            Snap(from); // its preview, before it goes behind
+            bool slow;
+            from.Plain = !Shots.Drawn(from.H, out slow) && !slow; // one flat colour as it is: then flat isn't "not drawn yet" for it
+            W.NoAnimation(to.H, from.H);
+            Tag(g, to); // before it shows, so it never gets a taskbar button of its own
+            Tag(g, from);
+            to.Grace = DateTime.UtcNow.AddMilliseconds(StageMaxMs + 800);
+            const uint F = N.SWP_NOACTIVATE | N.SWP_NOOWNERZORDER;
+            // Its place in the z-order first, while it's still hidden, so it never shows above the front window.
+            N.SetWindowPos(to.H, from.H, 0, 0, 0, 0, F | N.SWP_NOMOVE | N.SWP_NOSIZE);
+            if (max)
+            {
+                if (N.IsZoomed(to.H)) N.SetWindowPos(to.H, from.H, 0, 0, 0, 0, F | N.SWP_NOMOVE | N.SWP_NOSIZE | N.SWP_SHOWWINDOW);
+                else { var r = W.Bounds(from.H); N.SetWindowPos(to.H, from.H, r.Left, r.Top, r.Width, r.Height, F | N.SWP_SHOWWINDOW); }
+            }
+            else if (!N.IsZoomed(to.H))
+            {
+                // Shown and placed behind the front window in one step, so it's never above it, not even for a frame.
+                var p = W.PlacementAt(to.H, g.Place, g.Spot).rcNormalPosition;
+                var mi = W.Monitor(to.H);
+                if ((W.ExStyle(to.H) & N.WS_EX_TOOLWINDOW) == 0) { int dx = mi.rcWork.Left - mi.rcMonitor.Left, dy = mi.rcWork.Top - mi.rcMonitor.Top; p.Left += dx; p.Right += dx; p.Top += dy; p.Bottom += dy; }
+                N.SetWindowPos(to.H, from.H, p.Left, p.Top, p.Right - p.Left, p.Bottom - p.Top, F | N.SWP_SHOWWINDOW);
+                W.FitFrame(to.H, g.Spot);
+            }
+            else
+            {
+                W.ShowPlaced(to.H, W.PlacementAt(to.H, g.Place, g.Spot), false); // shown without being activated
+                N.SetWindowPos(to.H, from.H, 0, 0, 0, 0, F | N.SWP_NOMOVE | N.SWP_NOSIZE);
+                W.FitFrame(to.H, g.Spot);
+            }
+            g.Staged = to;
+            g.StagedFrom = from.H;
+            g.StagedFocus = focus;
+            g.StagedAt = DateTime.UtcNow;
+            g.StagedSeen = 0;
+            g.StagedLooks = 0;
+            // Chromium browsers and Electron apps (Edge, Chrome, Discord) stop drawing a window that's fully covered,
+            // so for them a first look that finds nothing means it won't draw until it's in front: no use waiting.
+            g.StagedCovered = W.ClassOf(to.H).StartsWith("Chrome_WidgetWin", StringComparison.Ordinal);
+            if (stageTimer == null)
+            {
+                stageTimer = new System.Windows.Forms.Timer { Interval = 15 };
+                stageTimer.Tick += delegate { Safe(StageTick); };
+            }
+            stageTimer.Start();
+        }
+
+        // The tab waiting behind goes back into hiding (unless it's "keep", which is about to show anyway).
+        void Unstage(Group g, Tab keep)
+        {
+            var s = g.Staged;
+            g.Staged = null;
+            g.StagedFrom = IntPtr.Zero;
+            if (s == null || s == keep || !s.Hidden || !N.IsWindow(s.H) || g.IndexOf(s.H) < 0 || !N.IsWindowVisible(s.H)) return;
+            s.Grace = DateTime.UtcNow.AddMilliseconds(700);
+            W.Hide(s.H);
+        }
+
+        public int StagedSwitches, StageTimeouts; // for the self-test and the log
+        void StageTick()
+        {
+            bool any = false;
+            foreach (var g in Groups.ToArray())
+            {
+                var t = g.Staged;
+                if (t == null) continue;
+                var cur = g.Current;
+                if (frozen || g.IndexOf(t.H) < 0 || !N.IsWindow(t.H) || cur == null || cur.H != g.StagedFrom || !N.IsWindowVisible(t.H)) { Unstage(g, null); continue; }
+                double ms = (DateTime.UtcNow - g.StagedAt).TotalMilliseconds;
+                bool ready = !N.IsWindowVisible(cur.H) || N.IsIconic(cur.H) || t.Plain; // the front one went away: nothing to wait behind
+                bool slow = false;
+                if (!ready)
+                {
+                    // Drawn twice in a row: right after it's shown, Windows may still have the picture from before it hid,
+                    // which some apps then clear before drawing again.
+                    bool d = Shots.Drawn(t.H, out slow);
+                    g.StagedSeen = d ? g.StagedSeen + 1 : 0;
+                    g.StagedLooks++;
+                    ready = slow || g.StagedSeen >= 2 || (!d && g.StagedCovered && g.StagedLooks == 1);
+                }
+                if (!ready && ms >= StageMaxMs)
+                {
+                    ready = true;
+                    StageTimeouts++;
+                    Program.Log("Switch to \"" + t.Title + "\": still not drawn after " + StageMaxMs + " ms, shown anyway.");
+                }
+                if (!ready) { any = true; continue; }
+                if (Quiet) Program.Log("Staged switch to \"" + t.Title + "\" after " + (int)ms + " ms: " + (t.Plain ? "plain" : slow ? "slow capture" : g.StagedSeen >= 2 ? "drawn" : g.StagedCovered ? "covered" : ms >= StageMaxMs ? "timeout" : "front went away") + ", looks " + g.StagedLooks);
+                int i = g.IndexOf(t.H);
+                bool focus = g.StagedFocus;
+                g.Staged = null;
+                g.StagedFrom = IntPtr.Zero;
+                StagedSwitches++;
+                SwitchTo(g, i, focus, true);
+            }
+            if (!any && stageTimer != null) stageTimer.Stop();
+        }
+
         // Takes a window out of its group. alive: the window still exists. showIt: show it if it was hidden.
         void Remove(Group g, IntPtr h, bool alive, bool showIt)
         {
@@ -5023,6 +5219,7 @@ namespace WindowTabs
             bool wasActive = i == g.Active;
             if (wasActive && alive && N.IsWindowVisible(h) && !N.IsIconic(h)) { g.Place = W.Placement(h); g.HavePlace = true; }
             bool wasFront = wasActive && WasFront(h);
+            if (g.Staged != null && (g.Staged == t || wasActive)) Unstage(g, null);
             g.Tabs.RemoveAt(i);
             byHwnd.Remove(h);
             if (t.Icon != null) t.Icon.Dispose();
@@ -5050,6 +5247,7 @@ namespace WindowTabs
         void Dissolve(Group g)
         {
             g.Under = null; g.UnderFor = IntPtr.Zero; g.UnderByClose = false; // every tab is shown below anyway
+            g.Staged = null; g.StagedFrom = IntPtr.Zero;
             foreach (var t in g.Tabs)
             {
                 byHwnd.Remove(t.H);
@@ -5087,7 +5285,8 @@ namespace WindowTabs
         {
             if (!Groups.Contains(g) || g.Tabs.Count < 2) return;
             int n = g.Tabs.Count;
-            SwitchTo(g, ((g.Active + dir) % n + n) % n, focus);
+            int from = g.Staged != null && g.IndexOf(g.Staged.H) >= 0 ? g.IndexOf(g.Staged.H) : g.Active; // pressed again before the last switch showed
+            SwitchTo(g, ((from + dir) % n + n) % n, focus);
         }
 
         public void MoveTab(Group g, int from, int to)
@@ -5106,7 +5305,7 @@ namespace WindowTabs
         {
             if (i < 0 || i >= g.Tabs.Count) return;
             var t = g.Tabs[i];
-            if (i != g.Active) SwitchTo(g, i, true); // so a "save changes?" question shows up in front
+            if (i != g.Active || g.Staged != null) SwitchTo(g, i, true, true); // so a "save changes?" question shows up in front
             ShowUnder(g, true); // the tab that takes its place waits right behind it, so nothing vanishes while it closes
             N.PostMessage(t.H, N.WM_CLOSE, IntPtr.Zero, IntPtr.Zero);
         }
@@ -5125,6 +5324,7 @@ namespace WindowTabs
             var cur = g.Current;
             var next = Successor(g);
             if (cur == null || next == null || !N.IsWindow(next.H) || N.IsHungAppWindow(next.H)) return;
+            if (g.Staged != null) return; // a switch is already showing a tab behind it
             if (g.Under != null && g.Under != next) HideUnder(g);
             if (g.Under == null)
             {
@@ -5300,6 +5500,7 @@ namespace WindowTabs
                     // A Store app that closes may leave its empty frame behind for a moment, hidden from view (cloaked).
                     if (vis && !t.Hidden && !N.IsIconic(t.H) && W.Cloaked(t.H) && W.IsFrame(t.H) && W.Core(t.H) == IntPtr.Zero) vis = false;
                     if (t.Hidden && vis && t == g.Under) continue; // shown by us, behind the front window while it closes
+                    if (t.Hidden && vis && t == g.Staged) continue; // shown by us, behind the front window until it has drawn
                     if (t.Hidden && vis)
                     {
                         // The app showed this tab itself (a notification, a reminder): bring it to the front of its group.
@@ -5365,10 +5566,13 @@ namespace WindowTabs
                 // During a drag only the bar the pointer is near opens, so a window can be dropped on it.
                 // Once pointed at, the row stays down for a moment after the pointer leaves, so it doesn't vanish
                 // the instant you overshoot it.
-                if (g.Strip.Pointed) { var keep = now.AddMilliseconds(1200); if (keep > g.RevealUntil) g.RevealUntil = keep; }
+                // While another window is being dragged, pointing at the bar doesn't open it: only DragNear does, and
+                // that knows whether the window may be dropped here (Hold Shift).
+                bool dragging = (moving != IntPtr.Zero && moving != t.H) || (detached != IntPtr.Zero && detached != t.H);
+                if (!dragging && g.Strip.Pointed) { var keep = now.AddMilliseconds(1200); if (keep > g.RevealUntil) g.RevealUntil = keep; }
                 show = now < g.RevealUntil || g.DragNear;
                 N.POINT p;
-                if (!show && N.GetCursorPos(out p) && p.X >= f.Left && p.X < f.Right && p.Y >= f.Top - 2 && p.Y <= f.Top + (int)(6 * sc))
+                if (!show && !dragging && N.GetCursorPos(out p) && p.X >= f.Left && p.X < f.Right && p.Y >= f.Top - 2 && p.Y <= f.Top + (int)(6 * sc))
                 {
                     if (nearTopWindow != t.H) { nearTopWindow = t.H; nearTopSince = now; }
                     else if ((now - nearTopSince).TotalMilliseconds > 120) show = true;
@@ -5384,11 +5588,22 @@ namespace WindowTabs
         {
             if (moving == IntPtr.Zero && detached == IntPtr.Zero) return false;
             if (g.Current != null && (g.Current.H == moving || g.Current.H == detached)) return false;
+            // A window being dragged can only be dropped here when grouping by dragging is on, and with "Hold Shift"
+            // only while Shift is down, so until then the tucked-away tabs stay tucked away. (Tabs pulled out of a
+            // row always drop, as before.)
+            if (detached == IntPtr.Zero && WindowDropOff()) return false;
             N.POINT p;
             if (!N.GetCursorPos(out p)) return false;
             int top = f.Top - (int)(16 * sc);
             if (g.Strip != null && g.Strip.IsUp && !g.Strip.Inside) top = Math.Min(top, g.Strip.Capsule.Top - (int)(16 * sc));
             return p.X >= f.Left && p.X < f.Right && p.Y >= top && p.Y <= f.Top + (int)(64 * sc);
+        }
+
+        // True while a dragged window can't be dropped as a tab: grouping by dragging is off, or "Hold Shift" is on
+        // and Shift isn't held.
+        bool WindowDropOff()
+        {
+            return !S.DragToGroup || (S.HoldShift && (N.GetAsyncKeyState(N.VK_SHIFT) & 0x8000) == 0);
         }
 
         // Opens or closes hover bars as a drag comes near them or leaves.
@@ -6402,6 +6617,26 @@ namespace WindowTabs
     // A plain window from a separate process, for the self-test
     // ======================================================================
 
+    // Tells the test window the moment it's shown or hidden, however that's done (ShowWindow, SetWindowPos or
+    // SetWindowPlacement).
+    class ShowWatch : NativeWindow
+    {
+        public Action<bool> Shown;
+        bool vis;
+        protected override void WndProc(ref Message m)
+        {
+            bool? now = null;
+            if (m.Msg == 0x0018) now = m.WParam != IntPtr.Zero; // WM_SHOWWINDOW
+            else if (m.Msg == 0x0047) // WM_WINDOWPOSCHANGED
+            {
+                int flags = Marshal.ReadInt32(m.LParam, IntPtr.Size * 2 + 16);
+                if ((flags & 0x40) != 0) now = true; else if ((flags & 0x80) != 0) now = false;
+            }
+            if (now.HasValue && now.Value != vis) { vis = now.Value; if (Shown != null) Shown(vis); }
+            base.WndProc(ref m);
+        }
+    }
+
     static class TestWindow
     {
         public static void Run(string[] args)
@@ -6439,6 +6674,33 @@ namespace WindowTabs
             l.AutoSize = true;
             l.Location = new Point(24, 24);
             f.Controls.Add(l);
+            if (f.Text.Contains("Lazy"))
+            {
+                // Like the new Outlook or Teams: each time it's shown it's plain white for a moment until it has drawn.
+                l.Visible = false;
+                bool blank = false;
+                var ready = new System.Windows.Forms.Timer { Interval = 300 };
+                ready.Tick += delegate { ready.Stop(); blank = false; f.Invalidate(); };
+                f.Paint += delegate(object o, PaintEventArgs e)
+                {
+                    if (blank) { e.Graphics.Clear(Color.White); return; }
+                    e.Graphics.Clear(Color.FromArgb(40, 170, 90));
+                    using (var fnt = new Font("Segoe UI", 20f))
+                        e.Graphics.DrawString(f.Text, fnt, Brushes.White, 24, 24);
+                    // like a real app's content: lots going on, not one flat colour
+                    for (int sy = 70; sy < f.ClientSize.Height; sy += 22) e.Graphics.FillRectangle(Brushes.DarkGreen, 0, sy, f.ClientSize.Width, 9);
+                    for (int sx = 0; sx < f.ClientSize.Width; sx += 26) e.Graphics.FillRectangle(Brushes.SeaGreen, sx, 70, 10, f.ClientSize.Height - 70);
+                };
+                var watch = new ShowWatch();
+                watch.Shown = delegate(bool on)
+                {
+                    blank = true; // drops what it drew while hidden
+                    if (!on) { ready.Stop(); return; }
+                    f.Invalidate();
+                    ready.Stop(); ready.Start();
+                };
+                f.HandleCreated += delegate { watch.AssignHandle(f.Handle); };
+            }
             if (f.Text.Contains("Slow"))
             {
                 // Like many real apps: on close, the window hides at once and the app takes a moment to quit.
@@ -7388,9 +7650,40 @@ namespace WindowTabs
                         N.SetWindowPos(fox, N.HWND_TOP, Math.Max(sf.Right + 20, wa.Right - 400), wa.Bottom - 340, 360, 300, N.SWP_NOACTIVATE);
                         Pump(400);
                         var xf = W.Frame(fox);
+                        var xb = W.Bounds(fox);
                         int sizeBefore = g.Tabs.Count;
                         bool opened = false;
                         var pill = new Point(sf.Left + sf.Width / 2, sf.Top + (int)(14 * W.Scale(g.Current.H)));
+                        // With "Hold Shift" on, dragging over the bar without Shift leaves it tucked away and drops nothing.
+                        {
+                            bool hs = m.S.HoldShift;
+                            m.S.HoldShift = true;
+                            bool openedNoShift = false, shiftSeen = false;
+                            int shiftBefore = N.GetAsyncKeyState(N.VK_SHIFT);
+                            // An earlier step on this desktop may have left Shift down: let go of it first.
+                            foreach (byte k in new byte[] { 0x10, 0xA0, 0xA1 }) keybd_event(k, 0, 2, IntPtr.Zero);
+                            Pump(100);
+                            Program.Log("test: Shift state before the Hold Shift drag " + shiftBefore.ToString("X") + ", after letting go " + N.GetAsyncKeyState(N.VK_SHIFT).ToString("X"));
+                            bool fdOn = FullDrag(true);
+                            try
+                            {
+                                Drag(new Point(xf.Left + 120, xf.Top + 14), pill, 700, delegate
+                                {
+                                    if (g.Strip != null && g.Strip.IsUp && !g.Strip.Collapsed) openedNoShift = true;
+                                    if ((N.GetAsyncKeyState(N.VK_SHIFT) & 0x8000) != 0) shiftSeen = true;
+                                });
+                            }
+                            finally { if (!fdOn) FullDrag(false); }
+                            Pump(900); // the drag's end arrives a moment after the button comes up
+                            m.S.HoldShift = hs;
+                            Program.Log("test: Hold Shift drag without Shift: bar opened " + openedNoShift + ", grouped " + (m.GroupOf(fox) != null) + ", Shift seen down " + shiftSeen);
+                            Check(!openedNoShift, "with Hold Shift on, dragging a window over compact tabs without Shift keeps them tucked away");
+                            Check(m.GroupOf(fox) == null && g.Tabs.Count == sizeBefore, "with Hold Shift on, letting go there without Shift doesn't group");
+                            N.SetWindowPos(fox, N.HWND_TOP, xb.Left, xb.Top, xb.Width, xb.Height, N.SWP_NOACTIVATE);
+                            Pump(400);
+                            xf = W.Frame(fox);
+                            g.RevealUntil = DateTime.MinValue;
+                        }
                         Drag(new Point(xf.Left + 120, xf.Top + 14), pill, 700, delegate
                         {
                             N.POINT q; N.GetCursorPos(out q);
@@ -7421,6 +7714,7 @@ namespace WindowTabs
                 m.Start(false);
                 Pump(300);
                 CloseNoGap(m, exe);
+                SlowDrawSwitch(m, exe);
                 EdgeSwitchTimes(dir, m, exe, procs);
                 m.ShowAll(false);
                 m.Dispose(); m = null;
@@ -7473,6 +7767,76 @@ namespace WindowTabs
             }
         }
 
+        // Switching to a tab whose app is slow to draw after being shown (like the new Outlook or Teams: plain white
+        // for a moment): the screen goes straight from the old tab to the new one's content, never the blank window.
+        static void SlowDrawSwitch(Manager m, string exe)
+        {
+            Process pl = null, pj = null;
+            try
+            {
+                foreach (var g0 in m.Groups.ToArray()) m.Ungroup(g0);
+                Pump(300);
+                pj = Process.Start(exe, "--testwindow \"WT Test Juliet\" 180 150");
+                pl = Process.Start(exe, "--testwindow \"WT Test Lazy India\" 180 150");
+                IntPtr jul = WaitWindow("WT Test Juliet"), lazy = WaitWindow("WT Test Lazy India");
+                if (jul == IntPtr.Zero || lazy == IntPtr.Zero) { Check(false, "the slow-drawing test windows open"); return; }
+                Pump(800);
+                var g = m.Join(lazy, jul);
+                if (g == null) { Check(false, "the slow-drawing test windows group"); return; }
+                Pump(1500);
+                Func<bool, int[]> run = delegate(bool stage)
+                {
+                    m.StageSwitch = stage;
+                    m.Activate(g, g.IndexOf(jul), true);
+                    Pump(1500);
+                    var fr = W.Frame(jul);
+                    var at = new Point(fr.Left + fr.Width / 2, fr.Top + fr.Height * 3 / 4);
+                    int blank = 0, drawnAt = -1, samples = 0, firstBlank = -1;
+                    var sw = Stopwatch.StartNew();
+                    m.Activate(g, g.IndexOf(lazy), true);
+                    using (var px = new Bitmap(1, 1))
+                    using (var gp = Graphics.FromImage(px))
+                        while (sw.ElapsedMilliseconds < 1500)
+                        {
+                            Application.DoEvents();
+                            gp.CopyFromScreen(at, Point.Empty, new Size(1, 1));
+                            var c = px.GetPixel(0, 0);
+                            samples++;
+                            if (c.R >= 252 && c.G >= 252 && c.B >= 252) { blank++; if (firstBlank < 0) firstBlank = (int)sw.ElapsedMilliseconds; }
+                            else if (drawnAt < 0 && c.G > c.R + 40 && c.G > c.B) drawnAt = (int)sw.ElapsedMilliseconds;
+                            Thread.Sleep(4);
+                        }
+                    return new[] { blank, drawnAt, samples, firstBlank };
+                };
+                int sw0 = m.StagedSwitches;
+                var off = run(false);
+                var on = run(true);
+                var on2 = run(true);
+                m.StageSwitch = true;
+                Program.Log("test: slow-drawing tab: shown at once: blank in " + off[0] + " of " + off[2] + " looks, drawn after " + off[1] + " ms; "
+                    + "after it has drawn: blank in " + on[0] + "/" + on2[0] + " of " + on[2] + "/" + on2[2] + ", drawn after " + on[1] + "/" + on2[1] + " ms, first blank at " + on[3] + "/" + on2[3] + " ms; staged switches " + (m.StagedSwitches - sw0) + ", timeouts " + m.StageTimeouts);
+                Check(on[1] >= 0 && on2[1] >= 0, "a slow-drawing tab shows its content after a switch");
+                Check(on[0] == 0 && on2[0] == 0, "switching to a slow-drawing tab never shows it blank");
+                Check(on[1] < 0 || on[1] <= 900, "the switch to a slow-drawing tab still happens within a moment");
+                m.Activate(g, g.IndexOf(jul), false);
+                Pump(300);
+                m.Cycle(g, 1, false);
+                m.Cycle(g, 1, false); // pressed twice before the first switch showed: back to where it started, nothing left showing behind
+                Pump(1200);
+                Check(g.Current != null && g.Current.H == jul && VisibleCount(g) == 1, "two quick switches in a row leave one tab showing");
+                m.Ungroup(g);
+                Pump(300);
+            }
+            catch (Exception ex) { Check(false, "slow-drawing test: " + ex.Message); }
+            finally
+            {
+                m.StageSwitch = true;
+                foreach (var p in new[] { pl, pj }) try { if (p != null && !p.HasExited) { p.Kill(); p.WaitForExit(3000); } } catch { }
+                Pump(300);
+            }
+        }
+
+        static int edgeBlank;
         static void EdgeSwitchTimes(string dir, Manager m, string exe, List<Process> procs)
         {
             Process pe = null, pf = null;
@@ -7503,6 +7867,7 @@ namespace WindowTabs
                 Func<IntPtr, int> showEdge = delegate(IntPtr f)
                 {
                     int ei = g.IndexOf(edge);
+                    edgeBlank = 0;
                     var sw = Stopwatch.StartNew();
                     m.Activate(g, ei, true);
                     var fr = W.Frame(edge);
@@ -7515,6 +7880,7 @@ namespace WindowTabs
                             gp.CopyFromScreen(at, Point.Empty, new Size(1, 1));
                             var c = px.GetPixel(0, 0);
                             if (c.R > 180 && c.G < 110 && c.B < 110) return (int)sw.ElapsedMilliseconds;
+                            if ((c.R >= 250 && c.G >= 250 && c.B >= 250) || (c.R <= 20 && c.G <= 20 && c.B <= 20)) edgeBlank++; // a white or black window
                             Thread.Sleep(15);
                         }
                     return -1;
@@ -7532,7 +7898,13 @@ namespace WindowTabs
                 int t4 = showEdge(fox); Pump(800);
                 toFox();
                 int t5 = showEdge(fox);
-                Program.Log("test: Edge shown after its group was maximized: " + t1 + " ms, restored: " + t2 + " ms (hidden tabs not resized); with hidden tabs kept at size: " + t3 + " ms, " + t4 + " ms; same size: " + t5 + " ms");
+                int b5 = edgeBlank;
+                m.StageSwitch = false;
+                toFox();
+                int t6 = showEdge(fox);
+                int b6 = edgeBlank;
+                m.StageSwitch = true;
+                Program.Log("test: Edge shown after its group was maximized: " + t1 + " ms, restored: " + t2 + " ms (hidden tabs not resized); with hidden tabs kept at size: " + t3 + " ms, " + t4 + " ms; same size: " + t5 + " ms (blank looks " + b5 + "); shown at once without waiting for it to draw: " + t6 + " ms (blank looks " + b6 + "); waits that ran out " + m.StageTimeouts);
                 Check(t3 >= 0 && t4 >= 0, "Edge shows its page after a tab switch in a maximized group");
                 Check(t3 < 0 || t3 <= 600 && t4 <= 600, "Edge draws within a moment after a switch, once hidden tabs are kept at the group's size");
                 m.Ungroup(g);
