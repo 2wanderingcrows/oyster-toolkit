@@ -7803,7 +7803,7 @@ namespace WindowTabs
                             var c = px.GetPixel(0, 0);
                             samples++;
                             if (c.R >= 252 && c.G >= 252 && c.B >= 252) { blank++; if (firstBlank < 0) firstBlank = (int)sw.ElapsedMilliseconds; }
-                            else if (drawnAt < 0 && c.G > 140 && c.R < 90 && c.B < 130) drawnAt = (int)sw.ElapsedMilliseconds;
+                            else if (drawnAt < 0 && c.G > c.R + 40 && c.G > c.B) drawnAt = (int)sw.ElapsedMilliseconds;
                             Thread.Sleep(4);
                         }
                     return new[] { blank, drawnAt, samples, firstBlank };
