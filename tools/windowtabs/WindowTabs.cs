@@ -6687,7 +6687,9 @@ namespace WindowTabs
                     e.Graphics.Clear(Color.FromArgb(40, 170, 90));
                     using (var fnt = new Font("Segoe UI", 20f))
                         e.Graphics.DrawString(f.Text, fnt, Brushes.White, 24, 24);
-                    e.Graphics.FillRectangle(Brushes.DarkGreen, 0, f.ClientSize.Height / 2 - 20, f.ClientSize.Width, 12);
+                    // like a real app's content: lots going on, not one flat colour
+                    for (int y = 70; y < f.ClientSize.Height; y += 22) e.Graphics.FillRectangle(Brushes.DarkGreen, 0, y, f.ClientSize.Width, 9);
+                    for (int x = 0; x < f.ClientSize.Width; x += 26) e.Graphics.FillRectangle(Brushes.SeaGreen, x, 70, 10, f.ClientSize.Height - 70);
                 };
                 var watch = new ShowWatch();
                 watch.Shown = delegate(bool on)
