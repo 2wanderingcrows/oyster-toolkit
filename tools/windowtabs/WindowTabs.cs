@@ -5199,6 +5199,7 @@ namespace WindowTabs
                     Program.Log("Switch to \"" + t.Title + "\": still not drawn after " + StageMaxMs + " ms, shown anyway.");
                 }
                 if (!ready) { any = true; continue; }
+                if (Quiet) Program.Log("Staged switch to \"" + t.Title + "\" after " + (int)ms + " ms: " + (t.Plain ? "plain" : slow ? "slow capture" : g.StagedSeen >= 2 ? "drawn" : g.StagedCovered ? "covered" : ms >= StageMaxMs ? "timeout" : "front went away") + ", looks " + g.StagedLooks);
                 int i = g.IndexOf(t.H);
                 bool focus = g.StagedFocus;
                 g.Staged = null;
