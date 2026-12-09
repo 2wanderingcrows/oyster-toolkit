@@ -1538,6 +1538,8 @@ namespace SoundMixer
         public void AppsChanged() { Raise("NoApps"); Raise("AppsNote"); Raise("OutputSub"); Raise("DevicesTip"); }
 
         public double ListMax { get { return listMax; } set { listMax = value; Raise("ListMax"); } }
+        double panelMax = double.PositiveInfinity;
+        public double PanelMax { get { return panelMax; } set { panelMax = value; Raise("PanelMax"); } }
     }
 
     // ======================================================================
@@ -1753,6 +1755,9 @@ namespace SoundMixer
                 mediaWrap = w.FindName("MediaWrap") as FrameworkElement;
                 mediaCard = card;
                 heroBox = w.FindName("HeroBox") as FrameworkElement;
+                appScroll = w.FindName("AppScroll") as FrameworkElement;
+                panelBox = w.FindName("Panel") as FrameworkElement;
+                panelBody = w.FindName("PanelBody") as FrameworkElement;
                 if (card == null) return;
                 glow = new MediaGlow(card, (FrameworkElement)w.FindName("GlowHalo"), (Border)w.FindName("GlowBloom"), (Border)w.FindName("GlowCore"),
                                      (FrameworkElement)w.FindName("GlowRim"), (FrameworkElement)w.FindName("GlowSpec"), (FrameworkElement)w.FindName("MediaShade"));
@@ -1838,6 +1843,10 @@ namespace SoundMixer
             }
             w.PreviewKeyDown += delegate(object s, KeyEventArgs e) { if (e.Key == Key.Escape) { Hide(); e.Handled = true; } };
             w.SizeChanged += delegate { Place(); };
+            // The window keeps its size, so also fit again whenever the panel inside it grows or shrinks (a list or
+            // the microphone's options opening, the history under the mic slider).
+            var box = w.FindName("PanelBody") as FrameworkElement;
+            if (box != null) box.SizeChanged += delegate(object s, SizeChangedEventArgs e) { if (e.HeightChanged) Place(); };
             // Scroll over a slider to change it, a little at a time.
             w.AddHandler(UIElement.PreviewMouseWheelEvent, new MouseWheelEventHandler(delegate(object s, MouseWheelEventArgs e)
             {
@@ -2190,11 +2199,8 @@ namespace SoundMixer
             taskbarEdge = wa.Top > b.Top ? "top" : wa.Left > b.Left ? "left" : wa.Right < b.Right ? "right" : "bottom";
             Point tl = toDip.Transform(new Point(wa.Left, wa.Top));
             Point br = toDip.Transform(new Point(wa.Right, wa.Bottom));
-            // Room for the header, the volume row and the footer, and the media card above it all.
-            double media = !Vm.Media.Show ? 0 : mediaWrap != null && mediaWrap.ActualHeight > 0 ? mediaWrap.ActualHeight + 14 : 190;
+            Fit(br.Y - tl.Y);
             SpanHero();
-            double maxList = Math.Max(160, (br.Y - tl.Y) - 380 - media);
-            if (Math.Abs(Vm.ListMax - maxList) > 1) Vm.ListMax = maxList;
             // The window takes the whole height next to the taskbar and the card sits at its taskbar end, so
             // opening a list grows the card inside it; the window itself never resizes or moves, which is
             // what made the card flash. The clear part of the window lets clicks through.
@@ -2213,6 +2219,47 @@ namespace SoundMixer
             panel.Left = taskbarEdge == "left" ? tl.X : br.X - w;
             panel.Top = tl.Y;
         }
+
+        // Fits the panel into a screen this tall (in the window's units). The apps list gets what is left once
+        // everything else is laid out, measured rather than guessed: a short screen (Leanback's 175% scaling) with
+        // the microphone's history, its options or the output list open used to push the top of the panel off the
+        // screen. When even a short list doesn't fit, the media card folds away until there is room again.
+        // Returns how tall the panel will be.
+        public double Fit(double full)
+        {
+            const double MinList = 120, Slack = 4;
+            // Everything but the apps list and the media card. The panel's StackPanel measures its children with no
+            // height limit, so these are their whole heights, margins included, even when the window is too short.
+            // (The body sits in a scroll viewer, which measures it with no height limit as well.)
+            double rest = 380, frame = 30;
+            var border = panelBox as Border;
+            if (border != null) frame = border.Margin.Top + border.Margin.Bottom + border.BorderThickness.Top + border.BorderThickness.Bottom;
+            if (panelBody != null && appScroll != null && panelBody.DesiredSize.Height > 0)
+                rest = panelBody.DesiredSize.Height - appScroll.DesiredSize.Height + frame;
+            double media = MediaRoom();
+            double room = full - rest - Slack;
+            bool wants = Vm.Media.Wanted;
+            // A little give before it comes back, so it doesn't fold and unfold at the edge.
+            bool squeeze = wants && room - media < (Vm.Media.Squeezed ? MinList + 30 : MinList);
+            Vm.Media.Squeezed = squeeze;
+            double list = Math.Max(60, room - (Vm.Media.Show ? media : 0));
+            if (Math.Abs(Vm.ListMax - list) > 1) Vm.ListMax = list;
+            // The last resort, on a screen too short even for that: the whole panel scrolls.
+            double body = Math.Max(120, full - frame - (Vm.Media.Show ? media : 0));
+            if (Math.Abs(Vm.PanelMax - body) > 1) Vm.PanelMax = body;
+            return Math.Min(rest + Vm.ListMax - 2, body + frame) + (Vm.Media.Show ? media : 0);
+        }
+
+        // The media card's whole height with its margins, from the last time it showed fully open.
+        double MediaRoom()
+        {
+            if (mediaWrap != null && mediaCard != null && mediaWrap.Visibility == Visibility.Visible
+                && double.IsPositiveInfinity(mediaWrap.MaxHeight) && mediaCard.ActualHeight > 0)
+                mediaFull = mediaCard.ActualHeight + mediaWrap.Margin.Top + mediaWrap.Margin.Bottom;
+            return mediaFull;
+        }
+        double mediaFull = 178;
+        FrameworkElement appScroll, panelBox, panelBody;
 
         // The accent wash starts at the top of the media card when it shows, else at the top of the panel.
         void SpanHero()
@@ -5584,8 +5631,13 @@ namespace SoundMixer
                 if (!FocusRing.SelfTest(live, "Sound Mixer", report, 40, null)) rc = 1;
                 live.Close();
 
+                // Leanback's 175% scaling makes the screen short. Nothing may be cut off at the top, with the
+                // microphone's history and options and the output list open too, in light and dark.
+                if (!FitsShort(mixer, outDir, report, "light")) rc = 1;
+
                 // Dark. (A drawn panel only follows a theme change while it's in a window, so draw a new one too.)
                 Look.Apply(true, Color.FromRgb(0x7C, 0x5C, 0xFF));
+                if (!FitsShort(mixer, outDir, report, "dark")) rc = 1;
                 Save(root, W, Path.Combine(outDir, "mixer-dark.png"), report);
                 Save(Detach(mixer.BuildPanel()), W, Path.Combine(outDir, "mixer-dark-new.png"), report);
 
@@ -5948,6 +6000,58 @@ namespace SoundMixer
             rtb.Render(root);
             rtb.Freeze();
             return rtb;
+        }
+
+        // The panel on screens the height of a 1440p and a 1080p screen at 175%, less the taskbar (in 96-dpi units,
+        // as the app sees them), with the lists closed and with the output list or the microphone's options open.
+        static bool FitsShort(Mixer mixer, string outDir, StringBuilder report, string theme)
+        {
+            bool ok = true;
+            var vm = mixer.Vm;
+            var root = Detach(mixer.BuildPanel());
+            // Open: "" nothing, "out" the output list, "mic" the microphone's options (one list opens at a time).
+            var cases = new[]
+            {
+                new { Full = 1440 / 1.75 - 48, Open = "", Name = "1440p" },
+                new { Full = 1440 / 1.75 - 48, Open = "out", Name = "1440p-outputs" },
+                new { Full = 1440 / 1.75 - 48, Open = "mic", Name = "1440p-mic" },
+                new { Full = 1080 / 1.75 - 48, Open = "", Name = "1080p" },
+                new { Full = 1080 / 1.75 - 48, Open = "mic", Name = "1080p-mic" },
+            };
+            foreach (var c in cases)
+            {
+                vm.Media.Squeezed = false;
+                vm.Mic.ShowOptions = c.Open == "mic";
+                vm.ShowDevices = c.Open == "out";
+                double planned = 0;
+                for (int i = 0; i < 4; i++)
+                {
+                    Settle();
+                    root.Measure(new Size(W, double.PositiveInfinity));
+                    root.Arrange(new Rect(0, 0, W, root.DesiredSize.Height));
+                    root.UpdateLayout();
+                    planned = mixer.Fit(c.Full);
+                }
+                Settle();
+                root.Measure(new Size(W, double.PositiveInfinity));
+                root.Arrange(new Rect(0, 0, W, root.DesiredSize.Height));
+                root.UpdateLayout();
+                double h = root.DesiredSize.Height;
+                bool fits = h <= c.Full + 0.5;
+                report.AppendLine("short screen " + theme + " " + c.Name + ": screen " + c.Full.ToString("0") + ", panel " + h.ToString("0") +
+                                  " (planned " + planned.ToString("0") + "), list " + vm.ListMax.ToString("0") + ", media card " + (vm.Media.Show ? "shown" : vm.Media.Wanted ? "folded away" : "none") +
+                                  (fits ? "" : "  FAILED: the top would be cut off"));
+                if (!fits) ok = false;
+                // Room to spare should go to the media card: on the taller screen with the lists closed it stays.
+                if (c.Name == "1440p" && !vm.Media.Show) { report.AppendLine("short screen " + theme + " 1440p: FAILED: the media card folded away with room for it"); ok = false; }
+                Save(root, W, Path.Combine(outDir, "mixer-175-" + c.Name + (theme == "dark" ? "-dark" : "") + ".png"), report);
+            }
+            vm.Mic.ShowOptions = false;
+            vm.ShowDevices = false;
+            vm.Media.Squeezed = false;
+            vm.ListMax = 420;
+            vm.PanelMax = double.PositiveInfinity;
+            return ok;
         }
 
         static void Settle() { Dispatcher.CurrentDispatcher.Invoke(DispatcherPriority.ApplicationIdle, new Action(delegate { })); }
@@ -7812,7 +7916,11 @@ namespace SoundMixer
             }
         }
 
-        public bool Show { get { return enabled && alive && Current != null; } }
+        public bool Show { get { return Wanted && !squeezed; } }
+        // It would show, but the screen is too short for it and the apps (Mixer.Fit).
+        public bool Wanted { get { return enabled && alive && Current != null; } }
+        bool squeezed;
+        public bool Squeezed { get { return squeezed; } set { if (squeezed == value) return; squeezed = value; RaiseAll(); } }
         public bool Multiple { get { return items.Count > 1; } }
         public string Title { get { var c = Current; return c == null ? "" : c.Title; } }
         public string Artist { get { var c = Current; return c == null ? "" : c.Artist; } }
