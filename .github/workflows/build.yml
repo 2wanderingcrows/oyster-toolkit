@@ -422,6 +422,56 @@ jobs:
         id: deployment
         uses: actions/deploy-pages@v4
 
+  site-check:
+    # After a deploy, fetch the website the way installed apps do (Windows PowerShell 5.1, .NET WebClient, so
+    # redirects are followed the same way): from the github.io address built into every app, which GitHub
+    # redirects to oystertoolkit.com, and from oystertoolkit.com itself. Fails if either doesn't serve this
+    # build's manifest.ini and install.ps1, so a domain or DNS problem that would stop updates shows up here.
+    # On a pull request nothing is deployed, so it checks that the live site serves a complete toolkit.
+    if: always() && needs.build.result == 'success' && (needs.deploy.result == 'success' || github.event_name == 'pull_request')
+    needs: [build, deploy]
+    runs-on: windows-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: oyster-toolkit
+          path: dist/
+
+      - name: Fetch manifest.ini and install.ps1 from both addresses
+        shell: powershell
+        run: |
+          [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+          $want = (Get-Content dist\manifest.ini | Where-Object { $_ -like 'build=*' } | Select-Object -First 1)
+          if ('${{ github.event_name }}' -eq 'pull_request') { $want = 'build=' }
+          Write-Host "expecting $want"
+          $sites = @('https://2wanderingcrows.github.io/oyster-toolkit/', 'https://oystertoolkit.com/')
+          $bad = 0
+          foreach ($site in $sites) {
+            $ok = $false
+            # GitHub Pages caches for up to 10 minutes, so give the new build time to show up.
+            for ($i = 0; $i -lt 30 -and -not $ok; $i++) {
+              try {
+                $q = '?t=' + [DateTime]::UtcNow.Ticks
+                $req = [Net.HttpWebRequest]::Create($site + 'manifest.ini' + $q)
+                $req.UserAgent = 'OysterToolkit/site-check'
+                $resp = $req.GetResponse()
+                $final = $resp.ResponseUri.AbsoluteUri
+                $text = (New-Object IO.StreamReader($resp.GetResponseStream())).ReadToEnd(); $resp.Close()
+                $wc = New-Object Net.WebClient
+                $wc.Headers['User-Agent'] = 'OysterToolkit/site-check'
+                $ps = $wc.DownloadString($site + 'install.ps1' + $q)
+                if ($text -match [regex]::Escape($want) -and $ps.Contains('##OYSTER-POWERSHELL-BELOW##')) {
+                  Write-Host "OK  $site (served from $final)"; $ok = $true
+                }
+                else { Write-Host "$site serves an older build so far (from $final); waiting" }
+              }
+              catch { Write-Host "$site failed: $($_.Exception.Message)" }
+              if (-not $ok) { Start-Sleep -Seconds 30 }
+            }
+            if (-not $ok) { $bad++; Write-Host "::error::$site didn't serve this build's manifest.ini and install.ps1. Installed apps update from the github.io address." }
+          }
+          if ($bad) { exit 1 }
+
   release:
     # A GitHub Release with the setup app, whenever a tool's version changes on main.
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
