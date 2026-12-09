@@ -5127,11 +5127,20 @@ namespace WindowTabs
                 if (N.IsZoomed(to.H)) N.SetWindowPos(to.H, from.H, 0, 0, 0, 0, F | N.SWP_NOMOVE | N.SWP_NOSIZE | N.SWP_SHOWWINDOW);
                 else { var r = W.Bounds(from.H); N.SetWindowPos(to.H, from.H, r.Left, r.Top, r.Width, r.Height, F | N.SWP_SHOWWINDOW); }
             }
+            else if (!N.IsZoomed(to.H))
+            {
+                // Shown and placed behind the front window in one step, so it's never above it, not even for a frame.
+                var p = W.PlacementAt(to.H, g.Place, g.Spot).rcNormalPosition;
+                var mi = W.Monitor(to.H);
+                if ((W.ExStyle(to.H) & N.WS_EX_TOOLWINDOW) == 0) { int dx = mi.rcWork.Left - mi.rcMonitor.Left, dy = mi.rcWork.Top - mi.rcMonitor.Top; p.Left += dx; p.Right += dx; p.Top += dy; p.Bottom += dy; }
+                N.SetWindowPos(to.H, from.H, p.Left, p.Top, p.Right - p.Left, p.Bottom - p.Top, F | N.SWP_SHOWWINDOW);
+                W.FitFrame(to.H, g.Spot);
+            }
             else
             {
-                W.ShowPlaced(to.H, W.PlacementAt(to.H, g.Place, g.Spot), false); // shown without being activated: stays where it is in the z-order
-                W.FitFrame(to.H, g.Spot);
+                W.ShowPlaced(to.H, W.PlacementAt(to.H, g.Place, g.Spot), false); // shown without being activated
                 N.SetWindowPos(to.H, from.H, 0, 0, 0, 0, F | N.SWP_NOMOVE | N.SWP_NOSIZE);
+                W.FitFrame(to.H, g.Spot);
             }
             g.Staged = to;
             g.StagedFrom = from.H;
@@ -7779,7 +7788,7 @@ namespace WindowTabs
                     Pump(1500);
                     var fr = W.Frame(jul);
                     var at = new Point(fr.Left + fr.Width / 2, fr.Top + fr.Height * 3 / 4);
-                    int blank = 0, drawnAt = -1, samples = 0;
+                    int blank = 0, drawnAt = -1, samples = 0, firstBlank = -1;
                     var sw = Stopwatch.StartNew();
                     m.Activate(g, g.IndexOf(lazy), true);
                     using (var px = new Bitmap(1, 1))
@@ -7790,11 +7799,11 @@ namespace WindowTabs
                             gp.CopyFromScreen(at, Point.Empty, new Size(1, 1));
                             var c = px.GetPixel(0, 0);
                             samples++;
-                            if (c.R >= 252 && c.G >= 252 && c.B >= 252) blank++;
+                            if (c.R >= 252 && c.G >= 252 && c.B >= 252) { blank++; if (firstBlank < 0) firstBlank = (int)sw.ElapsedMilliseconds; }
                             else if (drawnAt < 0 && c.G > 140 && c.R < 90 && c.B < 130) drawnAt = (int)sw.ElapsedMilliseconds;
                             Thread.Sleep(4);
                         }
-                    return new[] { blank, drawnAt, samples };
+                    return new[] { blank, drawnAt, samples, firstBlank };
                 };
                 int sw0 = m.StagedSwitches;
                 var off = run(false);
@@ -7802,7 +7811,7 @@ namespace WindowTabs
                 var on2 = run(true);
                 m.StageSwitch = true;
                 Program.Log("test: slow-drawing tab: shown at once: blank in " + off[0] + " of " + off[2] + " looks, drawn after " + off[1] + " ms; "
-                    + "after it has drawn: blank in " + on[0] + "/" + on2[0] + " of " + on[2] + "/" + on2[2] + ", drawn after " + on[1] + "/" + on2[1] + " ms; staged switches " + (m.StagedSwitches - sw0) + ", timeouts " + m.StageTimeouts);
+                    + "after it has drawn: blank in " + on[0] + "/" + on2[0] + " of " + on[2] + "/" + on2[2] + ", drawn after " + on[1] + "/" + on2[1] + " ms, first blank at " + on[3] + "/" + on2[3] + " ms; staged switches " + (m.StagedSwitches - sw0) + ", timeouts " + m.StageTimeouts);
                 Check(on[1] >= 0 && on2[1] >= 0, "a slow-drawing tab shows its content after a switch");
                 Check(on[0] == 0 && on2[0] == 0, "switching to a slow-drawing tab never shows it blank");
                 Check(on[1] < 0 || on[1] <= 900, "the switch to a slow-drawing tab still happens within a moment");
