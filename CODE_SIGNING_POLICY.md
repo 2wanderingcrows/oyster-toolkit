@@ -3,9 +3,9 @@
 Free code signing provided by [SignPath.io](https://about.signpath.io/),
 certificate by [SignPath Foundation](https://signpath.org/).
 
-This covers `WindowsUnlockedToolkitSetup.exe`, the setup app on the
-[website](https://2wanderingcrows.github.io/windows-unlocked-toolkit/) and on the
-[Releases page](https://github.com/2wanderingcrows/windows-unlocked-toolkit/releases).
+This covers `OysterToolkitSetup.exe`, the setup app on the
+[website](https://2wanderingcrows.github.io/oyster-toolkit/) and on the
+[Releases page](https://github.com/2wanderingcrows/oyster-toolkit/releases).
 It is built from this repository by GitHub Actions
 ([`.github/workflows/build.yml`](.github/workflows/build.yml)) on GitHub-hosted
 runners. Only that build is signed, and only from the `main` branch.

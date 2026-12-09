@@ -1,5 +1,5 @@
 ##WUT-POWERSHELL-BELOW##
-# Windows Unlocked Toolkit - all-in-one installer
+# Oyster Toolkit - all-in-one installer
 # Build: __BUILD__
 # Source: __REPO_URL__
 #
@@ -8,27 +8,78 @@
 #
 # Every tool's complete source is inside this file, base64-encoded so it
 # survives being downloaded or pasted. A tool you
-# pick is unpacked to %LOCALAPPDATA%\WindowsUnlockedToolkit\<tool>, and then
+# pick is unpacked to %LOCALAPPDATA%\OysterToolkit\<tool>, and then
 # that tool's own installer runs from there. You can read each tool's source
 # in the repo above before running this. The only download any tool makes is
 # Leanback Mode installing AntiMicroX with winget, if it isn't already there.
 #
-# Run it with no settings for a menu. The setup app (WindowsUnlockedToolkitSetup.exe)
+# Run it with no settings for a menu. The setup app (OysterToolkitSetup.exe)
 # and the tray app's automatic updates run it without the menu, using:
 #   WUT_MODE   install | uninstall | update
 #   WUT_TOOLS  tool ids, like leanback,toolkit (install and uninstall)
+# A first install that includes the tray app installs every tool switched off,
+# for you to turn on from the tray app. WUT_START_ON=1 starts them on instead.
 # "update" reinstalls each tool that is installed and has a newer version in
 # this file. It skips tools that need administrator rights.
+#
+# Tools installed without the tray app get a small updater too ("Oyster Toolkit
+# updates" in the Start menu, source in updater/OysterUpdater.cs in the repo). It
+# checks the website every few hours and runs this installer in "update" mode.
+# When the tray app is installed it does that job instead, so the updater is removed.
 
 & {
 $ErrorActionPreference = 'Stop'
-$ToolkitName  = 'Windows Unlocked Toolkit'
+$ToolkitName  = 'Oyster Toolkit'
 $ToolkitBuild = '__BUILD__'
 $RepoUrl      = '__REPO_URL__'
-$Root         = Join-Path $env:LOCALAPPDATA 'WindowsUnlockedToolkit'
+$Root         = Join-Path $env:LOCALAPPDATA 'OysterToolkit'
 $VersionFile  = Join-Path $Root 'installed.ini'
 $StatusFile   = Join-Path $Root 'update-status.ini'
 $WinPS        = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+$UpdaterStamp = '__UPDATER_STAMP__'
+$UpdaterDir   = Join-Path $Root 'Updater'
+$UpdaterExe   = Join-Path $UpdaterDir 'OysterUpdater.exe'
+$UpdaterLink  = Join-Path ([Environment]::GetFolderPath('Programs')) 'Oyster Toolkit updates.lnk'
+$RunKey       = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+
+# Installs started from inside an MSIX-packaged app (Claude desktop, some terminals) get AppData
+# redirected into the app's own package folder, so Windows never sees the tools. In that case run
+# the installer again outside the package (Win32_Process.Create starts it unpackaged) and wait.
+function Test-Packaged {
+    try {
+        if (-not ('OysterPkg' -as [type])) {
+            Add-Type -TypeDefinition 'using System; using System.Text; using System.Runtime.InteropServices; public static class OysterPkg { [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern int GetCurrentPackageFullName(ref int len, StringBuilder name); public static int Check() { int n = 0; return GetCurrentPackageFullName(ref n, null); } }'
+        }
+        return ([OysterPkg]::Check() -ne 15700) # 15700 = APPMODEL_ERROR_NO_PACKAGE
+    } catch { return $false }
+}
+if ($env:WUT_UNPACKAGED -ne '1' -and (Test-Packaged)) {
+    $tmpDir = $env:PUBLIC; if (-not $tmpDir -or -not (Test-Path -LiteralPath $tmpDir)) { $tmpDir = $env:TEMP }
+    $stamp  = [guid]::NewGuid().ToString('N').Substring(0, 8)
+    $tmpPs1 = Join-Path $tmpDir "oyster-setup-$stamp.ps1"
+    $tmpLog = Join-Path $tmpDir "oyster-setup-$stamp.log"
+    try {
+        # $PSCommandPath is empty when piped to iex, so save this script's own text.
+        [IO.File]::WriteAllText($tmpPs1, $MyInvocation.MyCommand.ScriptBlock.ToString(), (New-Object Text.UTF8Encoding $true))
+        $sets = "`$env:WUT_UNPACKAGED='1'; "
+        foreach ($n in 'WUT_MODE', 'WUT_TOOLS', 'WUT_QUIET', 'WUT_START_ON') {
+            $v = [Environment]::GetEnvironmentVariable($n)
+            if ($v) { $sets += "`$env:$n='" + $v.Replace("'", "''") + "'; " }
+        }
+        $inner = $sets + "& '" + $tmpPs1.Replace("'", "''") + "' *> '" + $tmpLog.Replace("'", "''") + "'"
+        $cmdLine = '"' + $WinPS + '" -NoProfile -ExecutionPolicy Bypass -Command "' + $inner.Replace('"', '\"') + '"'
+        $r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = $cmdLine; CurrentDirectory = $tmpDir }
+        if ($r.ReturnValue -eq 0) {
+            Write-Host 'Running the installer outside the app you started it from, so Windows can see the tools...'
+            Wait-Process -Id $r.ProcessId -ErrorAction SilentlyContinue
+            if (Test-Path -LiteralPath $tmpLog) { Get-Content -LiteralPath $tmpLog | Out-Host }
+            Remove-Item -LiteralPath $tmpPs1, $tmpLog -Force -ErrorAction SilentlyContinue
+            return
+        }
+    } catch { }
+    Remove-Item -LiteralPath $tmpPs1, $tmpLog -Force -ErrorAction SilentlyContinue
+    # Couldn't leave the package: carry on here as before.
+}
 
 $Tools = @(
 __TOOLS__
@@ -59,16 +110,23 @@ function Set-InstalledVersion([string]$Id, [string]$Version) {
     $d = Get-InstalledVersions
     if ($Version) { $d[$Id] = $Version } else { $d.Remove($Id) }
     New-Item -ItemType Directory -Force -Path $Root | Out-Null
-    $lines = @('# Tools installed by the Windows Unlocked Toolkit installer, and their versions.')
+    $lines = @('# Tools installed by the Oyster Toolkit installer, and their versions.')
     foreach ($k in ($d.Keys | Sort-Object)) { $lines += "$k=$($d[$k])" }
     [IO.File]::WriteAllLines($VersionFile, [string[]]$lines)
 }
 
 # The version on this PC: from installed.ini, or "?" when the tool is there but was
-# installed before versions were recorded. $null when it isn't installed.
+# installed before versions were recorded, or when a tool it replaced is there (so the
+# next update brings it in, and its installer moves the old tool's settings over).
+# $null when it isn't installed.
 function Get-ToolVersion($Tool, $Known) {
     if ($Known.ContainsKey($Tool.Id)) { return $Known[$Tool.Id] }
     if ($Tool.Detect -and (Test-Path -LiteralPath ([Environment]::ExpandEnvironmentVariables($Tool.Detect)))) { return '?' }
+    foreach ($r in @($Tool.Replaces)) {
+        if ($null -eq $r) { continue }
+        if ($Known.ContainsKey($r.Id)) { return '?' }
+        if ($r.Detect -and (Test-Path -LiteralPath ([Environment]::ExpandEnvironmentVariables($r.Detect)))) { return '?' }
+    }
     return $null
 }
 
@@ -83,6 +141,88 @@ function Expand-Tool($Tool) {
         [IO.File]::WriteAllBytes($path, [Convert]::FromBase64String($f.Data))
     }
     return $dir
+}
+
+# ---- The standalone updater, for tools installed without the tray app.
+function Stop-Updater([bool]$All) {
+    try {
+        foreach ($p in @(Get-CimInstance Win32_Process -Filter "Name='OysterUpdater.exe'" -ErrorAction SilentlyContinue)) {
+            if ($All -or ([string]$p.CommandLine) -match '--background') { Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue }
+        }
+        Start-Sleep -Milliseconds 300
+    } catch { }
+}
+
+function Remove-Updater {
+    Stop-Updater $true
+    Remove-ItemProperty -Path $RunKey -Name 'OysterToolkitUpdates' -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath $UpdaterLink -Force -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath $UpdaterDir -Recurse -Force -ErrorAction SilentlyContinue
+}
+
+function Build-Updater([string]$Out, [string]$Icon) {
+    $fw = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319'
+    if (-not (Test-Path -LiteralPath (Join-Path $fw 'csc.exe'))) { $fw = Join-Path $env:WINDIR 'Microsoft.NET\Framework\v4.0.30319' }
+    $cscArgs = @('/nologo', '/target:winexe', '/optimize+', ('/lib:' + (Join-Path $fw 'WPF')),
+                 '/r:PresentationFramework.dll', '/r:PresentationCore.dll', '/r:WindowsBase.dll', '/r:System.Xaml.dll',
+                 '/r:System.Xml.dll', '/r:System.Windows.Forms.dll', '/r:System.Drawing.dll')
+    if ($Icon) { $cscArgs += "/win32icon:$Icon" }
+    $cscArgs += "/out:$Out"
+    $cscArgs += (Join-Path $UpdaterDir 'OysterUpdater.cs')
+    $log = & (Join-Path $fw 'csc.exe') @cscArgs 2>&1
+    if ($LASTEXITCODE -ne 0) { throw ('building the updater failed: ' + (($log | Where-Object { $_ -match 'error' }) -join ' ')) }
+}
+
+# Called after every install, uninstall and update. With the tray app on the PC, or no tools left,
+# the updater isn't needed. Otherwise make sure it is there, current, starts at sign-in and is running.
+function Sync-Updater {
+    try {
+        $now = Get-InstalledVersions
+        $tray = $now.ContainsKey('toolkit') -or (Test-Path -LiteralPath (Join-Path $Root 'App\OysterToolkit.exe'))
+        $others = @($now.Keys | Where-Object { $_ -ne 'toolkit' })
+        if ($tray -or $others.Count -eq 0) {
+            if ((Test-Path -LiteralPath $UpdaterDir) -or (Test-Path -LiteralPath $UpdaterLink)) { Remove-Updater }
+            return
+        }
+        $stampFile = Join-Path $UpdaterDir 'build.txt'
+        $current = (Test-Path -LiteralPath $UpdaterExe) -and (Test-Path -LiteralPath $stampFile) -and
+                   ([IO.File]::ReadAllText($stampFile).Trim() -eq $UpdaterStamp)
+        if (-not $current) {
+            Stop-Updater $false
+            New-Item -ItemType Directory -Force -Path $UpdaterDir | Out-Null
+            [IO.File]::WriteAllBytes((Join-Path $UpdaterDir 'OysterUpdater.cs'), [Convert]::FromBase64String('__UPDATER__'))
+            # Its window may be open (it can start this very update). Windows lets a running program be
+            # renamed but not replaced, so move that copy aside.
+            Remove-Item -LiteralPath "$UpdaterExe.old" -Force -ErrorAction SilentlyContinue
+            if (Test-Path -LiteralPath $UpdaterExe) {
+                try { Remove-Item -LiteralPath $UpdaterExe -Force } catch { Move-Item -LiteralPath $UpdaterExe -Destination "$UpdaterExe.old" -Force }
+            }
+            # Built twice, like the tray app: once to draw its icon, then with the icon inside.
+            $plain = Join-Path $UpdaterDir 'OysterUpdater-noicon.exe'
+            $ico = Join-Path $UpdaterDir 'updater.ico'
+            Build-Updater $plain $null
+            $p = Start-Process -FilePath $plain -ArgumentList '--make-icon', ('"' + $ico + '"') -Wait -PassThru -WindowStyle Hidden
+            if ($p.ExitCode -eq 0 -and (Test-Path -LiteralPath $ico)) { Build-Updater $UpdaterExe $ico }
+            else { Move-Item -LiteralPath $plain -Destination $UpdaterExe -Force }
+            Remove-Item -LiteralPath $plain -Force -ErrorAction SilentlyContinue
+            [IO.File]::WriteAllText($stampFile, $UpdaterStamp)
+        }
+        if (-not (Test-Path $RunKey)) { New-Item -Path $RunKey -Force | Out-Null }
+        Set-ItemProperty -Path $RunKey -Name 'OysterToolkitUpdates' -Value ('"' + $UpdaterExe + '" --background')
+        $shell = New-Object -ComObject WScript.Shell
+        $lnk = $shell.CreateShortcut($UpdaterLink)
+        $lnk.TargetPath = $UpdaterExe
+        $lnk.WorkingDirectory = $UpdaterDir
+        $lnk.Description = 'Check for updates to the Oyster Toolkit tools on this PC, and choose whether they update automatically.'
+        $lnk.Save()
+        $running = @(Get-CimInstance Win32_Process -Filter "Name='OysterUpdater.exe'" -ErrorAction SilentlyContinue |
+                     Where-Object { ([string]$_.CommandLine) -match '--background' })
+        if ($running.Count -eq 0) { Start-Process -FilePath $UpdaterExe -ArgumentList '--background' -WindowStyle Hidden }
+        return $true
+    }
+    catch {
+        Say ("  Couldn't set up automatic updates: " + $_.Exception.Message) 'Yellow'
+    }
 }
 
 function Invoke-ToolScript($Tool, [string]$Dir, [string]$Script) {
@@ -123,12 +263,24 @@ $quiet = $mode -ne ''
 if ($quiet) { $env:WUT_QUIET = '1' } # tools' installers then skip opening windows when they finish
 
 # One install at a time (the setup app, an automatic update and this menu could overlap).
-$lock = New-Object Threading.Mutex($false, 'Local\WindowsUnlockedToolkitInstaller')
+$lock = New-Object Threading.Mutex($false, 'Local\OysterToolkitInstaller')
 $haveLock = $false
 try { $haveLock = $lock.WaitOne([TimeSpan]::FromMinutes(10)) } catch [Threading.AbandonedMutexException] { $haveLock = $true }
 if (-not $haveLock) { Say 'Another toolkit install is still running. Try again in a few minutes.' 'Yellow'; Mark 'done fail'; return }
 
 try {
+# The toolkit was called Windows Unlocked Toolkit before. Bring that folder's settings, profiles,
+# turned-off tools and installed versions over (never overwriting). The tray app removes the old
+# folder once nothing from the old version is running.
+$LegacyRoot = Join-Path $env:LOCALAPPDATA 'WindowsUnlockedToolkit'
+if (Test-Path -LiteralPath $LegacyRoot) {
+    New-Item -ItemType Directory -Force -Path $Root | Out-Null
+    foreach ($item in Get-ChildItem -LiteralPath $LegacyRoot -Force) {
+        if (@('App', 'updates', 'Setup') -contains $item.Name) { continue }
+        $dest = Join-Path $Root $item.Name
+        if (-not (Test-Path -LiteralPath $dest)) { Copy-Item -LiteralPath $item.FullName -Destination $dest -Recurse -Force -ErrorAction SilentlyContinue }
+    }
+}
 $known = Get-InstalledVersions
 
 if ($mode -eq 'update') {
@@ -160,6 +312,36 @@ elseif ($mode -ne '') {
     Mark 'done fail'
     return
 }
+elseif ($Tools.Count -eq 1) {
+    # install-<tool>.cmd from the website: just this tool.
+    $isUpdate = $false
+    $t = $Tools[0]
+    $have = Get-ToolVersion $t $known
+    Say
+    Say ("{0} (v{1})" -f $t.Name, $t.Version) 'Cyan'
+    Say $t.Summary
+    Say "Part of $ToolkitName. Source code: $RepoUrl"
+    Say
+    $mode = 'install'
+    if ($null -ne $have) {
+        if ($have -eq $t.Version) {
+            Say "Version $have is already on this PC, the same as this installer." 'Green'
+            $ask = 'Press Enter to repair it (reinstall, your settings stay), U to uninstall, or Q to quit'
+        }
+        else {
+            if ($have -eq '?') { Say 'An older version is on this PC.' 'Green' } else { Say "Version $have is on this PC." 'Green' }
+            $ask = "Press Enter to update it to version $($t.Version) (your settings stay), U to uninstall, or Q to quit"
+        }
+        $choice = (Read-Host $ask).Trim()
+        if ($choice -match '^[Qq]$') { Say 'Nothing changed.'; return }
+        if ($choice -match '^[Uu]$') { $mode = 'uninstall' }
+    }
+    else {
+        $choice = (Read-Host 'Press Enter to install it, or Q to quit').Trim()
+        if ($choice -match '^[Qq]$') { Say 'Nothing installed.'; return }
+    }
+    $picks = @(1)
+}
 else {
     $isUpdate = $false
     Say
@@ -181,7 +363,7 @@ else {
     Say '  [U] Uninstall something'
     Say '  [Q] Quit'
     Say
-    Say 'Tip: WindowsUnlockedToolkitSetup.exe on the website does the same thing with buttons.' 'DarkGray'
+    Say 'Tip: OysterToolkitSetup.exe on the website does the same thing with buttons.' 'DarkGray'
     Say
 
     $mode = 'install'
@@ -194,6 +376,46 @@ else {
     else { $picks = Get-Picks $choice }
 }
 if ($picks.Count -eq 0) { Say "That didn't match any tool. Nothing changed." 'Yellow'; Mark 'done fail'; return }
+
+# A first install of the toolkit (the tray app together with tools) puts every tool on the PC switched
+# off, so you choose what to turn on from the tray app. A tool's installer leaves it off when its
+# startup entry is waiting in the turned-off folder, so a placeholder goes there before it runs.
+# Updates, tools added once the tray app is there, and the one-tool installers start tools on as before.
+$startOff = @{}   # tool id -> placeholders made for it
+if ($mode -eq 'install' -and -not $isUpdate -and $Tools.Count -gt 1 -and $env:WUT_START_ON -ne '1') {
+    try {
+        $tray = $null
+        foreach ($n in $picks) { if ($Tools[$n - 1].Id -eq 'toolkit') { $tray = $Tools[$n - 1] } }
+        if ($null -ne $tray -and $null -eq (Get-ToolVersion $tray $known)) {
+            $parked = Join-Path $Root 'turned-off'
+            foreach ($n in $picks) {
+                $t = $Tools[$n - 1]
+                if ($t.Id -eq 'toolkit' -or @($t.Startup).Count -eq 0 -or $null -ne (Get-ToolVersion $t $known)) { continue }
+                New-Item -ItemType Directory -Force -Path $parked | Out-Null
+                $made = @()
+                foreach ($name in @($t.Startup)) {
+                    $path = Join-Path $parked $name
+                    if (Test-Path -LiteralPath $path) { continue }
+                    if ($name -like '*.lnk') {
+                        # A real shortcut, which the tool's installer then points at the tool.
+                        $lnk = (New-Object -ComObject WScript.Shell).CreateShortcut($path)
+                        $lnk.TargetPath = Join-Path $env:SystemRoot 'explorer.exe'
+                        $lnk.Save()
+                    }
+                    else { [IO.File]::WriteAllText($path, '') }
+                    $made += $path
+                }
+                $startOff[$t.Id] = $made
+            }
+            if ($startOff.Count -gt 0) {
+                # The tray app reads this to welcome you on All tools, and clears it once you turn something on.
+                [IO.File]::WriteAllLines((Join-Path $Root 'start-off.txt'), [string[]]@($startOff.Keys | Sort-Object))
+                Say 'First install: every tool is installed switched off. Turn on the ones you want from the toolkit.'
+            }
+        }
+    }
+    catch { Say ("  Couldn't prepare the tools to start off: " + $_.Exception.Message) 'Yellow' }
+}
 
 $failed = @()
 $done = @()
@@ -209,7 +431,15 @@ foreach ($n in $picks) {
             $dir = Expand-Tool $t
             $code = Invoke-ToolScript $t $dir $t.Install
             $ok = ($null -eq $code -or $code -eq 0)
-            if ($ok) { Set-InstalledVersion $t.Id $t.Version }
+            if ($ok) {
+                Set-InstalledVersion $t.Id $t.Version
+                # Tools this one took over are gone now (its installer removed them).
+                foreach ($r in @($t.Replaces)) {
+                    if ($null -eq $r) { continue }
+                    Set-InstalledVersion $r.Id $null
+                    Remove-Item -LiteralPath (Join-Path $Root $r.Id) -Recurse -Force -ErrorAction SilentlyContinue
+                }
+            }
         }
         else {
             # Prefer the uninstaller that came with the installed version.
@@ -225,8 +455,15 @@ foreach ($n in $picks) {
         Say ("  Something went wrong: " + $_.Exception.Message) 'Red'
     }
     if ($ok) { $done += ("{0} {1}" -f $t.Name, $t.Version); Mark "end $($t.Id) ok" }
-    else { $failed += $t.Name; Mark "end $($t.Id) fail" }
+    else {
+        $failed += $t.Name; Mark "end $($t.Id) fail"
+        # Don't leave placeholders for a tool that didn't install.
+        if ($startOff.ContainsKey($t.Id)) { foreach ($p in $startOff[$t.Id]) { Remove-Item -LiteralPath $p -Force -ErrorAction SilentlyContinue } }
+    }
 }
+
+# Keep tools installed without the tray app up to date (or take the updater away when it isn't needed).
+$hasUpdater = Sync-Updater
 
 if ($isUpdate) {
     $stamp = (Get-Date).ToString('yyyy-MM-dd HH:mm:ss', [Globalization.CultureInfo]::InvariantCulture)
@@ -245,7 +482,9 @@ else {
     Say 'All done!' 'Green'
     if ($mode -eq 'install' -and -not $quiet) {
         Say "Each tool's files (including its uninstaller) are in $Root"
-        Say 'Run this installer again and choose U to remove a tool.'
+        if ($hasUpdater -eq $true) { Say 'Updates install by themselves. To check now, or to turn that off, open Oyster Toolkit updates from the Start menu.' }
+        if ($Tools.Count -eq 1) { Say 'Run this file again and choose U to remove it.' }
+        else { Say 'Run this installer again and choose U to remove a tool.' }
     }
     Mark 'done ok'
 }

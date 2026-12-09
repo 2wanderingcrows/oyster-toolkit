@@ -1,0 +1,131 @@
+# Window Tabs changelog
+
+## 1.25
+- Switching to a tab no longer flashes white or black. Apps like the new Outlook and Teams throw away what they've drawn while their window is hidden, so when a tab was shown they appeared as a blank window for a moment. Now the new tab is put right behind the one you're looking at, and comes to the front once it has drawn itself (usually a split second).
+- With "Hold Shift to group" on, dragging a window over a group with compact tabs (or a snapped or full-screen group) no longer pops its tabs open. They open only while you hold Shift.
+
+## 1.24
+- The Oyster Toolkit window can be a tab now. Before, Window Tabs left it out on purpose, along with the toolkit's own helper windows, so dragging it onto a title bar (or another window onto it) did nothing.
+
+## 1.23
+- Dragging a maximized or snapped window onto another window's title bar now groups them every time. Before, it sometimes did nothing: Windows shrinks the window back at its old spot for a split second before moving it under the pointer, and if Window Tabs looked in that moment it took the drag for a resize and stopped watching.
+- Ungroup in a group's taskbar right-click menu works again, and so does picking a tab there. Every command from that menu was being ignored.
+- Ungroup and Save group in that menu have proper icons now, in the same style as Windows' own End task and Close window, matching a light or dark taskbar.
+- App icons in the new-tab list are the right way up. Some came out upside down.
+- Scrolling the new-tab list is smooth: icons load in the background instead of while you scroll, and the glide keeps an even pace.
+- Media Tab Jump can now jump to a video playing in a tab that's hidden behind another tab in a group.
+
+## 1.22
+- Sharper tab titles. They're now drawn in Segoe UI, the font Windows uses for this kind of text, instead of Segoe UI Variable, which came out soft. On the tab in front, and on every tab when glass is off, titles use ClearType like the rest of Windows, and the faint shadow under them is gone. See-through glass tabs keep smooth greyscale text, as Windows' own see-through surfaces do.
+- The tooltip with a tab's full title is crisper too: Windows 11's tooltip colours, ClearType text, and a long title wraps onto a second line instead of ending in dots.
+- In compact mode, and on full-screen or snapped windows, the tabs slide down faster when you point at the top edge and stay down a little longer after the pointer leaves or you switch tabs. Folding back up is slower and smoother.
+
+## 1.21
+- You can now group a maximized or snapped window by dragging it onto another window's title bar. Before, the drag was ignored: as Windows shrank the window back to its own size, Window Tabs took it for a resize and stopped watching. The same goes for a window dragged onto a screen with different scaling.
+
+## 1.20
+- Store apps like Clock, Calculator, Photos and Settings can be tabs now. Opening one with the + button puts it in the group, and you can drag one onto a group like any other window. Before, Window Tabs skipped them, so they always opened as a separate window.
+- If a Store app that only keeps one window is already open, the + button adds that window to the group instead.
+- Store app tabs show the app's own icon.
+- The tab count on a group's taskbar button now wears the Oyster Toolkit colours: a teal-to-blue disc with a white number, the way Phone Link's badge matches its icon. It looks the same on a light or dark taskbar.
+
+## 1.19
+- Closing a tab no longer makes the whole window disappear for a moment. The next tab now waits right behind the one you close, at the same spot and size, so it's already there the instant the closed window goes away, and the tab row stays put.
+- The same goes for a tab whose app closes or hides its own window (its own close button, Alt+F4, or closing to the tray).
+- If the app asks "Save changes?" and you cancel, everything stays as it was.
+
+## 1.18
+- The tab row always sits right above its own window and is never kept "always on top". A window in front of the group, including one you're dragging around, now covers its tabs the same way it covers the window. Before, the tabs could float over a window you were moving.
+- Dropping a window onto a tab row still works the same: the highlight and "Let go to add as a tab" show above everything while you drag.
+
+## 1.17
+- The tabs behind the one in front now stay at the group's exact size while they wait, maximized included. Before, a tab was resized only when you switched to it. After you maximized a group, apps like Outlook, Discord and Edge could show a black window for a moment while they redrew at the new size.
+- After you switch tabs (from a taskbar preview, the tab row or a shortcut), the taskbar previews are set up afresh in tab order, and once more a moment later. This fixes a case where one tab showed twice and another was missing.
+- The scroll bar in the + app list is thicker and easier to grab. It widens under the pointer, and you can drag it or click above or below it to jump a page.
+
+## 1.16
+- Sharper tabs: edges and outlines line up with the screen's pixels, so they're crisp like Windows' own buttons instead of soft or fuzzy. The shadow under each tab is tighter.
+- Crisper titles, in Windows 11's own UI typeface at a whole pixel size and drawn on whole pixels, so they no longer look smudged. The + and the active tab's edge are sharper too.
+
+## 1.15
+- A + button at the end of the tabs, like a browser. Click it to pick an app, or start typing to find one, and its window opens as a new tab at the end of the group. Apps you opened this way lately are at the top of the list. Right-click a tab for New tab too, and turn the + off with "New tab button" in the toolkit.
+- Pointing at a group's taskbar button now shows a preview of every tab, not just the one in front.
+- A group's taskbar button now shows the icon of the tab in front, so it changes as you switch tabs. It used to keep the icon of the window that started the group (often Edge).
+- Tab titles are easier to read, especially in dark mode: crisp near-white semibold text with a faint shadow on dark tabs, and a long title fades out at the end of the tab instead of being cut off with dots.
+- Pointing at a tab lights it up with a soft glow in your accent colour that fades in and out, so you can tell it's clickable. Its close button is easier to see too.
+
+## 1.14
+- Pulling a tab out of a group is smooth now. The window peels away from where it was and glides to the pointer, instead of disappearing and popping back up somewhere else. A tab from behind appears in the group's spot and glides out the same way.
+- The tabs left in the group slide together to close the gap instead of jumping.
+- No minimize or restore flash on the window coming out or on the tab that takes its place.
+- You can drag any tab out, even one that isn't in front, and it comes out on top. The group it came from stays right behind it.
+- Glass tabs are less see-through and look more like frosted glass: a milky frost, a brighter sheen and edge along the top, and a soft shade along the bottom. Titles are easier to read on busy backgrounds.
+
+## 1.13
+- A tab you drag out of a group now stays on top of everything while you drag it, and when you let go it lands in front, ready to use, with the group behind it. It used to slip behind the group it came from.
+
+## 1.12
+- Closing a tab in a group of two leaves the other window right where the group was, at the same size, in front and ready to use. It no longer drops behind other windows, looks minimized, or jumps back to where the group was when you last switched tabs.
+- The same goes for any group: after you close the tab in front, the next tab opens exactly where the group is now and comes to the front.
+
+## 1.11
+- Tabs no longer get pushed sideways and bunched up when a window goes past the edge of the screen. The tabs stay lined up with the window, and the ones that would be cut off tuck under a small "+N" pill at that edge of the screen. Click the pill for a list of those tabs and pick one to switch to it. Drag the window back and the tabs slide out from under the pill as it fades away.
+- The pill takes on the group's colour when the tab in front is one of the tucked-away ones.
+
+## 1.10
+- Point at a group's taskbar button to see a preview of every tab side by side, each with its title and icon, like Windows' own grouped previews. Click one to switch to that tab, or use its close button to close that window. Tabs behind the one in front show how they looked when you last left them.
+- The tab-count badge on the taskbar is bigger and easier to read, and on a dark taskbar it's now a light disc with a dark number so it stands out. Pick Small, Medium or Large with "Tab count size" in the toolkit.
+
+## 1.9
+- Fixed a stray taskbar button, still showing a group's tab count, that could stay behind after a window in a group closed to the tray (Claude, Discord and other apps that keep running in the background). Window Tabs now waits until that window shows again before giving it its own button back.
+- The tab-count badge moves to the new tab the moment you switch, and comes off a window as soon as it leaves its group.
+- After Window Tabs restarts (for example after an update), leftover badges from the earlier copy are cleared too.
+
+## 1.8
+- The right-click menu keeps the normal arrow cursor instead of a pointing hand; items still highlight softly as you point at them.
+
+## 1.7
+- One taskbar button per group: a group's windows share one button that stays put while you switch tabs, with a small, quiet badge showing how many tabs it has. Right-click it to jump to any tab, ungroup, or save the group. Taking a window out of a group gives it its own button back. Turn it off with "One taskbar button per group" in the toolkit.
+- Add a window to a snapped group by dragging it over the group's bar and letting go. The bar opens and lights up as the window comes near, and the new tab takes the snapped spot.
+- A group now takes new windows only on its row of tabs, not its title bar, so dragging a window across a group no longer groups it by accident. Single windows still group by their title bar.
+- While you drag a window onto a group, its tabs come in front of the window you're dragging so you can see where you're dropping.
+- Fixed an error when the right-click menu closed while it was still fading.
+- Icons-only tabs: a new Tab style option in the toolkit makes each tab a small square with just the app's icon, like a pinned browser tab. Point at one to see its title. Works snapped or not.
+- The tab row now stays on top of its window when you click into it (it used to slip behind snapped and maximized windows).
+- Pick several tabs at once: Ctrl+click adds or removes a tab, Shift+click picks a range. Drag any picked tab off the row and they all come out together as a new group; drop them on another group to merge them in.
+- Snapped windows keep their tabs. Halves, thirds, quarters and maximized windows have no room above them, so the tabs tuck into a small bar resting on the window's top edge, styled like Windows' own Snap bar, with a dot per tab. It stays there; point at it and the tabs slide down, move away and they tuck back up. After you switch tabs they fold back to the bar quickly.
+- Switching tabs in a snapped group keeps the snapped size and spot.
+- New "Compact tabs" switch in the toolkit uses that small bar on every window, snapped or not.
+- Point at a tab whose title is cut off and a small label shows the full title, like browser tabs.
+- Glass tabs: each tab is its own frosted glass pill with a soft shadow and a light sheen along the top, with nothing behind or between them. Set how see-through they are with the Glass slider in the toolkit, or turn it off for the solid row.
+
+## 1.6
+- Part of Oyster Toolkit now, the new name for Windows Unlocked Toolkit. Your settings, and whether it's turned on or off, carry over.
+
+## 1.4
+- The right-click menu on a tab fades and slides in, and fades out when it closes.
+- The tab row fades in when it appears and fades out when a group is ungrouped or merged into another.
+- With Windows' Animation effects turned off, these appear and go instantly.
+
+## 1.3
+- Windows' Snap Layouts bar no longer drops down from the top of the screen while you're about to drop a window into a group. It comes back if you move off the title bar, and your Snap settings aren't touched.
+- The "Let go to add as a tab" highlight now fades away the moment the window leaves the title bar, so you can change your mind. Letting go anywhere else doesn't group anything.
+- Merge groups: drag a group by its window's title bar onto another group (or any window) and all its tabs join it.
+- Reordering tabs works like a browser: the tab follows your pointer, the others slide smoothly out of the way, and it eases into place when you let go.
+
+## 1.2
+- The tab row's bottom corners are now rounded like the window's, instead of sharp.
+
+## 1.1
+- The tab row now stays on top of its window while you drag or resize it, instead of slipping behind other windows, and only touches the screen when something actually changed (no flicker).
+- The blue "let go to add as a tab" highlight now appears the instant you reach a title bar (the wait is 0 by default; the slider in the toolkit still lets you add one).
+- Tabs above a window are now attached to it: no gap, the left edges line up, and the bottom edge is square so the row reads as part of the window.
+- Switching tabs no longer plays Windows' minimize/maximize animation (seen with Claude and other maximized apps).
+- A new, cleaner right-click menu: rounded, with icons and a row of color dots. It closes when you click elsewhere, switch apps, or press Esc.
+
+## 1.0
+- First version (beta): drag a window onto the top of another to make browser-style tabs, with one taskbar button per group.
+- Switch by clicking, scrolling over the tabs, or Win+Alt+PageUp / PageDown. Drag tabs to reorder; pull one down to take it out.
+- Color each group, save it, and reopen it later. Saved groups can keep their apps together whenever they open.
+- Maximized windows keep their tabs out of the way until you point at the top edge.
+- Open groups come back after an update, and every hidden tab is shown again if Window Tabs stops.

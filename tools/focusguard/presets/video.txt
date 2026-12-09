@@ -1,0 +1,63 @@
+# Name: Video and streaming
+# Color: #E5487A
+# Order: 30
+# About: Video sites, streaming services and live streams.
+# Source: Oyster Toolkit (MIT), picked by hand.
+youtube.com
+youtu.be
+youtube-nocookie.com
+netflix.com
+twitch.tv
+kick.com
+hulu.com
+disneyplus.com
+max.com
+hbomax.com
+primevideo.com
+amazon.com/gp/video
+tv.apple.com
+peacocktv.com
+paramountplus.com
+crunchyroll.com
+funimation.com
+vimeo.com
+dailymotion.com
+rumble.com
+odysee.com
+bitchute.com
+nebula.tv
+pluto.tv
+tubitv.com
+sling.com
+fubo.tv
+philo.com
+starz.com
+discoveryplus.com
+britbox.com
+mubi.com
+criterionchannel.com
+curiositystream.com
+plex.tv
+roku.com
+vudu.com
+fandangoathome.com
+iq.com
+viki.com
+bilibili.com
+nicovideo.jp
+youku.com
+hotstar.com
+zee5.com
+sonyliv.com
+iplayer.bbc.co.uk
+bbc.co.uk/iplayer
+itv.com
+channel4.com
+stan.com.au
+crave.ca
+joyn.de
+canalplus.com
+dazn.com
+espn.com/watch
+nflplus.com
+nba.com/watch

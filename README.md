@@ -1,16 +1,25 @@
-# Windows Unlocked Toolkit
+<img src="site/assets/logo.svg" width="64" height="64" alt="">
 
-Small, free tools that fix everyday annoyances in Windows. Install the ones you
-want, skip the rest.
+# Oyster Toolkit
 
-**[Website](https://2wanderingcrows.github.io/windows-unlocked-toolkit/)** ·
-**[Download the setup](https://2wanderingcrows.github.io/windows-unlocked-toolkit/WindowsUnlockedToolkitSetup.exe)** ·
-[Releases](https://github.com/2wanderingcrows/windows-unlocked-toolkit/releases)
+Small, free tools that open up more of Windows and give you back a little time
+every day. Install the ones you want, skip the rest. The world is your oyster!
+
+Formerly Windows Unlocked Toolkit. Installed copies switch to the new name on
+their next update and keep your settings.
+
+**[Website](https://2wanderingcrows.github.io/oyster-toolkit/)** ·
+**[Install](#install)** ·
+[Releases](https://github.com/2wanderingcrows/oyster-toolkit/releases)
+
+<img src="site/assets/toolkit.png" alt="The toolkit's settings window on All tools, next to the tray panel with a round switch for each tool">
 
 ## Tools
 
+You don't need the whole toolkit. Every tool has an **Install just this** link, so pick only the ones you want.
+
 <details>
-<summary><b>Leanback Mode</b>: use your PC from the couch with a game controller.</summary>
+<summary><img src="site/assets/icons/leanback.svg" width="20" height="20" alt=""> <b>Leanback Mode</b>: use your PC from the couch with a game controller.</summary>
 
 Pick up a controller and Windows rearranges itself for the couch. Put it down and your desktop is back.
 
@@ -27,11 +36,11 @@ Pick up a controller and Windows rearranges itself for the couch. Put it down an
 - Monitor and TV? Only the screen you pick gets bigger
 - Xbox, PlayStation, Switch Pro, 8BitDo and generic Bluetooth or 2.4 GHz pads
 
-[More about Leanback Mode](tools/leanback)
+[More about Leanback Mode](tools/leanback) · [Install just this](https://2wanderingcrows.github.io/oyster-toolkit/install-leanback.cmd)
 </details>
 
 <details>
-<summary><b>Media Tab Jump</b>: click the player in the volume flyout to jump to the tab that is playing.</summary>
+<summary><img src="site/assets/icons/mediatabjump.svg" width="20" height="20" alt=""> <b>Media Tab Jump</b>: click the player in the volume flyout to jump to the tab that is playing.</summary>
 
 Something's playing in one of thirty tabs. Click the player in the volume flyout and land right on it.
 
@@ -43,11 +52,11 @@ Something's playing in one of thirty tabs. Click the player in the volume flyout
 - Play, pause and skip work like always
 - No browser extension, nothing to sign in to
 
-[More about Media Tab Jump](tools/mediatabjump)
+[More about Media Tab Jump](tools/mediatabjump) · [Install just this](https://2wanderingcrows.github.io/oyster-toolkit/install-mediatabjump.cmd)
 </details>
 
 <details>
-<summary><b>AutoZoom</b>: set a zoom level per app for maximized and smaller windows.</summary>
+<summary><img src="site/assets/icons/autozoom.svg" width="20" height="20" alt=""> <b>AutoZoom</b>: set a zoom level per app for maximized and smaller windows.</summary>
 
 Set how zoomed in each app is when maximized and when not. AutoZoom switches as you resize.
 
@@ -58,11 +67,11 @@ Set how zoomed in each app is when maximized and when not. AutoZoom switches as 
 - Ready-made levels for popular apps, or click any window to add it
 - Only presses the app's own zoom keys, never reads the screen
 
-[More about AutoZoom](tools/autozoom)
+[More about AutoZoom](tools/autozoom) · [Install just this](https://2wanderingcrows.github.io/oyster-toolkit/install-autozoom.cmd)
 </details>
 
 <details>
-<summary><b>Startup Minimizer</b>: sign in to a calm desktop.</summary>
+<summary><img src="site/assets/icons/startupminimizer.svg" width="20" height="20" alt=""> <b>Startup Minimizer</b>: sign in to a calm desktop.</summary>
 
 Sign in and a dozen apps throw their windows at you. Pick which ones open minimized, and which wait a minute.
 
@@ -72,80 +81,118 @@ Sign in and a dozen apps throw their windows at you. Pick which ones open minimi
 - Works with web apps from Edge and Chrome, and apps that start themselves
 - Minimizes again if an app pops itself back up
 
-[More about Startup Minimizer](tools/startupminimizer)
+[More about Startup Minimizer](tools/startupminimizer) · [Install just this](https://2wanderingcrows.github.io/oyster-toolkit/install-startupminimizer.cmd)
 </details>
 
 <details>
-<summary><b>Mic Mute</b>: one shortcut mutes your mic everywhere.</summary>
+<summary><img src="site/assets/icons/focusguard.svg" width="20" height="20" alt=""> <b>Focus Guard</b>: block distracting sites and apps with focus modes and ready-made lists.</summary>
 
-Every call app has its own mute button. Press one shortcut and your microphone is off in all of them.
+One more video, one quick look at chat, and the afternoon is gone. Focus Guard keeps your attention on your work.
 
-- **Ctrl+Alt+M** mutes and unmutes, or pick your own shortcut
-- A small pill on screen while you're muted, clicks go through it
-- Hold to talk, if you'd rather stay muted by default
-- Mutes every microphone, including ones you plug in later
-- A red tray icon and a soft click, both optional
-
-[More about Mic Mute](tools/micmute)
-</details>
-
-<details>
-<summary><b>Focus Guard</b>: windows stop jumping in front while you type.</summary>
-
-You're halfway through a sentence and some app grabs the focus, and your words land in the wrong window. Focus Guard keeps you where you are.
-
+- **Focus modes**: click the tray circle for Work, Study or Deep focus, and distractions stay blocked until you switch
+- **Ready-made block lists**: social media, news, video, gaming, shopping, gambling and adult content, or your own
+- A built-in **Pomodoro timer**, and **locked** sessions that can't be stopped early
 - Windows that open by themselves **wait behind yours** while you type
-- Their taskbar button flashes, so you can go there when ready
-- Clicks, Alt+Tab, Enter and shortcuts always go through
-- **Always allow** or **never in front**, per app
-- Never records what you type
+- Never records what you type or where you browse
 
-[More about Focus Guard](tools/focusguard)
+[More about Focus Guard](tools/focusguard) · [Install just this](https://2wanderingcrows.github.io/oyster-toolkit/install-focusguard.cmd)
 </details>
 
 <details>
-<summary><b>Tray app</b>: one tray icon with switches and settings for every tool.</summary>
+<summary><img src="site/assets/icons/soundmixer.svg" width="20" height="20" alt=""> <b>Sound Mixer</b>: a volume for every app, plus a global mic on/off toggle.</summary>
+
+Music too loud, call too quiet, game on the wrong speakers. Set each app's volume and output in one click from the tray.
+
+- **A slider for every app**, with a live level so you see what's making noise
+- **Send any app to other speakers or headphones**, or switch where all sound plays
+- **What's playing on top**, with play, pause and skip; click it to jump to its tab
+- **Lock your mic level** so apps can't turn it down, and see which one tried
+- Slim sliders, or thick pills in each app's own colour, on frosted glass if you like
+- Right-click an app you never touch to hide it from the list
+- **Shortcuts for the app in front**, and scroll on the tray icon for volume
+- Pin your headphones or TV to switch to them when they connect
+- **One shortcut mutes your microphone** in every app, with a pill on screen while it's off, or hold to talk
+
+[More about Sound Mixer](tools/soundmixer) · [Install just this](https://2wanderingcrows.github.io/oyster-toolkit/install-soundmixer.cmd)
+</details>
+
+<details>
+<summary><img src="site/assets/icons/windowtabs.svg" width="20" height="20" alt=""> <b>Window Tabs</b> (beta): drag windows together into tabs.</summary>
+
+Chat, music and notes in three windows you keep hunting for. Drag them together and they become tabs, like in a browser.
+
+- **Drag a window onto another's title bar** to make tabs
+- One window and one taskbar button per group, with a count of its tabs
+- Switch with a click, the scroll wheel or Win+Alt+PageDown
+- **The + button opens any app** straight into the group
+- Store apps like Calculator, Photos and Settings work too
+- Right-click the taskbar button to pick a tab, ungroup or save the group
+- **Save a group** and reopen it in one go, or keep its apps together whenever they open
+
+[More about Window Tabs](tools/windowtabs) · [Install just this](https://2wanderingcrows.github.io/oyster-toolkit/install-windowtabs.cmd)
+</details>
+
+<details>
+<summary><img src="site/assets/icons/gamemode.svg" width="20" height="20" alt=""> <b>Game Mode</b>: free up your PC for a game or a stream in one press.</summary>
+
+Browsers, chat and sync apps sit on memory and CPU while you play. Press one shortcut and they pause or slow down; press it again and they're back exactly as they were.
+
+- **Freeze, Calm or Close**, picked per app, with the safe choice to start
+- Ready-made modes: **Gaming, Streaming, Focus, Battery saver**, or your own
+- Ctrl+Alt+G, the tray menu, or a **desktop shortcut** for any mode
+- Turns on by itself when a game starts, if you link one
+- Windows, sound, anti-cheat and the app you're using are never touched
+- Switch to a paused app and it wakes up; if anything goes wrong, everything wakes
+
+[More about Game Mode](tools/gamemode) · [Install just this](https://2wanderingcrows.github.io/oyster-toolkit/install-gamemode.cmd)
+</details>
+
+<details>
+<summary><img src="site/assets/icons/oyster.svg" width="20" height="20" alt=""> <b>Tray app</b>: one tray icon with switches and settings for every tool.</summary>
 
 Every tool behind one tray icon, with quick switches and a settings page for each.
 
+- **A Control Center in the tray**: a circle for each tool, drag to reorder, right-click for more
 - One click between Leanback and desktop mode
+- **Privacy and security**: location and camera switches, and Microsoft Defender's status, in one place
 - **Profiles**: switch your Desk, Couch or Work setup in one click
 - Controller speed, buttons and key combos without config files
-- Glow colours and AutoZoom levels with live preview
-- Light or dark, thirteen accent colours or your own, a tinted or see-through window, three icon styles
-- Pause everything for an hour
+- Light or dark, thirteen accent colours or your own, a tinted or see-through window
+- Pause everything for an hour, or just one tool
 
-[More about Tray app](tools/toolkit)
+[More about Tray app](tools/toolkit) · [Install just this](https://2wanderingcrows.github.io/oyster-toolkit/install-toolkit.cmd)
 </details>
 
 ## Install
 
-1. Download [`WindowsUnlockedToolkitSetup.exe`](https://2wanderingcrows.github.io/windows-unlocked-toolkit/WindowsUnlockedToolkitSetup.exe).
-2. Open it. If Windows says it protected your PC, choose **More info**, then **Run anyway**.
-   That warning is a false alarm: the setup app isn't digitally signed yet. A
-   signed version is coming in an update, through SignPath Foundation's free
-   signing for open-source projects. If your browser blocks the download, open
-   your downloads list and choose **Keep**.
-3. Pick your tools and press **Install**. No admin rights needed.
+Recommended: open PowerShell, paste this and press Enter. You get a text menu to pick your tools. No admin rights needed.
 
-This project uses SignPath Foundation for code signing: free code signing provided by
-[SignPath.io](https://signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).
-See the [code signing policy](CODE_SIGNING_POLICY.md) for how the setup app is built and signed.
+```powershell
+irm https://2wanderingcrows.github.io/oyster-toolkit/install.ps1 | iex
+```
+
+Your tools arrive switched off, so nothing runs until you say so. Turn on the ones you
+want from the tray app's **All tools** page.
+
+Want just one tool? Use the **Install just this** link under any tool above. It starts
+right away.
+
+Prefer a window? Download [`OysterToolkitSetup.exe`](https://2wanderingcrows.github.io/oyster-toolkit/OysterToolkitSetup.exe),
+pick your tools and press **Install**. It isn't code-signed yet, so Windows Defender
+or SmartScreen may flag it. If it does, choose **More info**, then **Run anyway**,
+or use the PowerShell command instead.
 
 Updates install themselves in the background and keep your settings. You can
-turn that off in the tray app under **Updates and about**.
+turn that off in the tray app under **Updates and about**. Tools installed on
+their own (without the tray app) update the same way: open **Oyster Toolkit
+updates** from the Start menu to check now, update now, or turn automatic
+updates off.
 
 <details>
 <summary>Other ways to install</summary>
 
-From PowerShell:
-
-```powershell
-irm https://2wanderingcrows.github.io/windows-unlocked-toolkit/install.ps1 | iex
-```
-
-Or download [`WindowsUnlockedToolkit.cmd`](https://2wanderingcrows.github.io/windows-unlocked-toolkit/WindowsUnlockedToolkit.cmd).
-To install a single tool, open its folder under [`tools/`](tools) and run `Install.cmd`.
+Download [`OysterToolkit.cmd`](https://2wanderingcrows.github.io/oyster-toolkit/OysterToolkit.cmd).
+Each tool's folder under [`tools/`](tools) also has its own `Install.cmd`.
 </details>
 
 ## Questions
@@ -154,7 +201,8 @@ To install a single tool, open its folder under [`tools/`](tools) and run `Insta
 <summary>Is it safe?</summary>
 
 All of the code is here and is compiled on your own PC, so nothing is
-pre-built. The tools don't go online. The tray app's update check downloads
+pre-built. The tools don't go online. The update check (in the tray app, or in
+Oyster Toolkit updates when you installed tools on their own) downloads
 `manifest.ini` (the version list) from the website, and `install.ps1` when
 there's an update. Nothing about you is sent.
 </details>
@@ -170,7 +218,7 @@ Smart App Control may ask about them the first time.
 <details>
 <summary>How do I remove a tool?</summary>
 
-Go to **Settings > Apps > Windows Unlocked Toolkit > Uninstall** and pick what
+Go to **Settings > Apps > Oyster Toolkit > Uninstall** and pick what
 to remove. Settings a tool changed, like display scaling, are put back.
 </details>
 
@@ -178,7 +226,7 @@ to remove. Settings a tool changed, like display scaling, are put back.
 <summary>Something isn't working</summary>
 
 Each tool keeps a small log in its folder (its README says where).
-[Open an issue](https://github.com/2wanderingcrows/windows-unlocked-toolkit/issues)
+[Open an issue](https://github.com/2wanderingcrows/oyster-toolkit/issues)
 with the last few lines.
 </details>
 
@@ -202,6 +250,11 @@ with the last few lines.
 [The Haugen Project](https://thehaugenproject.com/): a history atlas, a live
 California and Oregon outage board, quizzes and browser games, with no ads or
 tracking.
+
+## Support
+
+If you're feeling generous :)
+[Support on Ko-fi](https://ko-fi.com/wanderingcrow)
 
 ## License
 

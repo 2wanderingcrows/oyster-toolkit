@@ -10,7 +10,8 @@
     3. Builds LeanbackMode.exe from LeanbackMode.cs with the C# compiler that ships with Windows,
        into %LOCALAPPDATA%\LeanbackMode.
     4. Upgrades an older "Controller TV Mode" install, keeping its settings.
-    5. Adds both apps to your Startup folder so they run (tray only) at sign-in, and starts them.
+    5. Adds both apps to your Startup folder so they run (tray only) at sign-in, adds Leanback Mode
+       to the Start menu, and starts them.
 
     Safe to re-run: it updates everything in place and keeps your settings.
 
@@ -156,7 +157,7 @@ try {
     if (Test-Path -LiteralPath $oldShortcut) { Remove-Item -LiteralPath $oldShortcut -Force }
     # Something you turned off in the toolkit tray app keeps its shortcut in its "turned-off"
     # folder. It's refreshed there, so it stays off (updates included).
-    $parked = Join-Path $local 'WindowsUnlockedToolkit\turned-off'
+    $parked = Join-Path $local 'OysterToolkit\turned-off'
     $amxLnk = 'AntiMicroX (controller mouse).lnk'
     $leanLnk = 'Leanback Mode.lnk'
     $amxOff = Test-Path -LiteralPath (Join-Path $parked $amxLnk)
@@ -165,6 +166,9 @@ try {
     $leanDest = if ($leanOff) { $parked } else { $startup }
     New-Shortcut (Join-Path $amxDest $amxLnk) $amxExe "--tray --profile `"$amxProfile`"" 'Controller as mouse (AntiMicroX, tray only)'
     New-Shortcut (Join-Path $leanDest $leanLnk) $appExe '' 'Leanback mode while a game controller is on'
+    # Start menu entry, so you can find it in Windows search. Opening it also brings the controller mouse back if it was quit.
+    $programs = [Environment]::GetFolderPath('Programs')
+    New-Shortcut (Join-Path $programs $leanLnk) $appExe '--open' 'Leanback Mode: couch-friendly mode for a game controller'
     if ($amxOff) { Write-Info 'the controller mouse is turned off in the toolkit, so it stays off' }
     if ($leanOff) { Write-Info 'Leanback Mode is turned off in the toolkit, so it stays off' }
 

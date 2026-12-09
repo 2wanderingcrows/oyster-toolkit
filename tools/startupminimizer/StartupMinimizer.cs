@@ -1,7 +1,7 @@
-// Startup Minimizer  (part of Windows Unlocked Toolkit)
+// Startup Minimizer  (part of Oyster Toolkit)
 // ---------------------------------------------------------------------------
 // Sign in to a calm desktop. For a few minutes after you sign in, it watches for the apps you picked
-// and minimizes each one the first time its window shows up. It can also open chosen startup apps a
+// and minimizes their windows as they show up, splash screens and late windows included. It can also open chosen startup apps a
 // little later, so the desktop is usable right away, then it quits.
 //
 // settings.ini, next to this program (the toolkit tray app edits it; you can too):
@@ -45,16 +45,8 @@ namespace StartupMinimizer
     {
         public string Proc;
         public Regex Title;
-        public bool Done;
-    }
-
-    class Caught
-    {
-        public IntPtr Hwnd;
-        public string Proc;
-        public uint At;      // tick count when it was minimized
-        public int Times;
-        public DateTime Until;
+        public bool Done;    // you opened the app yourself, so it's left alone from now on
+        public Dictionary<IntPtr, int> Seen = new Dictionary<IntPtr, int>(); // windows minimized, and how many times
     }
 
     static class Program
@@ -79,6 +71,7 @@ namespace StartupMinimizer
         [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
         [DllImport("user32.dll")] static extern bool GetLastInputInfo(ref LASTINPUTINFO info);
         [DllImport("kernel32.dll")] static extern uint GetTickCount();
+        [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
 
         [StructLayout(LayoutKind.Sequential)]
         struct LASTINPUTINFO { public uint cbSize; public uint dwTime; }
@@ -120,7 +113,6 @@ namespace StartupMinimizer
                 DateTime end = start.AddMinutes(Math.Max(0.25, Math.Min(30, watch)));
                 if (!laterDone) end = end.AddSeconds(laterSeconds);
 
-                var caught = new List<Caught>();
                 while (DateTime.Now < end)
                 {
                     if (!laterDone && DateTime.Now >= laterAt)
@@ -131,11 +123,10 @@ namespace StartupMinimizer
                         DateTime e2 = DateTime.Now.AddMinutes(Math.Max(0.25, Math.Min(30, watch)));
                         if (e2 > end) end = e2;
                     }
-                    if (cfg.Rules.Count > 0) Scan(cfg.Rules, caught, delayMs);
-                    Guard(caught);
+                    if (cfg.Rules.Count > 0) Scan(cfg.Rules, delayMs);
                     bool allDone = laterDone;
                     foreach (var r in cfg.Rules) if (!r.Done) allDone = false;
-                    if (allDone && caught.Count == 0) break;
+                    if (allDone) break;
                     Thread.Sleep(250);
                 }
                 Log("Done.");
@@ -214,7 +205,14 @@ namespace StartupMinimizer
 
         // ---------------------------------------------------------------- minimizing
 
-        static void Scan(List<Rule> rules, List<Caught> caught, int delayMs)
+        // Every pass looks at all open app windows. An app stays watched for the whole watch time, because many
+        // apps (Discord, Claude and other Electron apps) first show a splash or updater window, then open their
+        // real window a few seconds later, and some pop the same window back up once they finish loading.
+        // Each window is minimized when it shows up, and again if it comes back by itself, up to MaxTimes.
+        // Once you open the app yourself, it's left alone.
+        const int MaxTimes = 4;
+
+        static void Scan(List<Rule> rules, int delayMs)
         {
             var found = new List<KeyValuePair<IntPtr, Rule>>();
             var names = new Dictionary<uint, string>();
@@ -247,42 +245,35 @@ namespace StartupMinimizer
 
             foreach (var kv in found)
             {
-                if (kv.Value.Done) continue;
-                Thread.Sleep(delayMs); // let the app finish showing first
-                if (!IsWindow(kv.Key)) continue;
-                if (!IsIconic(kv.Key)) ShowWindow(kv.Key, SW_MINIMIZE);
-                kv.Value.Done = true;
-                Log("Minimized " + kv.Value.Proc + ".");
-                var c = new Caught();
-                c.Hwnd = kv.Key; c.Proc = kv.Value.Proc; c.At = GetTickCount(); c.Times = 1; c.Until = DateTime.Now.AddSeconds(8);
-                caught.Add(c);
-            }
-        }
-
-        // Some apps pop themselves back up a moment after starting. For a few seconds, minimize them again,
-        // unless you've touched the mouse or keyboard since (then it was probably you).
-        static void Guard(List<Caught> caught)
-        {
-            for (int i = caught.Count - 1; i >= 0; i--)
-            {
-                var c = caught[i];
-                if (DateTime.Now > c.Until || !IsWindow(c.Hwnd) || c.Times >= 4 || UserActiveSince(c.At)) { caught.RemoveAt(i); continue; }
-                if (IsWindowVisible(c.Hwnd) && !IsIconic(c.Hwnd))
+                var r = kv.Value;
+                IntPtr h = kv.Key;
+                if (r.Done) continue;
+                int times;
+                bool again = r.Seen.TryGetValue(h, out times);
+                if (again && times >= MaxTimes) continue; // it keeps coming back; stop fighting it
+                if (!again) Thread.Sleep(delayMs); // let the app finish showing first
+                if (!IsWindow(h) || !IsWindowVisible(h) || IsIconic(h)) continue;
+                if (YouOpened(h))
                 {
-                    ShowWindow(c.Hwnd, SW_MINIMIZE);
-                    c.Times++;
-                    c.At = GetTickCount();
-                    Log("Minimized " + c.Proc + " again (it came back up by itself).");
+                    r.Done = true;
+                    Log("You opened " + r.Proc + ", so it's left alone.");
+                    continue;
                 }
+                ShowWindow(h, SW_MINIMIZE);
+                r.Seen[h] = times + 1;
+                Log(again ? "Minimized " + r.Proc + " again (it came back up by itself)." : "Minimized " + r.Proc + ".");
             }
         }
 
-        static bool UserActiveSince(uint tick)
+        // The window is in front and you clicked or typed just now: you opened it (from the taskbar, the tray
+        // or a shortcut), so it shouldn't be minimized.
+        static bool YouOpened(IntPtr hwnd)
         {
+            if (GetForegroundWindow() != hwnd) return false;
             var info = new LASTINPUTINFO();
             info.cbSize = (uint)Marshal.SizeOf(typeof(LASTINPUTINFO));
             if (!GetLastInputInfo(ref info)) return false;
-            return unchecked((int)(info.dwTime - tick)) > 0;
+            return unchecked((int)(GetTickCount() - info.dwTime)) < 1200;
         }
 
         // ---------------------------------------------------------------- opening later

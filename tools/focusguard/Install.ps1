@@ -14,8 +14,10 @@ $exe      = Join-Path $target "$AppName.exe"
 $settings = Join-Path $target 'settings.ini'
 $log      = Join-Path $target 'log.txt'
 $runKey   = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+if (-not (Test-Path -LiteralPath $runKey)) { New-Item -Path $runKey -Force | Out-Null }   # missing on a brand-new Windows account
 $csc      = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 if (-not (Test-Path -LiteralPath $csc)) { $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework\v4.0.30319\csc.exe' }
+$wpf      = Join-Path (Split-Path -Parent $csc) 'WPF'   # Windows' accessibility interface (UI Automation) lives here
 
 function Say([string]$Text, [string]$Color = 'Gray') { Write-Host $Text -ForegroundColor $Color }
 
@@ -46,6 +48,12 @@ try {
             '#',
             '# Apps that may always come to the front:  Allow=<process name>   (without .exe, see Task Manager > Details)',
             '# Apps that never come to the front by themselves, even when you are not typing:  Never=<process name>',
+            '#',
+            '# Hold back windows that jump in front while you type.',
+            'GuardTyping=true',
+            '# The focus mode you are in: Mode=off, or a mode from modes.ini (the tray app writes both).',
+            '# A soft chime when a work period or a break starts.',
+            'Sound=true',
             'Log=true'
         )
         [System.IO.File]::WriteAllLines($settings, $lines)
@@ -56,14 +64,22 @@ try {
 
     Say '2/4  Building it with the compiler built into Windows...'
     if (Test-Path -LiteralPath $exe) { Remove-Item -LiteralPath $exe -Force }
-    $buildOutput = & $csc /nologo /target:winexe /optimize+ "/out:$exe" $source 2>&1
+    $buildOutput = & $csc /nologo /target:winexe /optimize+ "/lib:$wpf" /r:UIAutomationClient.dll /r:UIAutomationTypes.dll /r:WindowsBase.dll /r:System.Windows.Forms.dll /r:System.Drawing.dll "/out:$exe" $source 2>&1
     if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $exe)) {
         throw ("The build failed:`n" + (($buildOutput | Where-Object { $_ -match 'error' }) -join "`n"))
     }
 
+    # The block lists that come with it. Your own lists and your changes to these stay in lists\, untouched.
+    $presets = Join-Path $here 'presets'
+    if (Test-Path -LiteralPath $presets) {
+        $dest = Join-Path $target 'presets'
+        if (Test-Path -LiteralPath $dest) { Remove-Item -LiteralPath $dest -Recurse -Force }
+        Copy-Item -LiteralPath $presets -Destination $dest -Recurse -Force
+    }
+
     Say '3/4  Setting it to start automatically when you sign in...'
     # If you turned Focus Guard off in the toolkit, leave it off.
-    $parked = Join-Path $env:LOCALAPPDATA 'WindowsUnlockedToolkit\turned-off\FocusGuard.run.txt'
+    $parked = Join-Path $env:LOCALAPPDATA 'OysterToolkit\turned-off\FocusGuard.run.txt'
     if (Test-Path -LiteralPath $parked) {
         [System.IO.File]::WriteAllText($parked, '"' + $exe + '"')
         Say '     It is turned off in the toolkit, so it stays off. Turn it on from the toolkit when you want it.'
@@ -82,7 +98,7 @@ try {
         Say 'Done! Focus Guard is running.' 'Green'
         Say ''
         Say 'Windows that open by themselves while you type now wait behind yours, with a flashing taskbar button.'
-        Say 'Pick apps that may always come to the front, or never, in the toolkit tray app (Focus Guard page),'
+        Say 'Start a focus session or a Pomodoro, and pick what it blocks, on the Focus Guard page of the toolkit tray app,'
         Say "or edit $settings"
         Say ''
         Say "Log file (handy if something doesn't work): $log"

@@ -1,4 +1,4 @@
-// Leanback Mode for Windows  (part of Windows Unlocked Toolkit)
+// Leanback Mode for Windows  (part of Oyster Toolkit)
 // Watches for a game controller: Xbox-style (XInput) pads, plus PlayStation, Switch Pro, 8BitDo and
 // generic Bluetooth / 2.4 GHz pads that Windows lists as "HID-compliant game controller".
 // Controller on  -> "Leanback mode": bigger Windows scaling on one screen + bigger mouse pointer.
@@ -45,6 +45,8 @@ using System.Text;
 using System.Threading;
 using System.Windows.Forms;
 using Microsoft.Win32;
+using WF = System.Windows.Forms;
+using SD = System.Drawing;
 
 namespace LeanbackMode
 {
@@ -170,6 +172,11 @@ namespace LeanbackMode
                 return;
             }
 
+            if (args.Length >= 1 && args[0] == "--open")
+            {
+                // From the Start menu: bring the controller mouse back if it was quit, then run Leanback Mode as usual.
+                try { var st = Settings.Load(); if (!MouseMapper.IsRunning() && !MouseMapper.TurnedOff()) MouseMapper.Start(st); } catch { }
+            }
             bool created;
             using (var mutex = new Mutex(true, "Local\\LeanbackMode_SingleInstance", out created))
             {
@@ -264,11 +271,19 @@ namespace LeanbackMode
         public double ResumeAfterGameSeconds = 2;
         public string GameFolders = @"C:\Games";
         public string NotGames = "";
+        public string PauseForApps = DefaultPauseForApps;  // always pause for these: emulators and the like
+        public const string DefaultPauseForApps = "yuzu.exe;suyu.exe;sudachi.exe;citron.exe;eden.exe;torzu.exe;Ryujinx*.exe;cemu.exe;Dolphin.exe;" +
+            "retroarch.exe;pcsx2*.exe;rpcs3.exe;duckstation*.exe;PPSSPP*.exe;xemu.exe;xenia*.exe;citra*.exe;lime3ds*.exe;azahar*.exe;" +
+            "melonDS.exe;mGBA.exe;flycast.exe;redream.exe;Vita3K.exe;shadPS4.exe;Project64.exe;snes9x*.exe;Mesen*.exe;ares.exe;bsnes.exe";
+        public bool PauseForLaunchedGames = true;          // anything a game launcher starts counts as a game
+        public string GameLaunchers = DefaultGameLaunchers;
+        public const string DefaultGameLaunchers = "Playnite.DesktopApp.exe;Playnite.FullscreenApp.exe;LaunchBox.exe;BigBox.exe;" +
+            "EmulationStation.exe;ES-DE.exe;pegasus-fe.exe;steam.exe;GalaxyClient.exe;EpicGamesLauncher.exe;heroic.exe";
         public bool StepAsideForApps = true;     // let controller-friendly launchers (Playnite, Kodi, Big Picture) have the controller
         public string ControllerApps = DefaultControllerApps;
         public const string DefaultControllerApps = "Playnite.FullscreenApp.exe;kodi.exe;Steam Big Picture Mode";
         public string AntiMicroXPath = @"C:\Program Files\AntiMicroX\bin\antimicrox.exe";
-        public bool ShowTrayIcon = true;        // the Windows Unlocked Toolkit app turns this off and shows its own icon
+        public bool ShowTrayIcon = true;        // the Oyster Toolkit app turns this off and shows its own icon
         public bool StayInLeanbackWhenAsleep = true; // controller went off by itself after sitting idle -> keep Leanback mode
         public double AsleepAfterIdleMinutes = 5;     // idle this long before going off = it fell asleep
         public string LayerTap = "Space";       // what a quick tap of the layer button does (keys like Ctrl+Shift+T)
@@ -338,6 +353,9 @@ namespace LeanbackMode
                     case "resumeaftergameseconds": if (double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out d)) s.ResumeAfterGameSeconds = Math.Max(0, d); break;
                     case "gamefolders": s.GameFolders = v; break;
                     case "notgames": s.NotGames = v; break;
+                    case "pauseforapps": s.PauseForApps = v; break;
+                    case "pauseforlaunchedgames": s.PauseForLaunchedGames = !(v == "0" || v.Equals("false", StringComparison.OrdinalIgnoreCase) || v.Equals("off", StringComparison.OrdinalIgnoreCase)); break;
+                    case "gamelaunchers": s.GameLaunchers = v; break;
                     case "stepasideforapps": s.StepAsideForApps = !(v == "0" || v.Equals("false", StringComparison.OrdinalIgnoreCase) || v.Equals("off", StringComparison.OrdinalIgnoreCase)); break;
                     case "controllerapps": s.ControllerApps = v; break;
                     case "showtrayicon": s.ShowTrayIcon = !(v == "0" || v.Equals("false", StringComparison.OrdinalIgnoreCase) || v.Equals("off", StringComparison.OrdinalIgnoreCase)); break;
@@ -462,12 +480,18 @@ namespace LeanbackMode
             sb.AppendLine("#");
             sb.AppendLine("# Pause the controller mouse (AntiMicroX) while a game is the window in front, so the game gets the controller.");
             sb.AppendLine("# A game = anything run from Steam/Epic/Xbox/GOG/EA/Ubisoft/Riot/Rockstar game folders, a folder in GameFolders,");
-            sb.AppendLine("# or a game Windows Game Bar has recognised. NotGames lists exe names to never treat as games.");
+            sb.AppendLine("# a game Windows Game Bar has recognised, anything running full screen the way games do (exclusive full screen),");
+            sb.AppendLine("# an app in PauseForApps, or (with PauseForLaunchedGames) anything started from a launcher in GameLaunchers,");
+            sb.AppendLine("# like an emulator Playnite opens. NotGames lists exe names to never treat as games.");
+            sb.AppendLine("# PauseForApps: exe names (* matches anything, e.g. Ryujinx*.exe) or words from the window title, separated by ;");
             sb.AppendLine("# Separate multiple entries with ;   e.g.  GameFolders=C:\\Games;D:\\Emulators   NotGames=someapp.exe");
             sb.AppendLine("PauseMouseInGames=" + (PauseMouseInGames ? "true" : "false"));
             sb.AppendLine("ResumeAfterGameSeconds=" + ResumeAfterGameSeconds.ToString(CultureInfo.InvariantCulture));
             sb.AppendLine("GameFolders=" + GameFolders);
             sb.AppendLine("NotGames=" + NotGames);
+            sb.AppendLine("PauseForApps=" + PauseForApps);
+            sb.AppendLine("PauseForLaunchedGames=" + (PauseForLaunchedGames ? "true" : "false"));
+            sb.AppendLine("GameLaunchers=" + GameLaunchers);
             sb.AppendLine("#");
             sb.AppendLine("# Games that don't handle Windows scaling look zoomed in and blurry if they start while Leanback mode has");
             sb.AppendLine("# scaling up. FixGameScaling=true sets each game's \"Override high DPI scaling: Application\" option the first");
@@ -479,7 +503,7 @@ namespace LeanbackMode
             sb.AppendLine("StepAsideForApps=" + (StepAsideForApps ? "true" : "false"));
             sb.AppendLine("ControllerApps=" + ControllerApps);
             sb.AppendLine("#");
-            sb.AppendLine("# Show Leanback Mode's own tray icon. The Windows Unlocked Toolkit app sets this to false while it runs.");
+            sb.AppendLine("# Show Leanback Mode's own tray icon. The Oyster Toolkit app sets this to false while it runs.");
             sb.AppendLine("ShowTrayIcon=" + (ShowTrayIcon ? "true" : "false"));
             sb.AppendLine("AntiMicroXPath=" + AntiMicroXPath);
             sb.AppendLine("AntiMicroXProfile=" + AntiMicroXProfile);
@@ -1528,6 +1552,29 @@ namespace LeanbackMode
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern bool QueryFullProcessImageName(IntPtr h, int flags, StringBuilder name, ref int size);
         [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
         const uint PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
+        [DllImport("shell32.dll")] static extern int SHQueryUserNotificationState(out int state);
+        [DllImport("kernel32.dll")] static extern bool GetProcessTimes(IntPtr h, out long created, out long exited, out long kernel, out long user);
+        [DllImport("kernel32.dll", SetLastError = true)] static extern IntPtr CreateToolhelp32Snapshot(uint flags, uint pid);
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, EntryPoint = "Process32FirstW")] static extern bool Process32First(IntPtr snap, ref PROCESSENTRY32 e);
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, EntryPoint = "Process32NextW")] static extern bool Process32Next(IntPtr snap, ref PROCESSENTRY32 e);
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+        struct PROCESSENTRY32
+        {
+            public uint dwSize, cntUsage, th32ProcessID;
+            public IntPtr th32DefaultHeapID;
+            public uint th32ModuleID, cntThreads, th32ParentProcessID;
+            public int pcPriClassBase;
+            public uint dwFlags;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)] public string szExeFile;
+        }
+        const int QUNS_RUNNING_D3D_FULL_SCREEN = 3;
+
+        // Things a launcher opens that aren't games: its own helpers, browsers, the shell.
+        static readonly HashSet<string> NotLaunchedGames = new HashSet<string>(StringComparer.OrdinalIgnoreCase) {
+            "explorer.exe", "steamwebhelper.exe", "gameoverlayui.exe", "steamerrorreporter.exe", "steamservice.exe",
+            "CefSharp.BrowserSubprocess.exe", "Toolbox.exe", "conhost.exe", "cmd.exe", "powershell.exe", "WindowsTerminal.exe",
+            "OpenConsole.exe", "notepad.exe", "msedge.exe", "chrome.exe", "firefox.exe", "brave.exe", "opera.exe", "vivaldi.exe",
+            "iexplore.exe", "ApplicationFrameHost.exe", "SystemSettings.exe", "LeanbackMode.exe", "OysterToolkit.exe" };
 
         // Standard places launchers install games (matched anywhere in the path, any drive).
         static readonly string[] LauncherFolders = {
@@ -1558,7 +1605,81 @@ namespace LeanbackMode
             foreach (var n in (s.NotGames ?? "").Split(';'))
                 if (n.Trim().Length > 0) notGames.Add(Path.GetFileName(n.Trim()));
             fixScaling = s.FixGameScaling;
+            pauseExes.Clear(); pauseTitles.Clear();
+            foreach (var raw in (s.PauseForApps ?? "").Split(';'))
+            {
+                string e = raw.Trim();
+                if (e.Length == 0) continue;
+                if (e.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) pauseExes.Add(Path.GetFileName(e));
+                else pauseTitles.Add(e);
+            }
+            launchers.Clear();
+            if (s.PauseForLaunchedGames)
+                foreach (var raw in (s.GameLaunchers ?? "").Split(';'))
+                    if (raw.Trim().Length > 0) launchers.Add(Path.GetFileName(raw.Trim()));
             lastRefresh = DateTime.MinValue; cachedPid = 0;
+        }
+        List<string> pauseExes = new List<string>(), pauseTitles = new List<string>();
+        HashSet<string> launchers = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        // Why the last game in front counts as one, for the log.
+        public string Why { get; private set; }
+        string cachedWhy;
+
+        // "yuzu.exe" or "Ryujinx*.exe" (* matches anything) against a program's file name.
+        public static bool NameMatches(string pattern, string name)
+        {
+            if (string.IsNullOrEmpty(name)) return false;
+            if (pattern.IndexOf('*') < 0) return pattern.Equals(name, StringComparison.OrdinalIgnoreCase);
+            string rx = "^" + System.Text.RegularExpressions.Regex.Escape(pattern).Replace("\\*", ".*") + "$";
+            return System.Text.RegularExpressions.Regex.IsMatch(name, rx, System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        }
+
+        bool InPauseList(string name)
+        {
+            foreach (var p in pauseExes) if (NameMatches(p, name)) return true;
+            return false;
+        }
+
+        // The launcher (from GameLaunchers) that started this process, a few steps up (Playnite -> emulator,
+        // or Playnite -> a script -> the game), or null. Checks start times so a reused process id can't fool it.
+        string LaunchedBy(uint pid)
+        {
+            if (launchers.Count == 0) return null;
+            var parent = new Dictionary<uint, uint>();
+            var names = new Dictionary<uint, string>();
+            IntPtr snap = CreateToolhelp32Snapshot(0x2, 0); // TH32CS_SNAPPROCESS
+            if (snap == IntPtr.Zero || snap == new IntPtr(-1)) return null;
+            try
+            {
+                var e = new PROCESSENTRY32 { dwSize = (uint)Marshal.SizeOf(typeof(PROCESSENTRY32)) };
+                if (Process32First(snap, ref e))
+                    do { parent[e.th32ProcessID] = e.th32ParentProcessID; names[e.th32ProcessID] = e.szExeFile; }
+                    while (Process32Next(snap, ref e));
+            }
+            finally { CloseHandle(snap); }
+            uint cur = pid;
+            long curStart = StartTime(cur);
+            for (int depth = 0; depth < 4; depth++)
+            {
+                uint up;
+                if (!parent.TryGetValue(cur, out up) || up == 0 || up == cur || !names.ContainsKey(up)) return null;
+                long upStart = StartTime(up);
+                if (curStart != 0 && upStart != 0 && upStart > curStart) return null; // that id now belongs to a newer process
+                string n = names[up];
+                if (launchers.Contains(n)) return n;
+                if (n.Equals("explorer.exe", StringComparison.OrdinalIgnoreCase) || n.Equals("svchost.exe", StringComparison.OrdinalIgnoreCase)) return null;
+                cur = up; curStart = upStart;
+            }
+            return null;
+        }
+
+        static long StartTime(uint pid)
+        {
+            IntPtr h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid);
+            if (h == IntPtr.Zero) return 0;
+            try { long c, x, k, u; return GetProcessTimes(h, out c, out x, out k, out u) ? c : 0; }
+            finally { CloseHandle(h); }
         }
         bool fixScaling = true;
 
@@ -1602,28 +1723,60 @@ namespace LeanbackMode
         public string GameInFront()
         {
             uint pid;
-            GetWindowThreadProcessId(GetForegroundWindow(), out pid);
+            IntPtr hwnd = GetForegroundWindow();
+            GetWindowThreadProcessId(hwnd, out pid);
             if (pid == 0 || pid == (uint)Process.GetCurrentProcess().Id) return null;
             if (pid != cachedPid)
             {
                 cachedPid = pid;
+                cachedWhy = null;
                 cachedPath = ExePath(pid);
                 if (cachedPath != null)
                 {
                     cachedResult = IsGamePath(cachedPath);
-                    if (cachedResult && fixScaling) GameScaling.Ensure(cachedPath);
+                    if (cachedResult) { cachedWhy = "game"; if (fixScaling) GameScaling.Ensure(cachedPath); }
                 }
                 else
                 {
                     // Can't read the path (e.g. protected by anti-cheat): fall back to the process name.
-                    string name = null;
-                    try { name = Process.GetProcessById((int)pid).ProcessName + ".exe"; } catch { }
+                    string pname = null;
+                    try { pname = Process.GetProcessById((int)pid).ProcessName + ".exe"; } catch { }
                     RefreshKnownGames();
-                    cachedPath = name;
-                    cachedResult = name != null && knownGameNames.Contains(name) && !notGames.Contains(name);
+                    cachedPath = pname;
+                    cachedResult = pname != null && knownGameNames.Contains(pname) && !notGames.Contains(pname);
+                    if (cachedResult) cachedWhy = "game";
+                }
+                string file = cachedPath == null ? null : Path.GetFileName(cachedPath);
+                if (!cachedResult && file != null && !notGames.Contains(file))
+                {
+                    if (InPauseList(file)) { cachedResult = true; cachedWhy = "in PauseForApps"; }
+                    else if (!launchers.Contains(file) && !NotLaunchedGames.Contains(file))
+                    {
+                        string by = null;
+                        try { by = LaunchedBy(pid); } catch { }
+                        if (by != null) { cachedResult = true; cachedWhy = "started by " + by; }
+                    }
                 }
             }
-            return cachedResult ? Path.GetFileName(cachedPath) : null;
+            string name = cachedPath == null ? null : Path.GetFileName(cachedPath);
+            if (cachedResult) { Why = cachedWhy; return name; }
+            if (name != null && notGames.Contains(name)) return null;
+            if (pauseTitles.Count > 0)
+            {
+                var sb = new StringBuilder(512); GetWindowText(hwnd, sb, sb.Capacity);
+                string title = sb.ToString();
+                foreach (var t in pauseTitles)
+                    if (title.IndexOf(t, StringComparison.OrdinalIgnoreCase) >= 0) { Why = "title has \"" + t + "\""; return name ?? t; }
+            }
+            // Exclusive full screen (Direct3D): only games and the like run that way.
+            int state;
+            try
+            {
+                if (SHQueryUserNotificationState(out state) == 0 && state == QUNS_RUNNING_D3D_FULL_SCREEN && (name == null || !NotLaunchedGames.Contains(name)))
+                { Why = "full screen"; return name ?? "a full-screen game"; }
+            }
+            catch { }
+            return null;
         }
 
         // Returns the matching ControllerApps entry if the window in front is one of them, otherwise null.
@@ -1689,11 +1842,21 @@ namespace LeanbackMode
 
         public static void Stop()
         {
+            bool stopped = false;
             foreach (var p in Process.GetProcessesByName("antimicrox"))
             {
-                try { p.Kill(); p.WaitForExit(2000); } catch { }
+                try { p.Kill(); p.WaitForExit(2000); stopped = true; } catch { }
                 finally { p.Dispose(); }
             }
+            // A button held at that moment (A = left click, say) would stay pressed in Windows, so let go of it.
+            if (stopped) try { Inject.ReleaseHeld(); } catch { }
+        }
+
+        // The controller mouse is "turned off" in the toolkit app: its startup shortcut is parked there.
+        public static bool TurnedOff()
+        {
+            string parked = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), @"OysterToolkit\turned-off\AntiMicroX (controller mouse).lnk");
+            return File.Exists(parked);
         }
 
         public static string Start(Settings s)
@@ -1722,6 +1885,34 @@ namespace LeanbackMode
         [StructLayout(LayoutKind.Sequential)] struct INPUT { public uint type; public INPUTUNION u; }
         [DllImport("user32.dll")] static extern uint SendInput(uint n, INPUT[] inputs, int size);
         [DllImport("user32.dll")] static extern uint MapVirtualKey(uint code, uint mapType);
+        [DllImport("user32.dll")] static extern short GetAsyncKeyState(int vk);
+
+        // Lets go of every key and mouse button Windows thinks is still down. Used after AntiMicroX is stopped,
+        // since a key it was holding never gets its "up".
+        public static void ReleaseHeld()
+        {
+            var ups = new List<INPUT>();
+            int[] buttons = { 0x01, 0x02, 0x04, 0x05, 0x06 };
+            uint[] upFlags = { 0x0004, 0x0010, 0x0040, 0x0100, 0x0100 };
+            for (int i = 0; i < buttons.Length; i++)
+            {
+                if ((GetAsyncKeyState(buttons[i]) & 0x8000) == 0) continue;
+                var inp = new INPUT(); inp.type = 0; inp.u.mi.dwFlags = upFlags[i];
+                if (buttons[i] == 0x05) inp.u.mi.mouseData = 1; else if (buttons[i] == 0x06) inp.u.mi.mouseData = 2;
+                ups.Add(inp);
+            }
+            for (int vk = 0x08; vk <= 0xFE; vk++)
+            {
+                if (vk == 0x10 || vk == 0x11 || vk == 0x12) continue; // the left/right versions are released instead
+                if ((GetAsyncKeyState(vk) & 0x8000) == 0) continue;
+                var inp = new INPUT(); inp.type = 1;
+                inp.u.ki.wVk = (ushort)vk;
+                inp.u.ki.wScan = (ushort)MapVirtualKey((uint)vk, 0);
+                inp.u.ki.dwFlags = KEYUP | (IsExtended((Keys)vk) ? EXTENDED : 0);
+                ups.Add(inp);
+            }
+            if (ups.Count > 0) SendInput((uint)ups.Count, ups.ToArray(), Marshal.SizeOf(typeof(INPUT)));
+        }
 
         const uint KEYUP = 0x2, EXTENDED = 0x1;
 
@@ -2360,7 +2551,748 @@ namespace LeanbackMode
         }
     }
 
+    // ======================================================================
+    // Soft open and close. The same helper is in every toolkit tool, so windows, popups and menus
+    // all come and go the same way: a short fade with a slight rise, like Windows 11's own flyouts.
+    // When Windows' "Animation effects" setting is off, things just appear and go.
+    // ======================================================================
+
+    static class Fx
+    {
+        [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool SystemParametersInfo(int action, int param, ref int value, int ini);
+        [System.Runtime.InteropServices.DllImport("user32.dll")] static extern int GetWindowLong(System.IntPtr h, int index);
+        [System.Runtime.InteropServices.DllImport("user32.dll")] static extern int SetWindowLong(System.IntPtr h, int index, int value);
+        [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool SetLayeredWindowAttributes(System.IntPtr h, int key, byte alpha, int flags);
+        [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool SetWindowPos(System.IntPtr h, System.IntPtr after, int x, int y, int cx, int cy, int flags);
+        [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool RedrawWindow(System.IntPtr h, System.IntPtr rect, System.IntPtr rgn, int flags);
+
+        public const double OpenMs = 170, CloseMs = 130;
+        const int GWL_EXSTYLE = -20, WS_EX_LAYERED = 0x80000, LWA_COLORKEY = 1, LWA_ALPHA = 2;
+        const int SWP_NOSIZE = 0x1, SWP_NOZORDER = 0x4, SWP_NOACTIVATE = 0x10;
+        const int RDW_INVALIDATE = 0x1, RDW_ERASE = 0x4, RDW_ALLCHILDREN = 0x80, RDW_UPDATENOW = 0x100, RDW_FRAME = 0x400;
+
+        // Set by an app that has its own "Motion" switch turned off.
+        public static bool Off;
+
+        public static bool On
+        {
+            get
+            {
+                if (Off) return false;
+                int v = 1;
+                try { if (!SystemParametersInfo(0x1042 /* SPI_GETCLIENTAREAANIMATION */, 0, ref v, 0)) v = 1; } catch { v = 1; }
+                return v != 0;
+            }
+        }
+
+        // Ease out on the way in; the same curve run backwards eases in on the way out.
+        public static double Ease(double t) { t = System.Math.Max(0, System.Math.Min(1, t)); return 1 - System.Math.Pow(1 - t, 3); }
+
+        class Run
+        {
+            public System.Windows.Forms.Timer Timer;
+            public double Level;         // 0 = gone, 1 = fully shown
+            public int Dir;              // +1 opening, -1 closing
+            public int Rise;             // pixels it travels: positive comes up from below, negative comes down from above
+            public System.Drawing.Point Home, At;
+            public bool WasLayered;
+            public System.Action Done;
+            public System.DateTime Last;
+        }
+        static readonly System.Collections.Generic.Dictionary<System.Windows.Forms.Form, Run> runs = new System.Collections.Generic.Dictionary<System.Windows.Forms.Form, Run>();
+
+        public static bool Closing(System.Windows.Forms.Form f) { Run r; return runs.TryGetValue(f, out r) && r.Dir < 0; }
+
+        // Shows a form (already placed where it should end up) with a fade and a slight rise.
+        public static void Open(System.Windows.Forms.Form f, int rise)
+        {
+            if (f == null || f.IsDisposed) return;
+            Run r;
+            runs.TryGetValue(f, out r);
+            if (!On)
+            {
+                if (r != null) Finish(f, r, false);
+                if (!f.Visible) f.Show();
+                return;
+            }
+            if (r == null)
+            {
+                if (f.Visible) return; // already up
+                r = Start(f, rise);
+                r.Level = 0;
+                Apply(f, r);
+                f.Show();
+            }
+            else if (f.Location != r.At) { r.Home = f.Location; r.At = f.Location; } // moved by its owner while animating
+            r.Dir = 1;
+            r.Done = null;
+        }
+
+        // Fades a form out, sinking back the way it came, then hides it (or runs 'done' instead, e.g. Close).
+        public static void Close(System.Windows.Forms.Form f, int rise, System.Action done)
+        {
+            if (f == null || f.IsDisposed) return;
+            Run r;
+            runs.TryGetValue(f, out r);
+            if (!f.Visible || !On)
+            {
+                if (r != null) Finish(f, r, false);
+                if (done != null) done(); else if (f.Visible) f.Hide();
+                return;
+            }
+            if (r == null) { r = Start(f, rise); r.Level = 1; }
+            else if (f.Location != r.At) { r.Home = f.Location; r.At = f.Location; }
+            r.Dir = -1;
+            r.Done = done;
+        }
+
+        // Makes Close() on this form fade it out first (closing for any other reason, like Windows
+        // shutting down, stays instant).
+        public static void SoftClose(System.Windows.Forms.Form f, int rise)
+        {
+            bool gone = false;
+            f.FormClosing += delegate(object s, System.Windows.Forms.FormClosingEventArgs e)
+            {
+                if (gone || e.Cancel || e.CloseReason != System.Windows.Forms.CloseReason.UserClosing && e.CloseReason != System.Windows.Forms.CloseReason.None) return;
+                if (!f.Visible || !On) return;
+                e.Cancel = true;
+                if (!Closing(f)) Close(f, rise, delegate { gone = true; if (!f.IsDisposed) f.Close(); });
+            };
+        }
+
+        static Run Start(System.Windows.Forms.Form f, int rise)
+        {
+            var r = new Run();
+            r.Rise = rise;
+            r.Home = f.Location;
+            r.At = f.Location;
+            System.IntPtr h = f.Handle;
+            int ex = GetWindowLong(h, GWL_EXSTYLE);
+            r.WasLayered = (ex & WS_EX_LAYERED) != 0;
+            if (!r.WasLayered) SetWindowLong(h, GWL_EXSTYLE, ex | WS_EX_LAYERED);
+            r.Last = System.DateTime.UtcNow;
+            r.Timer = new System.Windows.Forms.Timer();
+            r.Timer.Interval = 10;
+            r.Timer.Tick += delegate { Step(f, r); };
+            r.Timer.Start();
+            runs[f] = r;
+            return r;
+        }
+
+        static void Step(System.Windows.Forms.Form f, Run r)
+        {
+            if (f.IsDisposed) { r.Timer.Stop(); r.Timer.Dispose(); runs.Remove(f); return; }
+            var now = System.DateTime.UtcNow;
+            double ms = System.Math.Min(50, (now - r.Last).TotalMilliseconds);
+            r.Last = now;
+            r.Level += r.Dir > 0 ? ms / OpenMs : -ms / CloseMs;
+            if (r.Dir > 0 && r.Level >= 1) { r.Level = 1; Finish(f, r, true); return; }
+            if (r.Dir < 0 && r.Level <= 0) { r.Level = 0; Finish(f, r, true); return; }
+            Apply(f, r);
+        }
+
+        static void Apply(System.Windows.Forms.Form f, Run r)
+        {
+            double e = Ease(r.Level);
+            SetAlpha(f, (byte)System.Math.Round(255 * e));
+            int dy = (int)System.Math.Round(r.Rise * (1 - e));
+            var at = new System.Drawing.Point(r.Home.X, r.Home.Y + dy);
+            if (at != r.At)
+            {
+                SetWindowPos(f.Handle, System.IntPtr.Zero, at.X, at.Y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+                r.At = at;
+            }
+        }
+
+        static void SetAlpha(System.Windows.Forms.Form f, byte a)
+        {
+            int flags = LWA_ALPHA, key = 0;
+            if (!f.TransparencyKey.IsEmpty) { flags |= LWA_COLORKEY; key = System.Drawing.ColorTranslator.ToWin32(f.TransparencyKey); }
+            SetLayeredWindowAttributes(f.Handle, key, a, flags);
+        }
+
+        // Ends the animation where it stands: shown and solid, or hidden (then 'Done' runs).
+        static void Finish(System.Windows.Forms.Form f, Run r, bool natural)
+        {
+            r.Timer.Stop();
+            r.Timer.Dispose();
+            runs.Remove(f);
+            if (f.IsDisposed) return;
+            bool shown = natural ? r.Dir > 0 : true;
+            if (r.At != r.Home) SetWindowPos(f.Handle, System.IntPtr.Zero, r.Home.X, r.Home.Y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+            if (!shown && f.Visible) f.Hide(); // hidden first, so it can't flash back at full strength
+            SetAlpha(f, 255);
+            if (!r.WasLayered)
+            {
+                // Back to an ordinary window, repainted at once so nothing blinks.
+                System.IntPtr h = f.Handle;
+                SetWindowLong(h, GWL_EXSTYLE, GetWindowLong(h, GWL_EXSTYLE) & ~WS_EX_LAYERED);
+                if (shown) RedrawWindow(h, System.IntPtr.Zero, System.IntPtr.Zero, RDW_INVALIDATE | RDW_ERASE | RDW_FRAME | RDW_ALLCHILDREN | RDW_UPDATENOW);
+            }
+            if (!shown && r.Done != null) r.Done();
+        }
+
+        // Fades a menu in as it opens and out as it closes.
+        public static void Menu(System.Windows.Forms.ToolStripDropDown m)
+        {
+            bool closingNow = false, leaving = false;
+            System.Windows.Forms.Timer t = null;
+            System.DateTime start = System.DateTime.UtcNow;
+            System.Action stop = delegate { if (t != null) { t.Stop(); t.Dispose(); t = null; } };
+            m.Opening += delegate(object s, System.ComponentModel.CancelEventArgs e)
+            {
+                if (e.Cancel) return;
+                stop();
+                leaving = false;
+                m.Opacity = On ? 0.01 : 1.0;
+            };
+            m.Opened += delegate
+            {
+                if (m.Opacity >= 1.0) return;
+                stop();
+                start = System.DateTime.UtcNow;
+                t = new System.Windows.Forms.Timer();
+                t.Interval = 10;
+                t.Tick += delegate
+                {
+                    if (m.IsDisposed) { stop(); return; }
+                    double p = (System.DateTime.UtcNow - start).TotalMilliseconds / OpenMs;
+                    if (p >= 1) { stop(); m.Opacity = 1.0; return; }
+                    m.Opacity = System.Math.Max(0.01, Ease(p));
+                };
+                t.Start();
+            };
+            m.Closing += delegate(object s, System.Windows.Forms.ToolStripDropDownClosingEventArgs e)
+            {
+                if (closingNow || e.Cancel || !m.Visible || !On) return;
+                e.Cancel = true;
+                if (leaving) return;
+                leaving = true;
+                stop();
+                double from = m.Opacity;
+                start = System.DateTime.UtcNow;
+                t = new System.Windows.Forms.Timer();
+                t.Interval = 10;
+                t.Tick += delegate
+                {
+                    if (m.IsDisposed) { stop(); return; }
+                    double p = (System.DateTime.UtcNow - start).TotalMilliseconds / CloseMs;
+                    if (p < 1) { m.Opacity = System.Math.Max(0.01, from * Ease(1 - p)); return; }
+                    stop();
+                    closingNow = true;
+                    try { m.Close(); } finally { closingNow = false; leaving = false; }
+                };
+                t.Start();
+            };
+        }
+    }
+
     // ---------------------------------------------------------------- quick menu
+
+    // ======================================================================
+    // <oyster-menu> Tray right-click menus drawn like Windows 11's own taskbar menus (the volume icon's,
+    // for one). The same class is in the toolkit, Sound Mixer and Leanback, so keep the copies identical.
+    //   - solid surface, 8 px rounded corners with Windows' own border and shadow
+    //   - 32 px rows, 16 px Segoe Fluent glyphs in a 40 px gutter, 14 px Segoe UI Variable text
+    //   - a soft rounded hover fill inset 4 px, full-width hairline separators
+    //   - colours follow the taskbar's light or dark mode, as Windows' menus do
+    //   - opens centred over the clicked icon, 12 px above the taskbar, rising and fading in
+    // Every size is in 96-dpi pixels, scaled to the screen's DPI, and the menu is always kept on screen.
+    // ======================================================================
+    class ModernMenuRenderer : WF.ToolStripProfessionalRenderer
+    {
+        [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
+        [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
+
+        // Set by an app that has its own "Motion" switch turned off.
+        public static bool Motion = true;
+        // The colour of the "update ready" dot. Apps with their own accent colour set this.
+        public static Func<SD.Color> AccentSource = null;
+
+        static bool dark;
+        static float scale = 1f;
+        static SD.Font iconFont, arrowFont, textFont;
+        static float fontScale;
+
+        public static void Style(WF.ToolStripDropDown m, bool glyphs)
+        {
+            m.Renderer = new ModernMenuRenderer();
+            var dm = m as WF.ToolStripDropDownMenu;
+            if (dm != null) { dm.ShowImageMargin = false; dm.ShowCheckMargin = false; } // the gutter is drawn here, not by WinForms
+            m.DropShadowEnabled = true;
+            m.HandleCreated += delegate { Frame(m); };
+            m.Opening += delegate { Dress(m); Measure(m); };
+            m.Closed += delegate { HideTip(); };
+            Animate(m, m is WF.ContextMenuStrip);
+        }
+
+        // Shows a tray menu where Windows shows its own: centred on the pointer, just above (or beside) the
+        // taskbar, all of it on screen. Some window of ours has to be in front first, or a click elsewhere
+        // doesn't close the menu.
+        static WF.Form owner;
+        public static void ShowAtCursor(WF.ContextMenuStrip menu)
+        {
+            if (owner == null)
+            {
+                owner = new WF.Form { ShowInTaskbar = false, FormBorderStyle = WF.FormBorderStyle.None, StartPosition = WF.FormStartPosition.Manual, Location = new SD.Point(-32000, -32000), Size = new SD.Size(1, 1), Opacity = 0 };
+                var h = owner.Handle; // create the window without showing it
+            }
+            SetForegroundWindow(owner.Handle);
+            ShowFitted(menu, WF.Cursor.Position);
+        }
+
+        public static void ShowFitted(WF.ToolStripDropDown m, SD.Point at)
+        {
+            Prepare(m);
+            var size = Measure(m);
+            var scr = WF.Screen.FromPoint(at);
+            var wa = scr.WorkingArea;
+            var b = scr.Bounds;
+            int gap = Px(12), edge = Px(8);
+            int x = at.X - size.Width / 2, y = at.Y - size.Height - gap;
+            if (wa.Bottom < b.Bottom && at.Y >= wa.Bottom) y = wa.Bottom - size.Height - gap;   // taskbar at the bottom
+            else if (wa.Top > b.Top && at.Y < wa.Top) y = wa.Top + gap;                          // at the top
+            else if (wa.Left > b.Left && at.X < wa.Left) { x = wa.Left + gap; y = at.Y - size.Height / 2; }   // on the left
+            else if (wa.Right < b.Right && at.X >= wa.Right) { x = wa.Right - size.Width - gap; y = at.Y - size.Height / 2; } // on the right
+            else if (y < wa.Top + edge) y = at.Y + gap;                                          // no room above the pointer
+            x = Math.Max(wa.Left + edge, Math.Min(x, wa.Right - edge - size.Width));
+            y = Math.Max(wa.Top + edge, Math.Min(y, wa.Bottom - edge - size.Height));
+            m.Show(new SD.Point(x, y));
+        }
+
+        static int Px(double v) { return (int)Math.Round(v * scale); }
+
+        static void ReadLook()
+        {
+            // Windows' tray menus follow the taskbar ("Choose your default Windows mode"), not the app mode.
+            dark = false;
+            try
+            {
+                using (var k = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"))
+                {
+                    object v = k == null ? null : k.GetValue("SystemUsesLightTheme");
+                    dark = v is int && (int)v == 0;
+                }
+            }
+            catch { }
+            try { using (var g = SD.Graphics.FromHwnd(IntPtr.Zero)) scale = Math.Max(1f, g.DpiX / 96f); } catch { scale = 1f; }
+            if (textFont == null || fontScale != scale)
+            {
+                // 14 px text and 16 px glyphs, as in Windows' own menus. Points scale with the DPI by themselves.
+                fontScale = scale;
+                // Segoe UI, not Segoe UI Variable: this menu is drawn with GDI, which leans on a font's hinting to fit
+                // letters to the pixel grid. Segoe UI Variable is made for Windows' newer text engine and has little
+                // hinting, so through GDI it came out chunky. Windows' own GDI menus use Segoe UI for the same reason.
+                string face = "Segoe UI";
+                textFont = new SD.Font(face, 10.5f);
+                string icons = Has("Segoe Fluent Icons") ? "Segoe Fluent Icons" : "Segoe MDL2 Assets";
+                iconFont = new SD.Font(icons, 12f);
+                arrowFont = new SD.Font(icons, 9f);
+            }
+        }
+
+        // ---- tooltips: drawn here in Windows 11's own tooltip look (WinForms would show the old yellow box)
+        sealed class TipForm : WF.Form
+        {
+            public string Text2 = "";
+            public TipForm()
+            {
+                FormBorderStyle = WF.FormBorderStyle.None; ShowInTaskbar = false; StartPosition = WF.FormStartPosition.Manual; TopMost = true;
+                SetStyle(WF.ControlStyles.OptimizedDoubleBuffer | WF.ControlStyles.AllPaintingInWmPaint | WF.ControlStyles.UserPaint, true);
+            }
+            protected override bool ShowWithoutActivation { get { return true; } }
+            protected override WF.CreateParams CreateParams { get { var cp = base.CreateParams; cp.ExStyle |= 0x08000000 | 0x80 | 0x20; return cp; } }
+            protected override void OnPaint(WF.PaintEventArgs e)
+            {
+                var g = e.Graphics;
+                g.Clear(dark ? SD.Color.FromArgb(0x2C, 0x2C, 0x2C) : SD.Color.FromArgb(0xF9, 0xF9, 0xF9));
+                using (var pen = new SD.Pen(dark ? SD.Color.FromArgb(0x45, 0x45, 0x45) : SD.Color.FromArgb(0xE0, 0xE0, 0xE0)))
+                    g.DrawRectangle(pen, 0, 0, Width - 1, Height - 1);
+                var ink = dark ? SD.Color.White : SD.Color.FromArgb(0x1B, 0x1B, 0x1B);
+                var box = new SD.Rectangle(Px(9), Px(5), Width - Px(18), Height - Px(10));
+                WF.TextRenderer.DrawText(g, Text2, tipFont, box, ink, WF.TextFormatFlags.WordBreak | WF.TextFormatFlags.NoPadding | WF.TextFormatFlags.Left | WF.TextFormatFlags.Top);
+            }
+        }
+
+        static TipForm tipForm;
+        static WF.Timer tipTimer;
+        static WF.ToolStripItem tipItem;
+        static SD.Font tipFont;
+        static readonly HashSet<WF.ToolStripItem> tipHooked = new HashSet<WF.ToolStripItem>();
+
+        static void HookTips(WF.ToolStripDropDown m)
+        {
+            m.ShowItemToolTips = false;
+            foreach (WF.ToolStripItem it in m.Items)
+            {
+                if (!tipHooked.Add(it)) continue;
+                it.MouseEnter += TipEnter;
+                it.MouseLeave += delegate { HideTip(); };
+                it.MouseDown += delegate { HideTip(); };
+            }
+        }
+
+        static void TipEnter(object sender, EventArgs e)
+        {
+            var it = sender as WF.ToolStripItem;
+            HideTip();
+            if (it == null || string.IsNullOrEmpty(it.ToolTipText)) return;
+            tipItem = it;
+            if (tipTimer == null)
+            {
+                tipTimer = new WF.Timer { Interval = 500 };
+                tipTimer.Tick += delegate { tipTimer.Stop(); ShowTip(); };
+            }
+            tipTimer.Stop();
+            tipTimer.Start();
+        }
+
+        static void HideTip()
+        {
+            if (tipTimer != null) tipTimer.Stop();
+            tipItem = null;
+            if (tipForm != null && tipForm.Visible) tipForm.Hide();
+        }
+
+        static void ShowTip()
+        {
+            var it = tipItem;
+            if (it == null || it.Owner == null || !it.Owner.Visible || !it.Selected) return;
+            try
+            {
+                ReadLook();
+                if (tipFont == null || tipFont.Size != 9f) tipFont = new SD.Font("Segoe UI", 9f);
+                if (tipForm == null) { tipForm = new TipForm(); var h = tipForm.Handle; try { int r = 3; DwmSetWindowAttribute(h, 33, ref r, 4); } catch { } }
+                tipForm.Text2 = it.ToolTipText;
+                var text = WF.TextRenderer.MeasureText(it.ToolTipText, tipFont, new SD.Size(Px(304), 0), WF.TextFormatFlags.WordBreak | WF.TextFormatFlags.NoPadding);
+                var size = new SD.Size(text.Width + Px(18), text.Height + Px(10));
+                var r2 = it.Owner.RectangleToScreen(it.Bounds);
+                var wa = WF.Screen.FromRectangle(r2).WorkingArea;
+                int gap = Px(6);
+                int x = r2.Left + (r2.Width - size.Width) / 2, y = r2.Top - size.Height - gap;
+                if (y < wa.Top) y = r2.Bottom + gap;
+                x = Math.Max(wa.Left, Math.Min(x, wa.Right - size.Width));
+                tipForm.SetBounds(x, y, size.Width, size.Height);
+                tipForm.Invalidate();
+                if (!tipForm.Visible) tipForm.Show();
+            }
+            catch { }
+        }
+
+        static bool Has(string face)
+        {
+            foreach (var f in SD.FontFamily.Families) if (f.Name == face) return true;
+            return false;
+        }
+
+        // Rounded corners, and a dark or light frame, from the window manager (Windows 11).
+        static readonly Dictionary<IntPtr, bool> rounded = new Dictionary<IntPtr, bool>();
+        static void Frame(WF.ToolStripDropDown m)
+        {
+            bool round = false;
+            try { int r = 2; round = DwmSetWindowAttribute(m.Handle, 33, ref r, 4) == 0; } catch { }
+            try { int d = dark ? 1 : 0; DwmSetWindowAttribute(m.Handle, 20, ref d, 4); } catch { }
+            try { int c = ToRef(Border); DwmSetWindowAttribute(m.Handle, 34, ref c, 4); } catch { }
+            rounded[m.Handle] = round;
+        }
+
+        static int ToRef(SD.Color c) { return c.R | (c.G << 8) | (c.B << 16); }
+
+        static void Prepare(WF.ToolStripDropDown m)
+        {
+            Dress(m);
+            foreach (WF.ToolStripItem it in m.Items)
+            {
+                var mi = it as WF.ToolStripMenuItem;
+                if (mi != null && mi.HasDropDownItems) { Dress(mi.DropDown); Measure(mi.DropDown); }
+            }
+        }
+
+        // Sizes the menu to its rows exactly (WinForms' own measure ignores rows of a fixed size), and every row
+        // to the menu's full width, so the marks at the right end are never cut off.
+        static SD.Size Measure(WF.ToolStripDropDown m)
+        {
+            m.PerformLayout();
+            int w = 0, h = m.Padding.Vertical;
+            foreach (WF.ToolStripItem it in m.Items)
+            {
+                if (!it.Available) continue;
+                w = Math.Max(w, it.Width);
+                h += it.Height;
+            }
+            var size = new SD.Size(w + m.Padding.Horizontal, h);
+            if (m.AutoSize) m.AutoSize = false;
+            if (m.Size != size) m.Size = size;
+            m.PerformLayout();
+            // WinForms can keep the menu a little wider than asked; the rows then stretch to it, so the
+            // hover fill keeps the same 4 px inset on both sides.
+            int full = Math.Max(w, m.ClientSize.Width - m.Padding.Horizontal);
+            foreach (WF.ToolStripItem it in m.Items) if (it.Available && !(it is WF.ToolStripSeparator) && it.Width != full) it.Width = full;
+            return size;
+        }
+
+        // A gutter for glyphs or check marks when any row has one; text then lines up after it.
+        static bool Gutter(WF.ToolStripDropDown m)
+        {
+            foreach (WF.ToolStripItem it in m.Items)
+            {
+                var mi = it as WF.ToolStripMenuItem;
+                if (it.Tag is string || (mi != null && mi.Checked)) return true;
+            }
+            return false;
+        }
+
+        static readonly Dictionary<WF.ToolStrip, bool> gutters = new Dictionary<WF.ToolStrip, bool>();
+        static int TextLeft(WF.ToolStrip m) { bool on; return Px(m != null && gutters.TryGetValue(m, out on) && on ? 40 : 12); }
+
+        static void Dress(WF.ToolStripDropDown m)
+        {
+            HookTips(m);
+            ReadLook();
+            if (m.IsHandleCreated) Frame(m);
+            gutters[m] = Gutter(m);
+            m.Font = textFont;
+            m.BackColor = Bg;
+            m.ForeColor = Fg;
+            var pad = new WF.Padding(0, Px(2), 0, Px(2));
+            if (m.Padding != pad) m.Padding = pad;
+            int width = Px(160), left = TextLeft(m);
+            foreach (WF.ToolStripItem it in m.Items)
+            {
+                var mi = it as WF.ToolStripMenuItem;
+                if (mi == null || !it.Available) continue;
+                // Room on the right for the submenu arrow, a check mark (when there's no gutter) or the update dot.
+                bool marks = mi.HasDropDownItems || it.AccessibleDescription == "dot" || (mi.Checked && it.Tag is string);
+                int w = left + WF.TextRenderer.MeasureText(it.Text ?? "", textFont, SD.Size.Empty, WF.TextFormatFlags.SingleLine | WF.TextFormatFlags.NoPadding).Width + Px(marks ? 48 : 20);
+                width = Math.Max(width, w);
+            }
+            foreach (WF.ToolStripItem it in m.Items)
+            {
+                it.ForeColor = Fg;
+                it.Margin = WF.Padding.Empty;
+                it.AutoSize = false;
+                if (it.Font != textFont) it.Font = textFont; // one weight for every row, as in Windows' menus
+                int h = it is WF.ToolStripSeparator ? Px(3) : Px(32);
+                var sz = new SD.Size(width, h);
+                if (it.Size != sz) it.Size = sz;
+                var mi = it as WF.ToolStripMenuItem;
+                if (mi != null && mi.HasDropDownItems && mi.DropDown != m) mi.DropDown.BackColor = Bg;
+            }
+        }
+
+        // Windows 11 menu colours (the solid surface its menus fall back to), in light and dark.
+        static SD.Color Bg { get { return dark ? SD.Color.FromArgb(0x2C, 0x2C, 0x2C) : SD.Color.FromArgb(0xF9, 0xF9, 0xF9); } }
+        static SD.Color Fg { get { return dark ? SD.Color.White : SD.Color.FromArgb(0x1B, 0x1B, 0x1B); } }
+        static SD.Color Dim { get { return dark ? SD.Color.FromArgb(0x79, 0x79, 0x79) : SD.Color.FromArgb(0x9F, 0x9F, 0x9F); } }
+        static SD.Color Sub { get { return dark ? SD.Color.FromArgb(0xC5, 0xC5, 0xC5) : SD.Color.FromArgb(0x5F, 0x5F, 0x5F); } }
+        static SD.Color Hot { get { return dark ? SD.Color.FromArgb(0x39, 0x39, 0x39) : SD.Color.FromArgb(0xF0, 0xF0, 0xF0); } }
+        static SD.Color Down { get { return dark ? SD.Color.FromArgb(0x35, 0x35, 0x35) : SD.Color.FromArgb(0xF3, 0xF3, 0xF3); } }
+        static SD.Color Line { get { return dark ? SD.Color.FromArgb(0x3E, 0x3E, 0x3E) : SD.Color.FromArgb(0xEA, 0xEA, 0xEA); } }
+        static SD.Color Border { get { return dark ? SD.Color.FromArgb(0x1C, 0x1C, 0x1C) : SD.Color.FromArgb(0xE0, 0xE0, 0xE0); } }
+
+        static SD.Color AccentNow()
+        {
+            if (AccentSource != null) try { return AccentSource(); } catch { }
+            try
+            {
+                using (var k = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\DWM"))
+                {
+                    object v = k == null ? null : k.GetValue("AccentColor");
+                    if (v is int) { uint abgr = unchecked((uint)(int)v); return SD.Color.FromArgb((int)(abgr & 0xFF), (int)((abgr >> 8) & 0xFF), (int)((abgr >> 16) & 0xFF)); }
+                }
+            }
+            catch { }
+            return SD.Color.FromArgb(0x00, 0x67, 0xC0);
+        }
+
+        static SD.Drawing2D.GraphicsPath Round(SD.RectangleF r, float radius)
+        {
+            float d = radius * 2;
+            var p = new SD.Drawing2D.GraphicsPath();
+            p.AddArc(r.X, r.Y, d, d, 180, 90);
+            p.AddArc(r.Right - d, r.Y, d, d, 270, 90);
+            p.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90);
+            p.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
+            p.CloseFigure();
+            return p;
+        }
+
+        static void Glyph(SD.Graphics g, string glyph, SD.Font font, SD.Color c, SD.RectangleF r)
+        {
+            g.TextRenderingHint = SD.Text.TextRenderingHint.AntiAliasGridFit;
+            using (var b = new SD.SolidBrush(c))
+            using (var sf = new SD.StringFormat(SD.StringFormat.GenericTypographic) { Alignment = SD.StringAlignment.Center, LineAlignment = SD.StringAlignment.Center })
+                g.DrawString(glyph, font, b, r, sf);
+        }
+
+        protected override void OnRenderToolStripBackground(WF.ToolStripRenderEventArgs e)
+        {
+            using (var b = new SD.SolidBrush(Bg)) e.Graphics.FillRectangle(b, e.AffectedBounds);
+        }
+
+        // Windows 11 draws the rounded border itself. Older Windows gets a plain hairline.
+        protected override void OnRenderToolStripBorder(WF.ToolStripRenderEventArgs e)
+        {
+            bool round;
+            if (e.ToolStrip.IsHandleCreated && rounded.TryGetValue(e.ToolStrip.Handle, out round) && round) return;
+            using (var pen = new SD.Pen(Border)) e.Graphics.DrawRectangle(pen, 0, 0, e.ToolStrip.Width - 1, e.ToolStrip.Height - 1);
+        }
+
+        protected override void OnRenderMenuItemBackground(WF.ToolStripItemRenderEventArgs e)
+        {
+            var it = e.Item;
+            var g = e.Graphics;
+            g.SmoothingMode = SD.Drawing2D.SmoothingMode.AntiAlias;
+            var mi = it as WF.ToolStripMenuItem;
+            bool open = mi != null && mi.DropDown.Visible;
+            if ((it.Selected || open) && it.Enabled)
+            {
+                var r = new SD.RectangleF(Px(4), Px(2) - 0.5f, it.Width - Px(8), it.Height - Px(4));
+                using (var path = Round(r, Px(4)))
+                using (var b = new SD.SolidBrush(it.Pressed ? Down : Hot)) g.FillPath(b, path);
+            }
+            string glyph = it.Tag as string;
+            if (!string.IsNullOrEmpty(glyph)) Glyph(g, glyph, iconFont, it.Enabled ? Fg : Dim, new SD.RectangleF(Px(12), 0, Px(16), it.Height));
+            int right = (it.Owner != null ? Math.Min(it.Width, it.Owner.ClientSize.Width - it.Bounds.X) : it.Width) - Px(12);
+            if (it.AccessibleDescription == "dot")
+                using (var b = new SD.SolidBrush(AccentNow()))
+                    g.FillEllipse(b, right - Px(mi != null && mi.HasDropDownItems ? 24 : 8), it.Height / 2f - Px(4), Px(8), Px(8));
+            if (mi != null && mi.HasDropDownItems)
+                Glyph(g, "\uE76C", arrowFont, it.Enabled ? Sub : Dim, new SD.RectangleF(right - Px(16), 0, Px(16), it.Height));
+            if (mi != null && mi.Checked)
+            {
+                // In the gutter when the row has no glyph (as Windows does); otherwise at the right end.
+                bool inGutter = !(it.Tag is string);
+                var r = inGutter ? new SD.RectangleF(Px(12), 0, Px(16), it.Height) : new SD.RectangleF(right - Px(16), 0, Px(16), it.Height);
+                Glyph(g, "\uE73E", iconFont, it.Enabled ? Fg : Dim, r);
+            }
+        }
+
+        protected override void OnRenderItemText(WF.ToolStripItemTextRenderEventArgs e)
+        {
+            var it = e.Item;
+            if (it is WF.ToolStripSeparator) return;
+            int left = TextLeft(it.Owner);
+            var r = new SD.Rectangle(left, 0, it.Width - left - Px(12), it.Height - Px(1));
+            WF.TextRenderer.DrawText(e.Graphics, it.Text ?? "", it.Font, r, it.Enabled ? Fg : Dim,
+                WF.TextFormatFlags.Left | WF.TextFormatFlags.VerticalCenter | WF.TextFormatFlags.SingleLine | WF.TextFormatFlags.NoPadding | WF.TextFormatFlags.HidePrefix);
+        }
+
+        protected override void OnRenderArrow(WF.ToolStripArrowRenderEventArgs e) { }
+        protected override void OnRenderItemCheck(WF.ToolStripItemImageRenderEventArgs e) { }
+        protected override void OnRenderImageMargin(WF.ToolStripRenderEventArgs e) { }
+
+        // Glyphs (each item's Tag, a Segoe Fluent character) are drawn with the row background, in the gutter.
+        protected override void OnRenderItemImage(WF.ToolStripItemImageRenderEventArgs e) { }
+        protected override void OnRenderItemBackground(WF.ToolStripItemRenderEventArgs e) { }
+        protected override void OnRenderToolStripContentPanelBackground(WF.ToolStripContentPanelRenderEventArgs e) { }
+
+        protected override void OnRenderSeparator(WF.ToolStripSeparatorRenderEventArgs e)
+        {
+            int y = e.Item.Height / 2;
+            using (var p = new SD.Pen(Line)) e.Graphics.DrawLine(p, 0, y, e.Item.Width, y);
+        }
+
+        // ---- opening and closing: up and in like Windows' own menus, out with a quick fade.
+
+        static bool MotionOn
+        {
+            get
+            {
+                if (!Motion) return false;
+                try { return WF.SystemInformation.IsMenuAnimationEnabled || WF.SystemInformation.UIEffectsEnabled; } catch { return true; }
+            }
+        }
+
+        static double Ease(double t) { t = Math.Max(0, Math.Min(1, t)); return 1 - Math.Pow(1 - t, 3); }
+
+        [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr h, int index);
+        [DllImport("user32.dll")] static extern int SetWindowLong(IntPtr h, int index, int value);
+        [DllImport("user32.dll")] static extern bool SetLayeredWindowAttributes(IntPtr h, int key, byte alpha, int flags);
+
+        // Windows draws text in a see-through (layered) window without ClearType, so the fade in left the words
+        // a little soft. Once the menu is fully shown it becomes an ordinary window and repaints with crisp text;
+        // a fade (in or out) makes it see-through again first, at its current opacity, so nothing blinks.
+        static void Layered(WF.ToolStripDropDown m, bool on)
+        {
+            if (m.IsDisposed || !m.IsHandleCreated) return;
+            int ex = GetWindowLong(m.Handle, -20), want = on ? ex | 0x80000 : ex & ~0x80000;
+            if (want == ex) return;
+            SetWindowLong(m.Handle, -20, want);
+            if (on) SetLayeredWindowAttributes(m.Handle, 0, (byte)Math.Round(255 * Math.Max(0.0, Math.Min(1.0, m.Opacity))), 2);
+        }
+        static void Crisp(WF.ToolStripDropDown m)
+        {
+            if (m.IsDisposed || !m.IsHandleCreated) return;
+            Layered(m, false);
+            m.Invalidate(true);
+        }
+
+        static void Animate(WF.ToolStripDropDown m, bool rise)
+        {
+            const double OpenMs = 170, CloseMs = 120;
+            bool closingNow = false, leaving = false;
+            WF.Timer t = null;
+            DateTime start = DateTime.UtcNow;
+            SD.Point home = SD.Point.Empty;
+            Action stop = delegate { if (t != null) { t.Stop(); t.Dispose(); t = null; } };
+            m.Opening += delegate(object s, System.ComponentModel.CancelEventArgs e)
+            {
+                if (e.Cancel) return;
+                stop();
+                leaving = false;
+                if (MotionOn) Layered(m, true);
+                m.Opacity = MotionOn ? 0.01 : 1.0;
+            };
+            m.Opened += delegate
+            {
+                if (m.Opacity >= 1.0) { Crisp(m); return; }
+                stop();
+                home = m.Location;
+                int lift = rise ? Px(10) : 0;
+                start = DateTime.UtcNow;
+                if (lift != 0) m.Location = new SD.Point(home.X, home.Y + lift);
+                t = new WF.Timer();
+                t.Interval = 10;
+                t.Tick += delegate
+                {
+                    if (m.IsDisposed) { stop(); return; }
+                    double p = (DateTime.UtcNow - start).TotalMilliseconds / OpenMs;
+                    double k = Ease(p);
+                    if (lift != 0) m.Location = new SD.Point(home.X, home.Y + (int)Math.Round(lift * (1 - k)));
+                    if (p >= 1) { stop(); m.Opacity = 1.0; Crisp(m); return; }
+                    m.Opacity = Math.Max(0.01, k);
+                };
+                t.Start();
+            };
+            m.Closing += delegate(object s, WF.ToolStripDropDownClosingEventArgs e)
+            {
+                if (closingNow || e.Cancel || !m.Visible || !MotionOn) return;
+                if (e.CloseReason == WF.ToolStripDropDownCloseReason.ItemClicked && !(m is WF.ContextMenuStrip)) return;
+                e.Cancel = true;
+                if (leaving) return;
+                leaving = true;
+                stop();
+                if (rise && home != SD.Point.Empty) m.Location = home;
+                Layered(m, true);
+                double from = m.Opacity;
+                start = DateTime.UtcNow;
+                t = new WF.Timer();
+                t.Interval = 10;
+                t.Tick += delegate
+                {
+                    if (m.IsDisposed) { stop(); return; }
+                    double p = (DateTime.UtcNow - start).TotalMilliseconds / CloseMs;
+                    if (p < 1) { m.Opacity = Math.Max(0.01, from * (1 - Ease(p))); return; }
+                    stop();
+                    closingNow = true;
+                    try { m.Close(); } finally { closingNow = false; leaving = false; }
+                };
+                t.Start();
+            };
+        }
+    }
+    // </oyster-menu>
 
     // Hold the Home button: a round menu over the screen. Point the left stick (or the D-pad) at an item and press A.
     // The right stick changes the volume while it's open. B or Home closes it.
@@ -2458,9 +3390,12 @@ namespace LeanbackMode
             base.WndProc(ref m);
         }
 
+        bool soft = true; // fade in and out (off when Windows' animation effects are off)
+
         public void Open()
         {
             IsOpen = true;
+            soft = Fx.On;
             previous = GetForegroundWindow();
             pointerWas = Cursor.Position;
             ReadSound();
@@ -2565,12 +3500,12 @@ namespace LeanbackMode
             lastTick = now;
             if (closing)
             {
-                double p = (now - closingAt) / 0.12;
+                double p = soft ? (now - closingAt) / 0.12 : 1;
                 if (p >= 1) { Finish(); return; }
                 Push((byte)(255 * (1 - p)));
                 return;
             }
-            double o = (now - openedAt) / 0.14;
+            double o = soft ? (now - openedAt) / 0.14 : 1;
             if (o < 1) Push((byte)(255 * (1 - Math.Pow(1 - o, 3))));
             else if (o < 1.5) Push(255);
 
@@ -2912,6 +3847,7 @@ namespace LeanbackMode
         readonly System.Windows.Forms.Timer displayDebounce = new System.Windows.Forms.Timer();
         string activeDevice;      // the screen (\\.\DISPLAYn) Leanback mode last applied to; null = not connected
         ToolStripMenuItem screenMenu;
+        ContextMenuStrip trayMenu;
         readonly Control invoker = new Control();
         FileSystemWatcher watcher;
         readonly Icon iconTv, iconNormal;
@@ -2929,8 +3865,8 @@ namespace LeanbackMode
         ToolStripMenuItem toggleItem;
 
         readonly GameDetector games = new GameDetector();
-        ToolStripMenuItem mouseStatusItem, pauseInGamesItem;
-        bool gameRaw, mousePausedByUs;
+        ToolStripMenuItem mouseStatusItem, pauseInGamesItem, pauseNowItem;
+        bool gameRaw, mousePausedByUs, pausedByHand;
         DateTime gameRawSince = DateTime.Now;
         string pausedFor;
 
@@ -2971,22 +3907,31 @@ namespace LeanbackMode
             screenMenu.DropDownItems.Add("(none)"); // filled in when the menu opens
             menu.Items.Add(screenMenu);
             menu.Items.Add(new ToolStripSeparator());
+            pauseNowItem = new ToolStripMenuItem("Pause controller mouse", null, delegate { PauseByHand(); });
             menu.Items.Add(mouseStatusItem);
+            menu.Items.Add(pauseNowItem);
             menu.Items.Add(pauseInGamesItem);
             menu.Items.Add(new ToolStripSeparator());
             menu.Opening += delegate { UpdateUi(); FillScreenMenu(); };
             menu.Items.Add(new ToolStripMenuItem("Preview transition", null, delegate { Preview(); }));
             menu.Items.Add(new ToolStripMenuItem("Edit settings...", null, delegate { Process.Start("notepad.exe", "\"" + Settings.FilePath + "\""); }));
+            menu.Items.Add(new ToolStripMenuItem("Check for updates", null, delegate { OysterUpdates.Open(); }));
+            menu.Items.Add(new ToolStripMenuItem("Support on Ko-fi", null, delegate { try { Process.Start("https://ko-fi.com/wanderingcrow"); } catch { } }) { ToolTipText = "If you're feeling generous :)" });
             menu.Items.Add(new ToolStripMenuItem("Exit (back to desktop mode)", null, delegate { ExitApp(); }));
-            tray.ContextMenuStrip = menu;
+            trayMenu = menu;
+            ModernMenuRenderer.Style(menu, false);
+            ModernMenuRenderer.Style(screenMenu.DropDown, false);
 
             hotkey = new HotkeyListener();
             hotkey.Pressed += delegate { ToggleMode("Switched with " + settings.Hotkey); };
             RegisterHotkey();
-            tray.MouseClick += delegate(object s, MouseEventArgs e)
+            // Left or right click: the menu, centred over the icon above the taskbar, as Windows' own tray menus open.
+            tray.MouseUp += delegate(object s, MouseEventArgs e)
             {
-                if (e.Button == MouseButtons.Left)
-                    typeof(NotifyIcon).GetMethod("ShowContextMenu", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic).Invoke(tray, null);
+                if (e.Button != MouseButtons.Left && e.Button != MouseButtons.Right) return;
+                UpdateUi();
+                FillScreenMenu();
+                ModernMenuRenderer.ShowAtCursor(trayMenu);
             };
 
             // Start from the real current state, so sign-in applies the right mode right away.
@@ -3541,6 +4486,7 @@ namespace LeanbackMode
         void GameTick()
         {
             if (QuickMenu.IsOpen) return; // the menu is in front for a moment: keep things as they were
+            if (pausedByHand) return;     // paused from the tray menu: stays paused until you turn it back on
             bool gamesOn = settings.PauseMouseInGames, appsOn = settings.StepAsideForApps;
             if (!gamesOn && !appsOn)
             {
@@ -3582,7 +4528,7 @@ namespace LeanbackMode
                 mousePausedByUs = true;
                 UpdateLayer();
                 pausedFor = game;
-                Log.Write("controller mouse paused: " + game + " is in front");
+                Log.Write("controller mouse paused: " + game + " is in front" + (app == null && games.Why != null ? " (" + games.Why + ")" : ""));
                 UpdateUi();
             }
             else if (!inGame && mousePausedByUs)
@@ -3595,8 +4541,23 @@ namespace LeanbackMode
         {
             string err = MouseMapper.Start(settings);
             mousePausedByUs = false;
+            pausedByHand = false;
             UpdateLayer();
             Log.Write("controller mouse resumed (" + why + ")" + (err != null ? "; failed to start AntiMicroX: " + err : ""));
+            UpdateUi();
+        }
+
+        // The tray menu's "Pause controller mouse": the controller stops driving the desktop (for a game Leanback
+        // doesn't recognise) until you turn it back on. Never leaves it off after Leanback Mode closes.
+        void PauseByHand()
+        {
+            if (mousePausedByUs || !MouseMapper.IsRunning()) { ResumeMouse("turned on from the tray menu"); return; }
+            MouseMapper.Stop();
+            mousePausedByUs = true;
+            pausedByHand = true;
+            pausedFor = "paused from the tray menu";
+            UpdateLayer();
+            Log.Write("controller mouse paused from the tray menu");
             UpdateUi();
         }
 
@@ -3949,9 +4910,10 @@ namespace LeanbackMode
             statusItem.Text = text;
             if (toggleItem != null && hotkey != null)
                 toggleItem.ShortcutKeyDisplayString = hotkey.Current ?? "(shortcut unavailable)";
-            mouseStatusItem.Text = mousePausedByUs ? "Controller mouse paused (" + pausedFor + ")"
+            mouseStatusItem.Text = pausedByHand ? "Controller mouse paused" : mousePausedByUs ? "Controller mouse paused (" + pausedFor + ")"
                 : MouseMapper.IsRunning() ? "Controller mouse on" : "Controller mouse off (AntiMicroX not running)";
             pauseInGamesItem.Checked = settings.PauseMouseInGames;
+            pauseNowItem.Text = mousePausedByUs || !MouseMapper.IsRunning() ? "Turn controller mouse on" : "Pause controller mouse";
             WriteStatus(tv, why);
             autoItem.Checked = string.Equals(settings.Mode, "Auto", StringComparison.OrdinalIgnoreCase);
             tvItem.Checked = string.Equals(settings.Mode, "TV", StringComparison.OrdinalIgnoreCase);
@@ -4010,34 +4972,14 @@ namespace LeanbackMode
             ExitThread();
         }
 
-        // A small TV glyph: filled blue screen when TV mode is on, grey outline when off.
+        // The controller from the toolkit's icon set (OysterGlyphs, at the end of this file): in Leanback
+        // blues while Leanback mode is on, in greys while the desktop is.
         static Icon MakeIcon(bool on)
         {
-            var bmp = new Bitmap(32, 32);
-            using (var g = Graphics.FromImage(bmp))
-            {
-                g.SmoothingMode = SmoothingMode.AntiAlias;
-                g.Clear(Color.Transparent);
-                var screen = new Rectangle(2, 5, 28, 19);
-                using (var path = RoundRect(screen, 4))
-                {
-                    if (on)
-                    {
-                        using (var fill = new SolidBrush(Color.FromArgb(255, 59, 130, 246))) g.FillPath(fill, path);
-                        using (var pen = new Pen(Color.FromArgb(255, 30, 64, 175), 2f)) g.DrawPath(pen, path);
-                    }
-                    else
-                    {
-                        using (var pen = new Pen(Color.FromArgb(255, 150, 150, 150), 2.5f)) g.DrawPath(pen, path);
-                    }
-                }
-                using (var stand = new Pen(on ? Color.FromArgb(255, 30, 64, 175) : Color.FromArgb(255, 150, 150, 150), 2.5f))
-                {
-                    g.DrawLine(stand, 16, 25, 16, 28);
-                    g.DrawLine(stand, 10, 29, 22, 29);
-                }
-            }
-            return Icon.FromHandle(bmp.GetHicon());
+            int size = Math.Max(16, SystemInformation.SmallIconSize.Width);
+            var tones = on ? null : OysterGlyphs.Tones(Color.FromArgb(0x8E, 0x93, 0x9E));
+            using (var bmp = OysterGlyphs.Draw("leanback", size, tones, false))
+                return Icon.FromHandle(bmp.GetHicon());
         }
 
         static GraphicsPath RoundRect(Rectangle r, int radius)
@@ -4053,3 +4995,427 @@ namespace LeanbackMode
         }
     }
 }
+
+// "Check for updates" in the tray menu: the toolkit tray app's Updates page when it's installed,
+// otherwise the small Oyster Toolkit updates window that comes with tools installed on their own.
+static class OysterUpdates
+{
+    public static void Open()
+    {
+        string data = System.IO.Path.Combine(System.Environment.GetFolderPath(System.Environment.SpecialFolder.LocalApplicationData), "OysterToolkit");
+        string tray = System.IO.Path.Combine(data, @"App\OysterToolkit.exe"), updater = System.IO.Path.Combine(data, @"Updater\OysterUpdater.exe");
+        try
+        {
+            if (System.IO.File.Exists(tray)) System.Diagnostics.Process.Start(tray, "--settings --page about");
+            else if (System.IO.File.Exists(updater)) System.Diagnostics.Process.Start(updater);
+            else System.Diagnostics.Process.Start("https://2wanderingcrows.github.io/oyster-toolkit/");
+        }
+        catch { }
+    }
+}
+
+// <oyster-glyphs> generated by scripts/icons.py; edit there, not here
+// The Oyster Toolkit icon set ("Tonal"): flat glyphs on a 24-unit grid, each tool in three shades of its own
+// colour (deep, mid, light) with no tile behind it. The same shapes are in site/assets/icons/*.svg.
+static class OysterGlyphs
+{
+    // id -> { int[] tones (light, mid, deep, accent as 0xRRGGBB), string[] parts ("role|data"), and optionally
+    // float[][] hints { bounds x0 y0 x1 y1, x edges, y edges } for crisp small renders (see Map) }
+    static readonly System.Collections.Generic.Dictionary<string, object[]> Table = new System.Collections.Generic.Dictionary<string, object[]>
+    {
+            { "oyster", new object[] { new int[] { 0x86D9EA, 0x1FA2C4, 0x2459E0, 0xFFE2BD }, new string[] { "m|M2.4 10.8C2.2 6.4 6 2.6 11.2 2.1C15 1.7 18.4 2.8 19.6 4.4C19.9 4.9 19.7 5.5 19.1 5.7L3.6 11.6C3 11.8 2.4 11.4 2.4 10.8Z", "p|O 14.2 10.1 3.8", "d|M2 13.2C2 12.7 2.4 12.4 2.9 12.4H21.1C21.6 12.4 22 12.7 22 13.2C21.4 18 17.2 21 12 21C6.8 21 2.6 18 2 13.2Z" }, new float[][] { new float[] { 2f, 2.02f, 22f, 21f }, new float[] { 10.4f, 18f }, new float[] { 6.3f, 12.4f } } } },
+            { "leanback", new object[] { new int[] { 0xA9C2FF, 0x4F86FF, 0x3B3FD8, 0xA9C2FF }, new string[] { "m|M7 6.5H17C20.1 6.5 22.1 9.1 22.4 12.6L22.8 16.8C23 19.2 20.2 20.4 18.6 18.7L16.3 16.2H7.7L5.4 18.7C3.8 20.4 1 19.2 1.2 16.8L1.6 12.6C1.9 9.1 3.9 6.5 7 6.5Z", "l|M5.9 9.4H8.1V11.3H10V13.5H8.1V15.4H5.9V13.5H4V11.3H5.9Z", "d|O 16.4 10.6 1.5", "d|O 18.9 13.4 1.5" } } },
+            { "mediatabjump", new object[] { new int[] { 0xFFD0B8, 0xFF7A59, 0xE23B6E, 0xFFD0B8 }, new string[] { "d|M3.4 7L4.5 4.2C4.7 3.7 5.2 3.4 5.7 3.4H11.3C11.8 3.4 12.3 3.7 12.5 4.2L13.6 7Z", "m|M2 8.8C2 7.7 2.9 6.8 4 6.8H20C21.1 6.8 22 7.7 22 8.8V18.4C22 19.5 21.1 20.4 20 20.4H4C2.9 20.4 2 19.5 2 18.4Z", "l|M10 10.3C10 9.6 10.7 9.2 11.3 9.6L15.9 12.6C16.4 12.9 16.4 13.7 15.9 14L11.3 17C10.7 17.4 10 17 10 16.3Z" } } },
+            { "autozoom", new object[] { new int[] { 0xFFE7A3, 0xFFB938, 0xE8710C, 0xFFE7A3 }, new string[] { "d|M15.2 13.4L21.6 19.8C22.4 20.6 22.4 21.8 21.6 22.6C20.8 23.4 19.6 23.4 18.8 22.6L12.4 16.2Z", "m|O 9.8 9.8 8.2", "l|O 9.8 9.8 5.6", "d|M8.8 6.8H10.8V8.8H12.8V10.8H10.8V12.8H8.8V10.8H6.8V8.8H8.8Z" } } },
+            { "startupminimizer", new object[] { new int[] { 0xA6F0D0, 0x2FC98E, 0x0C8C7C, 0xA6F0D0 }, new string[] { "m|M2 5C2 3.9 2.9 3 4 3H20C21.1 3 22 3.9 22 5V14.6C22 15.7 21.1 16.6 20 16.6H4C2.9 16.6 2 15.7 2 14.6Z", "d|M2 5C2 3.9 2.9 3 4 3H20C21.1 3 22 3.9 22 5V6.8H2Z", "l|M8.4 9.4H15.6C16.3 9.4 16.7 10.2 16.2 10.7L12.6 14C12.3 14.3 11.7 14.3 11.4 14L7.8 10.7C7.3 10.2 7.7 9.4 8.4 9.4Z", "d|M5.5 18.6H18.5C19.3 18.6 19.9 19.2 19.9 20C19.9 20.8 19.3 21.4 18.5 21.4H5.5C4.7 21.4 4.1 20.8 4.1 20C4.1 19.2 4.7 18.6 5.5 18.6Z" } } },
+            { "focusguard", new object[] { new int[] { 0xB5F0FB, 0x22C3E6, 0x2B6FE0, 0xB5F0FB }, new string[] { "d|M12 1.8L4.2 4.8C3.6 5 3.2 5.6 3.2 6.2V11.2C3.2 16.2 6.8 20.2 12 22.4Z", "m|M12 1.8L19.8 4.8C20.4 5 20.8 5.6 20.8 6.2V11.2C20.8 16.2 17.2 20.2 12 22.4Z", "l|P 8.2 12.2 11 15 16 9.6 2.4" } } },
+            { "soundmixer", new object[] { new int[] { 0x8FF2E2, 0x2DD4BF, 0x0E8A9E, 0x8FF2E2 }, new string[] {  } } },
+            { "windowtabs", new object[] { new int[] { 0xCDD2FF, 0x7C8CFF, 0x4747D6, 0xCDD2FF }, new string[] { "l|M12.4 7.6V5.4C12.4 4.6 13 4 13.8 4H19.6C20.4 4 21 4.6 21 5.4V7.6Z", "d|M3 8.2V5.4C3 4.6 3.6 4 4.4 4H10.2C11 4 11.6 4.6 11.6 5.4V8.2Z", "m|M3 8H21V18.6C21 19.7 20.1 20.6 19 20.6H5C3.9 20.6 3 19.7 3 18.6Z", "l|M3 8H11.6V9.8H3Z" } } },
+            { "gamemode", new object[] { new int[] { 0xDDF59A, 0xA3D93B, 0x3E9B2A, 0xDDF59A }, new string[] { "d|M14.2 1.6L4.1 13.2C3.7 13.7 4 14.4 4.7 14.4H10.9L13.2 10.2Z", "m|M10.9 14.4L9.6 22.4L19.9 10.8C20.3 10.3 20 9.6 19.3 9.6H13.2L14.2 1.6L13.2 10.2Z" } } },
+            { "alltools", new object[] { new int[] { 0x86D9EA, 0x1FA2C4, 0x2459E0, 0x86D9EA }, new string[] { "d|M5.2 3H8.8C10.015 3 11 3.985 11 5.2V8.8C11 10.015 10.015 11 8.8 11H5.2C3.985 11 3 10.015 3 8.8V5.2C3 3.985 3.985 3 5.2 3Z", "m|M15.2 3H18.8C20.015 3 21 3.985 21 5.2V8.8C21 10.015 20.015 11 18.8 11H15.2C13.985 11 13 10.015 13 8.8V5.2C13 3.985 13.985 3 15.2 3Z", "m|M5.2 13H8.8C10.015 13 11 13.985 11 15.2V18.8C11 20.015 10.015 21 8.8 21H5.2C3.985 21 3 20.015 3 18.8V15.2C3 13.985 3.985 13 5.2 13Z", "l|M15.2 13H18.8C20.015 13 21 13.985 21 15.2V18.8C21 20.015 20.015 21 18.8 21H15.2C13.985 21 13 20.015 13 18.8V15.2C13 13.985 13.985 13 15.2 13Z" } } },
+            { "profiles", new object[] { new int[] { 0xD8C4FF, 0xB07CFF, 0x7342E0, 0xD8C4FF }, new string[] { "d|M3.2 15.6L12 20.4L20.8 15.6L17.6 13.8L12 16.9L6.4 13.8Z", "m|M3.2 11.6L12 16.4L20.8 11.6L17.6 9.8L12 12.9L6.4 9.8Z", "l|M12 3L20.8 7.8L12 12.6L3.2 7.8Z" } } },
+            { "appearance", new object[] { new int[] { 0xFFD0EA, 0xFF7AC6, 0xD63A9A, 0xFFD0EA }, new string[] { "m|M12 2.5C6.5 2.5 2.5 6.6 2.5 11.8C2.5 17.3 6.8 21.5 12 21.5C13.4 21.5 14.2 20.6 14.2 19.5C14.2 18.2 13.1 17.8 13.1 16.6C13.1 15.6 13.9 14.9 15 14.9H16.8C19.6 14.9 21.5 12.9 21.5 10.3C21.5 5.8 17.3 2.5 12 2.5Z", "w|O 7.4 11.2 1.6", "d|O 10.2 6.9 1.6", "l|O 15.2 7 1.6" } } },
+            { "about", new object[] { new int[] { 0xDCE1EA, 0x98A2B5, 0x5D6679, 0xDCE1EA }, new string[] { "m|O 12 12 9.5", "w|O 12 7.6 1.4", "w|M12 10.2H12C12.663 10.2 13.2 10.737 13.2 11.4V16.6C13.2 17.263 12.663 17.8 12 17.8H12C11.337 17.8 10.8 17.263 10.8 16.6V11.4C10.8 10.737 11.337 10.2 12 10.2Z" } } },
+            { "mic", new object[] { new int[] { 0xFFC4CA, 0xFF5E6C, 0xC9264F, 0xFFC4CA }, new string[] { "d|M5 10.6H7C7 13.9 9.2 16.2 12 16.2C14.8 16.2 17 13.9 17 10.6H19C19 14.6 16.3 17.6 13 18.1V20H16C16.6 20 17 20.4 17 21C17 21.6 16.6 22 16 22H8C7.4 22 7 21.6 7 21C7 20.4 7.4 20 8 20H11V18.1C7.7 17.6 5 14.6 5 10.6Z", "m|M12 2H12C13.988 2 15.6 3.612 15.6 5.6V10.4C15.6 12.388 13.988 14 12 14H12C10.012 14 8.4 12.388 8.4 10.4V5.6C8.4 3.612 10.012 2 12 2Z", "l|M11.1 4.2H11.1C11.597 4.2 12 4.603 12 5.1V8.3C12 8.797 11.597 9.2 11.1 9.2H11.1C10.603 9.2 10.2 8.797 10.2 8.3V5.1C10.2 4.603 10.603 4.2 11.1 4.2Z" } } },
+            { "micon", new object[] { new int[] { 0xB6F2C4, 0x34C759, 0x1E8E3E, 0xB6F2C4 }, new string[] { "d|M5 10.6H7C7 13.9 9.2 16.2 12 16.2C14.8 16.2 17 13.9 17 10.6H19C19 14.6 16.3 17.6 13 18.1V20H16C16.6 20 17 20.4 17 21C17 21.6 16.6 22 16 22H8C7.4 22 7 21.6 7 21C7 20.4 7.4 20 8 20H11V18.1C7.7 17.6 5 14.6 5 10.6Z", "m|M12 2H12C13.988 2 15.6 3.612 15.6 5.6V10.4C15.6 12.388 13.988 14 12 14H12C10.012 14 8.4 12.388 8.4 10.4V5.6C8.4 3.612 10.012 2 12 2Z", "l|M11.1 4.2H11.1C11.597 4.2 12 4.603 12 5.1V8.3C12 8.797 11.597 9.2 11.1 9.2H11.1C10.603 9.2 10.2 8.797 10.2 8.3V5.1C10.2 4.603 10.603 4.2 11.1 4.2Z" } } },
+            { "micoff", new object[] { new int[] { 0xFFC4CA, 0xFF5E6C, 0xC9264F, 0xFFC4CA }, new string[] { "d|M5 10.6H7C7 13.9 9.2 16.2 12 16.2C14.8 16.2 17 13.9 17 10.6H19C19 14.6 16.3 17.6 13 18.1V20H16C16.6 20 17 20.4 17 21C17 21.6 16.6 22 16 22H8C7.4 22 7 21.6 7 21C7 20.4 7.4 20 8 20H11V18.1C7.7 17.6 5 14.6 5 10.6Z", "m|M12 2H12C13.988 2 15.6 3.612 15.6 5.6V10.4C15.6 12.388 13.988 14 12 14H12C10.012 14 8.4 12.388 8.4 10.4V5.6C8.4 3.612 10.012 2 12 2Z", "l|M11.1 4.2H11.1C11.597 4.2 12 4.603 12 5.1V8.3C12 8.797 11.597 9.2 11.1 9.2H11.1C10.603 9.2 10.2 8.797 10.2 8.3V5.1C10.2 4.603 10.603 4.2 11.1 4.2Z", "w|P 3.8 3.4 20.2 20.6 4.8", "d|P 3.8 3.4 20.2 20.6 2.4" } } },
+            { "desktop", new object[] { new int[] { 0xFFC4E4, 0xF0489E, 0xB0226B, 0xFFC4E4 }, new string[] { "m|M4.9 3.5H19.1C20.426 3.5 21.5 4.574 21.5 5.9V14.3C21.5 15.626 20.426 16.7 19.1 16.7H4.9C3.574 16.7 2.5 15.626 2.5 14.3V5.9C2.5 4.574 3.574 3.5 4.9 3.5Z", "l|M5.9 5.8H18.1C18.708 5.8 19.2 6.292 19.2 6.9V13.3C19.2 13.908 18.708 14.4 18.1 14.4H5.9C5.292 14.4 4.8 13.908 4.8 13.3V6.9C4.8 6.292 5.292 5.8 5.9 5.8Z", "d|M11 16.2H13C13.331 16.2 13.6 16.469 13.6 16.8V19.2C13.6 19.531 13.331 19.8 13 19.8H11C10.669 19.8 10.4 19.531 10.4 19.2V16.8C10.4 16.469 10.669 16.2 11 16.2Z", "d|M8.1 19.2H15.9C16.508 19.2 17 19.692 17 20.3V20.3C17 20.908 16.508 21.4 15.9 21.4H8.1C7.492 21.4 7 20.908 7 20.3V20.3C7 19.692 7.492 19.2 8.1 19.2Z" } } },
+            { "privacy", new object[] { new int[] { 0xBFE3FF, 0x3A9BF0, 0x1F5FC0, 0xBFE3FF }, new string[] { "d|M7.6 10.4V7.6C7.6 5.2 9.6 3.2 12 3.2C14.4 3.2 16.4 5.2 16.4 7.6V10.4H14.4V7.6C14.4 6.3 13.3 5.2 12 5.2C10.7 5.2 9.6 6.3 9.6 7.6V10.4Z", "m|M7 10H17C18.436 10 19.6 11.164 19.6 12.6V19C19.6 20.436 18.436 21.6 17 21.6H7C5.564 21.6 4.4 20.436 4.4 19V12.6C4.4 11.164 5.564 10 7 10Z", "l|O 12 14.9 1.7", "l|M12 15H12C12.442 15 12.8 15.358 12.8 15.8V17.8C12.8 18.242 12.442 18.6 12 18.6H12C11.558 18.6 11.2 18.242 11.2 17.8V15.8C11.2 15.358 11.558 15 12 15Z" } } },
+            { "location", new object[] { new int[] { 0xB8DCFF, 0x3D8BFF, 0x1D4FD1, 0xB8DCFF }, new string[] { "m|M12 2C8 2 4.8 5.1 4.8 9.1C4.8 14 12 22 12 22C12 22 19.2 14 19.2 9.1C19.2 5.1 16 2 12 2Z", "d|M12 2C16 2 19.2 5.1 19.2 9.1C19.2 14 12 22 12 22Z", "w|O 12 9.2 2.9" } } },
+            { "locationoff", new object[] { new int[] { 0xFFC4CA, 0xFF5E6C, 0xC9264F, 0xFFC4CA }, new string[] { "m|M12 2C8 2 4.8 5.1 4.8 9.1C4.8 14 12 22 12 22C12 22 19.2 14 19.2 9.1C19.2 5.1 16 2 12 2Z", "d|M12 2C16 2 19.2 5.1 19.2 9.1C19.2 14 12 22 12 22Z", "w|O 12 9.2 2.9", "w|P 3.8 3.4 20.2 20.6 4.8", "d|P 3.8 3.4 20.2 20.6 2.4" } } },
+            { "camera", new object[] { new int[] { 0xFFD9BD, 0xFF8A4C, 0xD4521C, 0xFFD9BD }, new string[] { "d|M8.2 6L9.3 4.2C9.6 3.7 10.1 3.4 10.7 3.4H13.3C13.9 3.4 14.4 3.7 14.7 4.2L15.8 6Z", "m|M5 5.4H19C20.657 5.4 22 6.743 22 8.4V17.4C22 19.057 20.657 20.4 19 20.4H5C3.343 20.4 2 19.057 2 17.4V8.4C2 6.743 3.343 5.4 5 5.4Z", "d|O 12 12.9 4.7", "l|O 12 12.9 2.7", "l|O 18.2 8.6 1" } } },
+            { "cameraoff", new object[] { new int[] { 0xFFC4CA, 0xFF5E6C, 0xC9264F, 0xFFC4CA }, new string[] { "d|M8.2 6L9.3 4.2C9.6 3.7 10.1 3.4 10.7 3.4H13.3C13.9 3.4 14.4 3.7 14.7 4.2L15.8 6Z", "m|M5 5.4H19C20.657 5.4 22 6.743 22 8.4V17.4C22 19.057 20.657 20.4 19 20.4H5C3.343 20.4 2 19.057 2 17.4V8.4C2 6.743 3.343 5.4 5 5.4Z", "d|O 12 12.9 4.7", "l|O 12 12.9 2.7", "l|O 18.2 8.6 1", "w|P 3.8 3.4 20.2 20.6 4.8", "d|P 3.8 3.4 20.2 20.6 2.4" } } },
+            { "defender", new object[] { new int[] { 0xB9F0C9, 0x2EBD62, 0x147A3C, 0xB9F0C9 }, new string[] { "m|M12 1.8L3.8 5V11.2C3.8 16.4 7.3 20.6 12 22.4C16.7 20.6 20.2 16.4 20.2 11.2V5Z", "d|M12 1.8L20.2 5V11.2C20.2 16.4 16.7 20.6 12 22.4Z", "l|M12 5.4L7 7.3V11.4C7 14.9 9.1 17.8 12 19.1Z" } } },
+            { "defenderoff", new object[] { new int[] { 0xFFC4CA, 0xFF5E6C, 0xC9264F, 0xFFC4CA }, new string[] { "m|M12 1.8L3.8 5V11.2C3.8 16.4 7.3 20.6 12 22.4C16.7 20.6 20.2 16.4 20.2 11.2V5Z", "d|M12 1.8L20.2 5V11.2C20.2 16.4 16.7 20.6 12 22.4Z", "l|M12 5.4L7 7.3V11.4C7 14.9 9.1 17.8 12 19.1Z", "w|P 3.8 3.4 20.2 20.6 4.8", "d|P 3.8 3.4 20.2 20.6 2.4" } } },
+            { "mouse", new object[] { new int[] { 0xCFD6FF, 0x8B9BFF, 0x4F5BD5, 0xCFD6FF }, new string[] { "m|M12 2H12C15.59 2 18.5 4.91 18.5 8.5V15.5C18.5 19.09 15.59 22 12 22H12C8.41 22 5.5 19.09 5.5 15.5V8.5C5.5 4.91 8.41 2 12 2Z", "d|M12 2C8.4 2 5.5 4.9 5.5 8.5V10H12Z", "l|M12 5.2H12C12.552 5.2 13 5.648 13 6.2V8.8C13 9.352 12.552 9.8 12 9.8H12C11.448 9.8 11 9.352 11 8.8V6.2C11 5.648 11.448 5.2 12 5.2Z" } } },
+            { "glow", new object[] { new int[] { 0xFFD0EA, 0xFF7AC6, 0xD63A9A, 0xFFD0EA }, new string[] { "m|M12 2.5L13.9 8.6C14.2 9.5 14.5 9.8 15.4 10.1L21.5 12L15.4 13.9C14.5 14.2 14.2 14.5 13.9 15.4L12 21.5L10.1 15.4C9.8 14.5 9.5 14.2 8.6 13.9L2.5 12L8.6 10.1C9.5 9.8 9.8 9.5 10.1 8.6Z", "l|O 12 12 2.4", "d|O 19 5 1.6" } } },
+    };
+
+    public static bool Has(string id) { return Table.ContainsKey(id); }
+
+    // The parts of a glyph, each "role|data": role d deep, m mid, l light, a accent, w white, p pearl; data is
+    // absolute M L H V C Z path data, "O cx cy r" for a circle or "P x y x y ... width" for a round line.
+    public static string[] PartsOf(string id) { return (string[])Table[id][1]; }
+
+    public static System.Drawing.Color Rgb(int v) { return System.Drawing.Color.FromArgb(255, (v >> 16) & 255, (v >> 8) & 255, v & 255); }
+
+    // Light, mid, deep and accent for a tool.
+    public static System.Drawing.Color[] Tones(string id)
+    {
+        var t = (int[])Table[id][0];
+        return new[] { Rgb(t[0]), Rgb(t[1]), Rgb(t[2]), Rgb(t[3]) };
+    }
+
+    // Light, mid and deep shades of any colour (a Game Mode mode's colour, or grey for "off").
+    public static System.Drawing.Color[] Tones(System.Drawing.Color c)
+    {
+        return new[] { Mix(c, System.Drawing.Color.White, 0.55f), c, Mix(c, System.Drawing.Color.Black, 0.3f), Mix(c, System.Drawing.Color.White, 0.8f) };
+    }
+
+    static System.Drawing.Color Mix(System.Drawing.Color a, System.Drawing.Color b, float f)
+    {
+        return System.Drawing.Color.FromArgb(255, (int)(a.R + (b.R - a.R) * f), (int)(a.G + (b.G - a.G) * f), (int)(a.B + (b.B - a.B) * f));
+    }
+
+    // A tool's icon as a square bitmap. tones: null for the tool's own colours. It's drawn 8 times larger
+    // (4 or 2 times for big sizes) and averaged down, so each edge pixel gets exactly the share of colour it
+    // covers; a glyph with hints is also fitted to the square and has its key edges on whole pixels.
+    public static System.Drawing.Bitmap Draw(string id, int size, System.Drawing.Color[] tones, bool darkTaskbar)
+    {
+        int k = size <= 64 ? 8 : size <= 128 ? 4 : 2;
+        using (var big = new System.Drawing.Bitmap(size * k, size * k, System.Drawing.Imaging.PixelFormat.Format32bppPArgb))
+        {
+            using (var g = System.Drawing.Graphics.FromImage(big))
+            {
+                g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+                g.PixelOffsetMode = System.Drawing.Drawing2D.PixelOffsetMode.HighQuality;
+                g.Clear(System.Drawing.Color.Transparent);
+                g.ScaleTransform(k, k);
+                if (id == "soundmixer") PaintMixer(g, size / 24f, 0.6f, false, darkTaskbar);
+                else Paint(g, id, Map.For(id, size), tones ?? Tones(id));
+            }
+            return Shrink(big, k);
+        }
+    }
+
+    // Averages each k x k block of a premultiplied bitmap into one pixel.
+    static System.Drawing.Bitmap Shrink(System.Drawing.Bitmap big, int k)
+    {
+        int n = big.Width / k, kk = k * k;
+        var bd = big.LockBits(new System.Drawing.Rectangle(0, 0, big.Width, big.Height), System.Drawing.Imaging.ImageLockMode.ReadOnly, System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
+        int stride = bd.Stride;
+        var src = new byte[stride * big.Height];
+        System.Runtime.InteropServices.Marshal.Copy(bd.Scan0, src, 0, src.Length);
+        big.UnlockBits(bd);
+        var small = new System.Drawing.Bitmap(n, n, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+        var sd = small.LockBits(new System.Drawing.Rectangle(0, 0, n, n), System.Drawing.Imaging.ImageLockMode.WriteOnly, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+        var dst = new byte[sd.Stride * n];
+        for (int y = 0; y < n; y++)
+            for (int x = 0; x < n; x++)
+            {
+                int b = 0, gr = 0, r = 0, a = 0;
+                for (int j = 0; j < k; j++)
+                {
+                    int p = (y * k + j) * stride + x * k * 4;
+                    for (int i = 0; i < k; i++, p += 4) { b += src[p]; gr += src[p + 1]; r += src[p + 2]; a += src[p + 3]; }
+                }
+                if (a == 0) continue;
+                int o = y * sd.Stride + x * 4;
+                dst[o] = (byte)System.Math.Min(255, (b * 255 + a / 2) / a);
+                dst[o + 1] = (byte)System.Math.Min(255, (gr * 255 + a / 2) / a);
+                dst[o + 2] = (byte)System.Math.Min(255, (r * 255 + a / 2) / a);
+                dst[o + 3] = (byte)((a + kk / 2) / kk);
+            }
+        System.Runtime.InteropServices.Marshal.Copy(dst, 0, sd.Scan0, dst.Length);
+        small.UnlockBits(sd);
+        return small;
+    }
+
+    // From the 24-unit grid to pixels: a plain scale, or for a glyph with hints, fitted to the square (a margin of
+    // 1 px for every 64) and centred, with its key edges moved onto whole pixels and the rest stretched to suit.
+    public class Map
+    {
+        float s, ox, oy;
+        float[] xu, xp, yu, yp;
+        public Map(float scale) { s = scale; }
+        public float Scale { get { return s; } }
+
+        public static Map For(string id, int size)
+        {
+            var o = Table[id];
+            if (o.Length < 3) return new Map(size / 24f);
+            var h = (float[][])o[2];
+            float[] b = h[0];
+            int pad = size / 64;
+            var m = new Map((size - 2 * pad) / (b[2] - b[0]));
+            m.ox = pad - b[0] * m.s;
+            m.oy = (float)System.Math.Round((size - (b[3] - b[1]) * m.s) / 2) - b[1] * m.s;
+            Snap(m.ox, m.s, b[0], b[2], h[1], out m.xu, out m.xp);
+            Snap(m.oy, m.s, b[1], b[3], h[2], out m.yu, out m.yp);
+            return m;
+        }
+
+        static void Snap(float off, float s, float lo, float hi, float[] keys, out float[] u, out float[] p)
+        {
+            var all = new System.Collections.Generic.SortedSet<float>(keys);
+            all.Add(lo); all.Add(hi);
+            u = new float[all.Count]; p = new float[all.Count];
+            int i = 0;
+            float last = float.MinValue;
+            foreach (float v in all)
+            {
+                float px = (float)System.Math.Round(v * s + off);
+                if (px < last) px = last;
+                u[i] = v; p[i] = px; last = px; i++;
+            }
+        }
+
+        public float X(float v) { return xu == null ? v * s + ox : Through(xu, xp, v); }
+        public float Y(float v) { return yu == null ? v * s + oy : Through(yu, yp, v); }
+
+        static float Through(float[] u, float[] p, float v)
+        {
+            int i = 0;
+            while (i < u.Length - 2 && v > u[i + 1]) i++;
+            return p[i] + (v - u[i]) * (p[i + 1] - p[i]) / (u[i + 1] - u[i]);
+        }
+    }
+
+    public static void Paint(System.Drawing.Graphics g, string id, float s, System.Drawing.Color[] tones)
+    {
+        Paint(g, id, new Map(s), tones);
+    }
+
+    public static void Paint(System.Drawing.Graphics g, string id, Map m, System.Drawing.Color[] tones)
+    {
+        foreach (string part in (string[])Table[id][1])
+        {
+            char role = part[0];
+            string data = part.Substring(2);
+            var c = role == 'w' ? System.Drawing.Color.White : role == 'a' || role == 'p' ? tones[3] : role == 'l' ? tones[0] : role == 'm' ? tones[1] : tones[2];
+            var n = Numbers(data);
+            if (data[0] == 'O')
+            {
+                float l = m.X(n[0] - n[2]), r = m.X(n[0] + n[2]), t = m.Y(n[1] - n[2]), b = m.Y(n[1] + n[2]);
+                if (role == 'p') Pearl(g, (l + r) / 2, (t + b) / 2, (r - l + b - t) / 4, c);
+                else using (var br = new System.Drawing.SolidBrush(c)) g.FillEllipse(br, l, t, r - l, b - t);
+            }
+            else if (data[0] == 'P')
+                using (var pen = new System.Drawing.Pen(c, n[n.Count - 1] * m.Scale))
+                {
+                    pen.StartCap = pen.EndCap = System.Drawing.Drawing2D.LineCap.Round;
+                    pen.LineJoin = System.Drawing.Drawing2D.LineJoin.Round;
+                    var pts = new System.Drawing.PointF[(n.Count - 1) / 2];
+                    for (int i = 0; i < pts.Length; i++) pts[i] = new System.Drawing.PointF(m.X(n[2 * i]), m.Y(n[2 * i + 1]));
+                    g.DrawLines(pen, pts);
+                }
+            else
+                using (var path = Path(data, m))
+                using (var br = new System.Drawing.SolidBrush(c)) g.FillPath(br, path);
+        }
+    }
+
+    // Highlight, body and edge colours of a pearl in colour c.
+    public static System.Drawing.Color[] PearlTones(System.Drawing.Color c)
+    {
+        return new[] { Mix(c, System.Drawing.Color.White, 0.75f), c, Mix(c, System.Drawing.Color.FromArgb(0x96, 0x5A, 0x32), 0.75f) };
+    }
+
+    // The pearl, lit from the upper left: a soft gradient from a pale centre to a warmer edge, and a white glint.
+    // When the pearl is only a few pixels across the glint is a clean bright block of about 2 x 2 whole pixels.
+    static void Pearl(System.Drawing.Graphics g, float cx, float cy, float r, System.Drawing.Color c)
+    {
+        var t = PearlTones(c);
+        float fx = cx + -0.38f * r, fy = cy + -0.42f * r, fr = 1.6f * r;
+        var state = g.Save();
+        using (var disc = new System.Drawing.Drawing2D.GraphicsPath())
+        {
+            disc.AddEllipse(cx - r, cy - r, 2 * r, 2 * r);
+            using (var light = new System.Drawing.Drawing2D.GraphicsPath())
+            {
+                light.AddEllipse(fx - fr, fy - fr, 2 * fr, 2 * fr);
+                using (var br = new System.Drawing.Drawing2D.PathGradientBrush(light))
+                {
+                    br.CenterPoint = new System.Drawing.PointF(fx, fy);
+                    var blend = new System.Drawing.Drawing2D.ColorBlend(3);
+                    blend.Colors = new[] { t[2], t[1], t[0] };
+                    blend.Positions = new[] { 0f, 0.6f, 1f };
+                    br.InterpolationColors = blend;
+                    g.FillPath(br, disc);
+                }
+            }
+            g.SetClip(disc, System.Drawing.Drawing2D.CombineMode.Intersect);
+        }
+        float gx = cx + -0.38f * r, gy = cy + -0.38f * r, rx = 0.42f * r, ry = 0.3f * r;
+        if (r < 5) { gx = (float)System.Math.Round(gx); gy = (float)System.Math.Round(gy); rx = System.Math.Max(rx, 1f); ry = System.Math.Max(ry, 0.75f); }
+        g.TranslateTransform(gx, gy);
+        g.RotateTransform(-38f);
+        using (var glint = new System.Drawing.Drawing2D.GraphicsPath())
+        {
+            glint.AddEllipse(-rx * 1.12f, -ry * 1.12f, rx * 2.24f, ry * 2.24f);
+            using (var br = new System.Drawing.Drawing2D.PathGradientBrush(glint))
+            {
+                br.CenterPoint = new System.Drawing.PointF(0, 0);
+                br.CenterColor = System.Drawing.Color.White;
+                br.SurroundColors = new[] { System.Drawing.Color.FromArgb(0, 255, 255, 255) };
+                var fade = new System.Drawing.Drawing2D.Blend(3);
+                fade.Factors = new[] { 0f, 1f, 1f };
+                fade.Positions = new[] { 0f, 0.55f, 1f };
+                br.Blend = fade;
+                g.FillPath(br, glint);
+            }
+        }
+        g.Restore(state);
+    }
+
+    // Sound Mixer: three faders whose knobs follow the volume, staggered like a real mixer. Solid, thick
+    // tracks in the taskbar's ink and big two-tone knobs, so it reads from across the room. Muted, a small
+    // x badge sits in the bottom-right corner, cut out of the faders so it stands clear of them.
+    // Tracks and the x land on whole pixels, so they stay sharp at every scale.
+    public static void PaintMixer(System.Drawing.Graphics g, float s, float vol, bool muted, bool darkTaskbar)
+    {
+        var t = Tones("soundmixer");
+        var ink = darkTaskbar ? System.Drawing.Color.White : System.Drawing.Color.FromArgb(0x1B, 0x1B, 0x21);
+        var outer = darkTaskbar ? t[1] : t[2];
+        var inner = darkTaskbar ? t[0] : t[1];
+        float[] xs = { 5f, 12f, 19f };
+        float[] offsets = { 0.18f, -0.12f, 0.06f };
+        float top = 5.6f, bottom = 18.4f;
+        float tw = Whole(2.6f * s);
+        // The badge: an x of whole pixels, and a clear ring around it where the faders stop.
+        float xw = Whole(1.9f * s);
+        float half = (float)System.Math.Max(1, System.Math.Round(3.2f * s));
+        float bx = SnapLine(18.5f * s, 2 * half), by = SnapLine(18.5f * s, 2 * half), ring = 6.2f * s;
+        var state = g.Save();
+        if (muted)
+            using (var hole = new System.Drawing.Drawing2D.GraphicsPath())
+            {
+                hole.AddEllipse(bx - ring, by - ring, 2 * ring, 2 * ring);
+                using (var cut = new System.Drawing.Region(hole)) g.ExcludeClip(cut);
+            }
+        using (var track = new System.Drawing.Pen(ink, tw))
+        using (var ob = new System.Drawing.SolidBrush(outer))
+        using (var ib = new System.Drawing.SolidBrush(inner))
+        {
+            track.StartCap = track.EndCap = System.Drawing.Drawing2D.LineCap.Round;
+            for (int i = 0; i < 3; i++)
+            {
+                float x = SnapLine(xs[i] * s, tw);
+                g.DrawLine(track, x, 3.6f * s, x, 20.4f * s);
+            }
+            for (int i = 0; i < 3; i++)
+            {
+                float x = SnapLine(xs[i] * s, tw);
+                float level = System.Math.Max(0, System.Math.Min(1, vol + offsets[i] * (vol > 0.005f ? 1 : 0)));
+                float y = bottom - level * (bottom - top);
+                g.FillEllipse(ob, x - 3.9f * s, (y - 3.9f) * s, 7.8f * s, 7.8f * s);
+                g.FillEllipse(ib, x - 1.7f * s, (y - 1.7f) * s, 3.4f * s, 3.4f * s);
+            }
+        }
+        g.Restore(state);
+        if (muted)
+            using (var cross = new System.Drawing.Pen(ink, xw))
+            {
+                cross.StartCap = cross.EndCap = System.Drawing.Drawing2D.LineCap.Round;
+                g.DrawLine(cross, bx - half, by - half, bx + half, by + half);
+                g.DrawLine(cross, bx + half, by - half, bx - half, by + half);
+            }
+    }
+
+    // A pen width in whole pixels (at least one).
+    static float Whole(float w) { return (float)System.Math.Max(1, System.Math.Round(w)); }
+
+    // Moves a line's centre so a line w pixels wide covers whole pixels: on a pixel centre for odd widths,
+    // on a pixel edge for even ones.
+    static float SnapLine(float c, float w)
+    {
+        float edge = (float)System.Math.Round(c - w / 2);
+        return edge + w / 2;
+    }
+
+    // Sound Mixer's tray icon at a real pixel size, drawn large and averaged down like the other glyphs.
+    public static System.Drawing.Bitmap DrawMixer(int size, float vol, bool muted, bool darkTaskbar)
+    {
+        int k = size <= 64 ? 8 : size <= 128 ? 4 : 2;
+        using (var big = new System.Drawing.Bitmap(size * k, size * k, System.Drawing.Imaging.PixelFormat.Format32bppPArgb))
+        {
+            using (var g = System.Drawing.Graphics.FromImage(big))
+            {
+                g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+                g.PixelOffsetMode = System.Drawing.Drawing2D.PixelOffsetMode.HighQuality;
+                g.Clear(System.Drawing.Color.Transparent);
+                g.ScaleTransform(k, k);
+                PaintMixer(g, size / 24f, vol, muted, darkTaskbar);
+            }
+            return Shrink(big, k);
+        }
+    }
+
+    static System.Collections.Generic.List<float> Numbers(string data)
+    {
+        var list = new System.Collections.Generic.List<float>();
+        foreach (var m in System.Text.RegularExpressions.Regex.Matches(data, @"-?(\d+\.?\d*|\.\d+)"))
+            list.Add(float.Parse(((System.Text.RegularExpressions.Match)m).Value, System.Globalization.CultureInfo.InvariantCulture));
+        return list;
+    }
+
+    // Absolute M L H V C Z path data, through a Map.
+    static System.Drawing.Drawing2D.GraphicsPath Path(string data, Map t)
+    {
+        var p = new System.Drawing.Drawing2D.GraphicsPath();
+        float x = 0, y = 0, sx = 0, sy = 0;
+        foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(data, @"[MLHVCZ][^MLHVCZ]*"))
+        {
+            char cmd = m.Value[0];
+            var n = Numbers(m.Value.Substring(1));
+            switch (cmd)
+            {
+                case 'M': p.StartFigure(); x = sx = n[0]; y = sy = n[1]; for (int i = 2; i + 1 < n.Count; i += 2) { p.AddLine(t.X(x), t.Y(y), t.X(n[i]), t.Y(n[i + 1])); x = n[i]; y = n[i + 1]; } break;
+                case 'L': for (int i = 0; i + 1 < n.Count; i += 2) { p.AddLine(t.X(x), t.Y(y), t.X(n[i]), t.Y(n[i + 1])); x = n[i]; y = n[i + 1]; } break;
+                case 'H': foreach (float v in n) { p.AddLine(t.X(x), t.Y(y), t.X(v), t.Y(y)); x = v; } break;
+                case 'V': foreach (float v in n) { p.AddLine(t.X(x), t.Y(y), t.X(x), t.Y(v)); y = v; } break;
+                case 'C':
+                    for (int i = 0; i + 5 < n.Count; i += 6)
+                    {
+                        p.AddBezier(t.X(x), t.Y(y), t.X(n[i]), t.Y(n[i + 1]), t.X(n[i + 2]), t.Y(n[i + 3]), t.X(n[i + 4]), t.Y(n[i + 5]));
+                        x = n[i + 4]; y = n[i + 5];
+                    }
+                    break;
+                case 'Z': p.CloseFigure(); x = sx; y = sy; break;
+            }
+        }
+        return p;
+    }
+
+    // A .ico holding a PNG image for every size Windows asks for, at every display scale up to 300%, each drawn for
+    // its own size so Windows never has to stretch one.
+    public static void WriteIco(string file, System.Func<int, System.Drawing.Bitmap> draw)
+    {
+        int[] sizes = { 16, 20, 24, 28, 30, 32, 36, 40, 42, 48, 56, 60, 64, 72, 80, 96, 128, 256 };
+        var images = new System.Collections.Generic.List<byte[]>();
+        foreach (int size in sizes)
+            using (var bmp = draw(size))
+            using (var ms = new System.IO.MemoryStream())
+            {
+                bmp.Save(ms, System.Drawing.Imaging.ImageFormat.Png);
+                images.Add(ms.ToArray());
+            }
+        using (var f = System.IO.File.Create(file))
+        using (var w = new System.IO.BinaryWriter(f))
+        {
+            w.Write((short)0); w.Write((short)1); w.Write((short)sizes.Length);
+            int offset = 6 + 16 * sizes.Length;
+            for (int i = 0; i < sizes.Length; i++)
+            {
+                w.Write((byte)(sizes[i] >= 256 ? 0 : sizes[i]));
+                w.Write((byte)(sizes[i] >= 256 ? 0 : sizes[i]));
+                w.Write((byte)0); w.Write((byte)0);
+                w.Write((short)1); w.Write((short)32);
+                w.Write(images[i].Length); w.Write(offset);
+                offset += images[i].Length;
+            }
+            foreach (var img in images) w.Write(img);
+        }
+    }
+}
+// </oyster-glyphs>

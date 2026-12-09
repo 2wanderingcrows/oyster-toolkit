@@ -1,7 +1,7 @@
 MEDIA TAB JUMP
 ==============
 
-> Part of [Windows Unlocked Toolkit](../../README.md). The easiest way to
+> Part of [Oyster Toolkit](../../README.md). The easiest way to
 > install it is the toolkit's one-file installer, which lets you pick this tool
 > from a menu. The steps below are for installing it on its own from this folder.
 
@@ -36,8 +36,9 @@ and pulses briefly when you click. It switches off over the play/pause buttons
 is off, the glow stays still. To turn the glow off or back on, double-click
 Toggle-Glow.cmd.
 
-The glow's look is adjustable. The easy way is the Windows Unlocked Toolkit
-tray app (Media Tab Jump page), which previews it as you go. Or create
+The glow's look is adjustable. The easy way is the Oyster Toolkit
+tray app: the Sound Mixer page's "Media card" glow choices set it when Sound
+Mixer is installed, otherwise the Media Tab Jump page does. Or create
 %LOCALAPPDATA%\MediaTabJump\settings.ini yourself; changes apply within a
 couple of seconds:
 
@@ -65,7 +66,8 @@ It also pauses playback when your headphones or headset disconnect, so a video
 doesn't carry on out loud through your speakers. And if you like, "One thing at
 a time" pauses whatever was playing when something else starts.
 
-All three are on the Media Tab Jump page of the tray app, or in settings.ini:
+All three are in the tray app (the Media Tab Jump section of the Sound Mixer
+page, or the Media Tab Jump page without Sound Mixer), or in settings.ini:
 
     MediaKeys=true          media keys go to what's playing (on for new installs)
     PauseOnHeadphones=true  pause when the sound output disconnects

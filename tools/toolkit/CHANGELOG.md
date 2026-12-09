@@ -1,5 +1,303 @@
 # Toolkit tray app changelog
 
+## 1.97
+- The toolkit no longer switches Microsoft Defender off. Microsoft Defender flagged the toolkit as a threat after it turned real-time protection off, because that is what harmful apps do. The Defender circle and the Privacy and security page now only show whether real-time protection is on, and a click opens Windows Security, where you change it. Cloud protection, sample submission and exclusions are gone from the toolkit too; they're all in Windows Security.
+- The Defender circle follows changes you make in Windows Security straight away. It shows "Turning on" or "Turning off" until Windows confirms the change, instead of staying on the old state for a while.
+
+## 1.96
+- Buttons, switches and circles no longer keep a border after you click them, also when the click closes the panel or opens another window. As in Windows, the border only shows when you move around with Tab or the arrow keys. The setup app and the Updates window work the same way.
+- Long names on the settings pages wrap onto a second line instead of being cut off with "...".
+
+## 1.95
+- The Focus Guard circle in the tray panel is now your focus mode. A click goes Off, Work, Study, Deep focus and back to Off, like the Leanback circle, and the circle lights up while a mode blocks. Right-click picks a mode directly or starts a timer.
+- The Focus Guard page is rebuilt around the blocker: pick a mode in the banner, tick the block lists each mode uses, edit any list (search, add, take off, copy, put back), add apps, and make your own modes and lists. The timer and the typing guard have their own sections further down.
+- Each profile remembers the Focus Guard mode you were in, so switching to a Work profile can turn on Work mode. The profile list says which mode a profile uses.
+
+## 1.94
+- Drag a circle in the tray panel onto the "N more" circle to tuck it away. The "more" circle lights up like a folder while you hold a circle over it, and when you let go the circle glides into it and the rest slide over to close the gap. It's the same as Remove from panel, and the count on the "more" circle goes up.
+- Drag a circle back out too: open the "more" list, press on a tool you took out of the panel and move it. The list slides away and the circle follows the pointer, so you can drop it in any spot.
+- Taking a circle out of the panel or adding one back no longer makes the other lit circles fade in again.
+- The self-test now drags circles onto the "more" circle and back out of its list on the real panel, including a quick second drag while the first is still going in, and checks the panel stays above the taskbar.
+
+## 1.93
+- Clicking the Defender circle while Windows' Tamper Protection is on no longer jumps to the Privacy and security page. A small window explains that Windows blocks every app from turning off real-time protection until Tamper Protection is off, with an Open Tamper Protection button that goes straight to the switch in Windows Security. The Privacy page's real-time switch and the circle's right-click menu do the same, so a blocked click is never silent.
+- Once Tamper Protection is off (a one-time step), a click on the circle turns real-time protection off for the time you picked and back on, directly. It still turns itself back on when the timer runs out or Windows restarts.
+- The Open Tamper Protection and Open Windows Security buttons no longer log an error when Windows Security is already running.
+
+## 1.92
+- Adding a circle to the tray panel (from the "more" list or anywhere else) no longer pushes the panel down behind the taskbar. The panel now grows upward, away from the taskbar, in the same instant it gets bigger, so it never overlaps the taskbar or jumps. The 1.90 fix only caught some size changes.
+- The self-test now opens the real panel above the taskbar, takes circles out and adds them back from the "more" list, and fails if the panel ever leaves its place against the taskbar.
+
+## 1.91
+- The Support on Ko-fi pill no longer covers "Updates and about" when the settings window is short. The tool list now scrolls on its own while the Ko-fi pill stays pinned at the bottom of the sidebar.
+
+## 1.90
+- Text in the tray panel's "More tools" list is readable in the dark theme again (the names were dark grey on dark). The cause was app-wide: any text inside a button or switch that didn't pick its own colour used Windows' classic black. All such text now follows the light and dark theme, including text added later.
+- Warning notes (a shortcut already taken, a problem with a tool) use a brighter orange in the dark theme, so they're easy to read.
+- Coloured banners (All tools, Focus Guard, Sound Mixer, Window Tabs, Game Mode), the accent colour behind white text and app initials on their tiles are a touch deeper where white text on them was hard to read, with any accent. The buttons on the All tools banner are dark glass instead of white glass for the same reason.
+- Grey hint text, accent-coloured text and the Ko-fi link are a little stronger wherever they were too faint, in both themes.
+- The self-test now reads every piece of text on every page and tray panel view, in light and dark, against what is really behind it, and fails if any of it is too faint to read comfortably.
+- The tray panel stays against the taskbar when it changes size (a circle added or taken out). Before, it kept its old top edge and ended up floating above the taskbar.
+- The Defender switch no longer opens Windows Security behind your back. When Tamper Protection is on (Windows' default), it can't turn real-time protection off, so the Privacy and security page now says so plainly, with an Open Tamper Protection button. Turn Tamper Protection off once there and the toolkit notices within seconds; from then on the switch and the Defender circle turn real-time protection off and back on directly (Windows asks for administrator rights each time).
+- The Defender switch always shows the real state: a reading asked for while another was still running now runs right after it, instead of being skipped.
+
+## 1.89
+- The Focus Guard page is rebuilt around focus sessions: a big timer with Start, Pause, Skip and End, the Pomodoro and session settings, and the websites and apps to block (with one-click popular sites). The typing guard settings are under "While you type".
+- The Focus Guard tile shows the time left in a session, and its right-click menu can start, pause, skip or end one.
+- A locked focus session keeps Focus Guard on: its switch, Pause and Turn off don't stop it until the session ends.
+- "Recently held back" shows the full time for an earlier day again (it showed "7 Dec, A").
+
+## 1.88
+- New Privacy and security page: Windows' "Let apps use" switches in one list (location, camera, microphone access, notifications, contacts, calendar, radios, screenshots, files and personalized ads), the same switches as in Windows Settings.
+- Microsoft Defender on the same page: turn real-time protection off for 15 minutes, 1 hour, 4 hours or until you restart, or turn off everything at once (behavior monitoring, download and script scanning, cloud protection and sample submission too). It always comes back on by itself, even if the toolkit is closed.
+- Cloud-delivered protection and automatic sample submission switches, and Add an exclusion (a folder, a file or an app).
+- New circles for the tray panel: Location, Camera and Defender. They start in the panel's "more" list; add the ones you want. Right-click the Defender circle to turn things off for a while, turn everything off, or add an exclusion.
+- With Tamper Protection on, Windows doesn't let apps turn off Defender, so the toolkit opens Windows Security for you to switch it there instead.
+
+## 1.87
+- Opening the Oyster Toolkit window while it's a tab hidden behind another one in a Window Tabs group now brings its tab to the front, instead of doing nothing.
+
+## 1.84
+- The Sound Mixer page has a new Hidden apps card: the apps you hid from the mixer, each with a Show button to put it back in the list.
+
+## 1.83
+- The taskbar now really shows the new oyster after an update. Windows kept drawing its saved copy of the old icon; the app now tells Windows to read the icon again the first time each new version starts.
+- The oyster also fills the larger icon sizes edge to edge, which Windows shrinks for the taskbar, so it matches Edge's size there too.
+- A circle in the tray panel no longer keeps a white ring after you click it (for example Desktop mode, which closes the panel while it switches). The ring is only for moving around with the keyboard, as in Windows.
+
+## 1.82
+- The oyster on the taskbar is now the same size as Edge's icon: it fills its square edge to edge.
+- The pearl is bigger and clearly shiny at taskbar size: a brighter highlight, a deeper edge, and a white glint you can see at a glance.
+
+## 1.81
+- Tooltips in the right-click menus (such as the Ko-fi one) now look like the other tooltips: Windows 11 colours and rounded corners, just above the item, after half a second. They were the old yellow box.
+
+## 1.80
+- Sound Mixer's Sliders section has a Style choice (Standard or App colours, thick pill sliders in each app's icon colour) and a Glass background switch, with a preview.
+
+## 1.79
+- The oyster icon is much sharper in the notification area and on the taskbar. Each size is drawn for itself with its edges on whole pixels, and the app now asks Windows for the real display scale, so the icon is no longer stretched (and blurred) after the scale changes, such as when you switch to Leanback mode.
+- The pearl is shiny: a soft glow lit from the upper left and a bright glint, and it now sits inside the shell.
+- On the taskbar the oyster fills its square like Edge's icon and sits centred.
+
+## 1.78
+- The panel header counts the circles you can see lit, so it no longer says "All 7 tools on" while Game Mode (or any other circle) is off. It now reads, for example, "6 of 7 tools on", and updates as you switch them.
+
+## 1.76
+- The Ko-fi button says "Support on Ko-fi" again, and "If you're feeling generous :)" appears when you point at it. The text can no longer be clipped at the edge.
+
+## 1.75
+- Dragging the round toggles in the tray panel works now. Before, the drag stopped the moment it began, so nothing moved. The circle you pick up follows the pointer, the others slide out of its way, and it glides into its new place when you let go. The panel remembers the order.
+- Right-click a toggle (or press the menu key) for a menu like Windows' Quick Settings: Go to settings, Turn off or on, Restart, Remove from panel and Check for updates, plus shortcuts for that tool:
+  - Sound Mixer: pick the output, Mute all sound, open the mixer, Windows sound settings.
+  - Microphone: mute or unmute, Lock mic level, Microphone history, Windows sound settings.
+  - Leanback: Switch to Leanback mode or Back to desktop, the controller mouse on or off, Open AntiMicroX.
+  - Window Tabs: Ungroup all windows, Group taskbar buttons.
+  - AutoZoom: add the app you were just using, Pause for 1 hour.
+  - Focus Guard: Pause for 15 minutes or 1 hour.
+  - Game Mode: its modes, to turn one on or off.
+- A paused tool shows grey with the time it comes back on; click it, or Resume in its menu, to bring it back sooner. The pause lasts through a restart of the toolkit.
+- A toggle you remove from the panel moves to the "more" list, with an Add button to put it back.
+
+## 1.74
+- The Ko-fi button now says "If you're feeling generous :)", and wraps onto a second line instead of being cut off when space is tight.
+
+## 1.73
+- The tray panel's background now matches Sound Mixer's: the same soft wash of your accent colour at the top, fading into the same panel colour. Change the accent or switch light and dark, and both panels follow together.
+
+## 1.72
+- Tooltips appear a little sooner (about half a second after you point at something, instead of nearly a second).
+
+## 1.71
+- The right-click menu's text uses Segoe UI, the font Windows uses for menus drawn this way, so letters sit cleanly on the pixel grid instead of looking a little chunky.
+
+## 1.70
+- Switching between Leanback and desktop mode (or any display change) closes the tray panel and right-click menu, as Windows does with its own flyouts. Before, a panel left open could end up floating far from the tray.
+- Clicking a button, switch or slider no longer leaves a blue focus ring around it. Like Windows, the ring only shows when you move around with the keyboard.
+- Tooltips sit just above what you're pointing at, close to it, the way Windows shows them (below it only when there's no room above).
+
+## 1.69
+- Tooltips wait a moment before they appear, also when you move from one control to the next, and always show in the same place: centred just below what you're pointing at (above it near the bottom of the screen).
+- Turning a tool off and straight back on works again, for every tool. The new copy could start while the old one was still closing and go away with it, which left Sound Mixer on "Starting..." with the microphone tile greyed out. Each tool now waits until its old copy is gone, then starts.
+- "Check for updates" in the right-click menu keeps the menu open. The row shows "Checking" with dots while it looks, then "Update now" to apply right there, or "Up to date". When it finds an update, a Windows notification says so too; click it to update.
+- The right-click menu's text is as crisp as in Windows' own menus. It was drawn while the menu faded in, when Windows smooths text less sharply, and stayed that way; now the menu redraws its text once it is fully shown.
+
+## 1.68
+- With Sound Mixer installed, Media Tab Jump no longer has its own card on All tools and isn't counted in "X of Y tools on". It keeps working as before, and its settings are on the Sound Mixer page.
+
+## 1.67
+- The tray icon's right-click menu now looks like the ones Windows itself shows from the taskbar: the same solid surface, rounded corners, border and shadow, 32-pixel rows with the Segoe UI Variable font and Fluent icons, a soft rounded highlight and full-width separators. It follows the taskbar's light or dark mode, as Windows' own menus do.
+- The menu opens centred over the icon you clicked, just above the taskbar (or beside it, when the taskbar is on another edge), and rises gently into place. It always stays fully on screen, at any display scaling.
+- The first row, Open Oyster Toolkit, is no longer bold, matching Windows' menus.
+
+## 1.66
+- The right-click menu on the tray icon no longer runs off the right edge of the screen, so the arrows beside Profile and Game Mode always show. The menu is measured with all its rows before it opens and placed so all of it fits, at any display scaling.
+- Sound Mixer page, Microphone: a new "Lock the microphone level" switch with the level to keep, and a history of recent level changes with the app that likely made each one.
+
+## 1.65
+- The tray panel opens in the right place again after switching to Leanback mode and back. It used to drift away from the tray, up and to the left, once the display scaling had changed.
+- Tray panel tooltips skip the tool's name, which is already under each circle. Hovering Desktop mode now just says "Click to lean back". "Turn off all" and "Pause 1 hour" have no tooltip, since they already say what they do.
+- Tooltips everywhere in the tray app look like Windows 11's own: a small rounded box in Windows' light or dark grey, with Windows' font and size.
+- Media Tab Jump no longer has a circle in the tray panel, now that Sound Mixer's media card jumps to the playing tab. It keeps working as before.
+- Media Tab Jump's settings moved onto the Sound Mixer page, in a new "Media Tab Jump" section (on or off, media keys, pausing when headphones disconnect, one thing at a time). Its own page only shows when Sound Mixer isn't installed. The hover glow choices on the Sound Mixer page now set the glow for both media cards.
+
+## 1.64
+- Sound Mixer page: a new "Media card" section to turn the mixer's now-playing card on or off, and to choose its hover glow's colour, brightness and size.
+
+## 1.63
+- Window Tabs page: a "New tab button" switch for the new + at the end of the tabs.
+
+## 1.62
+- A first install of the toolkit now puts every tool on your PC switched off, so nothing runs until you choose. The tray app greets you on All tools and invites you to turn on the ones you want. Turning on Leanback Mode brings its controller mouse along.
+- Existing installs and updates keep each tool on or off as it was. Installing one tool on its own, or adding one later from the tray app, still starts it right away.
+
+## 1.61
+- Leanback Mode page: "Step aside for games" has a list of apps to always pause the controller mouse for. It starts with popular emulators, and you can add any program name or window title.
+
+## 1.60
+- Every tool's page now has a small on/off switch at the top, next to its name, so you can turn a tool on or off right there. It stays in step with the switch on All tools.
+- The red "Turn it on from All tools" note is gone from tool pages.
+
+## 1.59
+- Window Tabs page: a new "Tab count size" choice (Small, Medium or Large) for the badge on a group's taskbar button.
+
+## 1.57
+- The tray panel tile for Desktop mode is now a clear magenta, so it looks switched on in both modes (blue for Leanback, magenta for Desktop).
+- The Controller mouse round toggle is gone from the tray panel. Its on/off stays on the Leanback Mode page.
+- On PCs with an NVIDIA graphics driver, the toolkit now draws its windows without DirectX, so NVIDIA's "Press Alt+' to open NVIDIA Overlay" notice should stop appearing when you open the toolkit.
+- Names under the round toggles in the tray panel now wrap onto a second line between words instead of ending in "...", for example "Desktop / mode" and "Controller / mouse".
+- The extra Support on Ko-fi button is gone from the Updates and about page. The one in the sidebar and the cup in the tray panel stay.
+
+## 1.56
+- Clicking the Leanback tile in the tray panel now switches between Leanback and desktop mode. Its hint says which way a click goes.
+
+## 1.55
+- The Leanback tile in the tray panel now shows the mode: a slate monitor labelled Desktop mode, and the blue controller labelled Leanback when you lean back. It fades between them.
+- The Desktop mode / Lean back card is gone from the panel, since it repeated the toggle. You can still switch modes from the tray icon's right-click menu.
+
+## 1.54
+- Fixed "Restart to finish updating" staying on screen after you restart the tray app. The app now always knows its own version, so the notice goes away once the new version is running.
+
+## 1.53
+- Fixed the right-click menu: the icons now sit in their own column to the left, and the text no longer overlaps them.
+- The right-click menu now closes when you click anywhere else.
+
+## 1.52
+- The slider "Glow" option is gone from the Sound Mixer page in settings.
+
+## 1.51
+- The Microphone toggle in the tray panel now shows its state at a glance: a green tile labelled "Mic on" while your microphone works, and a red tile with a slashed microphone labelled "Muted" while it is off. It fades between the two. Click it to switch.
+- The separate Hover glow toggle is gone from the tray panel. The glow is still switched on and off, and styled, on the Media Tab Jump page in settings.
+
+## 1.50
+- About a month after you start using the toolkit, opening settings shows a small card in the corner asking for a star on GitHub or a coffee on Ko-fi. It shows once: whatever you press, it doesn't come back.
+
+## 1.49
+- A new, much shorter tray panel. Each tool is a round toggle, four across, that glows in the tool's own colour when it's on and turns grey when it's off.
+- Drag a toggle to move it. The others slide out of the way, and the panel remembers your order.
+- Tools you haven't installed fold into one "more" circle. Click it to see them, with an Install button for each; click a name to open its settings page.
+- Leanback is now one slim card with a Lean back button. The card turns Oyster blue while you're leaning back.
+- Turn off all and Pause 1 hour are two small buttons at the bottom. Open settings is the gear at the top, and Quit is in the right-click menu.
+- The Support on Ko-fi link at the bottom of the panel is gone; the cup next to the gear does the same thing.
+
+## 1.47
+- Startup Minimizer, AutoZoom, Focus Guard, Game Mode and Window Tabs lists show each app's own icon instead of a coloured letter. Apps whose icon can't be found keep the letter.
+
+## 1.46
+- The toolkit's tray icon stays next to the clock on Windows 11. Windows sometimes tucks new tray icons under the ^ arrow, for example after an update; the toolkit now puts its icon back beside the wifi and sound button each time. Turn it off with "Keep icon next to the clock" under Updates and about. Windows 10 doesn't let apps do this, so there the switch is hidden.
+- Sound page: the same switch for Sound Mixer's icon.
+
+## 1.45
+- Right-click the tray icon for Update now (shown when an update is waiting) or Check for updates. It does the same as the button on the Updates and about page.
+- The right-click menu is tidier and looks like Windows 11: rounded corners, roomy rows with an icon, a soft rounded highlight, and light or dark to match your theme. Open Oyster Toolkit is on top in bold (double-click the tray icon does the same), then Leanback mode with a check mark, Profile and Game Mode, then pause and turn off, then one update item that reads Check for updates, Checking, Up to date, or Update now with a dot, then quit. While paused it says when it ends and offers Resume.
+
+## 1.43
+- Installing from inside Claude desktop or another packaged app now works. Windows hid those installs from the rest of the PC (tools showed as "Not installed" and the Start menu icon was generic), so the installer now runs itself again outside the app.
+
+## 1.42
+- The pointing-hand cursor is gone; buttons and toggles keep the normal arrow and show a soft shade when you point at them.
+
+## 1.41
+- The Ko-fi tooltip now says "If you're feeling generous, anything is appreciated!"
+
+## 1.38
+- Window Tabs page: a "One taskbar button per group" switch (on by default).
+- Window Tabs page: Tab style (Full or Icons only).
+- Window Tabs page: a Compact tabs switch tucks the tabs into a small bar on the window's top edge.
+- Window Tabs page: a Glass slider sets how see-through the tab row is.
+
+## 1.37
+- Scrolling in the settings window is smooth: each turn of the mouse wheel glides the page instead of jumping, quick turns build up speed and coast to a stop, and touchpad scrolling is softer. It follows the Motion switch and Windows' Animation effects setting.
+- The setup app scrolls the same way.
+
+## 1.36
+- The settings sidebar, page titles, tool cards and tray panel use the new Tonal icons, the same style as the tray icons, in place of the coloured tiles.
+
+## 1.35
+- The Support on Ko-fi link is now a soft pink pill with a heart, so it is easier to spot and clearly clickable. It brightens gently when you hover it.
+- A small Ko-fi cup button next to the settings gear in the tray panel. It turns pink when you hover it.
+- The settings sidebar now says "Always free and open source" right under the version number, in slightly smaller text.
+
+## 1.33
+- New icon: an open oyster with a pearl, in the tray, on the taskbar and in the Start menu. It replaces the coloured tile, and turns grey while the toolkit is paused.
+- All the tools now share one icon style: flat shapes in a few shades of each tool's colour.
+
+## 1.32
+- A small Support on Ko-fi link in the tray panel, the settings sidebar and the Updates and about page. Hover it for a note. It is only a link; nothing changes if you ignore it.
+
+## 1.31
+- Sound page: new switch to play a sound when the main volume changes.
+
+## 1.30
+- New Sliders section on the Sound page: choose Sound Mixer slider colours (gradients or one colour) and a glow, with a live preview.
+
+## 1.29
+- Windows Unlocked Toolkit is now Oyster Toolkit: a new name, a new oyster-and-pearl icon, and a new website address.
+- Your settings, profiles and turned-off tools move to the new folder by themselves, and the old folder is removed afterwards.
+- The Start menu, Settings > Apps and startup entries use the new name. The old ones are removed.
+- The Lock tray icon style is now Oyster.
+- Updates keep working from the old website address until the new one is live.
+
+## 1.28
+- New Turn off all tools button next to Pause everything, in the tray panel, the tray menu and the All tools banner. It stops every tool and keeps them off after a restart. Press it again (Turn everything back on) and exactly the tools that were on come back.
+
+## 1.27
+- A small dot now appears on the corner of the tray icon when something needs you: an update is waiting and automatic updates are off, an update didn't finish, or the toolkit was updated and the tray app needs a restart. It fades in and out, and stays sharp at any display scaling.
+- Click the icon and the panel shows what's new or what went wrong, with a button to update, try again or restart. The dot goes away once it's handled. With automatic updates on, normal updates install quietly and show no dot.
+
+## 1.23
+- New Game Mode page: turn a mode on or off, pick Freeze, Calm or Close for each app, add recommended modes, link a game, save a mode to the desktop, and change the shortcut.
+- A Game Mode tile in the tray menu turns your shortcut's mode on and off, and right-click > Game Mode lists every mode.
+- Profiles can turn Game Mode on or off, and pausing the toolkit wakes anything Game Mode paused.
+
+## 1.22
+- Mic Mute is part of Sound Mixer now, so its page moved into the Sound Mixer page as a Microphone section. Click it to open; it slides open smoothly and stays out of the way otherwise.
+- The Mic Mute tile in the tray menu is now Microphone. It mutes and unmutes every microphone through Sound Mixer.
+- Mic Mute is gone from All tools and from profiles. Profiles saved before still switch everything else as before.
+
+## 1.21
+- The tray menu and the quick panel now fade in and out instead of appearing and vanishing. The quick panel sinks back toward the taskbar as it closes.
+- The Motion switch (Appearance) covers these too, and everything follows Windows' Animation effects setting: with it off, things open and close instantly.
+
+## 1.20
+- Sound page (Windows 10): a new switch, "Use it as the Windows volume icon", puts Sound Mixer in place of the speaker Windows shows. Windows 11 doesn't allow hiding its speaker, so the switch only shows on Windows 10.
+
+## 1.19
+- Window Tabs: the drop highlight wait now starts at None.
+- A tool you just installed (or that an update just finished installing) shows up right away, with no need to restart the toolkit.
+
+## 1.18
+- Tools you don't have yet get an Install button, on their tile in All tools and at the top of their page. It installs just that tool in the background.
+- Check for updates now lists tools that are new in the toolkit. Updates still only update the tools you already have.
+
+## 1.17
+- A Window Tabs page (beta): turn tab grouping on, pick the shortcuts and tab style, and open or remove saved groups.
+- Window Tabs on All tools, in the tray menu and in profiles.
+
+## 1.16
+- A Sound Mixer page: pin the speakers and headphones sound should follow, pick the shortcuts for the app in front, and choose how the mixer behaves.
+- Sound Mixer on All tools, in the tray menu (with where sound is playing) and in profiles.
+
 ## 1.15
 - A fresh look. Every tool has its own colour and icon, in the sidebar, on All tools, at the top of its page and in the tray menu.
 - All tools opens with a greeting, how many tools are on, your profile, and a button to pause everything for an hour.
@@ -46,4 +344,4 @@
 ## 1.5
 - The toolkit's padlock icon on the taskbar.
 
-Earlier versions: see the [releases page](https://github.com/2wanderingcrows/windows-unlocked-toolkit/releases).
+Earlier versions: see the [releases page](https://github.com/2wanderingcrows/oyster-toolkit/releases).

@@ -296,7 +296,7 @@ namespace MediaTabJump
     public static class Program
     {
         private const string AppName = "MediaTabJump";
-        private const string Version = "7.5";
+        private const string Version = "7.6";
 
         // ---------------------------------------------------------------- Win32
 
@@ -390,6 +390,15 @@ namespace MediaTabJump
         private static extern bool IsWindow(IntPtr hwnd);
         [DllImport("user32.dll", CharSet = CharSet.Unicode)]
         private static extern int GetWindowText(IntPtr hwnd, StringBuilder text, int maxCount);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        private static extern IntPtr FindWindow(string className, string title);
+        [DllImport("user32.dll")]
+        private static extern IntPtr SendMessageTimeout(IntPtr hwnd, int msg, IntPtr wParam, ref CopyData lParam, uint flags, uint timeout, out IntPtr result);
+        [DllImport("user32.dll")]
+        private static extern bool AllowSetForegroundWindow(int processId);
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct CopyData { public IntPtr dwData; public int cbData; public IntPtr lpData; }
 
         private const int WH_MOUSE_LL = 14;
         private const int WM_LBUTTONDOWN = 0x0201;
@@ -1125,7 +1134,9 @@ namespace MediaTabJump
             {
                 StringBuilder names = new StringBuilder();
                 for (int i = 0; i < seen.Count && i < 10; i++) names.Append(Environment.NewLine).Append("    ").Append(Shorten(seen[i], 100));
-                BringToFront(windows[0]);
+                IntPtr front = windows[0];
+                foreach (IntPtr w in windows) if (IsWindowVisible(w)) { front = w; break; }   // not one hidden behind a tab
+                BringToFront(front);
                 return "None of the " + seen.Count + " tabs matched, so the browser was brought forward instead. Tabs seen:" + names;
             }
 
@@ -1155,13 +1166,17 @@ namespace MediaTabJump
         private static List<IntPtr> FindBrowserWindows(string process)
         {
             List<IntPtr> result = new List<IntPtr>();
+            // Window Tabs hides the windows behind the one in front of a group: those count too (it brings them back).
+            bool windowTabs = FindWindow(null, WindowTabsHost) != IntPtr.Zero;
             EnumWindowsProc callback = delegate(IntPtr h, IntPtr l)
             {
-                if (IsWindowVisible(h) && GetWindowTextLength(h) > 0 && GetWindow(h, GW_OWNER) == IntPtr.Zero)
+                bool visible = IsWindowVisible(h);
+                if ((visible || windowTabs) && GetWindowTextLength(h) > 0 && GetWindow(h, GW_OWNER) == IntPtr.Zero)
                 {
                     uint pid;
                     GetWindowThreadProcessId(h, out pid);
-                    if (string.Equals(ProcessName(pid), process, StringComparison.OrdinalIgnoreCase)) result.Add(h);
+                    if (string.Equals(ProcessName(pid), process, StringComparison.OrdinalIgnoreCase) && (visible || AskWindowTabs("istab", h) == 2))
+                        result.Add(h);
                 }
                 return true;
             };
@@ -1625,7 +1640,18 @@ namespace MediaTabJump
         // taskbar button would. Returns how that was done, or null if Windows refused.
         private static string BringToFront(IntPtr window)
         {
-            if (GetForegroundWindow() == window) return "was already in front";
+            string tabNote = "";
+            if (!IsWindowVisible(window))
+            {
+                // A Window Tabs tab hidden behind another: Window Tabs switches the group to it first.
+                AllowSetForegroundWindow(-1);
+                if (AskWindowTabs("show", window) != 2) return null;
+                Stopwatch shown = Stopwatch.StartNew();
+                while (!IsWindowVisible(window) && shown.ElapsedMilliseconds < 800) Thread.Sleep(10);
+                if (!IsWindowVisible(window)) return null;
+                tabNote = "switched to in its Window Tabs group, then ";
+            }
+            if (GetForegroundWindow() == window) return tabNote + "was already in front";
 
             bool minimized = IsIconic(window);
             string how = minimized ? "restored" : "brought forward";
@@ -1648,18 +1674,41 @@ namespace MediaTabJump
             {
                 if (attached) AttachThreadInput(thisThread, foregroundThread, false);
             }
-            if (WaitForForeground(window, 50)) return how;
+            if (WaitForForeground(window, 50)) return tabNote + how;
 
             // Fallback 1: the same switch Alt+Tab uses.
             SwitchToThisWindow(window, true);
-            if (WaitForForeground(window, 80)) return how + " (Alt+Tab-style switch)";
+            if (WaitForForeground(window, 80)) return tabNote + how + " (Alt+Tab-style switch)";
 
             // Fallback 2 (last resort, may cause a brief flash): a tap of the Alt key.
             keybd_event(VK_MENU, 0, 0, UIntPtr.Zero);
             SetForegroundWindow(window);
             keybd_event(VK_MENU, 0, KEYEVENTF_KEYUP, UIntPtr.Zero);
-            if (WaitForForeground(window, 80)) return how + " (Alt key fallback)";
+            if (WaitForForeground(window, 80)) return tabNote + how + " (Alt key fallback)";
             return null;
+        }
+
+        // Window Tabs (Oyster Toolkit) listens on this hidden window for short text commands.
+        private const string WindowTabsHost = "WindowTabs.Host.5c1e";
+
+        // "istab": is this window in a Window Tabs group?  "show": switch its group to it.
+        // Returns 2 for yes / done, 1 for no, 0 if Window Tabs isn't running or didn't answer.
+        private static int AskWindowTabs(string verb, IntPtr window)
+        {
+            IntPtr host = FindWindow(null, WindowTabsHost);
+            if (host == IntPtr.Zero) return 0;
+            string cmd = verb + "\t" + window.ToInt64().ToString(System.Globalization.CultureInfo.InvariantCulture);
+            IntPtr text = Marshal.StringToHGlobalUni(cmd);
+            try
+            {
+                CopyData cds = new CopyData();
+                cds.cbData = (cmd.Length + 1) * 2;
+                cds.lpData = text;
+                IntPtr result;
+                if (SendMessageTimeout(host, 0x004A /* WM_COPYDATA */, IntPtr.Zero, ref cds, 2 /* SMTO_ABORTIFHUNG */, 1500, out result) == IntPtr.Zero) return 0;
+                return result.ToInt64() == 2 ? 2 : 1;
+            }
+            finally { Marshal.FreeHGlobal(text); }
         }
 
         private static bool WaitForForeground(IntPtr window, int maxMs)
@@ -1675,7 +1724,7 @@ namespace MediaTabJump
 
         // ---------------------------------------------------------------- hover glow
 
-        // settings.ini next to the log (written by the Windows Unlocked Toolkit app, or by hand):
+        // settings.ini next to the log (written by the Oyster Toolkit app, or by hand):
         //   GlowStyle=Shift|Accent|Sunset|Ocean|White   GlowColor=#3B6CF6   GlowBrightness=100   GlowSize=100
         //   BringToMyScreen=true|false   move the browser window to the screen you clicked on (several screens)
         private static DateTime glowSettingsStamp = DateTime.MinValue;

@@ -14,6 +14,7 @@ $exe      = Join-Path $target "$AppName.exe"
 $settings = Join-Path $target 'settings.ini'
 $log      = Join-Path $target 'log.txt'
 $runKey   = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+if (-not (Test-Path -LiteralPath $runKey)) { New-Item -Path $runKey -Force | Out-Null }   # missing on a brand-new Windows account
 
 function Say([string]$Text, [string]$Color = 'Gray') { Write-Host $Text -ForegroundColor $Color }
 
@@ -103,7 +104,7 @@ try {
 
     Say '4/5  Setting it to start automatically when you sign in...'
     # If you turned AutoZoom off in the toolkit, leave it off.
-    $parked = Join-Path $env:LOCALAPPDATA 'WindowsUnlockedToolkit\turned-off\AutoZoom.run.txt'
+    $parked = Join-Path $env:LOCALAPPDATA 'OysterToolkit\turned-off\AutoZoom.run.txt'
     if (Test-Path -LiteralPath $parked) {
         [System.IO.File]::WriteAllText($parked, '"' + $exe + '"')
         Say '     It is turned off in the toolkit, so it stays off. Turn it on from the toolkit when you want it.'

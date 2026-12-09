@@ -39,19 +39,21 @@ jobs:
             if ($errors) { $bad++; $errors | ForEach-Object { Write-Host "::error file=$($f.FullName)::$($_.Message)" } }
             else { Write-Host "OK  $($f.FullName)" }
           }
-          # The .cmd runs the part of itself after the marker; check that part too.
-          $t = [IO.File]::ReadAllText("dist/WindowsUnlockedToolkit.cmd")
-          $ps = $t.Substring($t.IndexOf('##WUT-POWERSHELL-BELOW##'))
-          $errors = $null
-          [System.Management.Automation.Language.Parser]::ParseInput($ps, [ref]$null, [ref]$errors) | Out-Null
-          if ($errors) { $bad++; $errors | ForEach-Object { Write-Host "::error::cmd payload: $($_.Message)" } }
-          else { Write-Host "OK  dist/WindowsUnlockedToolkit.cmd (PowerShell part)" }
+          # Each .cmd runs the part of itself after the marker; check that part too.
+          foreach ($c in Get-ChildItem -Path dist -Filter *.cmd) {
+            $t = [IO.File]::ReadAllText($c.FullName)
+            $ps = $t.Substring($t.IndexOf('##WUT-POWERSHELL-BELOW##'))
+            $errors = $null
+            [System.Management.Automation.Language.Parser]::ParseInput($ps, [ref]$null, [ref]$errors) | Out-Null
+            if ($errors) { $bad++; $errors | ForEach-Object { Write-Host "::error::$($c.Name) payload: $($_.Message)" } }
+            else { Write-Host "OK  dist/$($c.Name) (PowerShell part)" }
+          }
           if ($bad) { exit 1 }
 
       - name: Keep the built files with this run (for testing a pull request)
         uses: actions/upload-artifact@v4
         with:
-          name: windows-unlocked-toolkit
+          name: oyster-toolkit
           path: dist/
 
   compile:
@@ -73,7 +75,8 @@ jobs:
             $exe = Join-Path $out ($cs.BaseName + '.exe')
             # Same references the tools' installers use. .xaml files next to the .cs are embedded (the tray app's layouts).
             $cscArgs = @('/nologo', '/target:winexe', "/lib:$wpf", '/r:System.Windows.Forms.dll', '/r:System.Drawing.dll',
-                         '/r:PresentationFramework.dll', '/r:PresentationCore.dll', '/r:WindowsBase.dll', '/r:System.Xaml.dll', '/r:System.Xml.dll')
+                         '/r:PresentationFramework.dll', '/r:PresentationCore.dll', '/r:WindowsBase.dll', '/r:System.Xaml.dll', '/r:System.Xml.dll',
+                         '/r:UIAutomationClient.dll', '/r:UIAutomationTypes.dll')
             foreach ($x in Get-ChildItem -Path $cs.DirectoryName -Filter *.xaml) { $cscArgs += "/resource:$($x.FullName),$($x.Name)" }
             $cscArgs += "/out:$exe"
             $cscArgs += $cs.FullName
@@ -103,15 +106,96 @@ jobs:
           $log | Write-Host
           if ($LASTEXITCODE -ne 0) { Write-Host "::error::Media Tab Jump didn't build with media controls"; exit 1 }
 
+      - name: Compile Sound Mixer with Windows' media controls (as its installer does; the self-test below uses this one)
+        shell: powershell
+        run: |
+          $fw = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319'
+          $meta = Join-Path $env:WINDIR 'System32\WinMetadata'
+          $refs = @((Join-Path $fw 'System.Runtime.dll'),
+                    (Join-Path $fw 'System.Runtime.InteropServices.WindowsRuntime.dll'), (Join-Path $fw 'System.Threading.Tasks.dll'),
+                    (Join-Path $meta 'Windows.Foundation.winmd'), (Join-Path $meta 'Windows.Media.winmd'), (Join-Path $meta 'Windows.Storage.winmd'))
+          $cscArgs = @('/nologo', '/target:winexe', '/define:MEDIACARD', "/lib:$(Join-Path $fw 'WPF')",
+                       '/r:PresentationFramework.dll', '/r:PresentationCore.dll', '/r:WindowsBase.dll', '/r:System.Xaml.dll',
+                       '/r:System.Xml.dll', '/r:System.Windows.Forms.dll', '/r:System.Drawing.dll', '/r:System.Core.dll')
+          foreach ($r in $refs) { if (Test-Path -LiteralPath $r) { $cscArgs += "/r:$r" } else { Write-Host "missing: $r" } }
+          $cscArgs += "/resource:$((Resolve-Path 'tools\soundmixer\Mixer.xaml').Path),Mixer.xaml"
+          $cscArgs += "/out:$(Join-Path $env:RUNNER_TEMP 'bin\SoundMixer.exe')"
+          $cscArgs += (Resolve-Path 'tools\soundmixer\SoundMixer.cs').Path
+          $log = & (Join-Path $fw 'csc.exe') @cscArgs 2>&1
+          $log | Write-Host
+          if ($LASTEXITCODE -ne 0) { Write-Host "::error::Sound Mixer didn't build with media controls"; exit 1 }
+
       - name: Render the tray app's pages with sample data (fails on layout or binding errors)
         shell: powershell
         run: |
-          $exe = Join-Path $env:RUNNER_TEMP 'bin\WindowsUnlockedToolkit.exe'
+          $exe = Join-Path $env:RUNNER_TEMP 'bin\OysterToolkit.exe'
           $shots = Join-Path $env:RUNNER_TEMP 'screenshots'
           $layout = (Resolve-Path 'tools\leanback\controller-mouse.amgp').Path
           $p = Start-Process -FilePath $exe -ArgumentList '--selftest', "`"$shots`"", "`"$layout`"" -Wait -PassThru
           Get-Content (Join-Path $shots 'selftest.txt') -ErrorAction SilentlyContinue
+          # The website picture and the icon as text, so they can be read from the log too.
+          foreach ($f in 'site-toolkit.png', 'icon-oyster.png', 'icon-oyster-sizes.png', 'settings-thanks.png', 'settings-thanks-dark.png', 'tray-menu.png', 'tray-menu-dark.png', 'settings-focus.png', 'settings-focus-modes.png', 'dark-tray-menu-more-list.png', 'settings-privacy.png', 'dark-settings-privacy.png', 'dark-settings-home.png', 'settings-home.png') {
+            $png = Join-Path $shots $f
+            if (Test-Path $png) { Write-Host "PNG-BEGIN $f"; [Convert]::ToBase64String([IO.File]::ReadAllBytes($png)) -split '(.{4000})' | Where-Object { $_ } | ForEach-Object { Write-Host "PNG: $_" }; Write-Host "PNG-END $f" }
+          }
           if ($p.ExitCode -ne 0) { Write-Host "::error::tray app self-test failed (exit $($p.ExitCode))"; exit 1 }
+
+      - name: Draw Sound Mixer with sample data and try the audio parts (fails on layout or binding errors)
+        shell: powershell
+        run: |
+          $exe = Join-Path $env:RUNNER_TEMP 'bin\SoundMixer.exe'
+          $shots = Join-Path $env:RUNNER_TEMP 'screenshots\soundmixer'
+          $p = Start-Process -FilePath $exe -ArgumentList '--selftest', "`"$shots`"" -Wait -PassThru
+          Get-Content (Join-Path $shots 'selftest.txt') -ErrorAction SilentlyContinue
+          # The pictures as text, so they can be read from the log too.
+          foreach ($f in 'mixer.png', 'mixer-media-glow.png', 'mixer-dark.png', 'mixer-pills.png', 'mixer-pills-dark.png', 'mixer-glass.png', 'mixer-glass-dark.png') {
+            $png = Join-Path $shots $f
+            if (Test-Path $png) { Write-Host "PNG-BEGIN $f"; [Convert]::ToBase64String([IO.File]::ReadAllBytes($png)) -split '(.{4000})' | Where-Object { $_ } | ForEach-Object { Write-Host "PNG: $_" }; Write-Host "PNG-END $f" }
+          }
+          if ($p.ExitCode -ne 0) { Write-Host "::error::Sound Mixer self-test failed (exit $($p.ExitCode))"; exit 1 }
+      - name: Check Focus Guard's timer and site matching, and that it blocks a site in Edge and Chrome
+        timeout-minutes: 5
+        shell: powershell
+        run: |
+          $exe = Join-Path $env:RUNNER_TEMP 'bin\FocusGuard.exe'
+          $dir = Join-Path $env:RUNNER_TEMP 'screenshots\focusguard'
+          $p = Start-Process -FilePath $exe -ArgumentList '--selftest', "`"$dir`"" -Wait -PassThru
+          Get-Content (Join-Path $dir 'selftest.txt') -ErrorAction SilentlyContinue
+          Write-Host '--- log ---'
+          Get-Content (Join-Path $dir 'log.txt') -ErrorAction SilentlyContinue
+          foreach ($f in @('notice.png', 'notice-dark.png', 'blocked-msedge.png', 'blocked-chrome.png')) {
+            $png = Join-Path $dir $f
+            if (Test-Path $png) { Write-Host "PNG-BEGIN $f"; [Convert]::ToBase64String([IO.File]::ReadAllBytes($png)) -split '(.{4000})' | Where-Object { $_ } | ForEach-Object { Write-Host "PNG: $_" }; Write-Host "PNG-END $f" }
+          }
+          if ($p.ExitCode -ne 0) { Write-Host "::error::Focus Guard self-test failed (exit $($p.ExitCode))"; exit 1 }
+
+      - name: Check Window Tabs groups, switches and restores real windows
+        timeout-minutes: 5
+        shell: powershell
+        run: |
+          $exe = Join-Path $env:RUNNER_TEMP 'bin\WindowTabs.exe'
+          $dir = Join-Path $env:RUNNER_TEMP 'screenshots\windowtabs'
+          $p = Start-Process -FilePath $exe -ArgumentList '--selftest', "`"$dir`"" -Wait -PassThru
+          Get-Content (Join-Path $dir 'selftest.txt') -ErrorAction SilentlyContinue
+          Write-Host '--- log ---'
+          Get-Content (Join-Path $dir 'log.txt') -ErrorAction SilentlyContinue
+          foreach ($f in @('badges.png', 'taskbar-1.png', 'taskbar-2.png', 'taskbar-hover.png', 'taskbar-3a.png', 'taskbar-3b.png', 'picker.png', 'newtab.png', 'tabs.png', 'tabs-zoom.png', 'tip.png')) {
+            $png = Join-Path $dir $f
+            if (Test-Path $png) { Write-Host "PNG-BEGIN $f"; [Convert]::ToBase64String([IO.File]::ReadAllBytes($png)) -split '(.{4000})' | Where-Object { $_ } | ForEach-Object { Write-Host "PNG: $_" }; Write-Host "PNG-END $f" }
+          }
+          if ($p.ExitCode -ne 0) { Write-Host "::error::Window Tabs self-test failed (exit $($p.ExitCode))"; exit 1 }
+
+      - name: Check Game Mode freezes, calms, closes and wakes a real app
+        timeout-minutes: 5
+        shell: powershell
+        run: |
+          $exe = Join-Path $env:RUNNER_TEMP 'bin\GameMode.exe'
+          $dir = Join-Path $env:RUNNER_TEMP 'screenshots\gamemode'
+          $p = Start-Process -FilePath $exe -ArgumentList '--selftest', "`"$dir`"" -Wait -PassThru
+          Get-Content (Join-Path $dir 'selftest.txt') -ErrorAction SilentlyContinue
+          Write-Host '--- log ---'
+          Get-Content (Join-Path $dir 'log.txt') -ErrorAction SilentlyContinue
+          if ($p.ExitCode -ne 0) { Write-Host "::error::Game Mode self-test failed (exit $($p.ExitCode))"; exit 1 }
 
       - name: Check Leanback Mode finds the controller layer in the layouts
         shell: powershell
@@ -144,6 +228,73 @@ jobs:
           if (-not (Test-Path $out)) { Write-Host "::error::--list-audio wrote nothing (exit $($p.ExitCode))"; exit 1 }
           Get-Content $out
 
+      - name: Compile the standalone updater and draw its window
+        shell: powershell
+        run: |
+          $fw = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319'
+          $exe = Join-Path $env:RUNNER_TEMP 'bin\OysterUpdater.exe'
+          $cscArgs = @('/nologo', '/target:winexe', "/lib:$(Join-Path $fw 'WPF')", '/r:System.Windows.Forms.dll', '/r:System.Drawing.dll',
+                       '/r:PresentationFramework.dll', '/r:PresentationCore.dll', '/r:WindowsBase.dll', '/r:System.Xaml.dll', '/r:System.Xml.dll',
+                       "/out:$exe", (Resolve-Path 'updater\OysterUpdater.cs').Path)
+          $log = & (Join-Path $fw 'csc.exe') @cscArgs 2>&1
+          $log | Write-Host
+          if ($LASTEXITCODE -ne 0) { Write-Host "::error::the updater didn't build"; exit 1 }
+          $shots = Join-Path $env:RUNNER_TEMP 'screenshots\updater'
+          $p = Start-Process -FilePath $exe -ArgumentList '--selftest', "`"$shots`"" -Wait -PassThru
+          Get-Content (Join-Path $shots 'updater-selftest.txt') -ErrorAction SilentlyContinue
+          foreach ($f in 'updater.png', 'updater-dark.png') {
+            $png = Join-Path $shots $f
+            if (Test-Path $png) { Write-Host "PNG-BEGIN $f"; [Convert]::ToBase64String([IO.File]::ReadAllBytes($png)) -split '(.{4000})' | Where-Object { $_ } | ForEach-Object { Write-Host "PNG: $_" }; Write-Host "PNG-END $f" }
+          }
+          if ($p.ExitCode -ne 0) { Write-Host "::error::updater self-test failed (exit $($p.ExitCode))"; exit 1 }
+
+      - name: Install one tool on its own and check the updater comes and goes with it
+        timeout-minutes: 10
+        shell: powershell
+        run: |
+          python scripts/build.py
+          $root = Join-Path $env:LOCALAPPDATA 'OysterToolkit'
+          $upd = Join-Path $root 'Updater\OysterUpdater.exe'
+          $lnk = Join-Path ([Environment]::GetFolderPath('Programs')) 'Oyster Toolkit updates.lnk'
+          $run = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+          $script:bad = 0
+          function Run-Installer([string]$Mode, [string]$Tools) {
+            $env:WUT_MODE = $Mode; $env:WUT_TOOLS = $Tools
+            & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Resolve-Path 'dist\install.ps1').Path 2>&1 | ForEach-Object { Write-Host "  $_" }
+          }
+          function Check([string]$What, [bool]$Ok) { if ($Ok) { Write-Host "OK  $What" } else { Write-Host "::error::$What"; $script:bad++ } }
+          function Bg { @(Get-CimInstance Win32_Process -Filter "Name='OysterUpdater.exe'" | Where-Object { "$($_.CommandLine)" -match '--background' }).Count }
+
+          Run-Installer 'install' 'focusguard'
+          Check 'the updater was built' (Test-Path $upd)
+          Check 'it starts at sign-in' ($null -ne (Get-ItemProperty -Path $run -Name 'OysterToolkitUpdates' -ErrorAction SilentlyContinue))
+          Check 'it is in the Start menu' (Test-Path $lnk)
+          Start-Sleep -Seconds 2
+          Check 'it is running in the background' ((Bg) -eq 1)
+
+          # An older version on the PC: update mode brings it up to date and keeps the updater.
+          $ini = Join-Path $root 'installed.ini'
+          (Get-Content $ini) -replace '^focusguard=.*', 'focusguard=0.1' | Set-Content $ini
+          Run-Installer 'update' ''
+          Check 'update mode reinstalled the tool' (@(Get-Content $ini | Where-Object { $_ -match '^focusguard=' -and $_ -ne 'focusguard=0.1' }).Count -eq 1)
+          Check 'the updater is still there after an update' (Test-Path $upd)
+
+          # The tray app takes over: the updater goes away.
+          Run-Installer 'install' 'toolkit'
+          Check 'installing the tray app removed the updater' (-not (Test-Path $upd))
+          Check 'and its startup entry' ($null -eq (Get-ItemProperty -Path $run -Name 'OysterToolkitUpdates' -ErrorAction SilentlyContinue))
+          Check 'and stopped it' ((Bg) -eq 0)
+
+          # Remove the tray app but keep the tool: the updater comes back.
+          Run-Installer 'uninstall' 'toolkit'
+          Check 'removing the tray app brought the updater back' (Test-Path $upd)
+
+          # Remove the last tool: the updater goes too.
+          Run-Installer 'uninstall' 'focusguard'
+          Check 'removing the last tool removed the updater' (-not (Test-Path $upd))
+          Check 'and its Start menu entry' (-not (Test-Path $lnk))
+          if ($script:bad) { exit 1 }
+
       - name: Keep the screenshots with this run
         if: always()
         uses: actions/upload-artifact@v4
@@ -153,7 +304,7 @@ jobs:
           if-no-files-found: ignore
 
   setup:
-    # Builds WindowsUnlockedToolkitSetup.exe (the installer with buttons) around the installer the build job made.
+    # Builds OysterToolkitSetup.exe (the installer with buttons) around the installer the build job made.
     needs: build
     runs-on: windows-latest
     steps:
@@ -161,7 +312,7 @@ jobs:
 
       - uses: actions/download-artifact@v4
         with:
-          name: windows-unlocked-toolkit
+          name: oyster-toolkit
           path: dist/
 
       - name: Build the setup app and render its screens (fails on layout or binding errors)
@@ -173,7 +324,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: setup-unsigned
-          path: dist/WindowsUnlockedToolkitSetup.exe
+          path: dist/OysterToolkitSetup.exe
 
       # Code signing through SignPath Foundation (see CODE_SIGNING_POLICY.md). Runs on pushes to main once
       # the repository has the SIGNPATH_ORGANIZATION_ID variable and SIGNPATH_API_TOKEN secret. Each request
@@ -184,7 +335,7 @@ jobs:
         with:
           api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
           organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
-          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG || 'windows-unlocked-toolkit' }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG || 'oyster-toolkit' }}
           signing-policy-slug: ${{ vars.SIGNPATH_POLICY_SLUG || 'release-signing' }}
           github-artifact-id: ${{ steps.unsigned.outputs.artifact-id }}
           wait-for-completion: true
@@ -193,15 +344,15 @@ jobs:
       - name: Use the signed copy if there is one
         shell: powershell
         run: |
-          $signed = Get-ChildItem -Path dist/signed -Recurse -Filter WindowsUnlockedToolkitSetup.exe -ErrorAction SilentlyContinue | Select-Object -First 1
-          if ($signed) { Copy-Item $signed.FullName dist/WindowsUnlockedToolkitSetup.exe -Force; Write-Host 'Using the signed setup app' }
+          $signed = Get-ChildItem -Path dist/signed -Recurse -Filter OysterToolkitSetup.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+          if ($signed) { Copy-Item $signed.FullName dist/OysterToolkitSetup.exe -Force; Write-Host 'Using the signed setup app' }
           else { Write-Host 'Setup app is unsigned' }
 
       - name: Keep the setup app with this run
         uses: actions/upload-artifact@v4
         with:
           name: setup
-          path: dist/WindowsUnlockedToolkitSetup.exe
+          path: dist/OysterToolkitSetup.exe
 
       - name: Keep the screenshots with this run
         if: always()
@@ -229,7 +380,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: windows-unlocked-toolkit
+          name: oyster-toolkit
           path: dist/
 
       - uses: actions/download-artifact@v4
@@ -256,7 +407,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: windows-unlocked-toolkit
+          name: oyster-toolkit
           path: dist/
 
       - uses: actions/download-artifact@v4
@@ -279,7 +430,7 @@ jobs:
           fi
           tag="v$(date -u +%Y.%m.%d).${GITHUB_RUN_NUMBER}"
           {
-            echo "Download **WindowsUnlockedToolkitSetup.exe** below and open it. Pick your tools and press Install."
+            echo "Download **OysterToolkitSetup.exe** below and open it. Pick your tools and press Install."
             echo
             echo "| Tool | Version |"
             echo "| --- | --- |"
@@ -311,5 +462,5 @@ jobs:
             echo
             echo "<!-- versions-fingerprint: $fp -->"
           } > notes.md
-          gh release create "$tag" dist/WindowsUnlockedToolkitSetup.exe dist/install.ps1 dist/WindowsUnlockedToolkit.cmd \
-            --title "Windows Unlocked Toolkit $(date -u +%Y-%m-%d)" --notes-file notes.md --target "$GITHUB_SHA"
+          gh release create "$tag" dist/OysterToolkitSetup.exe dist/install.ps1 dist/OysterToolkit.cmd \
+            --title "Oyster Toolkit $(date -u +%Y-%m-%d)" --notes-file notes.md --target "$GITHUB_SHA"

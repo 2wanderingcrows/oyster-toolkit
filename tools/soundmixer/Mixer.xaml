@@ -1,0 +1,934 @@
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:sm="clr-namespace:SoundMixer;assembly=SoundMixer"
+        Title="Sound Mixer" Width="436" SizeToContent="Height"
+        WindowStyle="None" AllowsTransparency="True" Background="Transparent" ResizeMode="NoResize"
+        ShowInTaskbar="False" Topmost="True" ShowActivated="True"
+        FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="14" Foreground="{DynamicResource Ink}"
+        UseLayoutRounding="True" TextOptions.TextFormattingMode="Display">
+  <Window.Resources>
+    <BooleanToVisibilityConverter x:Key="Vis"/>
+
+    <!-- Tooltips look like Windows 11's own (colours TipBg, TipLine, TipInk come from code with the theme). -->
+    <Style TargetType="ToolTip">
+      <Setter Property="OverridesDefaultStyle" Value="True"/>
+      <Setter Property="HasDropShadow" Value="False"/>
+      <Setter Property="FontFamily" Value="Segoe UI Variable Text, Segoe UI"/>
+      <Setter Property="FontSize" Value="12"/>
+      <Setter Property="Foreground" Value="{DynamicResource TipInk}"/>
+      <Setter Property="Background" Value="{DynamicResource TipBg}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource TipLine}"/>
+      <Setter Property="Padding" Value="8,5,8,7"/>
+      <Setter Property="MaxWidth" Value="320"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ToolTip">
+            <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" CornerRadius="4" Padding="{TemplateBinding Padding}" SnapsToDevicePixels="True">
+              <ContentPresenter TextElement.Foreground="{TemplateBinding Foreground}">
+                <ContentPresenter.Resources>
+                  <Style TargetType="TextBlock"><Setter Property="TextWrapping" Value="Wrap"/></Style>
+                </ContentPresenter.Resources>
+              </ContentPresenter>
+            </Border>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <!-- Slider: a soft fill up to the volume, the live sound level drawn over it, and a round knob. -->
+    <Style x:Key="Fill" TargetType="RepeatButton">
+      <Setter Property="Focusable" Value="False"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="RepeatButton">
+            <Grid Background="Transparent">
+              <Grid x:Name="Bar" Height="6" VerticalAlignment="Center" Margin="0,0,-4,0" Effect="{DynamicResource SliderGlow}">
+                <Border x:Name="F" CornerRadius="3" Background="{DynamicResource SliderFill}"/>
+                <Border x:Name="M" CornerRadius="3" Background="{DynamicResource SliderLevel}" RenderTransformOrigin="0,0.5" RenderTransform="{Binding PeakTransform}"/>
+              </Grid>
+            </Grid>
+            <ControlTemplate.Triggers>
+              <DataTrigger Binding="{Binding Muted}" Value="True">
+                <Setter TargetName="F" Property="Background" Value="{DynamicResource Off}"/>
+                <Setter TargetName="M" Property="Visibility" Value="Collapsed"/>
+                <Setter TargetName="Bar" Property="Effect" Value="{x:Null}"/>
+              </DataTrigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style x:Key="Empty" TargetType="RepeatButton">
+      <Setter Property="Focusable" Value="False"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="RepeatButton"><Grid Background="Transparent"/></ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style x:Key="Knob" TargetType="Thumb">
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Thumb">
+            <!-- Like Windows 11: the dot grows when you point at it and shrinks a little while you hold it. -->
+            <Grid x:Name="KnobRoot" Width="20" Height="20" Background="Transparent">
+              <Ellipse x:Name="Halo" Width="40" Height="40" Margin="-10" Fill="{DynamicResource SliderHalo}" IsHitTestVisible="False"/>
+              <Ellipse Fill="#FFFFFF" Stroke="{DynamicResource Line}" StrokeThickness="1">
+                <Ellipse.Effect><DropShadowEffect BlurRadius="5" ShadowDepth="1" Opacity="0.28"/></Ellipse.Effect>
+              </Ellipse>
+              <Ellipse x:Name="Dot" Width="10" Height="10" Fill="{DynamicResource SliderDot}" RenderTransformOrigin="0.5,0.5">
+                <Ellipse.RenderTransform><ScaleTransform x:Name="DotScale" ScaleX="1" ScaleY="1"/></Ellipse.RenderTransform>
+              </Ellipse>
+              <!-- The volume number, above the knob like Windows: fades in and rises a little when you point at the slider.
+                   The knob is only 20 px, and WPF clips anything bigger than the space it is given, so the negative
+                   margins give the bubble a 100 x 60 px area that ends at the top of the knob. -->
+              <Border x:Name="Tip" Opacity="0" IsHitTestVisible="False" VerticalAlignment="Bottom" HorizontalAlignment="Center" Margin="-40,-60,-40,20" MinWidth="34" Padding="9,4" CornerRadius="8"
+                      Background="{DynamicResource Card}" BorderBrush="{DynamicResource Line}" BorderThickness="1">
+                <Border.Effect><DropShadowEffect BlurRadius="10" ShadowDepth="2" Opacity="0.22"/></Border.Effect>
+                <Border.RenderTransform><TranslateTransform x:Name="TipMove" Y="0"/></Border.RenderTransform>
+                <TextBlock Text="{Binding VolumeText}" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource Ink}" TextAlignment="Center" Typography.NumeralAlignment="Tabular"/>
+              </Border>
+            </Grid>
+            <ControlTemplate.Triggers>
+              <DataTrigger Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType=Slider}}" Value="True">
+                <DataTrigger.EnterActions>
+                  <BeginStoryboard><Storyboard>
+                    <DoubleAnimation Storyboard.TargetName="Tip" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.14"/>
+                    <DoubleAnimation Storyboard.TargetName="TipMove" Storyboard.TargetProperty="Y" To="-8" Duration="0:0:0.18"><DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction></DoubleAnimation>
+                  </Storyboard></BeginStoryboard>
+                </DataTrigger.EnterActions>
+                <DataTrigger.ExitActions>
+                  <BeginStoryboard><Storyboard>
+                    <DoubleAnimation Storyboard.TargetName="Tip" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.16"/>
+                    <DoubleAnimation Storyboard.TargetName="TipMove" Storyboard.TargetProperty="Y" To="0" Duration="0:0:0.18"><DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction></DoubleAnimation>
+                  </Storyboard></BeginStoryboard>
+                </DataTrigger.ExitActions>
+              </DataTrigger>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Trigger.EnterActions>
+                  <BeginStoryboard><Storyboard>
+                    <DoubleAnimation Storyboard.TargetName="DotScale" Storyboard.TargetProperty="ScaleX" To="1.3" Duration="0:0:0.12"><DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction></DoubleAnimation>
+                    <DoubleAnimation Storyboard.TargetName="DotScale" Storyboard.TargetProperty="ScaleY" To="1.3" Duration="0:0:0.12"><DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction></DoubleAnimation>
+                  </Storyboard></BeginStoryboard>
+                </Trigger.EnterActions>
+                <Trigger.ExitActions>
+                  <BeginStoryboard><Storyboard>
+                    <DoubleAnimation Storyboard.TargetName="DotScale" Storyboard.TargetProperty="ScaleX" To="1" Duration="0:0:0.15"><DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction></DoubleAnimation>
+                    <DoubleAnimation Storyboard.TargetName="DotScale" Storyboard.TargetProperty="ScaleY" To="1" Duration="0:0:0.15"><DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction></DoubleAnimation>
+                  </Storyboard></BeginStoryboard>
+                </Trigger.ExitActions>
+              </Trigger>
+              <Trigger Property="IsDragging" Value="True">
+                <Trigger.EnterActions>
+                  <BeginStoryboard><Storyboard>
+                    <DoubleAnimation Storyboard.TargetName="DotScale" Storyboard.TargetProperty="ScaleX" To="0.8" Duration="0:0:0.1"><DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction></DoubleAnimation>
+                    <DoubleAnimation Storyboard.TargetName="DotScale" Storyboard.TargetProperty="ScaleY" To="0.8" Duration="0:0:0.1"><DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction></DoubleAnimation>
+                  </Storyboard></BeginStoryboard>
+                </Trigger.EnterActions>
+                <Trigger.ExitActions>
+                  <BeginStoryboard><Storyboard>
+                    <DoubleAnimation Storyboard.TargetName="DotScale" Storyboard.TargetProperty="ScaleX" To="1.3" Duration="0:0:0.12"><DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction></DoubleAnimation>
+                    <DoubleAnimation Storyboard.TargetName="DotScale" Storyboard.TargetProperty="ScaleY" To="1.3" Duration="0:0:0.12"><DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction></DoubleAnimation>
+                  </Storyboard></BeginStoryboard>
+                </Trigger.ExitActions>
+              </Trigger>
+              <DataTrigger Binding="{Binding Muted}" Value="True"><Setter TargetName="Dot" Property="Fill" Value="{DynamicResource Off}"/><Setter TargetName="Halo" Property="Visibility" Value="Collapsed"/></DataTrigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style x:Key="Vol" TargetType="Slider">
+      <Setter Property="Height" Value="30"/>
+      <Setter Property="Minimum" Value="0"/>
+      <Setter Property="Maximum" Value="100"/>
+      <Setter Property="SmallChange" Value="1"/>
+      <Setter Property="LargeChange" Value="5"/>
+      <Setter Property="TickFrequency" Value="1"/>
+      <Setter Property="IsSnapToTickEnabled" Value="True"/>
+      <Setter Property="IsMoveToPointEnabled" Value="True"/>
+      <Setter Property="VerticalAlignment" Value="Center"/>
+      <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Slider">
+            <Grid Background="Transparent">
+              <Border x:Name="Rail" Height="6" CornerRadius="3" Background="{DynamicResource Rail}" VerticalAlignment="Center" Margin="2,0"/>
+              <Track x:Name="PART_Track" VerticalAlignment="Center">
+                <Track.DecreaseRepeatButton><RepeatButton Command="Slider.DecreaseLarge" Style="{StaticResource Fill}"/></Track.DecreaseRepeatButton>
+                <Track.IncreaseRepeatButton><RepeatButton Command="Slider.IncreaseLarge" Style="{StaticResource Empty}"/></Track.IncreaseRepeatButton>
+                <Track.Thumb><Thumb Style="{StaticResource Knob}"/></Track.Thumb>
+              </Track>
+            </Grid>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Rail" Property="Background" Value="{DynamicResource Line}"/></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <!-- The "App colours" slider: a thick pill bar in the app's own colour (a light tint up to the volume, a deeper
+         shade after it) and a big dark round knob that sits inside the bar. The volume number shows above the knob
+         like the standard slider's. Colours come from the row (PillFill, PillTrack, PillKnob, PillRing). -->
+    <Style x:Key="PillPart" TargetType="RepeatButton">
+      <Setter Property="Focusable" Value="False"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="RepeatButton">
+            <Grid Background="Transparent">
+              <!-- Runs on under the knob to its middle, so the tint meets the knob with no gap. -->
+              <Border x:Name="F" Height="26" CornerRadius="13" Margin="0,0,-13,0" VerticalAlignment="Center" Background="{Binding PillFill}"/>
+            </Grid>
+            <ControlTemplate.Triggers>
+              <DataTrigger Binding="{Binding Muted}" Value="True"><Setter TargetName="F" Property="Background" Value="{DynamicResource Off}"/></DataTrigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style x:Key="PillKnob" TargetType="Thumb">
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Thumb">
+            <Grid Width="26" Height="26" Background="Transparent">
+              <Ellipse x:Name="Knob" Fill="{Binding PillKnob}" Stroke="{Binding PillRing}" StrokeThickness="1.25" RenderTransformOrigin="0.5,0.5">
+                <Ellipse.RenderTransform><ScaleTransform x:Name="KnobScale" ScaleX="1" ScaleY="1"/></Ellipse.RenderTransform>
+                <Ellipse.Effect><DropShadowEffect BlurRadius="6" ShadowDepth="1" Opacity="0.25"/></Ellipse.Effect>
+              </Ellipse>
+              <!-- The volume number, as on the standard slider: a 100 x 60 px area that ends at the top of the knob. -->
+              <Border x:Name="Tip" Opacity="0" IsHitTestVisible="False" VerticalAlignment="Bottom" HorizontalAlignment="Center" Margin="-37,-60,-37,26" MinWidth="34" Padding="9,4" CornerRadius="8"
+                      Background="{DynamicResource Card}" BorderBrush="{DynamicResource Line}" BorderThickness="1">
+                <Border.Effect><DropShadowEffect BlurRadius="10" ShadowDepth="2" Opacity="0.22"/></Border.Effect>
+                <Border.RenderTransform><TranslateTransform x:Name="TipMove" Y="0"/></Border.RenderTransform>
+                <TextBlock Text="{Binding VolumeText}" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource Ink}" TextAlignment="Center" Typography.NumeralAlignment="Tabular"/>
+              </Border>
+            </Grid>
+            <ControlTemplate.Triggers>
+              <DataTrigger Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType=Slider}}" Value="True">
+                <DataTrigger.EnterActions>
+                  <BeginStoryboard><Storyboard>
+                    <DoubleAnimation Storyboard.TargetName="Tip" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.14"/>
+                    <DoubleAnimation Storyboard.TargetName="TipMove" Storyboard.TargetProperty="Y" To="-8" Duration="0:0:0.18"><DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction></DoubleAnimation>
+                  </Storyboard></BeginStoryboard>
+                </DataTrigger.EnterActions>
+                <DataTrigger.ExitActions>
+                  <BeginStoryboard><Storyboard>
+                    <DoubleAnimation Storyboard.TargetName="Tip" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.16"/>
+                    <DoubleAnimation Storyboard.TargetName="TipMove" Storyboard.TargetProperty="Y" To="0" Duration="0:0:0.18"><DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction></DoubleAnimation>
+                  </Storyboard></BeginStoryboard>
+                </DataTrigger.ExitActions>
+              </DataTrigger>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Trigger.EnterActions><BeginStoryboard><Storyboard>
+                    <DoubleAnimation Storyboard.TargetName="KnobScale" Storyboard.TargetProperty="ScaleX" To="1.08" Duration="0:0:0.12"><DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction></DoubleAnimation>
+                    <DoubleAnimation Storyboard.TargetName="KnobScale" Storyboard.TargetProperty="ScaleY" To="1.08" Duration="0:0:0.12"><DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction></DoubleAnimation>
+                </Storyboard></BeginStoryboard></Trigger.EnterActions>
+                <Trigger.ExitActions><BeginStoryboard><Storyboard>
+                    <DoubleAnimation Storyboard.TargetName="KnobScale" Storyboard.TargetProperty="ScaleX" To="1" Duration="0:0:0.15"><DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction></DoubleAnimation>
+                    <DoubleAnimation Storyboard.TargetName="KnobScale" Storyboard.TargetProperty="ScaleY" To="1" Duration="0:0:0.15"><DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction></DoubleAnimation>
+                </Storyboard></BeginStoryboard></Trigger.ExitActions>
+              </Trigger>
+              <Trigger Property="IsDragging" Value="True">
+                <Trigger.EnterActions><BeginStoryboard><Storyboard>
+                    <DoubleAnimation Storyboard.TargetName="KnobScale" Storyboard.TargetProperty="ScaleX" To="0.92" Duration="0:0:0.1"><DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction></DoubleAnimation>
+                    <DoubleAnimation Storyboard.TargetName="KnobScale" Storyboard.TargetProperty="ScaleY" To="0.92" Duration="0:0:0.1"><DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction></DoubleAnimation>
+                </Storyboard></BeginStoryboard></Trigger.EnterActions>
+                <Trigger.ExitActions><BeginStoryboard><Storyboard>
+                    <DoubleAnimation Storyboard.TargetName="KnobScale" Storyboard.TargetProperty="ScaleX" To="1.08" Duration="0:0:0.12"><DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction></DoubleAnimation>
+                    <DoubleAnimation Storyboard.TargetName="KnobScale" Storyboard.TargetProperty="ScaleY" To="1.08" Duration="0:0:0.12"><DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction></DoubleAnimation>
+                </Storyboard></BeginStoryboard></Trigger.ExitActions>
+              </Trigger>
+              <DataTrigger Binding="{Binding Muted}" Value="True"><Setter TargetName="Knob" Property="Fill" Value="{DynamicResource Mut}"/></DataTrigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style x:Key="VolPill" TargetType="Slider" BasedOn="{StaticResource Vol}">
+      <Setter Property="Height" Value="34"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Slider">
+            <Grid Background="Transparent">
+              <Border x:Name="Rail" Height="26" CornerRadius="13" Background="{Binding PillTrack}" VerticalAlignment="Center"/>
+              <Track x:Name="PART_Track" VerticalAlignment="Center">
+                <Track.DecreaseRepeatButton><RepeatButton Command="Slider.DecreaseLarge" Style="{StaticResource PillPart}"/></Track.DecreaseRepeatButton>
+                <Track.IncreaseRepeatButton><RepeatButton Command="Slider.IncreaseLarge" Style="{StaticResource Empty}"/></Track.IncreaseRepeatButton>
+                <Track.Thumb><Thumb Style="{StaticResource PillKnob}"/></Track.Thumb>
+              </Track>
+            </Grid>
+            <ControlTemplate.Triggers>
+              <DataTrigger Binding="{Binding Muted}" Value="True"><Setter TargetName="Rail" Property="Background" Value="{DynamicResource Rail}"/></DataTrigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <!-- A round icon button (mute buttons, settings). -->
+    <Style x:Key="Round" TargetType="Button">
+      <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+      <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+      <Setter Property="Width" Value="36"/>
+      <Setter Property="Height" Value="36"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="Bg" CornerRadius="10" Background="Transparent" BorderThickness="1.5" BorderBrush="Transparent">
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Bg" Property="Background" Value="{DynamicResource Soft}"/></Trigger>
+              <Trigger Property="IsPressed" Value="True"><Setter TargetName="Bg" Property="Opacity" Value="0.7"/></Trigger>
+              <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Bg" Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <!-- The microphone's mute button: a green tile with the mic while it is on, a red tile with a slashed mic while it is muted. -->
+    <Style x:Key="MicTile" TargetType="Button">
+      <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+      <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+      <Setter Property="Width" Value="40"/>
+      <Setter Property="Height" Value="40"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Grid>
+              <Border x:Name="Bg" CornerRadius="12" Background="{DynamicResource Soft}" BorderThickness="1.5" BorderBrush="Transparent"/>
+              <Border x:Name="OnFill" CornerRadius="12" Background="{DynamicResource Live}" Opacity="0.2"/>
+              <Border x:Name="OffFill" CornerRadius="12" Background="{DynamicResource Danger}" Opacity="0"/>
+              <Border x:Name="Hover" CornerRadius="12" Background="{DynamicResource Ink}" Opacity="0"/>
+              <Viewbox Width="21" Height="21">
+                <Grid Width="24" Height="24">
+                  <Path x:Name="OnGlyph" Stretch="None" Stroke="{DynamicResource Live}" StrokeThickness="1.9" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Data="{Binding GlyphOn}"/>
+                  <Path x:Name="OffGlyph" Stretch="None" Stroke="{DynamicResource Danger}" StrokeThickness="1.9" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Data="{Binding GlyphOff}" Opacity="0"/>
+                </Grid>
+              </Viewbox>
+            </Grid>
+            <ControlTemplate.Triggers>
+              <DataTrigger Binding="{Binding Muted}" Value="True">
+                <DataTrigger.EnterActions><BeginStoryboard><Storyboard>
+                  <DoubleAnimation Storyboard.TargetName="OnFill" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.24"/>
+                  <DoubleAnimation Storyboard.TargetName="OffFill" Storyboard.TargetProperty="Opacity" To="0.2" Duration="0:0:0.24"/>
+                  <DoubleAnimation Storyboard.TargetName="OnGlyph" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.24"/>
+                  <DoubleAnimation Storyboard.TargetName="OffGlyph" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.24"/>
+                </Storyboard></BeginStoryboard></DataTrigger.EnterActions>
+                <DataTrigger.ExitActions><BeginStoryboard><Storyboard>
+                  <DoubleAnimation Storyboard.TargetName="OnFill" Storyboard.TargetProperty="Opacity" To="0.2" Duration="0:0:0.24"/>
+                  <DoubleAnimation Storyboard.TargetName="OffFill" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.24"/>
+                  <DoubleAnimation Storyboard.TargetName="OnGlyph" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.24"/>
+                  <DoubleAnimation Storyboard.TargetName="OffGlyph" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.24"/>
+                </Storyboard></BeginStoryboard></DataTrigger.ExitActions>
+              </DataTrigger>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Trigger.EnterActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="Hover" Storyboard.TargetProperty="Opacity" To="0.07" Duration="0:0:0.15"/></Storyboard></BeginStoryboard></Trigger.EnterActions>
+                <Trigger.ExitActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="Hover" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.2"/></Storyboard></BeginStoryboard></Trigger.ExitActions>
+              </Trigger>
+              <Trigger Property="IsPressed" Value="True"><Setter TargetName="Hover" Property="Opacity" Value="0.14"/></Trigger>
+              <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Bg" Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <!-- A flat row button (device list, output picker). -->
+    <Style x:Key="Flat" TargetType="Button">
+      <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+      <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+      <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+      <Setter Property="Padding" Value="8,6"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="Bg" CornerRadius="9" Background="Transparent" Padding="{TemplateBinding Padding}" BorderThickness="1.5" BorderBrush="Transparent">
+              <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="Center"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Bg" Property="Background" Value="{DynamicResource Soft}"/></Trigger>
+              <Trigger Property="IsPressed" Value="True"><Setter TargetName="Bg" Property="Opacity" Value="0.75"/></Trigger>
+              <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Bg" Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <!-- The small "plays on" pill beside an app's name. -->
+    <Style x:Key="Pill" TargetType="Button">
+      <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+      <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="Bg" CornerRadius="10" Height="22" Padding="8,0,6,0" Background="{DynamicResource Chip}" BorderThickness="1.5" BorderBrush="Transparent">
+              <ContentPresenter VerticalAlignment="Center"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Bg" Property="Background" Value="{DynamicResource Soft}"/></Trigger>
+              <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Bg" Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <!-- A switch-like pin: on means "switch to this output when it connects". -->
+    <Style x:Key="Pin" TargetType="CheckBox">
+      <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+      <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="CheckBox">
+            <Border x:Name="Bg" Width="30" Height="30" CornerRadius="8" Background="Transparent" BorderThickness="1.5" BorderBrush="Transparent">
+              <Path x:Name="Glyph" Width="15" Height="15" Stretch="Uniform" Stroke="{DynamicResource Mut}" StrokeThickness="1.7" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                    Data="M 13,2 L 22,11 M 15.5,4.5 L 11,9 L 6.5,9.5 L 14.5,17.5 L 15,13 L 19.5,8.5 M 10.5,13.5 L 3,21"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Bg" Property="Background" Value="{DynamicResource Soft}"/></Trigger>
+              <Trigger Property="IsChecked" Value="True">
+                <Setter TargetName="Glyph" Property="Stroke" Value="{DynamicResource Accent}"/>
+                <Setter TargetName="Glyph" Property="Fill" Value="{DynamicResource AccentSoft}"/>
+              </Trigger>
+              <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Bg" Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <!-- The microphone's lock: an open padlock, closed and in the accent colour while the level is kept. -->
+    <Style x:Key="Lock" TargetType="CheckBox">
+      <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+      <Setter Property="VerticalAlignment" Value="Center"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="CheckBox">
+            <Border x:Name="Bg" Width="28" Height="28" CornerRadius="8" Background="Transparent" BorderThickness="1.5" BorderBrush="Transparent">
+              <Grid Width="15" Height="15">
+                <Path x:Name="Open" Stretch="Uniform" Stroke="{DynamicResource Mut}" StrokeThickness="1.6" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                      Data="M 5.5,11 H 18.5 A 1.5,1.5 0 0 1 20,12.5 V 20 A 1.5,1.5 0 0 1 18.5,21.5 H 5.5 A 1.5,1.5 0 0 1 4,20 V 12.5 A 1.5,1.5 0 0 1 5.5,11 Z M 8,11 V 7 A 4,4 0 0 1 15.7,5.5"/>
+                <Path x:Name="Shut" Stretch="Uniform" Stroke="{DynamicResource Accent}" StrokeThickness="1.8" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Opacity="0"
+                      Data="M 5.5,11 H 18.5 A 1.5,1.5 0 0 1 20,12.5 V 20 A 1.5,1.5 0 0 1 18.5,21.5 H 5.5 A 1.5,1.5 0 0 1 4,20 V 12.5 A 1.5,1.5 0 0 1 5.5,11 Z M 8,11 V 7 A 4,4 0 0 1 16,7 V 11"/>
+              </Grid>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Bg" Property="Background" Value="{DynamicResource Soft}"/></Trigger>
+              <Trigger Property="IsChecked" Value="True">
+                <Trigger.EnterActions><BeginStoryboard><Storyboard>
+                  <DoubleAnimation Storyboard.TargetName="Shut" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.18"/>
+                  <DoubleAnimation Storyboard.TargetName="Open" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.18"/>
+                </Storyboard></BeginStoryboard></Trigger.EnterActions>
+                <Trigger.ExitActions><BeginStoryboard><Storyboard>
+                  <DoubleAnimation Storyboard.TargetName="Shut" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.18"/>
+                  <DoubleAnimation Storyboard.TargetName="Open" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.18"/>
+                </Storyboard></BeginStoryboard></Trigger.ExitActions>
+              </Trigger>
+              <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Bg" Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <!-- A small on/off switch for the microphone options. The knob slides over. -->
+    <Style x:Key="Toggle" TargetType="CheckBox">
+      <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+      <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+      <Setter Property="VerticalAlignment" Value="Center"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="CheckBox">
+            <Border x:Name="Track" Width="36" Height="20" CornerRadius="10" Background="{DynamicResource Off}" BorderThickness="1.5" BorderBrush="Transparent">
+              <Ellipse x:Name="Knob" Width="12" Height="12" Fill="#FFFFFF" HorizontalAlignment="Left" Margin="3,0,0,0">
+                <Ellipse.RenderTransform><TranslateTransform x:Name="Move" X="0"/></Ellipse.RenderTransform>
+              </Ellipse>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsChecked" Value="True">
+                <Setter TargetName="Track" Property="Background" Value="{DynamicResource Accent}"/>
+                <Setter TargetName="Knob" Property="Fill" Value="{DynamicResource AccentInk}"/>
+                <Trigger.EnterActions>
+                  <BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="Move" Storyboard.TargetProperty="X" To="16" Duration="0:0:0.16"><DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction></DoubleAnimation></Storyboard></BeginStoryboard>
+                </Trigger.EnterActions>
+                <Trigger.ExitActions>
+                  <BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="Move" Storyboard.TargetProperty="X" To="0" Duration="0:0:0.16"><DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction></DoubleAnimation></Storyboard></BeginStoryboard>
+                </Trigger.ExitActions>
+              </Trigger>
+              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Track" Property="Opacity" Value="0.85"/></Trigger><Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Track" Property="BorderBrush" Value="{DynamicResource Ink2}"/></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <!-- One half of a two-way choice (press to mute, or hold to talk). -->
+    <Style x:Key="Seg" TargetType="RadioButton">
+      <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="RadioButton">
+            <Border x:Name="Bg" CornerRadius="7" Background="Transparent" Padding="8,4" BorderThickness="1.5" BorderBrush="Transparent">
+              <TextBlock x:Name="Txt" Text="{TemplateBinding Content}" FontSize="12" Foreground="{DynamicResource Ink2}" HorizontalAlignment="Center"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Bg" Property="Background" Value="{DynamicResource Soft}"/></Trigger>
+              <Trigger Property="IsChecked" Value="True">
+                <Setter TargetName="Bg" Property="Background" Value="{DynamicResource Bg}"/>
+                <Setter TargetName="Txt" Property="Foreground" Value="{DynamicResource Ink}"/>
+                <Setter TargetName="Txt" Property="FontWeight" Value="SemiBold"/>
+              </Trigger>
+              <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Bg" Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <!-- The media card's buttons: previous, play or pause, next, and the arrows between players. A soft shade on hover, like Windows. -->
+    <Style x:Key="MediaBtn" TargetType="Button">
+      <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+      <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+      <Setter Property="Width" Value="44"/>
+      <Setter Property="Height" Value="36"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Grid>
+              <Border x:Name="Bg" CornerRadius="8" Background="{DynamicResource Ink}" Opacity="0"/>
+              <Border x:Name="Ring" CornerRadius="8" BorderThickness="1.5" BorderBrush="Transparent"/>
+              <ContentPresenter x:Name="Glyph" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Grid>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Trigger.EnterActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="Bg" Storyboard.TargetProperty="Opacity" To="0.07" Duration="0:0:0.15"/></Storyboard></BeginStoryboard></Trigger.EnterActions>
+                <Trigger.ExitActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="Bg" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.2"/></Storyboard></BeginStoryboard></Trigger.ExitActions>
+              </Trigger>
+              <Trigger Property="IsPressed" Value="True"><Setter TargetName="Glyph" Property="Opacity" Value="0.7"/></Trigger>
+              <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Glyph" Property="Opacity" Value="0.35"/></Trigger>
+              <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Ring" Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style x:Key="MediaIcon" TargetType="TextBlock">
+      <Setter Property="FontFamily" Value="Segoe Fluent Icons, Segoe MDL2 Assets"/>
+      <Setter Property="FontSize" Value="16"/>
+      <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+      <Setter Property="TextOptions.TextFormattingMode" Value="Ideal"/>
+    </Style>
+
+    <Style x:Key="Section" TargetType="TextBlock">
+      <Setter Property="FontSize" Value="12"/>
+      <Setter Property="FontWeight" Value="SemiBold"/>
+      <Setter Property="Foreground" Value="{DynamicResource Mut}"/>
+      <Setter Property="Margin" Value="20,12,0,4"/>
+    </Style>
+
+    <Style x:Key="Pct" TargetType="TextBlock">
+      <Setter Property="FontSize" Value="13.5"/>
+      <Setter Property="FontWeight" Value="SemiBold"/>
+      <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+      <Setter Property="TextAlignment" Value="Right"/>
+      <Setter Property="VerticalAlignment" Value="Center"/>
+      <Setter Property="Typography.NumeralAlignment" Value="Tabular"/>
+    </Style>
+
+    <!-- A slim scroll bar for a long list of apps. -->
+    <Style TargetType="ScrollBar">
+      <Setter Property="Width" Value="8"/>
+      <Setter Property="MinWidth" Value="8"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ScrollBar">
+            <Track x:Name="PART_Track" IsDirectionReversed="True">
+              <Track.Thumb>
+                <Thumb>
+                  <Thumb.Template>
+                    <ControlTemplate TargetType="Thumb"><Border CornerRadius="3" Width="5" Background="{DynamicResource Off}" HorizontalAlignment="Center"/></ControlTemplate>
+                  </Thumb.Template>
+                </Thumb>
+              </Track.Thumb>
+            </Track>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <!-- One row with a mute button, a slider and the number: the output, each app, the microphone. -->
+    <DataTemplate x:Key="AppRow">
+      <StackPanel>
+        <!-- With the glass background each row sits on a see-through card (transparent otherwise). -->
+        <Border Margin="8,2,14,2" CornerRadius="14" Background="{DynamicResource RowGlass}" BorderBrush="{DynamicResource RowGlassLine}" BorderThickness="1">
+        <Grid Margin="1,0,3,0">
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="46"/>
+            <ColumnDefinition Width="*"/>
+            <ColumnDefinition Width="0"/>
+          </Grid.ColumnDefinitions>
+          <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+          </Grid.RowDefinitions>
+
+          <Button Grid.RowSpan="2" Style="{StaticResource Round}" Width="40" Height="40" Command="{Binding ToggleMute}" ToolTip="{Binding MuteTip}" AutomationProperties.Name="{Binding MuteTip}" VerticalAlignment="Center">
+            <Grid Width="30" Height="30">
+              <Border CornerRadius="9" Background="{Binding Tint}" Visibility="{Binding ShowInitial, Converter={StaticResource Vis}}">
+                <TextBlock Text="{Binding Initial}" Foreground="#FFFFFF" FontWeight="SemiBold" FontSize="14" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+              </Border>
+              <Image Source="{Binding Icon}" Width="26" Height="26" RenderOptions.BitmapScalingMode="HighQuality" Visibility="{Binding HasIcon, Converter={StaticResource Vis}}"/>
+              <Border Width="16" Height="16" CornerRadius="8" Background="{DynamicResource Danger}" BorderBrush="{DynamicResource Bg}" BorderThickness="2"
+                      HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,-4,-4" Visibility="{Binding Muted, Converter={StaticResource Vis}}">
+                <Path Width="6" Height="6" Stretch="Uniform" Stroke="#FFFFFF" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Data="M 0,0 L 6,6 M 6,0 L 0,6"/>
+              </Border>
+            </Grid>
+          </Button>
+
+          <DockPanel Grid.Column="1" Grid.ColumnSpan="2" Margin="6,4,0,0" LastChildFill="True">
+            <Button DockPanel.Dock="Right" Style="{StaticResource Pill}" Command="{Binding ToggleRoutes}" Visibility="{Binding CanRoute, Converter={StaticResource Vis}}"
+                    ToolTip="Choose where this app plays" AutomationProperties.Name="{Binding RouteTip}">
+              <StackPanel Orientation="Horizontal">
+                <TextBlock Text="{Binding RouteText}" FontSize="11.5" Foreground="{Binding RouteInk}" MaxWidth="120" TextWrapping="Wrap" VerticalAlignment="Center"/>
+                <Path Width="8" Height="8" Margin="5,1,0,0" Stretch="Uniform" Stroke="{DynamicResource Mut}" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Data="M 6,9 L 12,15 L 18,9" VerticalAlignment="Center"/>
+              </StackPanel>
+            </Button>
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+              <TextBlock Text="{Binding Name}" FontSize="13.5" TextWrapping="Wrap" MaxWidth="190" VerticalAlignment="Center"/>
+              <Ellipse Width="6" Height="6" Margin="7,1,0,0" Fill="{DynamicResource Live}" VerticalAlignment="Center" Visibility="{Binding Playing, Converter={StaticResource Vis}}" ToolTip="Playing now"/>
+            </StackPanel>
+          </DockPanel>
+
+          <Slider Grid.Row="1" Grid.Column="1" Style="{DynamicResource VolStyle}" Margin="2,0,8,0" Value="{Binding Volume, Mode=TwoWay}" AutomationProperties.Name="{Binding VolumeTip}"/>
+        </Grid>
+        </Border>
+
+        <!-- Where this app plays: shown when its pill is clicked. -->
+        <Border Margin="56,0,18,6" CornerRadius="10" Background="{DynamicResource Card}" BorderBrush="{DynamicResource Line}" BorderThickness="1" Padding="4"
+                Visibility="Collapsed" ClipToBounds="True" sm:Reveal.Open="{Binding Expanded}">
+          <StackPanel>
+            <TextBlock Text="{Binding RouteHeading}" FontSize="12" Foreground="{DynamicResource Mut}" Margin="8,4,8,4" TextWrapping="Wrap"/>
+            <ItemsControl ItemsSource="{Binding Routes}" Focusable="False">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                  <Button Style="{StaticResource Flat}" Command="{Binding Pick}" Padding="8,5" AutomationProperties.Name="{Binding Name}">
+                    <DockPanel>
+                      <Path DockPanel.Dock="Right" Width="13" Height="13" Stretch="Uniform" Stroke="{DynamicResource Accent}" StrokeThickness="2.2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                            Data="M 5,12.5 L 10,17 L 19,7" Visibility="{Binding Selected, Converter={StaticResource Vis}}" VerticalAlignment="Center"/>
+                      <Path Width="16" Height="16" Stretch="Uniform" Stroke="{DynamicResource Ink2}" StrokeThickness="1.6" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Data="{Binding Glyph}" VerticalAlignment="Center"/>
+                      <StackPanel Margin="10,0,8,0" VerticalAlignment="Center">
+                        <TextBlock Text="{Binding Name}" FontSize="13" TextWrapping="Wrap"/>
+                        <TextBlock Text="{Binding Detail}" FontSize="11.5" Foreground="{DynamicResource Mut}" TextWrapping="Wrap" Visibility="{Binding HasDetail, Converter={StaticResource Vis}}"/>
+                      </StackPanel>
+                    </DockPanel>
+                  </Button>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
+        </Border>
+      </StackPanel>
+    </DataTemplate>
+  </Window.Resources>
+
+  <!-- The left 40 px (right, with the taskbar on the left) are clear: room for the media card's glow. -->
+  <StackPanel x:Name="Root" Margin="40,0,0,0">
+  <StackPanel.RenderTransform>
+    <TranslateTransform x:Name="Slide" Y="0"/>
+  </StackPanel.RenderTransform>
+
+  <!-- What's playing, like the media card in Windows 11's volume flyout. Hidden when nothing is. Click it to go to
+       the tab or window that's playing; the buttons control the player. -->
+  <Grid x:Name="MediaWrap" Margin="14,14,14,-6" Visibility="Collapsed" DataContext="{Binding Media}" sm:Reveal.Open="{Binding Show}">
+    <!-- The glow: a soft light around the card while the pointer is on it. It reaches 40 px past the card. -->
+    <Grid x:Name="GlowHalo" Margin="-40" IsHitTestVisible="False" Opacity="0">
+      <Border x:Name="GlowBloom" Margin="40" CornerRadius="14" BorderThickness="4">
+        <Border.Effect><BlurEffect Radius="20"/></Border.Effect>
+      </Border>
+      <Border x:Name="GlowCore" Margin="40" CornerRadius="14" BorderThickness="3">
+        <Border.Effect><BlurEffect Radius="4"/></Border.Effect>
+      </Border>
+    </Grid>
+    <Border x:Name="MediaCard" CornerRadius="14" Background="{DynamicResource MediaBg}" BorderBrush="{DynamicResource Line}" BorderThickness="1"
+            ToolTip="{Binding CardTip}" AutomationProperties.Name="{Binding CardTip}">
+      <Border.Effect>
+        <DropShadowEffect BlurRadius="26" ShadowDepth="6" Direction="270" Opacity="0.30" Color="#000000"/>
+      </Border.Effect>
+      <Grid>
+        <Border x:Name="MediaShade" CornerRadius="13" Background="{DynamicResource Ink}" Opacity="0"/>
+        <StackPanel Margin="16,10,10,10">
+          <!-- The app, and arrows between players when there are several -->
+          <DockPanel>
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Visibility="{Binding Multiple, Converter={StaticResource Vis}}">
+              <Button Style="{StaticResource MediaBtn}" Width="32" Height="28" Command="{Binding PrevSession}" ToolTip="Previous player" AutomationProperties.Name="Previous player">
+                <TextBlock Style="{StaticResource MediaIcon}" FontSize="11" Text="&#xE76B;"/>
+              </Button>
+              <Button Style="{StaticResource MediaBtn}" Width="32" Height="28" Command="{Binding NextSession}" ToolTip="Next player" AutomationProperties.Name="Next player">
+                <TextBlock Style="{StaticResource MediaIcon}" FontSize="11" Text="&#xE76C;"/>
+              </Button>
+            </StackPanel>
+            <Grid Width="16" Height="16" VerticalAlignment="Center">
+              <Border CornerRadius="4" Background="{Binding Tint}" Visibility="{Binding NoIcon, Converter={StaticResource Vis}}">
+                <TextBlock Text="{Binding Initial}" Foreground="#FFFFFF" FontWeight="SemiBold" FontSize="10" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+              </Border>
+              <Image Source="{Binding Icon}" RenderOptions.BitmapScalingMode="HighQuality" Visibility="{Binding HasIcon, Converter={StaticResource Vis}}"/>
+            </Grid>
+            <TextBlock Text="{Binding AppName}" FontSize="12" Foreground="{DynamicResource Ink2}" Margin="8,0,8,0" VerticalAlignment="Center" TextWrapping="Wrap"/>
+          </DockPanel>
+
+          <!-- Title and artist, with the album art beside them. Long titles wrap to a second line. -->
+          <Grid Margin="0,10,6,0">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="*"/>
+              <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
+              <TextBlock Text="{Binding Title}" FontSize="14" FontWeight="SemiBold" TextWrapping="Wrap" LineHeight="19" LineStackingStrategy="BlockLineHeight" MaxHeight="38"/>
+              <TextBlock Text="{Binding Artist}" FontSize="12.5" Foreground="{DynamicResource Mut}" TextWrapping="Wrap" LineHeight="17" LineStackingStrategy="BlockLineHeight" MaxHeight="34" Margin="0,2,0,0"
+                         Visibility="{Binding HasArtist, Converter={StaticResource Vis}}"/>
+            </StackPanel>
+            <Grid Grid.Column="1" Width="72" Height="72" VerticalAlignment="Center">
+              <Border CornerRadius="6" Visibility="{Binding HasThumb, Converter={StaticResource Vis}}">
+                <Border.Background><ImageBrush ImageSource="{Binding Thumb}" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality"/></Border.Background>
+              </Border>
+              <Border CornerRadius="6" Background="{DynamicResource Soft}" Visibility="{Binding NoThumb, Converter={StaticResource Vis}}">
+                <Grid Width="32" Height="32">
+                  <Border CornerRadius="8" Background="{Binding Tint}" Visibility="{Binding NoIcon, Converter={StaticResource Vis}}">
+                    <TextBlock Text="{Binding Initial}" Foreground="#FFFFFF" FontWeight="SemiBold" FontSize="15" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                  </Border>
+                  <Image Source="{Binding Icon}" RenderOptions.BitmapScalingMode="HighQuality" Visibility="{Binding HasIcon, Converter={StaticResource Vis}}"/>
+                </Grid>
+              </Border>
+            </Grid>
+          </Grid>
+
+          <!-- Previous, play or pause, next -->
+          <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,8,0,0">
+            <Button Style="{StaticResource MediaBtn}" Command="{Binding Prev}" IsEnabled="{Binding CanPrev}" ToolTip="Previous" AutomationProperties.Name="Previous">
+              <TextBlock Style="{StaticResource MediaIcon}" Text="&#xE892;"/>
+            </Button>
+            <Button Style="{StaticResource MediaBtn}" Margin="6,0" Command="{Binding Toggle}" IsEnabled="{Binding CanToggle}" ToolTip="{Binding PlayTip}" AutomationProperties.Name="{Binding PlayTip}">
+              <TextBlock Style="{StaticResource MediaIcon}" FontSize="18" Text="{Binding PlayGlyph}"/>
+            </Button>
+            <Button Style="{StaticResource MediaBtn}" Command="{Binding Next}" IsEnabled="{Binding CanNext}" ToolTip="Next" AutomationProperties.Name="Next">
+              <TextBlock Style="{StaticResource MediaIcon}" Text="&#xE893;"/>
+            </Button>
+          </StackPanel>
+        </StackPanel>
+      </Grid>
+    </Border>
+    <!-- The lit edge just inside the card, and a touch of white near the pointer. -->
+    <Border x:Name="GlowRim" CornerRadius="14" BorderThickness="1.5" IsHitTestVisible="False" Opacity="0"/>
+    <Border x:Name="GlowSpec" CornerRadius="14" BorderThickness="1.5" BorderBrush="#FFFFFF" IsHitTestVisible="False" Opacity="0"/>
+  </Grid>
+
+  <!-- Margin leaves room for the shadow. -->
+  <Border x:Name="Panel" Margin="14" CornerRadius="14" Background="{DynamicResource PanelBg}" BorderBrush="{DynamicResource Line}" BorderThickness="1">
+    <Border.Effect>
+      <DropShadowEffect BlurRadius="26" ShadowDepth="6" Direction="270" Opacity="0.30" Color="#000000"/>
+    </Border.Effect>
+    <StackPanel>
+
+      <!-- Output: which device, and its volume -->
+      <Border x:Name="HeroBox" CornerRadius="13,13,0,0" Background="{DynamicResource Hero}" Padding="0,10,0,6">
+        <StackPanel DataContext="{Binding Output}">
+          <DockPanel Margin="12,0,10,0">
+            <Button DockPanel.Dock="Right" Style="{StaticResource Round}" Command="{Binding DataContext.OpenSettings, ElementName=Panel}" ToolTip="Sound Mixer settings" AutomationProperties.Name="Sound Mixer settings">
+              <Path Width="17" Height="17" Stretch="Uniform" Stroke="{DynamicResource Ink2}" StrokeThickness="1.6" StrokeLineJoin="Round"
+                    Data="M 12,9 A 3,3 0 1 0 12,15 A 3,3 0 1 0 12,9 Z M 10.3,2.5 H 13.7 L 14.2,5.1 L 16.4,6.4 L 18.9,5.5 L 20.6,8.4 L 18.6,10.2 V 13.8 L 20.6,15.6 L 18.9,18.5 L 16.4,17.6 L 14.2,18.9 L 13.7,21.5 H 10.3 L 9.8,18.9 L 7.6,17.6 L 5.1,18.5 L 3.4,15.6 L 5.4,13.8 V 10.2 L 3.4,8.4 L 5.1,5.5 L 7.6,6.4 L 9.8,5.1 Z"/>
+            </Button>
+            <Button DockPanel.Dock="Right" Style="{StaticResource Round}" Command="{Binding DataContext.OpenKofi, ElementName=Panel}" ToolTip="If you're feeling generous :)" AutomationProperties.Name="Support on Ko-fi">
+              <Path Width="17" Height="17" Stretch="Uniform" StrokeThickness="1.7" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Data="M 4,9.5 H 16.5 V 14.2 A 4.8,4.8 0 0 1 11.7,19 H 8.8 A 4.8,4.8 0 0 1 4,14.2 Z M 16.5,10.8 H 18 A 2.6,2.6 0 0 1 18,16 H 16.2 M 8,3.5 C 8,5 9.2,4.8 9.2,6.3 M 12,3.5 C 12,5 13.2,4.8 13.2,6.3">
+                <Path.Style><Style TargetType="Path"><Setter Property="Stroke" Value="{DynamicResource Ink2}"/><Style.Triggers>
+                  <DataTrigger Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType=Button}}" Value="True"><Setter Property="Stroke" Value="#E5568A"/></DataTrigger>
+                </Style.Triggers></Style></Path.Style>
+              </Path>
+            </Button>
+            <Button Style="{StaticResource Flat}" Padding="6,5,10,5" HorizontalAlignment="Left" Command="{Binding DataContext.ToggleDevices, ElementName=Panel}"
+                    ToolTip="Choose where sound plays" AutomationProperties.Name="{Binding DataContext.DevicesTip, ElementName=Panel}">
+              <StackPanel Orientation="Horizontal">
+                <Border Width="32" Height="32" CornerRadius="9" Background="{DynamicResource Accent}">
+                  <Path Width="17" Height="17" Stretch="Uniform" Stroke="{DynamicResource AccentInk}" StrokeThickness="1.8" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Data="{Binding KindGlyph}"/>
+                </Border>
+                <StackPanel Margin="11,0,0,0" VerticalAlignment="Center">
+                  <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="14" MaxWidth="250" TextWrapping="Wrap"/>
+                  <TextBlock Text="{Binding DataContext.OutputSub, ElementName=Panel}" FontSize="12" Foreground="{DynamicResource Mut}"/>
+                </StackPanel>
+                <Path Width="10" Height="10" Margin="10,0,0,0" Stretch="Uniform" Stroke="{DynamicResource Mut}" StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                      Data="{Binding DataContext.Chevron, ElementName=Panel}" VerticalAlignment="Center"/>
+              </StackPanel>
+            </Button>
+          </DockPanel>
+
+          <!-- All outputs: click one to use it -->
+          <Border Margin="12,6,12,4" CornerRadius="11" Background="{DynamicResource Card}" BorderBrush="{DynamicResource Line}" BorderThickness="1" Padding="4"
+                  Visibility="Collapsed" ClipToBounds="True" sm:Reveal.Open="{Binding DataContext.ShowDevices, ElementName=Panel}">
+            <StackPanel>
+              <ItemsControl ItemsSource="{Binding DataContext.Devices, ElementName=Panel}" Focusable="False">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate>
+                    <DockPanel>
+                      <CheckBox DockPanel.Dock="Right" Style="{StaticResource Pin}" IsChecked="{Binding Preferred, Mode=TwoWay}" Margin="2,0,0,0" ToolTip="{Binding PinTip}" AutomationProperties.Name="{Binding PinTip}"/>
+                      <Button Style="{StaticResource Flat}" Command="{Binding MakeDefault}" AutomationProperties.Name="{Binding Name}">
+                        <DockPanel>
+                          <Path DockPanel.Dock="Right" Width="13" Height="13" Stretch="Uniform" Stroke="{DynamicResource Accent}" StrokeThickness="2.2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                                Data="M 5,12.5 L 10,17 L 19,7" Visibility="{Binding IsDefault, Converter={StaticResource Vis}}" VerticalAlignment="Center"/>
+                          <Path Width="17" Height="17" Stretch="Uniform" Stroke="{DynamicResource Ink2}" StrokeThickness="1.6" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Data="{Binding KindGlyph}" VerticalAlignment="Center"/>
+                          <StackPanel Margin="11,0,8,0" VerticalAlignment="Center">
+                            <TextBlock Text="{Binding Name}" FontSize="13.5" TextWrapping="Wrap"/>
+                            <TextBlock Text="{Binding Detail}" FontSize="11.5" Foreground="{DynamicResource Mut}" TextWrapping="Wrap"/>
+                          </StackPanel>
+                        </DockPanel>
+                      </Button>
+                    </DockPanel>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+              <TextBlock Text="Pin an output to switch to it whenever it connects." FontSize="11.5" Foreground="{DynamicResource Mut}" Margin="10,4,10,4" TextWrapping="Wrap"/>
+            </StackPanel>
+          </Border>
+
+        </StackPanel>
+      </Border>
+
+      <Border Height="1" Background="{DynamicResource Line}"/>
+
+      <!-- Apps -->
+      <DockPanel Margin="0,0,18,0">
+        <TextBlock DockPanel.Dock="Right" Text="{Binding AppsNote}" FontSize="12" Foreground="{DynamicResource Mut}" Margin="0,12,0,4"/>
+        <TextBlock Text="Apps" Style="{StaticResource Section}"/>
+      </DockPanel>
+      <TextBlock Text="{Binding EmptyText}" FontSize="13" Foreground="{DynamicResource Mut}" Margin="20,4,20,14" TextWrapping="Wrap"
+                 Visibility="{Binding NoApps, Converter={StaticResource Vis}}"/>
+      <!-- The top padding gives the volume bubble of the first app room to show. -->
+      <ScrollViewer MaxHeight="{Binding ListMax}" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False" Margin="0,-8,2,6">
+        <ItemsControl x:Name="AppList" ItemsSource="{Binding Apps}" ItemTemplate="{StaticResource AppRow}" Focusable="False" Margin="0,16,0,0"/>
+      </ScrollViewer>
+
+      <!-- Microphone, with its options beside the mute button -->
+      <StackPanel Visibility="{Binding ShowMic, Converter={StaticResource Vis}}">
+        <Border Height="1" Background="{DynamicResource Line}"/>
+        <StackPanel DataContext="{Binding Mic}">
+          <Grid Margin="10,6,18,4">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="46"/>
+              <ColumnDefinition Width="*"/>
+              <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <Grid.RowDefinitions>
+              <RowDefinition Height="Auto"/>
+              <RowDefinition Height="Auto"/>
+              <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+            <Button Grid.RowSpan="2" Style="{StaticResource MicTile}" Command="{Binding ToggleMute}" ToolTip="{Binding MuteTip}" AutomationProperties.Name="{Binding MuteTip}"/>
+            <DockPanel Grid.Column="1" Grid.ColumnSpan="2" Margin="6,4,0,0" LastChildFill="True">
+              <Button DockPanel.Dock="Right" Style="{StaticResource Pill}" Command="{Binding ToggleOptions}" ToolTip="{Binding OptionsTip}" AutomationProperties.Name="{Binding OptionsTip}">
+                <StackPanel Orientation="Horizontal">
+                  <Path Width="11" Height="11" Margin="0,0,5,0" Stretch="Uniform" Stroke="{DynamicResource Mut}" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" VerticalAlignment="Center"
+                        Data="M 3,6.5 H 21 M 3,12 H 21 M 3,17.5 H 21 M 8,4.5 V 8.5 M 16,10 V 14 M 10,15.5 V 19.5"/>
+                  <TextBlock Text="{Binding ShortcutChip}" FontSize="11.5" Foreground="{DynamicResource Ink2}" MaxWidth="120" TextWrapping="Wrap" VerticalAlignment="Center"/>
+                  <Path Width="8" Height="8" Margin="5,1,0,0" Stretch="Uniform" Stroke="{DynamicResource Mut}" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Data="{Binding OptionsChevron}" VerticalAlignment="Center"/>
+                </StackPanel>
+              </Button>
+              <TextBlock FontSize="13.5" TextWrapping="Wrap" Text="{Binding Name}" VerticalAlignment="Center"/>
+            </DockPanel>
+            <Slider Grid.Row="1" Grid.Column="1" Style="{DynamicResource VolStyle}" Margin="2,0,4,0" Value="{Binding Volume, Mode=TwoWay}" AutomationProperties.Name="{Binding VolumeTip}"/>
+            <CheckBox Grid.Row="1" Grid.Column="2" Style="{StaticResource Lock}" Margin="0,0,-6,0" IsChecked="{Binding Locked, Mode=TwoWay}" ToolTip="{Binding LockTip}" AutomationProperties.Name="{Binding LockTip}"/>
+
+            <!-- Who changed the level lately (the newest three). Windows doesn't say which app did it, so it names the
+                 apps that had the microphone open at that moment. -->
+            <Grid Grid.Row="2" Grid.Column="1" Grid.ColumnSpan="2" Margin="8,2,0,2" Visibility="Collapsed" ClipToBounds="True" sm:Reveal.Open="{Binding HasChanges}">
+              <StackPanel>
+                <ItemsControl ItemsSource="{Binding Changes}" Focusable="False">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                      <TextBlock FontSize="11.5" Foreground="{DynamicResource Mut}" TextWrapping="Wrap" Margin="0,1">
+                        <Run Text="{Binding When, Mode=OneWay}"/><Run Text="  "/><Run Text="{Binding Levels, Mode=OneWay}" Foreground="{DynamicResource Ink2}"/><Run Text="  "/><Run Text="{Binding Likely, Mode=OneWay}"/><Run Text="  "/><Run Text="{Binding Outcome, Mode=OneWay}" Foreground="{DynamicResource AccentText}"/>
+                      </TextBlock>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <Button Style="{StaticResource Flat}" Padding="0,2,4,2" HorizontalAlignment="Left" Command="{Binding ClearChanges}" AutomationProperties.Name="Clear the microphone level history">
+                  <TextBlock Text="Clear" FontSize="11.5" Foreground="{DynamicResource AccentText}"/>
+                </Button>
+              </StackPanel>
+            </Grid>
+          </Grid>
+
+          <!-- The microphone's options: the shortcut that mutes every app, and how it shows. -->
+          <Border Margin="56,0,18,8" CornerRadius="10" Background="{DynamicResource Card}" BorderBrush="{DynamicResource Line}" BorderThickness="1" Padding="12,8,12,6"
+                  Visibility="Collapsed" ClipToBounds="True" sm:Reveal.Open="{Binding ShowOptions}">
+            <StackPanel>
+              <DockPanel Margin="0,2,0,7">
+                <TextBlock DockPanel.Dock="Right" Text="{Binding ShortcutText}" FontSize="12.5" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                <TextBlock Text="Mutes every app" FontSize="12.5" Foreground="{DynamicResource Ink2}" VerticalAlignment="Center"/>
+              </DockPanel>
+              <Border CornerRadius="9" Background="{DynamicResource Chip}" Padding="2" Margin="0,0,0,6">
+                <UniformGrid Columns="2">
+                  <RadioButton Style="{StaticResource Seg}" GroupName="MicMode" Content="Press to mute" IsChecked="{Binding Press, Mode=TwoWay}" AutomationProperties.Name="Press the shortcut to mute and unmute"/>
+                  <RadioButton Style="{StaticResource Seg}" GroupName="MicMode" Content="Hold to talk" IsChecked="{Binding Hold, Mode=TwoWay}" AutomationProperties.Name="Hold the shortcut to talk"/>
+                </UniformGrid>
+              </Border>
+              <DockPanel Margin="0,5">
+                <CheckBox DockPanel.Dock="Right" Style="{StaticResource Toggle}" IsChecked="{Binding Pill, Mode=TwoWay}" AutomationProperties.Name="Show a pill on screen while muted"/>
+                <TextBlock Text="Pill on screen while muted" FontSize="12.5" VerticalAlignment="Center"/>
+              </DockPanel>
+              <DockPanel Margin="0,5">
+                <CheckBox DockPanel.Dock="Right" Style="{StaticResource Toggle}" IsChecked="{Binding Sound, Mode=TwoWay}" AutomationProperties.Name="Click sound when it changes"/>
+                <TextBlock Text="Click sound when it changes" FontSize="12.5" VerticalAlignment="Center"/>
+              </DockPanel>
+              <DockPanel Margin="0,5">
+                <CheckBox DockPanel.Dock="Right" Style="{StaticResource Toggle}" IsChecked="{Binding TrayIcon, Mode=TwoWay}" AutomationProperties.Name="Microphone icon in the tray"/>
+                <TextBlock Text="Microphone icon in the tray" FontSize="12.5" VerticalAlignment="Center"/>
+              </DockPanel>
+              <Button Style="{StaticResource Flat}" Padding="0,5,4,3" HorizontalAlignment="Left" Command="{Binding MoreSettings}" AutomationProperties.Name="Change the shortcut and more in settings">
+                <TextBlock Text="Change the shortcut and more" FontSize="12" Foreground="{DynamicResource AccentText}"/>
+              </Button>
+            </StackPanel>
+          </Border>
+        </StackPanel>
+      </StackPanel>
+
+      <!-- The master volume, at the bottom next to the taskbar: a card of its own with a title and the level, so it
+           doesn't read as one more app. -->
+      <Border Height="1" Background="{DynamicResource Line}"/>
+      <Border DataContext="{Binding Output}" Margin="10,8,10,6" Padding="6,6,10,4" CornerRadius="12" Background="{DynamicResource MasterBg}" BorderBrush="{DynamicResource Line}" BorderThickness="1">
+        <Grid>
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="46"/>
+            <ColumnDefinition Width="*"/>
+          </Grid.ColumnDefinitions>
+          <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+          </Grid.RowDefinitions>
+          <Button Grid.RowSpan="2" Style="{StaticResource Round}" Width="40" Height="40" VerticalAlignment="Center" Command="{Binding ToggleMute}" ToolTip="{Binding MuteTip}" AutomationProperties.Name="{Binding MuteTip}">
+            <Viewbox Width="23" Height="23"><Path Width="24" Height="24" Stretch="None" Stroke="{Binding GlyphInk}" StrokeThickness="1.8" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Data="{Binding Glyph}"/></Viewbox>
+          </Button>
+          <DockPanel Grid.Column="1" Margin="4,0,0,0">
+            <TextBlock DockPanel.Dock="Right" Style="{StaticResource Pct}" FontSize="12.5"><Run Text="{Binding VolumeText, Mode=OneWay}"/><Run Text="%"/></TextBlock>
+            <TextBlock VerticalAlignment="Center" TextWrapping="Wrap">
+              <Run Text="Master volume" FontSize="12.5" FontWeight="SemiBold"/><Run Text="  "/><Run Text="{Binding Name, Mode=OneWay}" FontSize="12" Foreground="{DynamicResource Mut}"/>
+            </TextBlock>
+          </DockPanel>
+          <Slider Grid.Row="1" Grid.Column="1" Style="{DynamicResource VolStyle}" Margin="2,0,0,0" Value="{Binding Volume, Mode=TwoWay}" AutomationProperties.Name="{Binding VolumeTip}"/>
+        </Grid>
+      </Border>
+
+      <!-- Footer -->
+      <DockPanel Margin="10,0,10,8">
+        <Button DockPanel.Dock="Right" Style="{StaticResource Flat}" Padding="8,4" Command="{Binding OpenWindowsMixer}">
+          <TextBlock Text="Windows mixer" FontSize="12.5" Foreground="{DynamicResource Ink2}"/>
+        </Button>
+        <Button Style="{StaticResource Flat}" Padding="8,4" HorizontalAlignment="Left" Command="{Binding OpenSoundSettings}">
+          <TextBlock Text="Sound settings" FontSize="12.5" Foreground="{DynamicResource Ink2}"/>
+        </Button>
+      </DockPanel>
+    </StackPanel>
+  </Border>
+  </StackPanel>
+</Window>

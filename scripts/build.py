@@ -5,13 +5,14 @@ Usage:  python scripts/build.py
 
 Writes to dist/ (not committed; GitHub Actions publishes it to GitHub Pages):
   dist/install.ps1                 for:  irm <site>/install.ps1 | iex
-  dist/WindowsUnlockedToolkit.cmd  the same installer as a double-clickable file
+  dist/OysterToolkit.cmd  the same installer as a double-clickable file
+  dist/install-<id>.cmd   one tool on its own, as a double-clickable file
   dist/index.html                  the website (from site/index.template.html,
                                    site/showcase.json and site/assets/)
   dist/manifest.ini                each tool's newest version; the tray app reads it
                                    to update automatically, and the setup app embeds it
 
-The setup app (WindowsUnlockedToolkitSetup.exe) is built on Windows by
+The setup app (OysterToolkitSetup.exe) is built on Windows by
 scripts/build-setup.ps1 from dist/install.ps1 and dist/manifest.ini.
 
 Each tool lives in tools/<id>/ with a tool.json (see CLAUDE.md for the fields).
@@ -20,6 +21,7 @@ Every file in the tool's folder except tool.json is embedded in the installer.
 
 import base64
 import datetime
+import hashlib
 import html
 import re
 import json
@@ -32,8 +34,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 TOOLS = ROOT / "tools"
 DIST = ROOT / "dist"
-REPO_URL = "https://github.com/2wanderingcrows/windows-unlocked-toolkit"
-SITE_URL = "https://2wanderingcrows.github.io/windows-unlocked-toolkit"
+REPO_URL = "https://github.com/2wanderingcrows/oyster-toolkit"
+SITE_URL = "https://2wanderingcrows.github.io/oyster-toolkit"
 REQUIRED = ["id", "name", "version", "summary", "install", "uninstall"]
 
 
@@ -74,8 +76,21 @@ def load_tools():
                 fail(f"{meta_path}: {key} script '{meta[key]}' doesn't exist")
         files = sorted(p for p in folder.rglob("*") if p.is_file() and p.name != "tool.json")
         meta["files"] = [(p.relative_to(folder).as_posix().replace("/", "\\"), p.read_bytes()) for p in files]
+        if meta["id"] == "toolkit":
+            # The tray app compares its own version with the installed one to decide whether it needs
+            # a restart, so the packed copy always carries tool.json's version, never a stale constant.
+            stamped = []
+            for name, data in meta["files"]:
+                if name == "OysterToolkit.cs":
+                    data, n = re.subn(rb'(public const string Version = ")[0-9.]+(")', rb'\g<1>' + str(meta["version"]).encode() + rb'\g<2>', data, count=1)
+                    if n != 1:
+                        fail("couldn't find Program.Version in tools/toolkit/OysterToolkit.cs")
+                stamped.append((name, data))
+            meta["files"] = stamped
         meta.setdefault("order", 100)
         meta.setdefault("admin", False)
+        meta.setdefault("replaces", {})
+        meta.setdefault("startup", [])
         tools.append(meta)
     if not tools:
         fail("no tools found in tools/")
@@ -84,6 +99,9 @@ def load_tools():
 
 
 def tool_block(t):
+    replaces = "; ".join(
+        f"@{{ Id = {ps_quote(i)}; Detect = {ps_quote(d)} }}" for i, d in sorted(t["replaces"].items())
+    )
     files = ",\n".join(
         f"            @{{ Path = {ps_quote(path)}; Data = '{base64.b64encode(data).decode()}' }}"
         for path, data in t["files"]
@@ -94,6 +112,8 @@ def tool_block(t):
         f"        Summary = {ps_quote(t['summary'])}\n"
         f"        Install = {ps_quote(t['install'])}; Uninstall = {ps_quote(t['uninstall'])}\n"
         f"        Admin = {'$true' if t['admin'] else '$false'}; Detect = {ps_quote(t.get('detect', ''))}\n"
+        f"        Replaces = @({replaces})\n"
+        f"        Startup = @({', '.join(ps_quote(n) for n in t['startup'])})\n"
         "        Files = @(\n"
         f"{files}\n"
         "        )\n"
@@ -103,7 +123,7 @@ def tool_block(t):
 
 CMD_HEADER = (
     "@echo off\r\n"
-    "title Windows Unlocked Toolkit\r\n"
+    "title Oyster Toolkit\r\n"
     "rem Everything below the marker line is the PowerShell installer. This header\r\n"
     "rem reads this same file and runs that part. \"Bypass\" applies to this run only.\r\n"
     "set \"WUT_SELF=%~f0\"\r\n"
@@ -137,8 +157,14 @@ def tool_card(t, show, index):
     accent = e(show.get("accent", ""))
     style = f" style=\"--tool:{accent}\"" if accent else ""
     image = show.get("image")
-    thumb = (f"<img src=\"{e(image)}\" alt=\"\" loading=\"lazy\">" if image
-             else f"<span>{e(t['name'][:1])}</span>")
+    # The tool's icon from the toolkit's icon set (scripts/icons.py); the tray app's is the oyster.
+    glyph = "oyster" if t["id"] == "toolkit" else t["id"]
+    if (ROOT / "site" / "assets" / "icons" / f"{glyph}.svg").exists():
+        thumb = f"<img class=\"glyph\" src=\"assets/icons/{e(glyph)}.svg\" alt=\"\">"
+    elif image:
+        thumb = f"<img src=\"{e(image)}\" alt=\"\" loading=\"lazy\">"
+    else:
+        thumb = f"<span>{e(t['name'][:1])}</span>"
     bullets = "\n".join(f"          <li>{rich(b)}</li>" for b in show.get("bullets", []))
     checks = f"        <ul class=\"checks\">\n{bullets}\n        </ul>\n" if bullets else ""
     admin = "Needs admin" if t.get("admin") else "No admin needed"
@@ -159,7 +185,8 @@ def tool_card(t, show, index):
         "      <div class=\"copy\">\n"
         f"        <p class=\"problem\">{rich(show.get('problem', t['summary']))}</p>\n"
         f"{checks}"
-        f"        <div class=\"meta\"><span class=\"pill\">{admin}</span><a class=\"more\" href=\"{src}\">Details and source &rarr;</a></div>\n"
+        f"        <div class=\"meta\"><a class=\"btn small\" href=\"install-{e(t['id'])}.cmd\" download>Install just this</a>"
+        f"<span class=\"pill\">{admin}</span><a class=\"more\" href=\"{src}\">Details and source &rarr;</a></div>\n"
         "      </div>\n"
         f"{figure}"
         "      </div>\n"
@@ -192,7 +219,7 @@ def build_manifest(tools, build):
             fail(f"manifest text must be one line of ASCII: {text!r}")
         return text
     lines = [
-        "# Windows Unlocked Toolkit: the newest version of each tool.",
+        "# Oyster Toolkit: the newest version of each tool.",
         "# The tray app downloads this to see if there are updates. Generated by scripts/build.py.",
         f"build={clean(build)}",
         f"installer={SITE_URL}/install.ps1",
@@ -202,23 +229,95 @@ def build_manifest(tools, build):
         for key in ("name", "version", "summary", "detect"):
             lines.append(f"{t['id']}.{key}={clean(str(t.get(key, '')))}")
         lines.append(f"{t['id']}.admin={'true' if t['admin'] else 'false'}")
+        if t["replaces"]:
+            # Tools this one took over: a PC with one of them gets this one on its next update.
+            lines.append(f"{t['id']}.replaces=" + ",".join(
+                clean(f"{i}|{d}") for i, d in sorted(t["replaces"].items())))
     return "\r\n".join(lines) + "\r\n"
 
 
-def main():
-    tools = load_tools()
-    build = build_id()
-    template = (ROOT / "scripts" / "installer-template.ps1").read_text(encoding="utf-8")
+def updater_parts():
+    """The standalone updater's source (updater/OysterUpdater.cs), embedded in every installer. It keeps
+    tools installed without the tray app up to date. The stamp changes whenever the source does, so an
+    installer only rebuilds it when it changed."""
+    data = (ROOT / "updater" / "OysterUpdater.cs").read_bytes()
+    return base64.b64encode(data).decode(), hashlib.sha1(data).hexdigest()[:12]
+
+
+def make_script(template, tools, build):
+    updater, stamp = updater_parts()
     script = (template.replace("__TOOLS__", ",\n".join(tool_block(t) for t in tools))
+                      .replace("__UPDATER__", updater)
+                      .replace("__UPDATER_STAMP__", stamp)
                       .replace("__BUILD__", build)
                       .replace("__REPO_URL__", REPO_URL))
     if not script.isascii():
         fail("the installer must be plain ASCII")
-    script = script.replace("\r\n", "\n").replace("\n", "\r\n")
+    return script.replace("\r\n", "\n").replace("\n", "\r\n")
+
+
+SITE = re.compile(r"^!?(?=.{4,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9-]{2,63}(/[A-Za-z0-9._~%/+-]*)?$")
+
+
+def check_presets():
+    """Focus Guard's ready-made block lists: a header naming each, and one valid site per line."""
+    folder = TOOLS / "focusguard" / "presets"
+    if not folder.is_dir():
+        return
+    for f in sorted(folder.glob("*.txt")):
+        lines = f.read_text(encoding="ascii").splitlines()
+        if not any(l.startswith("# Name: ") for l in lines):
+            fail(f"{f.name}: needs a '# Name: ...' line at the top")
+        seen = set()
+        for n, line in enumerate(lines, 1):
+            t = line.strip()
+            if not t or t.startswith("#"):
+                if t.startswith("# Download: ") and not t[12:].startswith("https://"):
+                    fail(f"{f.name}:{n}: downloads must use https")
+                continue
+            if t != t.lower() or not SITE.match(t) or t.startswith("www."):
+                fail(f"{f.name}:{n}: not a site: {t!r}")
+            if t in seen:
+                fail(f"{f.name}:{n}: listed twice: {t}")
+            seen.add(t)
+
+
+def check_no_ellipses():
+    """Max's rule: UI text never ends in "..." because it didn't fit. Long labels wrap between words instead,
+    so TextTrimming (WPF) and ellipsis flags (WinForms, GDI) aren't allowed anywhere in the apps' sources."""
+    banned = re.compile(r"TextTrimming|EndEllipsis|PathEllipsis|WordEllipsis|AutoEllipsis|DT_END_ELLIPSIS|DT_WORD_ELLIPSIS|DT_PATH_ELLIPSIS")
+    found = []
+    for folder in (TOOLS, ROOT / "setup", ROOT / "updater"):
+        for f in sorted(folder.rglob("*")):
+            if f.suffix.lower() not in (".cs", ".xaml"):
+                continue
+            for n, line in enumerate(f.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
+                if banned.search(line):
+                    found.append(f"{f.relative_to(ROOT)}:{n}")
+    if found:
+        fail("text is cut off with an ellipsis (wrap it between words instead): " + ", ".join(found))
+
+
+def main():
+    check_presets()
+    check_no_ellipses()
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import icons
+    stale = icons.check()
+    if stale:
+        sys.exit("The icon set is out of date in: " + ", ".join(stale) + ". Run python scripts/icons.py")
+    tools = load_tools()
+    build = build_id()
+    template = (ROOT / "scripts" / "installer-template.ps1").read_text(encoding="utf-8")
+    script = make_script(template, tools, build)
 
     DIST.mkdir(exist_ok=True)
     (DIST / "install.ps1").write_bytes(script.encode("ascii"))
-    (DIST / "WindowsUnlockedToolkit.cmd").write_bytes((CMD_HEADER + script).encode("ascii"))
+    (DIST / "OysterToolkit.cmd").write_bytes((CMD_HEADER + script).encode("ascii"))
+    # One tool on its own: the same installer holding just that tool (install-leanback.cmd).
+    for t in tools:
+        header = CMD_HEADER.replace("title Oyster Toolkit", f"title {t['name']} - Oyster Toolkit")
+        (DIST / f"install-{t['id']}.cmd").write_bytes((header + make_script(template, [t], build)).encode("ascii"))
     (DIST / "manifest.ini").write_bytes(build_manifest(tools, build).encode("ascii"))
     (DIST / "index.html").write_text(build_site(tools, build), encoding="utf-8")
     assets = ROOT / "site" / "assets"

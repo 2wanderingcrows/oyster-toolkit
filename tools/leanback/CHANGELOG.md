@@ -1,5 +1,51 @@
 # Leanback Mode changelog
 
+## 1.22
+- Tooltips in the right-click menus (such as the Ko-fi one) now look like the other tooltips: Windows 11 colours and rounded corners, just above the item, after half a second. They were the old yellow box.
+
+## 1.21
+- The Ko-fi button says "Support on Ko-fi" again, and "If you're feeling generous :)" appears when you point at it. The text can no longer be clipped at the edge.
+
+## 1.20
+- The Ko-fi button now says "If you're feeling generous :)", and wraps onto a second line instead of being cut off when space is tight.
+
+## 1.19
+- The right-click menu's text uses Segoe UI, the font Windows uses for menus drawn this way, so letters sit cleanly on the pixel grid instead of looking a little chunky.
+
+## 1.18
+- The tray icon's right-click menu: menu text is as crisp as in Windows' own menus. It was drawn while the menu faded in, when Windows smooths text less sharply, and stayed that way; now the menu redraws its text once it is fully shown.
+
+## 1.17
+- The tray icon's right-click menu (Leanback Mode installed on its own) now looks like the ones Windows itself shows from the taskbar: the same solid surface, rounded corners, border and shadow, 32-pixel rows with the Segoe UI Variable font and Fluent icons, a soft rounded highlight and full-width separators. It follows the taskbar's light or dark mode, as Windows' own menus do.
+- It opens with a left or right click, centred over the icon just above the taskbar, and check marks sit in a column at the left, as in Windows' menus.
+
+## 1.16
+- New "Check for updates" in the tray icon's right-click menu. It opens the toolkit's Updates page, or, if you installed Leanback Mode on its own, the new Oyster Toolkit updates window.
+- Installed on its own, Leanback Mode now updates itself automatically, like the rest of the toolkit. You can turn that off, check now, or update now in Oyster Toolkit updates (Start menu).
+
+## 1.15
+- The controller mouse now pauses for emulators (Yuzu, Ryujinx, Dolphin, RetroArch, PCSX2 and many more), for anything Playnite, LaunchBox, EmulationStation or Steam starts, and for anything running exclusive full screen. Before, a game opened from Playnite could get mouse clicks from the controller on top of its own controls.
+- New "always pause for" list (`PauseForApps`): add any program name or window title. It starts with popular emulators.
+- New "Pause controller mouse" in the tray menu, for a game Leanback doesn't recognise. Pick it again to turn the mouse back on. Closing Leanback Mode always turns it back on.
+- Leanback Mode is in the Start menu now. Opening it from there also starts the controller mouse again if it was quit.
+- When the controller mouse pauses, any button it was holding down (a mouse click, say) is let go, so nothing stays stuck.
+
+## 1.14
+- The Ko-fi tooltip now says "If you're feeling generous, anything is appreciated!"
+
+## 1.13
+- New tray icon: a game controller in blue while Leanback mode is on, grey while you're on the desktop.
+
+## 1.12
+- Added Support on Ko-fi to the tray menu.
+
+## 1.11
+- Part of Oyster Toolkit now, the new name for Windows Unlocked Toolkit. Your settings, and whether it's turned on or off, carry over.
+
+## 1.10
+- The tray menu fades in and out.
+- The quick menu opens and closes instantly when Windows' Animation effects are turned off.
+
 ## 1.9
 - Hold the Home button for a quick menu: switch modes, change the sound output, open the touch keyboard, task view, sleep, close the app in front, show the desktop, mute. The right stick changes the volume while it's open, and it shows the time and the controller's battery.
 - With a separate Leanback screen, sound moves to the TV's speakers in Leanback mode and back to your usual output on the desk. Pick another output or leave sound alone in the toolkit app.
@@ -31,4 +77,4 @@
 ## 1.3
 - Hold LT for smooth volume and window switching, and record your own key combos.
 
-Earlier versions: see the [releases page](https://github.com/2wanderingcrows/windows-unlocked-toolkit/releases).
+Earlier versions: see the [releases page](https://github.com/2wanderingcrows/oyster-toolkit/releases).

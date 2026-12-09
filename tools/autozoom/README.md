@@ -1,7 +1,7 @@
 AUTOZOOM
 ========
 
-> Part of [Windows Unlocked Toolkit](../../README.md). The easiest way to
+> Part of [Oyster Toolkit](../../README.md). The easiest way to
 > install it is the toolkit's one-file installer, which lets you pick this tool
 > from a menu. The steps below are for installing it on its own from this folder.
 
@@ -28,7 +28,7 @@ Cursor, Spotify, Obsidian, Notion and Signal (2 steps bigger when maximized).
 
 USE
 ---
-The easy way is the Windows Unlocked Toolkit tray app: open its settings, go to
+The easy way is the Oyster Toolkit tray app: open its settings, go to
 the AutoZoom page, click "Add an app" and pick an app that's open. You can also
 choose "Click a window to add it" and click any window, or pick from a list of
 popular apps with ready-made levels. Then set its
@@ -65,7 +65,8 @@ A size that's right on a laptop screen can be tiny on a big monitor or a TV.
 In the toolkit app's AutoZoom page, pick a screen under "Levels for" and set
 different levels for it. Apps you don't change there use their all-screens
 levels. When you drag a window to another screen, AutoZoom switches its zoom
-as soon as you let go.
+a moment after you let go, once the window has settled (snapped, maximized or
+added to a Window Tabs group).
 
 In settings.ini that's one extra line per app and screen, using the screen's
 name as Windows Settings > Display shows it ("Built-in display" for a laptop's

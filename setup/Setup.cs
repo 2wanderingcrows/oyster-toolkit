@@ -1,4 +1,4 @@
-// Windows Unlocked Toolkit Setup
+// Oyster Toolkit Setup
 // ---------------------------------------------------------------------------
 // A small window for installing, updating and removing the toolkit's tools, so nobody has to answer
 // prompts in a command window. It holds the same all-in-one installer as the website (install.ps1,
@@ -6,8 +6,8 @@
 //   WUT_MODE=install|uninstall  WUT_TOOLS=leanback,toolkit,...
 // It reads the "##WUT begin/end <tool>" lines the installer prints to show progress.
 //
-// After an install it copies itself to %LOCALAPPDATA%\WindowsUnlockedToolkit\Setup and adds
-// "Windows Unlocked Toolkit" to Settings > Apps (for this user only, no admin rights), so the toolkit
+// After an install it copies itself to %LOCALAPPDATA%\OysterToolkit\Setup and adds
+// "Oyster Toolkit" to Settings > Apps (for this user only, no admin rights), so the toolkit
 // can be changed or removed from there.
 //
 // Built by scripts/build-setup.ps1 (in GitHub Actions) with the C# compiler that ships with Windows.
@@ -44,32 +44,339 @@ using System.Windows.Threading;
 using Microsoft.Win32;
 using SD = System.Drawing;
 
-[assembly: AssemblyTitle("Windows Unlocked Toolkit Setup")]
-[assembly: AssemblyDescription("Installs, updates and removes the Windows Unlocked Toolkit tools")]
-[assembly: AssemblyCompany("Windows Unlocked Toolkit (open source)")]
-[assembly: AssemblyProduct("Windows Unlocked Toolkit")]
-[assembly: AssemblyCopyright("MIT License. Source: github.com/2wanderingcrows/windows-unlocked-toolkit")]
+[assembly: AssemblyTitle("Oyster Toolkit Setup")]
+[assembly: AssemblyDescription("Installs, updates and removes the Oyster Toolkit tools")]
+[assembly: AssemblyCompany("Oyster Toolkit (open source)")]
+[assembly: AssemblyProduct("Oyster Toolkit")]
+[assembly: AssemblyCopyright("MIT License. Source: github.com/2wanderingcrows/oyster-toolkit")]
 [assembly: AssemblyVersion("1.0.0.0")]
 [assembly: AssemblyFileVersion("1.0.0.0")]
 
-namespace UnlockedToolkitSetup
+namespace OysterToolkitSetup
 {
+    // ======================================================================
+    // The focus ring is for the keyboard only, as in Windows 11. A button, switch or slider pressed with the mouse,
+    // pen or touch never takes the keyboard focus: the window keeps it instead. So a button's "keyboard focused" look
+    // never shows after a click, and WPF has nothing to hand the focus (and the ring) back to the next time the
+    // window is activated or opened, even when the click itself hid the window or opened another app (the old fix
+    // took the focus away after the click, which was too late in those two cases). A hidden window also forgets
+    // what had the focus, and re-reads where the pointer is when it shows again, so no hover shade stays behind.
+    // Tab and the arrow keys still move the focus, with the ring. Text boxes, lists and menus behave as before.
+    // The same helper is in the tray app, Sound Mixer, the setup app and the updater: keep them in step.
+    // ======================================================================
+    static class FocusRing
+    {
+        static bool done;
+        static readonly System.Windows.DependencyProperty HookedProperty = System.Windows.DependencyProperty.RegisterAttached(
+            "FocusRingHooked", typeof(bool), typeof(FocusRing), new System.Windows.PropertyMetadata(false));
+
+        public static void Install()
+        {
+            if (done) return;
+            done = true;
+            System.Windows.EventManager.RegisterClassHandler(typeof(System.Windows.UIElement), System.Windows.Input.Keyboard.PreviewGotKeyboardFocusEvent,
+                new System.Windows.Input.KeyboardFocusChangedEventHandler(OnPreviewFocus), true);
+            System.Windows.EventManager.RegisterClassHandler(typeof(System.Windows.Window), System.Windows.FrameworkElement.LoadedEvent,
+                new System.Windows.RoutedEventHandler(OnWindowLoaded), true);
+        }
+
+        // Controls whose pressed or hovered look is all they need from the pointer. Anything else (text boxes, lists,
+        // menus, combo boxes) still takes the focus on a click, because it needs the keyboard afterwards.
+        static bool PointerOnly(object o)
+        {
+            return o is System.Windows.Controls.Primitives.ButtonBase || o is System.Windows.Controls.Slider
+                || o is System.Windows.Controls.Primitives.Thumb || o is System.Windows.Controls.Primitives.ScrollBar
+                || o is System.Windows.Controls.ScrollViewer;
+        }
+
+        static bool PointerPressed()
+        {
+            var dev = System.Windows.Input.InputManager.Current.MostRecentInputDevice;
+            if (!(dev is System.Windows.Input.MouseDevice || dev is System.Windows.Input.StylusDevice)) return false;
+            return System.Windows.Input.Mouse.LeftButton == System.Windows.Input.MouseButtonState.Pressed
+                || System.Windows.Input.Mouse.RightButton == System.Windows.Input.MouseButtonState.Pressed
+                || System.Windows.Input.Mouse.MiddleButton == System.Windows.Input.MouseButtonState.Pressed;
+        }
+
+        static void OnPreviewFocus(object sender, System.Windows.Input.KeyboardFocusChangedEventArgs e)
+        {
+            // The event tunnels from the window down to the control: act once, at the control itself.
+            if (!ReferenceEquals(sender, e.NewFocus) || !PointerOnly(e.NewFocus) || !PointerPressed()) return;
+            e.Handled = true;   // the control doesn't take the focus, so it can't show (or later get back) the ring
+            var w = System.Windows.Window.GetWindow((System.Windows.DependencyObject)e.NewFocus);
+            var old = e.OldFocus as System.Windows.DependencyObject;
+            if (w == null || old == null || old == w) return;
+            // Whatever had the focus before (a text box, or a button reached with Tab) gives it up, as on Windows:
+            // the text box saves what was typed, and the ring goes away. Just after this press, not during it.
+            w.Dispatcher.BeginInvoke(new Action(delegate
+            {
+                if (!w.IsActive || !w.IsKeyboardFocusWithin || w.IsKeyboardFocused) return;
+                if (!w.Focus()) System.Windows.Input.Keyboard.ClearFocus();
+            }), System.Windows.Threading.DispatcherPriority.Send);
+        }
+
+        static void OnWindowLoaded(object sender, System.Windows.RoutedEventArgs e)
+        {
+            var w = sender as System.Windows.Window;
+            if (w == null || (bool)w.GetValue(HookedProperty)) return;
+            w.SetValue(HookedProperty, true);
+            w.IsVisibleChanged += delegate
+            {
+                if (!w.IsVisible)
+                {
+                    // Opening again starts fresh, like a Windows flyout: nothing is focused, nothing has the ring.
+                    System.Windows.Input.FocusManager.SetFocusedElement(w, null);
+                    return;
+                }
+                w.Dispatcher.BeginInvoke(new Action(delegate { System.Windows.Input.Mouse.Synchronize(); }), System.Windows.Threading.DispatcherPriority.Input);
+            };
+        }
+
+        // ------------------------------------------------------------------
+        // For the self-test. Really presses the mouse on every button in a window that's on screen, and lets go away
+        // from it (so nothing is clicked), then hides the window and shows it again, the way a click that opens
+        // another app or closes the panel does. No control may have the keyboard focus afterwards, and every one must
+        // look exactly as it did before it was touched: no ring, border or hover shade left behind. Then Tab must
+        // still give a control the focus, for the keyboard.
+        // ------------------------------------------------------------------
+        public static bool SelfTest(System.Windows.Window w, string name, System.Text.StringBuilder report, int limit, Func<System.Windows.Controls.Primitives.ButtonBase, bool> skip)
+        {
+            bool ok = true;
+            int pressed = 0, looked = 0;
+            try
+            {
+                Install();
+                w.Topmost = true;
+                w.ShowActivated = true;
+                if (!w.IsVisible) w.Show();
+                Front(w);
+                Pump(400);
+                var screen = new System.Windows.Rect(0, 0, GetSystemMetrics(0), GetSystemMetrics(1));
+                var park = new System.Windows.Point(screen.Right - 3, screen.Bottom - 3);
+                if (new System.Windows.Rect(w.Left, w.Top, w.ActualWidth, w.ActualHeight).Contains(park)) park = new System.Windows.Point(3, screen.Bottom - 3);
+                SetCursorPos((int)park.X, (int)park.Y);
+                Pump(300);
+
+                var all = new System.Collections.Generic.List<System.Windows.Controls.Primitives.ButtonBase>();
+                Collect(w, w, screen, all, skip);
+                var before = new System.Collections.Generic.List<byte[]>();
+                foreach (var b in all) before.Add(Snap(b));
+
+                for (int i = 0; i < all.Count && pressed < limit; i++)
+                {
+                    var b = all[i];
+                    if (!b.IsVisible || !b.IsEnabled) continue;
+                    var c = b.PointToScreen(new System.Windows.Point(b.ActualWidth / 2, b.ActualHeight / 2));
+                    Front(w);
+                    SetCursorPos((int)c.X, (int)c.Y);
+                    Pump(60);
+                    Press(true);
+                    Pump(80);
+                    bool held = b.IsKeyboardFocusWithin;
+                    SetCursorPos((int)park.X, (int)park.Y);
+                    Pump(60);
+                    Press(false);
+                    Pump(60);
+                    pressed++;
+                    if (held || b.IsKeyboardFocusWithin)
+                    {
+                        ok = false;
+                        report.AppendLine("FAILED: " + name + ": " + Describe(b) + " took the keyboard focus from a mouse press");
+                    }
+                }
+
+                // The click that opens another app or hides the panel, then opening it again.
+                w.Hide();
+                Pump(150);
+                w.Show();
+                Front(w);
+                SetCursorPos((int)park.X, (int)park.Y);
+                Pump(500);
+                var fe = System.Windows.Input.Keyboard.FocusedElement as System.Windows.DependencyObject;
+                if (fe != null && fe != w && PointerOnly(fe))
+                {
+                    ok = false;
+                    report.AppendLine("FAILED: " + name + ": " + Describe(fe) + " got the keyboard focus back when the window opened again");
+                }
+                for (int i = 0; i < all.Count; i++)
+                {
+                    var b = all[i];
+                    if (!b.IsVisible) continue;
+                    looked++;
+                    if (b.IsKeyboardFocusWithin)
+                    {
+                        ok = false;
+                        report.AppendLine("FAILED: " + name + ": " + Describe(b) + " has the keyboard focus after reopening");
+                    }
+                    int diff = Diff(before[i], Snap(b));
+                    int area = Math.Max(1, (int)(Math.Ceiling(b.ActualWidth) * Math.Ceiling(b.ActualHeight)));
+                    if (diff > Math.Max(12, area / 100))
+                    {
+                        ok = false;
+                        report.AppendLine("FAILED: " + name + ": " + Describe(b) + " looks different after a press and reopening (" + diff + " pixels: a border, ring or shade stayed)");
+                    }
+                }
+
+                // The keyboard still gets the ring.
+                Front(w);
+                Pump(100);
+                Key(0x09);
+                Pump(250);
+                var kf = System.Windows.Input.Keyboard.FocusedElement as System.Windows.DependencyObject;
+                bool tab = kf != null && kf != w && kf is System.Windows.Media.Visual && w.IsAncestorOf((System.Windows.Media.Visual)kf);
+                if (!tab)
+                {
+                    ok = false;
+                    report.AppendLine("FAILED: " + name + ": Tab didn't move the keyboard focus to a control");
+                }
+                report.AppendLine("focus ring " + name + ": pressed " + pressed + " of " + all.Count + " buttons, compared " + looked + ", Tab " + (tab ? "reaches " + Describe(kf) : "does nothing") + (ok ? ", OK" : ""));
+                if (pressed == 0) { ok = false; report.AppendLine("FAILED: " + name + ": no button on screen to press"); }
+            }
+            catch (Exception ex)
+            {
+                ok = false;
+                report.AppendLine("FAILED: " + name + ": focus ring test: " + ex.Message);
+            }
+            finally
+            {
+                try { w.Hide(); } catch { }
+            }
+            return ok;
+        }
+
+        static void Collect(System.Windows.DependencyObject d, System.Windows.Window w, System.Windows.Rect screen, System.Collections.Generic.List<System.Windows.Controls.Primitives.ButtonBase> list, Func<System.Windows.Controls.Primitives.ButtonBase, bool> skip)
+        {
+            var ui = d as System.Windows.UIElement;
+            if (ui != null && (ui.Visibility != System.Windows.Visibility.Visible || !ui.IsEnabled || !ui.IsHitTestVisible)) return;
+            if (d is System.Windows.Controls.Slider || d is System.Windows.Controls.Primitives.ScrollBar) return;   // their parts repeat while held
+            var b = d as System.Windows.Controls.Primitives.ButtonBase;
+            if (b != null && skip != null && skip(b)) return;
+            if (b != null && !(b is System.Windows.Controls.Primitives.RepeatButton) && b.ActualWidth >= 8 && b.ActualHeight >= 8)
+            {
+                try
+                {
+                    var mid = new System.Windows.Point(b.ActualWidth / 2, b.ActualHeight / 2);
+                    var c = b.PointToScreen(mid);
+                    var hit = System.Windows.Media.VisualTreeHelper.HitTest(w, b.TranslatePoint(mid, w));
+                    var v = hit == null ? null : hit.VisualHit;
+                    if (screen.Contains(c) && v != null && (v == b || b.IsAncestorOf(v))) { list.Add(b); return; }
+                }
+                catch { }
+            }
+            int n = System.Windows.Media.VisualTreeHelper.GetChildrenCount(d);
+            for (int i = 0; i < n; i++) Collect(System.Windows.Media.VisualTreeHelper.GetChild(d, i), w, screen, list, skip);
+        }
+
+        static byte[] Snap(System.Windows.FrameworkElement el)
+        {
+            int pw = Math.Max(1, (int)Math.Ceiling(el.ActualWidth)), ph = Math.Max(1, (int)Math.Ceiling(el.ActualHeight));
+            var dv = new System.Windows.Media.DrawingVisual();
+            using (var dc = dv.RenderOpen())
+                dc.DrawRectangle(new System.Windows.Media.VisualBrush(el) { Stretch = System.Windows.Media.Stretch.None, AlignmentX = System.Windows.Media.AlignmentX.Left, AlignmentY = System.Windows.Media.AlignmentY.Top },
+                    null, new System.Windows.Rect(0, 0, pw, ph));
+            var rtb = new System.Windows.Media.Imaging.RenderTargetBitmap(pw, ph, 96, 96, System.Windows.Media.PixelFormats.Pbgra32);
+            rtb.Render(dv);
+            var px = new byte[pw * ph * 4];
+            rtb.CopyPixels(px, pw * 4, 0);
+            return px;
+        }
+
+        static int Diff(byte[] a, byte[] b)
+        {
+            if (a.Length != b.Length) return int.MaxValue / 2;
+            int n = 0;
+            for (int i = 0; i < a.Length; i += 4)
+                if (Math.Abs(a[i] - b[i]) > 40 || Math.Abs(a[i + 1] - b[i + 1]) > 40 || Math.Abs(a[i + 2] - b[i + 2]) > 40 || Math.Abs(a[i + 3] - b[i + 3]) > 40) n++;
+            return n;
+        }
+
+        static string Describe(object o)
+        {
+            var fe = o as System.Windows.FrameworkElement;
+            string what = o == null ? "nothing" : o.GetType().Name;
+            if (fe == null) return what;
+            string label = System.Windows.Automation.AutomationProperties.GetName(fe);
+            if (string.IsNullOrEmpty(label))
+            {
+                var cc = fe as System.Windows.Controls.ContentControl;
+                if (cc != null && cc.Content is string) label = (string)cc.Content;
+                else
+                {
+                    var tb = FirstText(fe);
+                    if (tb != null) label = tb.Text;
+                }
+            }
+            if (string.IsNullOrEmpty(label) && fe.ToolTip is string) label = (string)fe.ToolTip;
+            if (!string.IsNullOrEmpty(fe.Name)) what += " " + fe.Name;
+            return string.IsNullOrEmpty(label) ? what : what + " \"" + label + "\"";
+        }
+
+        static System.Windows.Controls.TextBlock FirstText(System.Windows.DependencyObject d)
+        {
+            var tb = d as System.Windows.Controls.TextBlock;
+            if (tb != null && !string.IsNullOrEmpty(tb.Text)) return tb;
+            int n = System.Windows.Media.VisualTreeHelper.GetChildrenCount(d);
+            for (int i = 0; i < n; i++) { var r = FirstText(System.Windows.Media.VisualTreeHelper.GetChild(d, i)); if (r != null) return r; }
+            return null;
+        }
+
+        static void Front(System.Windows.Window w)
+        {
+            try
+            {
+                var h = new System.Windows.Interop.WindowInteropHelper(w).Handle;
+                if (GetForegroundWindow() != h)
+                {
+                    // A key tap first lets this process bring its window to the front (Windows' foreground rule).
+                    keybd_event(0x12, 0, 0, UIntPtr.Zero);
+                    keybd_event(0x12, 0, 2, UIntPtr.Zero);
+                    SetForegroundWindow(h);
+                }
+                w.Activate();
+            }
+            catch { }
+        }
+
+        static void Pump(int ms)
+        {
+            var frame = new System.Windows.Threading.DispatcherFrame();
+            var t = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(ms) };
+            t.Tick += delegate { t.Stop(); frame.Continue = false; };
+            t.Start();
+            System.Windows.Threading.Dispatcher.PushFrame(frame);
+        }
+
+        static void Press(bool down) { mouse_event(down ? 2u : 4u, 0, 0, 0, UIntPtr.Zero); }
+        static void Key(byte vk) { keybd_event(vk, 0, 0, UIntPtr.Zero); keybd_event(vk, 0, 2, UIntPtr.Zero); }
+
+        [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
+        [System.Runtime.InteropServices.DllImport("user32.dll")] static extern void mouse_event(uint flags, int dx, int dy, int data, UIntPtr extra);
+        [System.Runtime.InteropServices.DllImport("user32.dll")] static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
+        [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
+        [System.Runtime.InteropServices.DllImport("user32.dll")] static extern int GetSystemMetrics(int i);
+        [System.Runtime.InteropServices.DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+    }
+
     static class Program
     {
-        public const string Site = "https://2wanderingcrows.github.io/windows-unlocked-toolkit/";
-        public const string Repo = "https://github.com/2wanderingcrows/windows-unlocked-toolkit";
-        public const string UninstallKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\WindowsUnlockedToolkit";
+        public const string Site = "https://2wanderingcrows.github.io/oyster-toolkit/";
+        public const string Repo = "https://github.com/2wanderingcrows/oyster-toolkit";
+        public const string UninstallKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\OysterToolkit";
 
         public static string Local { get { return Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData); } }
-        public static string Root { get { return Path.Combine(Local, "WindowsUnlockedToolkit"); } }
+        public static string Root { get { return Path.Combine(Local, "OysterToolkit"); } }
         public static string SetupDir { get { return Path.Combine(Root, "Setup"); } }
-        public static string SetupCopy { get { return Path.Combine(SetupDir, "WindowsUnlockedToolkitSetup.exe"); } }
-        public static string TrayExe { get { return Path.Combine(Root, @"App\WindowsUnlockedToolkit.exe"); } }
+        public static string SetupCopy { get { return Path.Combine(SetupDir, "OysterToolkitSetup.exe"); } }
+        public static string TrayExe { get { return Path.Combine(Root, @"App\OysterToolkit.exe"); } }
+        // The toolkit's folder and Settings > Apps entry before it was renamed from Windows Unlocked Toolkit.
+        public const string LegacyName = "WindowsUnlockedToolkit";
+        public static string LegacyRoot { get { return Path.Combine(Local, LegacyName); } }
 
         [STAThread]
         static int Main(string[] args)
         {
             string first = args.Length > 0 ? args[0].ToLowerInvariant() : "";
+            CopyLegacySettings();
             try
             {
                 if (first == "--make-icon") return MakeIcon(args.Length > 1 ? args[1] : "setup.ico");
@@ -77,13 +384,16 @@ namespace UnlockedToolkitSetup
                 if (first == "--silent") return Silent(args.Length > 1 ? args[1] : "all");
 
                 var app = new Application();
+                FocusRing.Install();   // the focus ring is for the keyboard only
+
                 app.ShutdownMode = ShutdownMode.OnMainWindowClose;
                 app.DispatcherUnhandledException += delegate(object s, DispatcherUnhandledExceptionEventArgs e)
                 {
-                    MessageBox.Show("Something went wrong:\n\n" + e.Exception.Message, "Windows Unlocked Toolkit Setup");
+                    MessageBox.Show("Something went wrong:\n\n" + e.Exception.Message, "Oyster Toolkit Setup");
                     e.Handled = true;
                 };
                 Ui.LoadTheme(app);
+                SmoothScroll.Install(delegate { return SystemParameters.ClientAreaAnimation; });
                 var vm = new SetupVm(Manifest.Load(), first == "--uninstall");
                 var w = Ui.BuildWindow(vm);
                 app.Run(w);
@@ -91,7 +401,7 @@ namespace UnlockedToolkitSetup
             }
             catch (Exception ex)
             {
-                MessageBox.Show("Windows Unlocked Toolkit Setup couldn't start:\n\n" + ex.Message, "Windows Unlocked Toolkit Setup");
+                MessageBox.Show("Oyster Toolkit Setup couldn't start:\n\n" + ex.Message, "Oyster Toolkit Setup");
                 return 1;
             }
         }
@@ -103,37 +413,44 @@ namespace UnlockedToolkitSetup
             var log = new StringBuilder();
             int rc = Runner.RunBlocking("install", ids, log);
             if (rc == 0) Registration.Register(m);
-            try { File.WriteAllText(Path.Combine(Path.GetTempPath(), "WindowsUnlockedToolkitSetup.log"), log.ToString()); } catch { }
+            try { File.WriteAllText(Path.Combine(Path.GetTempPath(), "OysterToolkitSetup.log"), log.ToString()); } catch { }
             return rc;
+        }
+
+        // Bring settings and installed versions over from the old Windows Unlocked Toolkit folder, so this
+        // shows what's on the PC. Never overwrites. The installer does the same; the tray app removes the old folder.
+        static void CopyLegacySettings()
+        {
+            try
+            {
+                if (!Directory.Exists(LegacyRoot)) return;
+                Directory.CreateDirectory(Root);
+                foreach (var f in Directory.GetFiles(LegacyRoot))
+                {
+                    string to = Path.Combine(Root, Path.GetFileName(f));
+                    if (!File.Exists(to)) try { File.Copy(f, to); } catch { }
+                }
+                foreach (var d in Directory.GetDirectories(LegacyRoot))
+                {
+                    string n = Path.GetFileName(d);
+                    if (n.Equals("App", StringComparison.OrdinalIgnoreCase) || n.Equals("updates", StringComparison.OrdinalIgnoreCase) || n.Equals("Setup", StringComparison.OrdinalIgnoreCase)) continue;
+                    CopyTree(d, Path.Combine(Root, n));
+                }
+            }
+            catch { }
+        }
+
+        static void CopyTree(string from, string to)
+        {
+            if (Directory.Exists(to)) return;
+            Directory.CreateDirectory(to);
+            foreach (var f in Directory.GetFiles(from)) try { File.Copy(f, Path.Combine(to, Path.GetFileName(f))); } catch { }
+            foreach (var d in Directory.GetDirectories(from)) CopyTree(d, Path.Combine(to, Path.GetFileName(d)));
         }
 
         static int MakeIcon(string path)
         {
-            var sizes = new[] { 16, 20, 24, 32, 40, 48, 64, 256 };
-            var images = new List<byte[]>();
-            foreach (int size in sizes)
-                using (var bmp = Ui.DrawLogo(size))
-                using (var ms = new MemoryStream())
-                {
-                    bmp.Save(ms, SD.Imaging.ImageFormat.Png);
-                    images.Add(ms.ToArray());
-                }
-            using (var f = File.Create(path))
-            using (var w = new BinaryWriter(f))
-            {
-                w.Write((short)0); w.Write((short)1); w.Write((short)sizes.Length);
-                int offset = 6 + 16 * sizes.Length;
-                for (int i = 0; i < sizes.Length; i++)
-                {
-                    w.Write((byte)(sizes[i] >= 256 ? 0 : sizes[i]));
-                    w.Write((byte)(sizes[i] >= 256 ? 0 : sizes[i]));
-                    w.Write((byte)0); w.Write((byte)0);
-                    w.Write((short)1); w.Write((short)32);
-                    w.Write(images[i].Length); w.Write(offset);
-                    offset += images[i].Length;
-                }
-                foreach (var img in images) w.Write(img);
-            }
+            OysterGlyphs.WriteIco(path, Ui.DrawLogo);
             return 0;
         }
     }
@@ -231,9 +548,9 @@ namespace UnlockedToolkitSetup
                 using (var k = Registry.CurrentUser.CreateSubKey(Program.UninstallKey))
                 {
                     string exe = "\"" + Program.SetupCopy + "\"";
-                    k.SetValue("DisplayName", "Windows Unlocked Toolkit");
+                    k.SetValue("DisplayName", "Oyster Toolkit");
                     k.SetValue("DisplayVersion", DisplayVersion(m.Build));
-                    k.SetValue("Publisher", "Windows Unlocked Toolkit (open source)");
+                    k.SetValue("Publisher", "Oyster Toolkit (open source)");
                     k.SetValue("DisplayIcon", Program.SetupCopy + ",0");
                     k.SetValue("InstallLocation", Program.Root);
                     k.SetValue("UninstallString", exe + " --uninstall");
@@ -244,6 +561,8 @@ namespace UnlockedToolkitSetup
                     k.SetValue("EstimatedSize", 2048, RegistryValueKind.DWord);
                     k.SetValue("InstallDate", DateTime.Now.ToString("yyyyMMdd", CultureInfo.InvariantCulture));
                 }
+                // The entry from before the rename.
+                Registry.CurrentUser.DeleteSubKeyTree(Program.UninstallKey.Replace("OysterToolkit", Program.LegacyName), false);
             }
             catch { }
         }
@@ -277,7 +596,7 @@ namespace UnlockedToolkitSetup
     {
         static string ScriptPath()
         {
-            string dir = Path.Combine(Path.GetTempPath(), "WindowsUnlockedToolkitSetup");
+            string dir = Path.Combine(Path.GetTempPath(), "OysterToolkitSetup");
             Directory.CreateDirectory(dir);
             string path = Path.Combine(dir, "install.ps1");
             File.WriteAllText(path, Manifest.Resource("install.ps1"), Encoding.ASCII);
@@ -440,7 +759,7 @@ namespace UnlockedToolkitSetup
         int Count { get { int n = 0; foreach (var t in Tools) if (t.Selected && t.Listed) n++; return n; } }
 
         // ---------------- header
-        public Brush LogoBrush { get { return Ui.Gradient("#3B6CF6", "#7C5CFF"); } }
+        public Brush LogoBrush { get { return Ui.Gradient("#2459E0", "#13A3B4"); } }
         public string Tagline { get { return "Free, open-source fixes for the small annoyances in Windows."; } }
 
         // ---------------- pick pages
@@ -500,6 +819,8 @@ namespace UnlockedToolkitSetup
                 if (!doneOk) return "Open the details below to see what happened. Running setup again usually fixes it; if not, report a problem and paste the details.";
                 if (remove) return "Those tools are gone, and the settings they changed are back to how they were.";
                 var tray = Tray;
+                if (tray != null && tray.IsOk && File.Exists(Path.Combine(Program.Root, "start-off.txt")))
+                    return "Every tool is installed and switched off, so nothing runs until you say so. Open the toolkit and turn on the ones you want.";
                 if (tray != null && tray.IsOk) return "Look for the toolkit\u2019s icon in the tray, next to the clock (it may be under the \u02C4 arrow). Click it for quick switches, or open its settings.";
                 return "Everything is running in the background.";
             }
@@ -793,8 +1114,10 @@ namespace UnlockedToolkitSetup
                 case "mediatabjump": return Gradient("#FF8A5B", "#E5487A");
                 case "autozoom": return Gradient("#D98E04", "#B5452A");
                 case "startupminimizer": return Gradient("#16A37B", "#0B5F6E");
-                case "micmute": return Gradient("#FF5E7E", "#B5245A");
                 case "focusguard": return Gradient("#BC82F3", "#7B4DFF");
+                case "soundmixer": return Gradient("#2DD4BF", "#0E8A9E");
+                case "windowtabs": return Gradient("#7F87FF", "#4338CA");
+                case "gamemode": return Gradient("#A3D93B", "#3E9B2A");
                 case "toolkit": return Gradient("#0E8FA3", "#16A37B");
             }
             return Gradient("#5B6472", "#2A2F3A");
@@ -825,7 +1148,7 @@ namespace UnlockedToolkitSetup
                 if (vm.Busy)
                 {
                     e.Cancel = true;
-                    MessageBox.Show(w, "Setup is still working. It closes by itself if you wait a moment.", "Windows Unlocked Toolkit Setup");
+                    MessageBox.Show(w, "Setup is still working. It closes by itself if you wait a moment.", "Oyster Toolkit Setup");
                 }
             };
             return w;
@@ -838,30 +1161,11 @@ namespace UnlockedToolkitSetup
             if (box != null) box.ScrollToEnd();
         }
 
-        // The app icon: an accent tile with an open padlock (the same mark as the website and tray app).
+        // The app icon: the oyster from the toolkit's icon set (OysterGlyphs, at the end of this file),
+        // the same mark as the website and the tray app.
         public static SD.Bitmap DrawLogo(int size)
         {
-            var bmp = new SD.Bitmap(size, size, SD.Imaging.PixelFormat.Format32bppArgb);
-            using (var g = SD.Graphics.FromImage(bmp))
-            {
-                g.SmoothingMode = SD.Drawing2D.SmoothingMode.AntiAlias;
-                g.Clear(SD.Color.Transparent);
-                float s = size / 64f;
-                using (var path = Rounded(1 * s, 1 * s, 62 * s, 62 * s, 15 * s))
-                using (var fill = new SD.Drawing2D.LinearGradientBrush(new SD.PointF(0, 0), new SD.PointF(size, size), SD.Color.FromArgb(0x3B, 0x6C, 0xF6), SD.Color.FromArgb(0x7C, 0x5C, 0xFF)))
-                    g.FillPath(fill, path);
-                float stroke = Math.Max(1.5f, 4.2f * s);
-                using (var pen = new SD.Pen(SD.Color.White, stroke))
-                using (var body = Rounded(17 * s, 29 * s, 30 * s, 22 * s, 4 * s))
-                using (var white = new SD.SolidBrush(SD.Color.White))
-                {
-                    pen.StartCap = pen.EndCap = SD.Drawing2D.LineCap.Round;
-                    g.FillPath(white, body);
-                    g.DrawArc(pen, 22 * s, 12 * s, 18 * s, 20 * s, 180, 150); // open shackle
-                    g.DrawLine(pen, 22 * s, 22 * s, 22 * s, 29.5f * s);
-                }
-            }
-            return bmp;
+            return OysterGlyphs.Draw("oyster", size, null, false);
         }
 
         static SD.Drawing2D.GraphicsPath Rounded(float x, float y, float w, float h, float r)
@@ -907,6 +1211,8 @@ namespace UnlockedToolkitSetup
                 PresentationTraceSources.DataBindingSource.Switch.Level = SourceLevels.Warning;
 
                 var app = new Application();
+                FocusRing.Install();   // the focus ring is for the keyboard only
+
                 app.ShutdownMode = ShutdownMode.OnExplicitShutdown;
                 var m = Manifest.Load();
                 report.AppendLine("manifest: build " + m.Build + ", " + m.Tools.Count + " tools: " + string.Join(", ", m.Ids.ToArray()));
@@ -934,6 +1240,16 @@ namespace UnlockedToolkitSetup
                     vm.Sample("done");
                     Save(root, Path.Combine(outDir, "setup-done.png"), report);
                 }
+                // No button or switch keeps a focus ring or border after a mouse press, then hiding and showing the window.
+                Ui.LoadTheme(app, false);
+                var liveVm = new SetupVm(m, false);
+                foreach (var t in liveVm.Tools) { t.Installed = null; t.SetQuiet(true); }
+                var live = Ui.BuildWindow(liveVm);
+                liveVm.Sample("choose");
+                live.WindowStartupLocation = WindowStartupLocation.Manual;
+                live.Left = 16; live.Top = 16;
+                if (!FocusRing.SelfTest(live, "setup", report, 40, null)) rc = 1;
+                live.Close();
                 using (var bmp = Ui.DrawLogo(256)) bmp.Save(Path.Combine(outDir, "setup-icon.png"));
             }
             catch (Exception ex)
@@ -981,4 +1297,555 @@ namespace UnlockedToolkitSetup
             report.AppendLine("rendered " + Path.GetFileName(file));
         }
     }
+
+    // ======================================================================
+    // Smooth scrolling. The same helper is in every toolkit app with a scrolling page or list. A mouse
+    // wheel notch glides the page to its new spot instead of jumping there, and quick notches build up
+    // speed and coast to a stop; touchpad scrolling gets the same gentle smoothing with less lag. It
+    // covers every scroll area in the app at once (pages, lists, drop-down menus). Without motion, it
+    // scrolls the way Windows normally does.
+    // ======================================================================
+
+    static class SmoothScroll
+    {
+        const double Line = 16;        // what WPF scrolls for one "line" of the Windows wheel setting
+        const double WheelMs = 90;     // how long a wheel glide takes to cover most of the way
+        const double PadMs = 40;       // touchpads already move smoothly, so they only need a softer edge
+
+        class Glide
+        {
+            public double Target, Set, Ms;
+        }
+        static readonly System.Collections.Generic.Dictionary<System.Windows.Controls.ScrollViewer, Glide> glides =
+            new System.Collections.Generic.Dictionary<System.Windows.Controls.ScrollViewer, Glide>();
+        static System.Func<bool> allowed;
+        static System.TimeSpan last;
+        static bool ticking;
+
+        // Call once, after the Application exists. 'animate' says whether motion is on right now.
+        public static void Install(System.Func<bool> animate)
+        {
+            if (allowed != null) return;
+            allowed = animate;
+            System.Windows.EventManager.RegisterClassHandler(typeof(System.Windows.Controls.ScrollViewer),
+                System.Windows.UIElement.MouseWheelEvent, new System.Windows.Input.MouseWheelEventHandler(OnWheel));
+        }
+
+        static bool On { get { try { return allowed != null && allowed(); } catch { return false; } } }
+
+        static void OnWheel(object sender, System.Windows.Input.MouseWheelEventArgs e)
+        {
+            if (e.Handled || e.Delta == 0) return;
+            var sv = sender as System.Windows.Controls.ScrollViewer;
+            if (sv == null) return;
+            // Item-by-item lists, sideways-only areas and anything with nothing to scroll keep the normal behaviour.
+            if (sv.CanContentScroll || sv.ScrollableHeight <= 0 || !On) { Stop(sv); return; }
+
+            Glide g;
+            bool moving = glides.TryGetValue(sv, out g);
+            double from = moving ? g.Target : sv.VerticalOffset;
+            int lines = System.Windows.SystemParameters.WheelScrollLines;
+            double step = lines < 0 ? sv.ViewportHeight : lines * Line;
+            double to = System.Math.Max(0, System.Math.Min(sv.ScrollableHeight, from - e.Delta / 120.0 * step));
+            if (System.Math.Abs(to - from) < 0.5 && !moving)
+            {
+                // Already at the end: let a scroll area around this one take the wheel instead.
+                var outer = Outer(sv);
+                if (outer != null) { e.Handled = true; Wheel(outer, e.Delta); }
+                return;
+            }
+            e.Handled = true;
+            if (!moving)
+            {
+                g = new Glide();
+                g.Set = sv.VerticalOffset;
+                glides[sv] = g;
+            }
+            g.Target = to;
+            // A touchpad sends many small steps; a wheel sends whole notches of 120.
+            g.Ms = e.Delta % 120 != 0 ? PadMs : WheelMs;
+            if (!ticking)
+            {
+                ticking = true;
+                last = System.TimeSpan.Zero;
+                System.Windows.Media.CompositionTarget.Rendering += Tick;
+            }
+        }
+
+        // Passes a wheel turn to the next scroll area out.
+        static void Wheel(System.Windows.Controls.ScrollViewer sv, int delta)
+        {
+            var e = new System.Windows.Input.MouseWheelEventArgs(System.Windows.Input.Mouse.PrimaryDevice, System.Environment.TickCount, delta);
+            e.RoutedEvent = System.Windows.UIElement.MouseWheelEvent;
+            OnWheel(sv, e);
+            if (e.Handled) return;
+            if (sv.ScrollableHeight > 0)
+            {
+                // Motion is off or it scrolls item by item: the usual three lines.
+                for (int i = 0; i < 3; i++) { if (delta > 0) sv.LineUp(); else sv.LineDown(); }
+            }
+            else
+            {
+                var outer = Outer(sv);
+                if (outer != null) Wheel(outer, delta);
+            }
+        }
+
+        static System.Windows.Controls.ScrollViewer Outer(System.Windows.DependencyObject d)
+        {
+            d = Parent(d);
+            while (d != null && !(d is System.Windows.Controls.ScrollViewer)) d = Parent(d);
+            return d as System.Windows.Controls.ScrollViewer;
+        }
+
+        static System.Windows.DependencyObject Parent(System.Windows.DependencyObject d)
+        {
+            if (d is System.Windows.Media.Visual || d is System.Windows.Media.Media3D.Visual3D)
+            {
+                var p = System.Windows.Media.VisualTreeHelper.GetParent(d);
+                if (p != null) return p;
+            }
+            return System.Windows.LogicalTreeHelper.GetParent(d);
+        }
+
+        public static void Stop(System.Windows.Controls.ScrollViewer sv) { glides.Remove(sv); }
+
+        static void Tick(object sender, System.EventArgs args)
+        {
+            var re = args as System.Windows.Media.RenderingEventArgs;
+            var now = re != null ? re.RenderingTime : System.TimeSpan.FromMilliseconds(System.Environment.TickCount);
+            if (now == last) return; // the same frame reported twice
+            double ms = last == System.TimeSpan.Zero ? 16 : System.Math.Min(50, (now - last).TotalMilliseconds);
+            last = now;
+
+            var done = new System.Collections.Generic.List<System.Windows.Controls.ScrollViewer>();
+            foreach (var pair in glides)
+            {
+                var sv = pair.Key;
+                var g = pair.Value;
+                double max = sv.ScrollableHeight;
+                // Stop if the window went away, motion was turned off, or something else moved the page
+                // (the scroll bar, the keyboard, a jump back to the top).
+                if (!sv.IsVisible || !On || System.Math.Abs(sv.VerticalOffset - System.Math.Min(g.Set, max)) > 1.5) { done.Add(sv); continue; }
+                double target = System.Math.Max(0, System.Math.Min(max, g.Target));
+                // Eases out: covers a share of the remaining distance each frame, so it starts quick and settles softly.
+                double next = g.Set + (target - g.Set) * (1 - System.Math.Exp(-ms / g.Ms * 2.3));
+                if (System.Math.Abs(target - next) < 0.5) { next = target; done.Add(sv); }
+                g.Set = next;
+                sv.ScrollToVerticalOffset(next);
+            }
+            foreach (var sv in done) glides.Remove(sv);
+            if (glides.Count == 0)
+            {
+                System.Windows.Media.CompositionTarget.Rendering -= Tick;
+                ticking = false;
+            }
+        }
+    }
 }
+
+// <oyster-glyphs> generated by scripts/icons.py; edit there, not here
+// The Oyster Toolkit icon set ("Tonal"): flat glyphs on a 24-unit grid, each tool in three shades of its own
+// colour (deep, mid, light) with no tile behind it. The same shapes are in site/assets/icons/*.svg.
+static class OysterGlyphs
+{
+    // id -> { int[] tones (light, mid, deep, accent as 0xRRGGBB), string[] parts ("role|data"), and optionally
+    // float[][] hints { bounds x0 y0 x1 y1, x edges, y edges } for crisp small renders (see Map) }
+    static readonly System.Collections.Generic.Dictionary<string, object[]> Table = new System.Collections.Generic.Dictionary<string, object[]>
+    {
+            { "oyster", new object[] { new int[] { 0x86D9EA, 0x1FA2C4, 0x2459E0, 0xFFE2BD }, new string[] { "m|M2.4 10.8C2.2 6.4 6 2.6 11.2 2.1C15 1.7 18.4 2.8 19.6 4.4C19.9 4.9 19.7 5.5 19.1 5.7L3.6 11.6C3 11.8 2.4 11.4 2.4 10.8Z", "p|O 14.2 10.1 3.8", "d|M2 13.2C2 12.7 2.4 12.4 2.9 12.4H21.1C21.6 12.4 22 12.7 22 13.2C21.4 18 17.2 21 12 21C6.8 21 2.6 18 2 13.2Z" }, new float[][] { new float[] { 2f, 2.02f, 22f, 21f }, new float[] { 10.4f, 18f }, new float[] { 6.3f, 12.4f } } } },
+            { "leanback", new object[] { new int[] { 0xA9C2FF, 0x4F86FF, 0x3B3FD8, 0xA9C2FF }, new string[] { "m|M7 6.5H17C20.1 6.5 22.1 9.1 22.4 12.6L22.8 16.8C23 19.2 20.2 20.4 18.6 18.7L16.3 16.2H7.7L5.4 18.7C3.8 20.4 1 19.2 1.2 16.8L1.6 12.6C1.9 9.1 3.9 6.5 7 6.5Z", "l|M5.9 9.4H8.1V11.3H10V13.5H8.1V15.4H5.9V13.5H4V11.3H5.9Z", "d|O 16.4 10.6 1.5", "d|O 18.9 13.4 1.5" } } },
+            { "mediatabjump", new object[] { new int[] { 0xFFD0B8, 0xFF7A59, 0xE23B6E, 0xFFD0B8 }, new string[] { "d|M3.4 7L4.5 4.2C4.7 3.7 5.2 3.4 5.7 3.4H11.3C11.8 3.4 12.3 3.7 12.5 4.2L13.6 7Z", "m|M2 8.8C2 7.7 2.9 6.8 4 6.8H20C21.1 6.8 22 7.7 22 8.8V18.4C22 19.5 21.1 20.4 20 20.4H4C2.9 20.4 2 19.5 2 18.4Z", "l|M10 10.3C10 9.6 10.7 9.2 11.3 9.6L15.9 12.6C16.4 12.9 16.4 13.7 15.9 14L11.3 17C10.7 17.4 10 17 10 16.3Z" } } },
+            { "autozoom", new object[] { new int[] { 0xFFE7A3, 0xFFB938, 0xE8710C, 0xFFE7A3 }, new string[] { "d|M15.2 13.4L21.6 19.8C22.4 20.6 22.4 21.8 21.6 22.6C20.8 23.4 19.6 23.4 18.8 22.6L12.4 16.2Z", "m|O 9.8 9.8 8.2", "l|O 9.8 9.8 5.6", "d|M8.8 6.8H10.8V8.8H12.8V10.8H10.8V12.8H8.8V10.8H6.8V8.8H8.8Z" } } },
+            { "startupminimizer", new object[] { new int[] { 0xA6F0D0, 0x2FC98E, 0x0C8C7C, 0xA6F0D0 }, new string[] { "m|M2 5C2 3.9 2.9 3 4 3H20C21.1 3 22 3.9 22 5V14.6C22 15.7 21.1 16.6 20 16.6H4C2.9 16.6 2 15.7 2 14.6Z", "d|M2 5C2 3.9 2.9 3 4 3H20C21.1 3 22 3.9 22 5V6.8H2Z", "l|M8.4 9.4H15.6C16.3 9.4 16.7 10.2 16.2 10.7L12.6 14C12.3 14.3 11.7 14.3 11.4 14L7.8 10.7C7.3 10.2 7.7 9.4 8.4 9.4Z", "d|M5.5 18.6H18.5C19.3 18.6 19.9 19.2 19.9 20C19.9 20.8 19.3 21.4 18.5 21.4H5.5C4.7 21.4 4.1 20.8 4.1 20C4.1 19.2 4.7 18.6 5.5 18.6Z" } } },
+            { "focusguard", new object[] { new int[] { 0xB5F0FB, 0x22C3E6, 0x2B6FE0, 0xB5F0FB }, new string[] { "d|M12 1.8L4.2 4.8C3.6 5 3.2 5.6 3.2 6.2V11.2C3.2 16.2 6.8 20.2 12 22.4Z", "m|M12 1.8L19.8 4.8C20.4 5 20.8 5.6 20.8 6.2V11.2C20.8 16.2 17.2 20.2 12 22.4Z", "l|P 8.2 12.2 11 15 16 9.6 2.4" } } },
+            { "soundmixer", new object[] { new int[] { 0x8FF2E2, 0x2DD4BF, 0x0E8A9E, 0x8FF2E2 }, new string[] {  } } },
+            { "windowtabs", new object[] { new int[] { 0xCDD2FF, 0x7C8CFF, 0x4747D6, 0xCDD2FF }, new string[] { "l|M12.4 7.6V5.4C12.4 4.6 13 4 13.8 4H19.6C20.4 4 21 4.6 21 5.4V7.6Z", "d|M3 8.2V5.4C3 4.6 3.6 4 4.4 4H10.2C11 4 11.6 4.6 11.6 5.4V8.2Z", "m|M3 8H21V18.6C21 19.7 20.1 20.6 19 20.6H5C3.9 20.6 3 19.7 3 18.6Z", "l|M3 8H11.6V9.8H3Z" } } },
+            { "gamemode", new object[] { new int[] { 0xDDF59A, 0xA3D93B, 0x3E9B2A, 0xDDF59A }, new string[] { "d|M14.2 1.6L4.1 13.2C3.7 13.7 4 14.4 4.7 14.4H10.9L13.2 10.2Z", "m|M10.9 14.4L9.6 22.4L19.9 10.8C20.3 10.3 20 9.6 19.3 9.6H13.2L14.2 1.6L13.2 10.2Z" } } },
+            { "alltools", new object[] { new int[] { 0x86D9EA, 0x1FA2C4, 0x2459E0, 0x86D9EA }, new string[] { "d|M5.2 3H8.8C10.015 3 11 3.985 11 5.2V8.8C11 10.015 10.015 11 8.8 11H5.2C3.985 11 3 10.015 3 8.8V5.2C3 3.985 3.985 3 5.2 3Z", "m|M15.2 3H18.8C20.015 3 21 3.985 21 5.2V8.8C21 10.015 20.015 11 18.8 11H15.2C13.985 11 13 10.015 13 8.8V5.2C13 3.985 13.985 3 15.2 3Z", "m|M5.2 13H8.8C10.015 13 11 13.985 11 15.2V18.8C11 20.015 10.015 21 8.8 21H5.2C3.985 21 3 20.015 3 18.8V15.2C3 13.985 3.985 13 5.2 13Z", "l|M15.2 13H18.8C20.015 13 21 13.985 21 15.2V18.8C21 20.015 20.015 21 18.8 21H15.2C13.985 21 13 20.015 13 18.8V15.2C13 13.985 13.985 13 15.2 13Z" } } },
+            { "profiles", new object[] { new int[] { 0xD8C4FF, 0xB07CFF, 0x7342E0, 0xD8C4FF }, new string[] { "d|M3.2 15.6L12 20.4L20.8 15.6L17.6 13.8L12 16.9L6.4 13.8Z", "m|M3.2 11.6L12 16.4L20.8 11.6L17.6 9.8L12 12.9L6.4 9.8Z", "l|M12 3L20.8 7.8L12 12.6L3.2 7.8Z" } } },
+            { "appearance", new object[] { new int[] { 0xFFD0EA, 0xFF7AC6, 0xD63A9A, 0xFFD0EA }, new string[] { "m|M12 2.5C6.5 2.5 2.5 6.6 2.5 11.8C2.5 17.3 6.8 21.5 12 21.5C13.4 21.5 14.2 20.6 14.2 19.5C14.2 18.2 13.1 17.8 13.1 16.6C13.1 15.6 13.9 14.9 15 14.9H16.8C19.6 14.9 21.5 12.9 21.5 10.3C21.5 5.8 17.3 2.5 12 2.5Z", "w|O 7.4 11.2 1.6", "d|O 10.2 6.9 1.6", "l|O 15.2 7 1.6" } } },
+            { "about", new object[] { new int[] { 0xDCE1EA, 0x98A2B5, 0x5D6679, 0xDCE1EA }, new string[] { "m|O 12 12 9.5", "w|O 12 7.6 1.4", "w|M12 10.2H12C12.663 10.2 13.2 10.737 13.2 11.4V16.6C13.2 17.263 12.663 17.8 12 17.8H12C11.337 17.8 10.8 17.263 10.8 16.6V11.4C10.8 10.737 11.337 10.2 12 10.2Z" } } },
+            { "mic", new object[] { new int[] { 0xFFC4CA, 0xFF5E6C, 0xC9264F, 0xFFC4CA }, new string[] { "d|M5 10.6H7C7 13.9 9.2 16.2 12 16.2C14.8 16.2 17 13.9 17 10.6H19C19 14.6 16.3 17.6 13 18.1V20H16C16.6 20 17 20.4 17 21C17 21.6 16.6 22 16 22H8C7.4 22 7 21.6 7 21C7 20.4 7.4 20 8 20H11V18.1C7.7 17.6 5 14.6 5 10.6Z", "m|M12 2H12C13.988 2 15.6 3.612 15.6 5.6V10.4C15.6 12.388 13.988 14 12 14H12C10.012 14 8.4 12.388 8.4 10.4V5.6C8.4 3.612 10.012 2 12 2Z", "l|M11.1 4.2H11.1C11.597 4.2 12 4.603 12 5.1V8.3C12 8.797 11.597 9.2 11.1 9.2H11.1C10.603 9.2 10.2 8.797 10.2 8.3V5.1C10.2 4.603 10.603 4.2 11.1 4.2Z" } } },
+            { "micon", new object[] { new int[] { 0xB6F2C4, 0x34C759, 0x1E8E3E, 0xB6F2C4 }, new string[] { "d|M5 10.6H7C7 13.9 9.2 16.2 12 16.2C14.8 16.2 17 13.9 17 10.6H19C19 14.6 16.3 17.6 13 18.1V20H16C16.6 20 17 20.4 17 21C17 21.6 16.6 22 16 22H8C7.4 22 7 21.6 7 21C7 20.4 7.4 20 8 20H11V18.1C7.7 17.6 5 14.6 5 10.6Z", "m|M12 2H12C13.988 2 15.6 3.612 15.6 5.6V10.4C15.6 12.388 13.988 14 12 14H12C10.012 14 8.4 12.388 8.4 10.4V5.6C8.4 3.612 10.012 2 12 2Z", "l|M11.1 4.2H11.1C11.597 4.2 12 4.603 12 5.1V8.3C12 8.797 11.597 9.2 11.1 9.2H11.1C10.603 9.2 10.2 8.797 10.2 8.3V5.1C10.2 4.603 10.603 4.2 11.1 4.2Z" } } },
+            { "micoff", new object[] { new int[] { 0xFFC4CA, 0xFF5E6C, 0xC9264F, 0xFFC4CA }, new string[] { "d|M5 10.6H7C7 13.9 9.2 16.2 12 16.2C14.8 16.2 17 13.9 17 10.6H19C19 14.6 16.3 17.6 13 18.1V20H16C16.6 20 17 20.4 17 21C17 21.6 16.6 22 16 22H8C7.4 22 7 21.6 7 21C7 20.4 7.4 20 8 20H11V18.1C7.7 17.6 5 14.6 5 10.6Z", "m|M12 2H12C13.988 2 15.6 3.612 15.6 5.6V10.4C15.6 12.388 13.988 14 12 14H12C10.012 14 8.4 12.388 8.4 10.4V5.6C8.4 3.612 10.012 2 12 2Z", "l|M11.1 4.2H11.1C11.597 4.2 12 4.603 12 5.1V8.3C12 8.797 11.597 9.2 11.1 9.2H11.1C10.603 9.2 10.2 8.797 10.2 8.3V5.1C10.2 4.603 10.603 4.2 11.1 4.2Z", "w|P 3.8 3.4 20.2 20.6 4.8", "d|P 3.8 3.4 20.2 20.6 2.4" } } },
+            { "desktop", new object[] { new int[] { 0xFFC4E4, 0xF0489E, 0xB0226B, 0xFFC4E4 }, new string[] { "m|M4.9 3.5H19.1C20.426 3.5 21.5 4.574 21.5 5.9V14.3C21.5 15.626 20.426 16.7 19.1 16.7H4.9C3.574 16.7 2.5 15.626 2.5 14.3V5.9C2.5 4.574 3.574 3.5 4.9 3.5Z", "l|M5.9 5.8H18.1C18.708 5.8 19.2 6.292 19.2 6.9V13.3C19.2 13.908 18.708 14.4 18.1 14.4H5.9C5.292 14.4 4.8 13.908 4.8 13.3V6.9C4.8 6.292 5.292 5.8 5.9 5.8Z", "d|M11 16.2H13C13.331 16.2 13.6 16.469 13.6 16.8V19.2C13.6 19.531 13.331 19.8 13 19.8H11C10.669 19.8 10.4 19.531 10.4 19.2V16.8C10.4 16.469 10.669 16.2 11 16.2Z", "d|M8.1 19.2H15.9C16.508 19.2 17 19.692 17 20.3V20.3C17 20.908 16.508 21.4 15.9 21.4H8.1C7.492 21.4 7 20.908 7 20.3V20.3C7 19.692 7.492 19.2 8.1 19.2Z" } } },
+            { "privacy", new object[] { new int[] { 0xBFE3FF, 0x3A9BF0, 0x1F5FC0, 0xBFE3FF }, new string[] { "d|M7.6 10.4V7.6C7.6 5.2 9.6 3.2 12 3.2C14.4 3.2 16.4 5.2 16.4 7.6V10.4H14.4V7.6C14.4 6.3 13.3 5.2 12 5.2C10.7 5.2 9.6 6.3 9.6 7.6V10.4Z", "m|M7 10H17C18.436 10 19.6 11.164 19.6 12.6V19C19.6 20.436 18.436 21.6 17 21.6H7C5.564 21.6 4.4 20.436 4.4 19V12.6C4.4 11.164 5.564 10 7 10Z", "l|O 12 14.9 1.7", "l|M12 15H12C12.442 15 12.8 15.358 12.8 15.8V17.8C12.8 18.242 12.442 18.6 12 18.6H12C11.558 18.6 11.2 18.242 11.2 17.8V15.8C11.2 15.358 11.558 15 12 15Z" } } },
+            { "location", new object[] { new int[] { 0xB8DCFF, 0x3D8BFF, 0x1D4FD1, 0xB8DCFF }, new string[] { "m|M12 2C8 2 4.8 5.1 4.8 9.1C4.8 14 12 22 12 22C12 22 19.2 14 19.2 9.1C19.2 5.1 16 2 12 2Z", "d|M12 2C16 2 19.2 5.1 19.2 9.1C19.2 14 12 22 12 22Z", "w|O 12 9.2 2.9" } } },
+            { "locationoff", new object[] { new int[] { 0xFFC4CA, 0xFF5E6C, 0xC9264F, 0xFFC4CA }, new string[] { "m|M12 2C8 2 4.8 5.1 4.8 9.1C4.8 14 12 22 12 22C12 22 19.2 14 19.2 9.1C19.2 5.1 16 2 12 2Z", "d|M12 2C16 2 19.2 5.1 19.2 9.1C19.2 14 12 22 12 22Z", "w|O 12 9.2 2.9", "w|P 3.8 3.4 20.2 20.6 4.8", "d|P 3.8 3.4 20.2 20.6 2.4" } } },
+            { "camera", new object[] { new int[] { 0xFFD9BD, 0xFF8A4C, 0xD4521C, 0xFFD9BD }, new string[] { "d|M8.2 6L9.3 4.2C9.6 3.7 10.1 3.4 10.7 3.4H13.3C13.9 3.4 14.4 3.7 14.7 4.2L15.8 6Z", "m|M5 5.4H19C20.657 5.4 22 6.743 22 8.4V17.4C22 19.057 20.657 20.4 19 20.4H5C3.343 20.4 2 19.057 2 17.4V8.4C2 6.743 3.343 5.4 5 5.4Z", "d|O 12 12.9 4.7", "l|O 12 12.9 2.7", "l|O 18.2 8.6 1" } } },
+            { "cameraoff", new object[] { new int[] { 0xFFC4CA, 0xFF5E6C, 0xC9264F, 0xFFC4CA }, new string[] { "d|M8.2 6L9.3 4.2C9.6 3.7 10.1 3.4 10.7 3.4H13.3C13.9 3.4 14.4 3.7 14.7 4.2L15.8 6Z", "m|M5 5.4H19C20.657 5.4 22 6.743 22 8.4V17.4C22 19.057 20.657 20.4 19 20.4H5C3.343 20.4 2 19.057 2 17.4V8.4C2 6.743 3.343 5.4 5 5.4Z", "d|O 12 12.9 4.7", "l|O 12 12.9 2.7", "l|O 18.2 8.6 1", "w|P 3.8 3.4 20.2 20.6 4.8", "d|P 3.8 3.4 20.2 20.6 2.4" } } },
+            { "defender", new object[] { new int[] { 0xB9F0C9, 0x2EBD62, 0x147A3C, 0xB9F0C9 }, new string[] { "m|M12 1.8L3.8 5V11.2C3.8 16.4 7.3 20.6 12 22.4C16.7 20.6 20.2 16.4 20.2 11.2V5Z", "d|M12 1.8L20.2 5V11.2C20.2 16.4 16.7 20.6 12 22.4Z", "l|M12 5.4L7 7.3V11.4C7 14.9 9.1 17.8 12 19.1Z" } } },
+            { "defenderoff", new object[] { new int[] { 0xFFC4CA, 0xFF5E6C, 0xC9264F, 0xFFC4CA }, new string[] { "m|M12 1.8L3.8 5V11.2C3.8 16.4 7.3 20.6 12 22.4C16.7 20.6 20.2 16.4 20.2 11.2V5Z", "d|M12 1.8L20.2 5V11.2C20.2 16.4 16.7 20.6 12 22.4Z", "l|M12 5.4L7 7.3V11.4C7 14.9 9.1 17.8 12 19.1Z", "w|P 3.8 3.4 20.2 20.6 4.8", "d|P 3.8 3.4 20.2 20.6 2.4" } } },
+            { "mouse", new object[] { new int[] { 0xCFD6FF, 0x8B9BFF, 0x4F5BD5, 0xCFD6FF }, new string[] { "m|M12 2H12C15.59 2 18.5 4.91 18.5 8.5V15.5C18.5 19.09 15.59 22 12 22H12C8.41 22 5.5 19.09 5.5 15.5V8.5C5.5 4.91 8.41 2 12 2Z", "d|M12 2C8.4 2 5.5 4.9 5.5 8.5V10H12Z", "l|M12 5.2H12C12.552 5.2 13 5.648 13 6.2V8.8C13 9.352 12.552 9.8 12 9.8H12C11.448 9.8 11 9.352 11 8.8V6.2C11 5.648 11.448 5.2 12 5.2Z" } } },
+            { "glow", new object[] { new int[] { 0xFFD0EA, 0xFF7AC6, 0xD63A9A, 0xFFD0EA }, new string[] { "m|M12 2.5L13.9 8.6C14.2 9.5 14.5 9.8 15.4 10.1L21.5 12L15.4 13.9C14.5 14.2 14.2 14.5 13.9 15.4L12 21.5L10.1 15.4C9.8 14.5 9.5 14.2 8.6 13.9L2.5 12L8.6 10.1C9.5 9.8 9.8 9.5 10.1 8.6Z", "l|O 12 12 2.4", "d|O 19 5 1.6" } } },
+    };
+
+    public static bool Has(string id) { return Table.ContainsKey(id); }
+
+    // The parts of a glyph, each "role|data": role d deep, m mid, l light, a accent, w white, p pearl; data is
+    // absolute M L H V C Z path data, "O cx cy r" for a circle or "P x y x y ... width" for a round line.
+    public static string[] PartsOf(string id) { return (string[])Table[id][1]; }
+
+    public static System.Drawing.Color Rgb(int v) { return System.Drawing.Color.FromArgb(255, (v >> 16) & 255, (v >> 8) & 255, v & 255); }
+
+    // Light, mid, deep and accent for a tool.
+    public static System.Drawing.Color[] Tones(string id)
+    {
+        var t = (int[])Table[id][0];
+        return new[] { Rgb(t[0]), Rgb(t[1]), Rgb(t[2]), Rgb(t[3]) };
+    }
+
+    // Light, mid and deep shades of any colour (a Game Mode mode's colour, or grey for "off").
+    public static System.Drawing.Color[] Tones(System.Drawing.Color c)
+    {
+        return new[] { Mix(c, System.Drawing.Color.White, 0.55f), c, Mix(c, System.Drawing.Color.Black, 0.3f), Mix(c, System.Drawing.Color.White, 0.8f) };
+    }
+
+    static System.Drawing.Color Mix(System.Drawing.Color a, System.Drawing.Color b, float f)
+    {
+        return System.Drawing.Color.FromArgb(255, (int)(a.R + (b.R - a.R) * f), (int)(a.G + (b.G - a.G) * f), (int)(a.B + (b.B - a.B) * f));
+    }
+
+    // A tool's icon as a square bitmap. tones: null for the tool's own colours. It's drawn 8 times larger
+    // (4 or 2 times for big sizes) and averaged down, so each edge pixel gets exactly the share of colour it
+    // covers; a glyph with hints is also fitted to the square and has its key edges on whole pixels.
+    public static System.Drawing.Bitmap Draw(string id, int size, System.Drawing.Color[] tones, bool darkTaskbar)
+    {
+        int k = size <= 64 ? 8 : size <= 128 ? 4 : 2;
+        using (var big = new System.Drawing.Bitmap(size * k, size * k, System.Drawing.Imaging.PixelFormat.Format32bppPArgb))
+        {
+            using (var g = System.Drawing.Graphics.FromImage(big))
+            {
+                g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+                g.PixelOffsetMode = System.Drawing.Drawing2D.PixelOffsetMode.HighQuality;
+                g.Clear(System.Drawing.Color.Transparent);
+                g.ScaleTransform(k, k);
+                if (id == "soundmixer") PaintMixer(g, size / 24f, 0.6f, false, darkTaskbar);
+                else Paint(g, id, Map.For(id, size), tones ?? Tones(id));
+            }
+            return Shrink(big, k);
+        }
+    }
+
+    // Averages each k x k block of a premultiplied bitmap into one pixel.
+    static System.Drawing.Bitmap Shrink(System.Drawing.Bitmap big, int k)
+    {
+        int n = big.Width / k, kk = k * k;
+        var bd = big.LockBits(new System.Drawing.Rectangle(0, 0, big.Width, big.Height), System.Drawing.Imaging.ImageLockMode.ReadOnly, System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
+        int stride = bd.Stride;
+        var src = new byte[stride * big.Height];
+        System.Runtime.InteropServices.Marshal.Copy(bd.Scan0, src, 0, src.Length);
+        big.UnlockBits(bd);
+        var small = new System.Drawing.Bitmap(n, n, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+        var sd = small.LockBits(new System.Drawing.Rectangle(0, 0, n, n), System.Drawing.Imaging.ImageLockMode.WriteOnly, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+        var dst = new byte[sd.Stride * n];
+        for (int y = 0; y < n; y++)
+            for (int x = 0; x < n; x++)
+            {
+                int b = 0, gr = 0, r = 0, a = 0;
+                for (int j = 0; j < k; j++)
+                {
+                    int p = (y * k + j) * stride + x * k * 4;
+                    for (int i = 0; i < k; i++, p += 4) { b += src[p]; gr += src[p + 1]; r += src[p + 2]; a += src[p + 3]; }
+                }
+                if (a == 0) continue;
+                int o = y * sd.Stride + x * 4;
+                dst[o] = (byte)System.Math.Min(255, (b * 255 + a / 2) / a);
+                dst[o + 1] = (byte)System.Math.Min(255, (gr * 255 + a / 2) / a);
+                dst[o + 2] = (byte)System.Math.Min(255, (r * 255 + a / 2) / a);
+                dst[o + 3] = (byte)((a + kk / 2) / kk);
+            }
+        System.Runtime.InteropServices.Marshal.Copy(dst, 0, sd.Scan0, dst.Length);
+        small.UnlockBits(sd);
+        return small;
+    }
+
+    // From the 24-unit grid to pixels: a plain scale, or for a glyph with hints, fitted to the square (a margin of
+    // 1 px for every 64) and centred, with its key edges moved onto whole pixels and the rest stretched to suit.
+    public class Map
+    {
+        float s, ox, oy;
+        float[] xu, xp, yu, yp;
+        public Map(float scale) { s = scale; }
+        public float Scale { get { return s; } }
+
+        public static Map For(string id, int size)
+        {
+            var o = Table[id];
+            if (o.Length < 3) return new Map(size / 24f);
+            var h = (float[][])o[2];
+            float[] b = h[0];
+            int pad = size / 64;
+            var m = new Map((size - 2 * pad) / (b[2] - b[0]));
+            m.ox = pad - b[0] * m.s;
+            m.oy = (float)System.Math.Round((size - (b[3] - b[1]) * m.s) / 2) - b[1] * m.s;
+            Snap(m.ox, m.s, b[0], b[2], h[1], out m.xu, out m.xp);
+            Snap(m.oy, m.s, b[1], b[3], h[2], out m.yu, out m.yp);
+            return m;
+        }
+
+        static void Snap(float off, float s, float lo, float hi, float[] keys, out float[] u, out float[] p)
+        {
+            var all = new System.Collections.Generic.SortedSet<float>(keys);
+            all.Add(lo); all.Add(hi);
+            u = new float[all.Count]; p = new float[all.Count];
+            int i = 0;
+            float last = float.MinValue;
+            foreach (float v in all)
+            {
+                float px = (float)System.Math.Round(v * s + off);
+                if (px < last) px = last;
+                u[i] = v; p[i] = px; last = px; i++;
+            }
+        }
+
+        public float X(float v) { return xu == null ? v * s + ox : Through(xu, xp, v); }
+        public float Y(float v) { return yu == null ? v * s + oy : Through(yu, yp, v); }
+
+        static float Through(float[] u, float[] p, float v)
+        {
+            int i = 0;
+            while (i < u.Length - 2 && v > u[i + 1]) i++;
+            return p[i] + (v - u[i]) * (p[i + 1] - p[i]) / (u[i + 1] - u[i]);
+        }
+    }
+
+    public static void Paint(System.Drawing.Graphics g, string id, float s, System.Drawing.Color[] tones)
+    {
+        Paint(g, id, new Map(s), tones);
+    }
+
+    public static void Paint(System.Drawing.Graphics g, string id, Map m, System.Drawing.Color[] tones)
+    {
+        foreach (string part in (string[])Table[id][1])
+        {
+            char role = part[0];
+            string data = part.Substring(2);
+            var c = role == 'w' ? System.Drawing.Color.White : role == 'a' || role == 'p' ? tones[3] : role == 'l' ? tones[0] : role == 'm' ? tones[1] : tones[2];
+            var n = Numbers(data);
+            if (data[0] == 'O')
+            {
+                float l = m.X(n[0] - n[2]), r = m.X(n[0] + n[2]), t = m.Y(n[1] - n[2]), b = m.Y(n[1] + n[2]);
+                if (role == 'p') Pearl(g, (l + r) / 2, (t + b) / 2, (r - l + b - t) / 4, c);
+                else using (var br = new System.Drawing.SolidBrush(c)) g.FillEllipse(br, l, t, r - l, b - t);
+            }
+            else if (data[0] == 'P')
+                using (var pen = new System.Drawing.Pen(c, n[n.Count - 1] * m.Scale))
+                {
+                    pen.StartCap = pen.EndCap = System.Drawing.Drawing2D.LineCap.Round;
+                    pen.LineJoin = System.Drawing.Drawing2D.LineJoin.Round;
+                    var pts = new System.Drawing.PointF[(n.Count - 1) / 2];
+                    for (int i = 0; i < pts.Length; i++) pts[i] = new System.Drawing.PointF(m.X(n[2 * i]), m.Y(n[2 * i + 1]));
+                    g.DrawLines(pen, pts);
+                }
+            else
+                using (var path = Path(data, m))
+                using (var br = new System.Drawing.SolidBrush(c)) g.FillPath(br, path);
+        }
+    }
+
+    // Highlight, body and edge colours of a pearl in colour c.
+    public static System.Drawing.Color[] PearlTones(System.Drawing.Color c)
+    {
+        return new[] { Mix(c, System.Drawing.Color.White, 0.75f), c, Mix(c, System.Drawing.Color.FromArgb(0x96, 0x5A, 0x32), 0.75f) };
+    }
+
+    // The pearl, lit from the upper left: a soft gradient from a pale centre to a warmer edge, and a white glint.
+    // When the pearl is only a few pixels across the glint is a clean bright block of about 2 x 2 whole pixels.
+    static void Pearl(System.Drawing.Graphics g, float cx, float cy, float r, System.Drawing.Color c)
+    {
+        var t = PearlTones(c);
+        float fx = cx + -0.38f * r, fy = cy + -0.42f * r, fr = 1.6f * r;
+        var state = g.Save();
+        using (var disc = new System.Drawing.Drawing2D.GraphicsPath())
+        {
+            disc.AddEllipse(cx - r, cy - r, 2 * r, 2 * r);
+            using (var light = new System.Drawing.Drawing2D.GraphicsPath())
+            {
+                light.AddEllipse(fx - fr, fy - fr, 2 * fr, 2 * fr);
+                using (var br = new System.Drawing.Drawing2D.PathGradientBrush(light))
+                {
+                    br.CenterPoint = new System.Drawing.PointF(fx, fy);
+                    var blend = new System.Drawing.Drawing2D.ColorBlend(3);
+                    blend.Colors = new[] { t[2], t[1], t[0] };
+                    blend.Positions = new[] { 0f, 0.6f, 1f };
+                    br.InterpolationColors = blend;
+                    g.FillPath(br, disc);
+                }
+            }
+            g.SetClip(disc, System.Drawing.Drawing2D.CombineMode.Intersect);
+        }
+        float gx = cx + -0.38f * r, gy = cy + -0.38f * r, rx = 0.42f * r, ry = 0.3f * r;
+        if (r < 5) { gx = (float)System.Math.Round(gx); gy = (float)System.Math.Round(gy); rx = System.Math.Max(rx, 1f); ry = System.Math.Max(ry, 0.75f); }
+        g.TranslateTransform(gx, gy);
+        g.RotateTransform(-38f);
+        using (var glint = new System.Drawing.Drawing2D.GraphicsPath())
+        {
+            glint.AddEllipse(-rx * 1.12f, -ry * 1.12f, rx * 2.24f, ry * 2.24f);
+            using (var br = new System.Drawing.Drawing2D.PathGradientBrush(glint))
+            {
+                br.CenterPoint = new System.Drawing.PointF(0, 0);
+                br.CenterColor = System.Drawing.Color.White;
+                br.SurroundColors = new[] { System.Drawing.Color.FromArgb(0, 255, 255, 255) };
+                var fade = new System.Drawing.Drawing2D.Blend(3);
+                fade.Factors = new[] { 0f, 1f, 1f };
+                fade.Positions = new[] { 0f, 0.55f, 1f };
+                br.Blend = fade;
+                g.FillPath(br, glint);
+            }
+        }
+        g.Restore(state);
+    }
+
+    // Sound Mixer: three faders whose knobs follow the volume, staggered like a real mixer. Solid, thick
+    // tracks in the taskbar's ink and big two-tone knobs, so it reads from across the room. Muted, a small
+    // x badge sits in the bottom-right corner, cut out of the faders so it stands clear of them.
+    // Tracks and the x land on whole pixels, so they stay sharp at every scale.
+    public static void PaintMixer(System.Drawing.Graphics g, float s, float vol, bool muted, bool darkTaskbar)
+    {
+        var t = Tones("soundmixer");
+        var ink = darkTaskbar ? System.Drawing.Color.White : System.Drawing.Color.FromArgb(0x1B, 0x1B, 0x21);
+        var outer = darkTaskbar ? t[1] : t[2];
+        var inner = darkTaskbar ? t[0] : t[1];
+        float[] xs = { 5f, 12f, 19f };
+        float[] offsets = { 0.18f, -0.12f, 0.06f };
+        float top = 5.6f, bottom = 18.4f;
+        float tw = Whole(2.6f * s);
+        // The badge: an x of whole pixels, and a clear ring around it where the faders stop.
+        float xw = Whole(1.9f * s);
+        float half = (float)System.Math.Max(1, System.Math.Round(3.2f * s));
+        float bx = SnapLine(18.5f * s, 2 * half), by = SnapLine(18.5f * s, 2 * half), ring = 6.2f * s;
+        var state = g.Save();
+        if (muted)
+            using (var hole = new System.Drawing.Drawing2D.GraphicsPath())
+            {
+                hole.AddEllipse(bx - ring, by - ring, 2 * ring, 2 * ring);
+                using (var cut = new System.Drawing.Region(hole)) g.ExcludeClip(cut);
+            }
+        using (var track = new System.Drawing.Pen(ink, tw))
+        using (var ob = new System.Drawing.SolidBrush(outer))
+        using (var ib = new System.Drawing.SolidBrush(inner))
+        {
+            track.StartCap = track.EndCap = System.Drawing.Drawing2D.LineCap.Round;
+            for (int i = 0; i < 3; i++)
+            {
+                float x = SnapLine(xs[i] * s, tw);
+                g.DrawLine(track, x, 3.6f * s, x, 20.4f * s);
+            }
+            for (int i = 0; i < 3; i++)
+            {
+                float x = SnapLine(xs[i] * s, tw);
+                float level = System.Math.Max(0, System.Math.Min(1, vol + offsets[i] * (vol > 0.005f ? 1 : 0)));
+                float y = bottom - level * (bottom - top);
+                g.FillEllipse(ob, x - 3.9f * s, (y - 3.9f) * s, 7.8f * s, 7.8f * s);
+                g.FillEllipse(ib, x - 1.7f * s, (y - 1.7f) * s, 3.4f * s, 3.4f * s);
+            }
+        }
+        g.Restore(state);
+        if (muted)
+            using (var cross = new System.Drawing.Pen(ink, xw))
+            {
+                cross.StartCap = cross.EndCap = System.Drawing.Drawing2D.LineCap.Round;
+                g.DrawLine(cross, bx - half, by - half, bx + half, by + half);
+                g.DrawLine(cross, bx + half, by - half, bx - half, by + half);
+            }
+    }
+
+    // A pen width in whole pixels (at least one).
+    static float Whole(float w) { return (float)System.Math.Max(1, System.Math.Round(w)); }
+
+    // Moves a line's centre so a line w pixels wide covers whole pixels: on a pixel centre for odd widths,
+    // on a pixel edge for even ones.
+    static float SnapLine(float c, float w)
+    {
+        float edge = (float)System.Math.Round(c - w / 2);
+        return edge + w / 2;
+    }
+
+    // Sound Mixer's tray icon at a real pixel size, drawn large and averaged down like the other glyphs.
+    public static System.Drawing.Bitmap DrawMixer(int size, float vol, bool muted, bool darkTaskbar)
+    {
+        int k = size <= 64 ? 8 : size <= 128 ? 4 : 2;
+        using (var big = new System.Drawing.Bitmap(size * k, size * k, System.Drawing.Imaging.PixelFormat.Format32bppPArgb))
+        {
+            using (var g = System.Drawing.Graphics.FromImage(big))
+            {
+                g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+                g.PixelOffsetMode = System.Drawing.Drawing2D.PixelOffsetMode.HighQuality;
+                g.Clear(System.Drawing.Color.Transparent);
+                g.ScaleTransform(k, k);
+                PaintMixer(g, size / 24f, vol, muted, darkTaskbar);
+            }
+            return Shrink(big, k);
+        }
+    }
+
+    static System.Collections.Generic.List<float> Numbers(string data)
+    {
+        var list = new System.Collections.Generic.List<float>();
+        foreach (var m in System.Text.RegularExpressions.Regex.Matches(data, @"-?(\d+\.?\d*|\.\d+)"))
+            list.Add(float.Parse(((System.Text.RegularExpressions.Match)m).Value, System.Globalization.CultureInfo.InvariantCulture));
+        return list;
+    }
+
+    // Absolute M L H V C Z path data, through a Map.
+    static System.Drawing.Drawing2D.GraphicsPath Path(string data, Map t)
+    {
+        var p = new System.Drawing.Drawing2D.GraphicsPath();
+        float x = 0, y = 0, sx = 0, sy = 0;
+        foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(data, @"[MLHVCZ][^MLHVCZ]*"))
+        {
+            char cmd = m.Value[0];
+            var n = Numbers(m.Value.Substring(1));
+            switch (cmd)
+            {
+                case 'M': p.StartFigure(); x = sx = n[0]; y = sy = n[1]; for (int i = 2; i + 1 < n.Count; i += 2) { p.AddLine(t.X(x), t.Y(y), t.X(n[i]), t.Y(n[i + 1])); x = n[i]; y = n[i + 1]; } break;
+                case 'L': for (int i = 0; i + 1 < n.Count; i += 2) { p.AddLine(t.X(x), t.Y(y), t.X(n[i]), t.Y(n[i + 1])); x = n[i]; y = n[i + 1]; } break;
+                case 'H': foreach (float v in n) { p.AddLine(t.X(x), t.Y(y), t.X(v), t.Y(y)); x = v; } break;
+                case 'V': foreach (float v in n) { p.AddLine(t.X(x), t.Y(y), t.X(x), t.Y(v)); y = v; } break;
+                case 'C':
+                    for (int i = 0; i + 5 < n.Count; i += 6)
+                    {
+                        p.AddBezier(t.X(x), t.Y(y), t.X(n[i]), t.Y(n[i + 1]), t.X(n[i + 2]), t.Y(n[i + 3]), t.X(n[i + 4]), t.Y(n[i + 5]));
+                        x = n[i + 4]; y = n[i + 5];
+                    }
+                    break;
+                case 'Z': p.CloseFigure(); x = sx; y = sy; break;
+            }
+        }
+        return p;
+    }
+
+    // A .ico holding a PNG image for every size Windows asks for, at every display scale up to 300%, each drawn for
+    // its own size so Windows never has to stretch one.
+    public static void WriteIco(string file, System.Func<int, System.Drawing.Bitmap> draw)
+    {
+        int[] sizes = { 16, 20, 24, 28, 30, 32, 36, 40, 42, 48, 56, 60, 64, 72, 80, 96, 128, 256 };
+        var images = new System.Collections.Generic.List<byte[]>();
+        foreach (int size in sizes)
+            using (var bmp = draw(size))
+            using (var ms = new System.IO.MemoryStream())
+            {
+                bmp.Save(ms, System.Drawing.Imaging.ImageFormat.Png);
+                images.Add(ms.ToArray());
+            }
+        using (var f = System.IO.File.Create(file))
+        using (var w = new System.IO.BinaryWriter(f))
+        {
+            w.Write((short)0); w.Write((short)1); w.Write((short)sizes.Length);
+            int offset = 6 + 16 * sizes.Length;
+            for (int i = 0; i < sizes.Length; i++)
+            {
+                w.Write((byte)(sizes[i] >= 256 ? 0 : sizes[i]));
+                w.Write((byte)(sizes[i] >= 256 ? 0 : sizes[i]));
+                w.Write((byte)0); w.Write((byte)0);
+                w.Write((short)1); w.Write((short)32);
+                w.Write(images[i].Length); w.Write(offset);
+                offset += images[i].Length;
+            }
+            foreach (var img in images) w.Write(img);
+        }
+    }
+}
+// </oyster-glyphs>

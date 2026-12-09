@@ -12,6 +12,7 @@ $target  = Join-Path $env:LOCALAPPDATA $AppName
 $exe     = Join-Path $target "$AppName.exe"
 $log     = Join-Path $target 'log.txt'
 $runKey  = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+if (-not (Test-Path -LiteralPath $runKey)) { New-Item -Path $runKey -Force | Out-Null }   # missing on a brand-new Windows account
 
 function Say([string]$Text, [string]$Color = 'Gray') { Write-Host $Text -ForegroundColor $Color }
 
@@ -72,7 +73,7 @@ try {
 
     Say '3/4  Setting it to start automatically when you sign in...'
     # If you turned Media Tab Jump off in the toolkit tray app, leave it off (updates included).
-    $parked = Join-Path $env:LOCALAPPDATA 'WindowsUnlockedToolkit\turned-off\MediaTabJump.run.txt'
+    $parked = Join-Path $env:LOCALAPPDATA 'OysterToolkit\turned-off\MediaTabJump.run.txt'
     if (Test-Path -LiteralPath $parked) {
         [System.IO.File]::WriteAllText($parked, '"' + $exe + '"')
         Say '     It is turned off in the toolkit, so it stays off. Turn it on from the toolkit when you want it.'

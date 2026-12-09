@@ -1,0 +1,180 @@
+# Sound Mixer changelog
+
+## 1.44
+- Sound Mixer hears volume and microphone changes the moment they happen again. Since 1.26 Windows' change notices never reached it, so it only noticed every second or two: the tray icon's mute x, the mixer's sliders and the mic lock now follow a change from the keyboard, Windows or another app right away.
+- With the mic lock on, a level another app sets is put back in well under a second.
+
+## 1.43
+- Give a web app like YouTube Music a slider of its own: right-click Chrome's (or Edge's) row and choose "Give YouTube Music its own slider". It then opens in a window of its own, with its own row, name and icon in the mixer, while your other tabs stay under Chrome. Sign in there once. "Move back into Google Chrome" on its row undoes it.
+- While a web app is the only thing Chrome or Edge is playing, the browser's row shows that app's name and icon.
+- The media card follows what's playing: when you pause one video and start a song somewhere else, the card switches to the song by itself, so play, pause and skip control what you're listening to.
+- The shortcuts for the app in front work on a web app with its own slider.
+
+## 1.42
+- Buttons no longer keep a coloured border after you click them. Before, a button that opened another window or closed the mixer (like "Windows mixer") showed the border again the next time the mixer opened. Now a mouse click never gives a button the keyboard focus, so there's nothing to come back. As in Windows, the border only shows when you move around with Tab or the arrow keys.
+- Long names wrap onto a second line instead of being cut off with "...", like a microphone called "HyperX Cloud III Wireless".
+
+## 1.41
+- When your speakers or headphones are muted, the tray icon shows a small x in its corner, like Windows' own speaker icon. It changes the moment you mute or unmute, from the keyboard, Windows' sound flyout, another app or the mixer.
+- The tray icon is a little sharper at every display scale.
+
+## 1.40
+- Text inside any button or switch follows the light and dark theme (it fell back to Windows' classic black when it didn't pick its own colour), and the self-test checks all of Sound Mixer's text for contrast in both themes.
+- Grey and accent-coloured text (the output an app plays on, Put back, Clear) is a little stronger where it was too faint.
+
+## 1.39
+- Dragging the microphone slider no longer makes the pointer stutter. Some headsets and USB microphones take a moment to accept each new level, and Sound Mixer used to wait for every single step of the drag. It now sends only the newest level, a few dozen times a second, in the background, so the slider and pointer stay smooth. The output slider works the same way.
+
+## 1.38
+- Right-click an app in the mixer and choose "Hide from mixer" to leave it out of the list, for apps whose volume you never change. Its row folds away smoothly, and the app keeps playing at the volume it has. Hidden apps stay hidden after a restart.
+- To bring one back, right-click any app and pick "Show" with its name, or press Show next to it under Hidden apps on the Sound Mixer page in the toolkit.
+
+## 1.37
+- The app list no longer shows rows you don't need: Sound Mixer itself (it showed up after playing its volume-change sound), the other Oyster Toolkit apps, PowerShell and other script windows that only make a sound while a background script runs, and System sounds. System sounds is still in Windows' own mixer (the "Windows mixer" link at the bottom).
+
+## 1.36
+- Tooltips in the right-click menus (such as the Ko-fi one) now look like the other tooltips: Windows 11 colours and rounded corners, just above the item, after half a second. They were the old yellow box.
+
+## 1.35
+- A new slider style, "App colours". Each app gets a thick pill slider in the colour of its own icon: a light tint up to the volume, a deeper shade of the same colour after it, and a big dark round knob. The volume number still shows above the knob while you point at it. The output and microphone use your slider colour. Pick it under Sound Mixer > Sliders > Style in the toolkit; the standard slider is still the default.
+- A new "Glass background" switch: the mixer turns to frosted glass with soft pools of your accent colour glowing through it, and each app sits on its own see-through card. It works with either slider style.
+
+## 1.34
+- The Ko-fi button says "Support on Ko-fi" again, and "If you're feeling generous :)" appears when you point at it. The text can no longer be clipped at the edge.
+
+## 1.33
+- The Ko-fi button now says "If you're feeling generous :)", and wraps onto a second line instead of being cut off when space is tight.
+
+## 1.32
+- Tooltips appear a little sooner (about half a second after you point at something, instead of nearly a second).
+
+## 1.31
+- The right-click menu's text uses Segoe UI, the font Windows uses for menus drawn this way, so letters sit cleanly on the pixel grid instead of looking a little chunky.
+
+## 1.30
+- Clicking a button, switch or slider no longer leaves a blue focus ring around it. Like Windows, the ring only shows when you move around with the keyboard.
+- Tooltips sit just above what you're pointing at, close to it, the way Windows shows them (below it only when there's no room above).
+
+## 1.29
+- The media card sits closer to the mixer below it, with the same small gap Windows leaves between its media card and Quick Settings.
+
+## 1.28
+- The app list matches Windows' volume mixer more closely. Store apps go by their own name and icon, so Microsoft Teams shows as Microsoft Teams instead of "Microsoft Edge WebView2", and Settings is left out, as Windows does.
+- Tooltips wait a moment before they appear, also when you move from one control to the next, and always show in the same place: centred just below what you're pointing at (above it near the bottom of the screen).
+- The tray icon's right-click menu: menu text is as crisp as in Windows' own menus. It was drawn while the menu faded in, when Windows smooths text less sharply, and stayed that way; now the menu redraws its text once it is fully shown.
+
+## 1.27
+- The tray icon's right-click menu now looks like the ones Windows itself shows from the taskbar: the same solid surface, rounded corners, border and shadow, 32-pixel rows with the Segoe UI Variable font and Fluent icons, a soft rounded highlight and full-width separators. It follows the taskbar's light or dark mode, as Windows' own menus do.
+- The menu opens centred over the icon you clicked, just above the taskbar (or beside it, when the taskbar is on another edge), and rises gently into place. It always stays fully on screen, at any display scaling.
+
+## 1.26
+- Lock your microphone's level: click the new padlock at the end of the microphone's slider. If an app or Windows changes the level, Sound Mixer gently glides it back to the level you chose. An app that keeps changing it gets answered less and less often, so the two never fight. Drag the slider yourself to pick a new level to keep.
+- A short history under the microphone's slider: when the level changed, from what to what, the app that likely did it (Windows doesn't say which app it was, so it names the apps using the microphone at that moment), and whether the lock put it back. Repeats from the same app are counted on one line. Clear it with one click.
+- The accent colour wash now starts at the top of the media card when the card is showing and flows down into the mixer, so both read as one. Without the card it starts at the top of the mixer as before. It glides over when the card comes or goes.
+- The tray icon's right-click menu is never cut off at the edge of the screen.
+
+## 1.25
+- Tooltips in the mixer look like Windows 11's own: a small rounded box in Windows' light or dark grey.
+
+## 1.24
+- New media card at the top of the mixer, like the one in Windows 11's volume flyout: the song or video that's playing, its picture, the app it's playing in, and previous, play or pause, and next. With more than one player, arrows switch between them. It hides when nothing is playing.
+- Previous and next also work on pages that don't offer them to Windows, such as a YouTube video with a queue, while that tab is the one showing in its browser window: Sound Mixer presses the page's own button. (Windows' own card greys them out there.)
+- Click the card to go straight to the browser tab or window that's playing it (the trick from Media Tab Jump).
+- A soft glow lights up around the card while your pointer is on it, with the same colours, brightness and size choices as Media Tab Jump's glow. If you had changed those for Media Tab Jump, the card starts with your choices.
+- You can turn the card or its glow off on the Sound Mixer page of the toolkit app (Media card).
+- The card reads Windows' media controls in the background, so the mixer and its sliders never wait on it. If a player stops answering, only the card hides.
+
+## 1.23
+- The volume slider at the bottom now sits on its own card titled "Master volume", with the output's name beside it and the level in percent on the right, so it no longer looks like one more app.
+
+## 1.22
+- The main volume slider moved from the top of the panel to the bottom, just above Sound settings and Windows mixer, so it sits right next to the taskbar. The output picker stays at the top.
+
+## 1.21
+- In dark mode, the list of outputs under an app ("Play ... on") and the output list under the header now use light text. Before, the names were black on the dark panel and hard to read.
+- When several outputs share a name, such as three called "Speakers", each one now shows its sound card or adapter on a second line so you can tell them apart.
+- Long output names wrap to a second line instead of being cut off.
+
+## 1.20
+- New "Check for updates" in the tray icon's right-click menu. It opens the toolkit's Updates page, or, if you installed Sound Mixer on its own, the new Oyster Toolkit updates window.
+- Installed on its own, Sound Mixer now updates itself automatically, like the rest of the toolkit. You can turn that off, check now, or update now in Oyster Toolkit updates (Start menu).
+
+## 1.19
+- The volume number above a slider is now shown in full on every slider, including the main Speakers slider under the header. Before, the bubble was cut down to the size of the knob.
+
+## 1.18
+- The tray icon's right-click menu now looks like the toolkit's: rounded, with an icon beside each item, light or dark to match your theme. It opens in the same place as the toolkit's menu and closes when you click anywhere else.
+
+
+
+## 1.17
+- The volume number bubble above a slider is no longer cut off at the top of the app list.
+- Removed the slider glow option; sliders are always drawn without it.
+
+## 1.16
+- The microphone button in the mixer is now a green tile with a microphone while the mic is on, and a red tile with a slashed microphone while it is muted, with a soft fade between them. The tooltip says which state it is in.
+
+## 1.15
+- The volume number now appears in a small bubble above the slider's knob when you point at a slider or drag it, like Windows, instead of a number beside every slider. The sliders are a little longer as a result.
+- The slider glow is softer and wider, with a gentle halo around the knob.
+
+## 1.14
+- Keeps its icon next to the clock on Windows 11. Windows sometimes tucks new tray icons under the ^ arrow, for example after an update; Sound Mixer now puts its faders back beside the wifi and sound button each time. Turn it off with "Keep icon next to the clock" on the Sound page of the tray app. Windows 10 doesn't let apps do this, so there the switch is hidden.
+
+## 1.13
+- The pointing-hand cursor is gone; buttons and toggles keep the normal arrow and show a soft shade when you point at them.
+
+## 1.12
+- The Ko-fi tooltip now says "If you're feeling generous, anything is appreciated!"
+
+## 1.11
+- The app list in the mixer scrolls smoothly with the mouse wheel and touchpad instead of jumping. It follows the toolkit's Motion switch and Windows' Animation effects setting.
+
+## 1.10
+- A small Ko-fi cup button next to the settings gear in the mixer. It turns pink when you hover it.
+
+## 1.9
+- The tray icon is easier to see on a big screen: solid, thicker sliders and bigger two-tone knobs.
+
+## 1.8
+- Added Support on Ko-fi to the tray menu.
+
+## 1.7
+- Changing the main volume plays the same sound Windows does, once you let go of the slider or stop scrolling on the icon. Turn it off in the tray app (Sound page, The mixer).
+
+## 1.6
+- The sliders are a little darker, so the filled part stands out.
+- Slider colours: pick a gradient (Ocean, Sunset, Aurora, Forest, Graphite), a single colour, or your Windows accent colour, with an optional soft glow. Colours change with a smooth fade.
+- The separate microphone icon in the tray is turned off once with this update, since the mixer has its own mute button. You can turn it back on in the Microphone settings.
+
+## 1.5
+- Part of Oyster Toolkit now, the new name for Windows Unlocked Toolkit. Your settings, and whether it's turned on or off, carry over.
+
+## 1.4
+- No more number above the knob while you drag; the volume next to each slider is now bolder and darker, so it's easier to read.
+
+## 1.3
+- Mic Mute is part of Sound Mixer now. Ctrl+Alt+M mutes every microphone in every app, with the small "Microphone off" pill on screen, hold to talk, the soft click and an optional microphone icon in the tray.
+- If you had Mic Mute, your shortcut and settings come along and the old tool is removed. Your microphone stays muted or on as it was.
+- A small button beside the microphone's name in the mixer opens its options: press to mute or hold to talk, the pill, the click sound and the tray icon. It slides open smoothly.
+- The microphone button in the mixer mutes every microphone, not just the main one. Dragging the microphone's slider no longer unmutes it.
+- The pill fades in and out instead of popping up.
+
+## 1.2
+- Sliders work like Windows 11's: the pointer stays an arrow, the dot in the knob grows when you point at it and shrinks a little while you hold it, and the volume shows above the knob while you drag.
+- The mixer closes with a short fade and slide toward the taskbar instead of vanishing.
+
+## 1.1
+- A new tray icon: three mixer faders with teal knobs that follow the volume (crossed out when muted), so it's easy to tell apart from Windows' speaker.
+- On Windows 11 the icon goes on the taskbar next to the wifi and sound button the first time it runs, instead of under the ^ arrow.
+- Windows 10: a new switch, "Use it as the Windows volume icon", hides Windows' speaker and turns Sound Mixer's icon into one. Windows asks for your OK when you switch it, since only administrators can change that setting. Turning it off, or turning Sound Mixer off, brings Windows' icon back.
+- The mixer opens cleanly when you click the icon, with no flicker, and is ready the moment Sound Mixer starts.
+- The list of outputs and each app's output menu slide open and closed smoothly, without the mixer flashing.
+
+## 1.0
+- First version: a volume mixer in the tray. Set each app's volume, see what's playing, send an app to other speakers or headphones, and switch the output for everything in one click.
+- Shortcuts for the app in front: Ctrl+Alt+PageUp and PageDown change its volume, Ctrl+Alt+End mutes it. Ctrl+Alt+Insert switches to the next output.
+- Scroll on the tray icon to change the volume, middle-click it to mute.
+- Apps get back the volume you gave them the next time they make sound.
+- Pin an output, like your headphones, to switch to it whenever it connects.
+- The microphone sits right below, and works together with Mic Mute.

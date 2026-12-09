@@ -1,0 +1,277 @@
+SOUND MIXER
+===========
+
+> Part of [Oyster Toolkit](../../README.md). The easiest way to
+> install it is the toolkit's setup app, which lets you pick this tool from a
+> list. The steps below are for installing it on its own from this folder.
+
+A volume mixer in the tray. Click its icon to set the volume of each
+app on its own, see which apps are playing, send an app to other speakers or
+headphones, and switch where all sound plays in one click.
+
+It also does a few things Windows doesn't:
+
+- Shortcuts for the app in front: louder, quieter, mute.
+- Scroll on the tray icon to change the volume, middle-click it to mute. A small
+  x in the icon's corner shows when your sound is muted.
+- Apps get back the volume you gave them, every time they start playing.
+- Pin your headphones or TV, and sound switches to them whenever they connect.
+- Your microphone right below, and one shortcut (Ctrl+Alt+M) that mutes it in
+  every app at once, with a small pill on screen while it's off. Or hold to
+  talk.
+- Lock your microphone's level, so an app (or Windows) that turns it down
+  gets put back, and see which app changed it and when.
+
+Mic Mute used to be a separate tool. It's part of Sound Mixer now: if you had
+it, installing or updating Sound Mixer brings your shortcut and settings over
+and removes the old one.
+
+
+INSTALL
+-------
+1. Download this folder (or the whole repo as a zip) and extract it.
+2. Double-click Install.cmd.
+   If Windows asks whether to run it, choose Run (or More info > Run anyway).
+3. Wait for "Done!", then press any key to close the window.
+
+It starts automatically each time you sign in.
+
+Its tray icon is three little mixer faders, so you can tell it apart from
+Windows' speaker. On Windows 11 it stays on the taskbar next to the wifi and
+sound button: Windows sometimes tucks new tray icons under the ^ arrow (for
+example after an update), and Sound Mixer puts its icon back each time. Turn
+that off with "Keep icon next to the clock" on the Sound page of the tray app.
+On Windows 10, drag the icon from under the ^ arrow onto the taskbar once.
+
+On Windows 10 you can make Sound Mixer your volume icon: turn on "Use it as the
+Windows volume icon" in the toolkit tray app (Sound page). Its icon turns into
+a speaker and Windows' own speaker is hidden. Windows only lets administrators
+change that, so it asks for your OK when you switch it on or off, and the
+taskbar restarts for a moment (open File Explorer windows close). Turning it
+off, turning Sound Mixer off or quitting it brings Windows' icon back. Windows
+11 keeps its speaker inside the wifi and sound button no matter what, so the
+switch isn't offered there.
+
+Installed with the toolkit tray app, Sound Mixer updates with the rest of the
+toolkit. Installed on its own (Install just this on the website), it comes with
+a small helper, Oyster Toolkit updates in the Start menu, that checks every few
+hours and installs new versions while you're away from the PC. Open it to check
+now, update now, or turn automatic updates off. "Check for updates" in the tray
+icon's right-click menu opens the same place.
+
+
+USE
+---
+Click the Sound Mixer icon in the tray. At the top is where sound plays right now
+and its volume. Click the device name to see every output, and click one to
+switch everything to it.
+
+When something is playing, a media card sits above the mixer, like the one in
+Windows 11's volume flyout: the song or video, its picture, the app, and
+previous, play or pause, and next. It follows what's playing: start a song
+somewhere else and the card switches to it. With more than one player, the
+arrows at its top right switch between them. Click the card itself to go straight to the
+browser tab or window that's playing. A soft glow lights up around it while
+your pointer is on it (it stays off over the buttons).
+
+Below that is every app that's using sound. A green dot means it's playing
+right now. For each app:
+
+- Drag its slider, or scroll on it, to set its volume. The brighter part of
+  the slider moves with the sound, so you can see which app is making noise.
+- Click its icon to mute or unmute it.
+- Click the small "Default" label to send it to another output, for example
+  music to your headphones and a game to the speakers.
+
+Shortcuts (work anywhere):
+
+    Ctrl+Alt+PageUp     louder, for the app in front
+    Ctrl+Alt+PageDown   quieter, for the app in front
+    Ctrl+Alt+End        mute or unmute the app in front
+    Ctrl+Alt+Insert     switch everything to the next output
+
+A small panel near the bottom of the screen shows what changed.
+
+Your microphone:
+
+    Ctrl+Alt+M          mute or unmute every microphone, in every app
+
+It uses the same switch as Windows Settings, so apps hear nothing even if their
+own mute button still shows on. A microphone you plug in while muted is muted
+too. While it's off, a small "Microphone off" pill sits at the top of your main
+screen (clicks go straight through it). Click the microphone's icon in the
+mixer to do the same.
+
+Beside the microphone's name in the mixer is a small button with your
+shortcut on it. Click it for the microphone's options: press to mute or hold
+to talk (muted except while you hold the shortcut), the pill, a soft click
+sound, and a microphone icon of its own in the tray (green when on, red when
+off, click to switch). In Leanback Mode you can put the shortcut on a
+controller button too.
+
+Lock the level: click the padlock at the end of the microphone's slider. From
+then on, if an app or Windows changes your microphone's level (some call apps
+quietly turn it down), Sound Mixer gently glides it back to where you set it.
+You can still change it yourself: drag the slider in the mixer and that
+becomes the level it keeps. Under the slider, the last few changes show when
+the level changed, from what to what, the app that likely did it, and
+whether the lock put it back. The toolkit's Sound page shows the same history,
+lets you set the level to keep, and can turn the history off.
+
+Web apps with a slider of their own: Chrome, Edge and Brave send every tab and
+every installed web app (YouTube Music, say) through one audio stream, so
+Windows can only give them one volume. While a web app is the only thing the
+browser is playing, the browser's row shows that app's name and icon. To give it
+a volume of its own, right-click the browser's row and choose "Give YouTube
+Music its own slider". From then on it opens in a separate window of its own
+(its Start menu, desktop and taskbar shortcuts are changed to open it there),
+and it gets its own row, name and icon, while your other tabs stay under the
+browser. That window keeps its own sign-in and settings, so sign in there once;
+your browser's extensions aren't in it. Right-click its row and choose "Move
+back into Google Chrome" to undo it.
+
+Hide an app you never adjust: right-click it in the mixer and choose Hide
+from mixer. It keeps playing at the volume it has; it just isn't listed. To
+bring it back, right-click any app and choose Show with its name, or press
+Show beside it under Hidden apps on the toolkit's Sound page.
+
+On the tray icon: scroll to change the volume, middle-click to mute, right-click
+for Windows' sound settings.
+
+Pinned outputs: in the list of outputs, click the pin beside your headphones
+(or TV). From then on, sound switches to them whenever they connect, and back
+to the next pinned output when they go away. Pin more than one; the first one
+you pinned wins.
+
+Change all of this in the toolkit tray app (Sound page), or edit
+%LOCALAPPDATA%\SoundMixer\settings.ini yourself (changes apply within a second):
+
+    ShowTrayIcon=true             the icon in the tray
+    ReplaceWindowsIcon=false      use it in place of Windows' volume icon (Windows 10)
+    KeepIconInView=true           keep the icon next to the clock (Windows 11)
+    ShowMic=true                  the microphone row
+    RememberVolumes=true          apps get back their volume from last time
+    ScrollOnTray=true             scroll on the tray icon for volume
+    MiddleClickMutes=true         middle-click the tray icon to mute
+    ScrollStep=2                  percent per scroll notch
+    HotkeyStep=5                  percent per shortcut press
+    AppVolumeUp=Ctrl+Alt+PageUp   leave a shortcut empty to turn it off
+    AppVolumeDown=Ctrl+Alt+PageDown
+    AppMute=Ctrl+Alt+End
+    NextOutput=Ctrl+Alt+Insert
+    OpenMixer=                    a shortcut that opens the mixer
+    ShowOsd=true                  the small panel when a shortcut changes something
+    VolumeSound=true              Windows' volume sound after you change the main volume
+    SliderColors=Accent           Accent, Ocean, Sunset, Aurora, Forest, Graphite or #RRGGBB
+    PreferredOutputs=             pinned outputs (the pin buttons fill this in)
+    MicHotkey=Ctrl+Alt+M          mute every microphone (empty: no shortcut)
+    MicMode=Toggle                Toggle (press to mute and unmute) or HoldToTalk
+    MicIndicator=true             the pill on screen while muted
+    MicIndicatorPlace=Top         Top or Bottom of your main screen
+    MicSound=true                 a soft click when it changes
+    MicTrayIcon=false             a microphone icon of its own in the tray
+    MicStartMuted=false           start muted each time you sign in
+    MicLock=false                 keep the microphone at MicLockLevel
+    MicLockLevel=85               the level to keep (percent)
+    MicLockDevice=                the microphone it's locked on (the padlock fills this in)
+    MicLog=true                   keep a history of microphone level changes
+    MediaCard=true                the media card above the mixer
+    MediaGlow=true                the glow around it while your pointer is on it
+    GlowStyle=Shift               Shift (colour shift), Accent, Sunset, Ocean or White
+    GlowColor=#3B6CF6             the colour GlowStyle=Accent uses
+    GlowBrightness=100            10 to 150 (percent)
+    GlowSize=100                  50 to 200 (percent)
+
+
+REMOVE
+------
+Double-click Uninstall.cmd. It turns your microphone back on, stops Sound
+Mixer, removes it from startup and deletes its folder. If it took the place of Windows' volume icon, that icon
+comes back. Apps you sent to another output stay there: set them back
+to Default first if you want, or later in Settings > System > Sound > Volume
+mixer. You can also turn it off for a while in the toolkit tray app.
+
+
+WHAT IT DOES (AND DOESN'T DO)
+-----------------------------
+- It changes the same settings as Windows' own volume mixer and sound settings.
+  It doesn't record, listen to or send any sound, and never connects to the
+  internet.
+- To show the moving level on each slider it reads how loud each app is right
+  now, the same number Windows' mixer shows. Only while the mixer is open.
+- For the app shortcuts it looks at which app is in front when you press one.
+- The media card reads what's playing from Windows' own media controls, the
+  same list the volume flyout shows. It does this in the background, so the
+  mixer never waits on it, and if a player stops answering only the card
+  hides. When you click the card it reads your browser's tab titles with UI
+  Automation (the Windows feature screen readers use) to find the tab that's
+  playing. No browser extension, and nothing is sent anywhere. The card needs
+  Windows 10 (October 2018 update) or newer; on older PCs it doesn't show.
+- The microphone switch only turns microphones off and on in Windows. It never
+  records or listens. The level on the microphone's slider is read only while
+  the mixer is open. Hold to talk checks whether your shortcut's keys are held
+  down, and nothing else you type.
+- The microphone lock and its history only watch your microphone's level
+  setting. Windows doesn't say which app changed it, so the history names the
+  apps that had the microphone open at that moment ("likely Zoom"). The
+  history is kept in %LOCALAPPDATA%\SoundMixer\mic-changes.txt (the last 60
+  changes) and never leaves your PC.
+- A web app you give its own slider runs in a separate copy of its browser,
+  kept in %LOCALAPPDATA%\SoundMixer\WebApps. To find the app's web address,
+  Sound Mixer reads the browser's own list of installed web apps on your PC
+  (or uses a short built-in list of well-known ones). It changes that app's
+  Start menu, desktop and taskbar shortcuts, and puts them back when you move
+  it back or remove Sound Mixer.
+- It remembers each app's volume in %LOCALAPPDATA%\SoundMixer\volumes.ini, by
+  program name (like spotify.exe). Delete a line to make it forget an app.
+- Sending an app to another output needs Windows 10 (April 2018 update) or
+  newer. It uses the same switch as Settings > Volume mixer > Output device.
+  Credit to the EarTrumpet project, which worked out how to reach it.
+- It's built on your PC from SoundMixer.cs and Mixer.xaml (readable source
+  code) using the C# compiler that already comes with Windows. No admin rights
+  needed.
+- "Use it as the Windows volume icon" turns on the Windows setting "Remove
+  the volume control icon" for your account only (HideSCAVolume under
+  HKCU\Software\Microsoft\Windows\CurrentVersion\Policies\Explorer), and
+  puts back what was there when you turn it off. Windows lets only
+  administrators change that key, so after the usual Windows prompt a second
+  copy of SoundMixer.exe makes just that one change and quits.
+- It lives in %LOCALAPPDATA%\SoundMixer and keeps a small log there (log.txt).
+
+
+IF IT DOESN'T WORK
+------------------
+- A shortcut does nothing: another app may already use it. The log says so
+  (paste %LOCALAPPDATA%\SoundMixer\log.txt into File Explorer's address bar).
+  Pick another shortcut in the toolkit.
+- The microphone shortcut does nothing: another app may use Ctrl+Alt+M. The
+  toolkit's Sound page warns about it; pick another shortcut there.
+- The microphone came back on by itself: another app or Windows Settings
+  turned it on. Sound Mixer follows that instead of fighting it; press the
+  shortcut to mute again.
+- Your microphone keeps going back to the same level: the padlock beside its
+  slider is on. Click it to unlock, or just drag the slider in the mixer (that
+  becomes the new level to keep). Changes made in Windows Settings are put
+  back too while it's locked.
+- An app keeps turning your microphone down (many call apps do this when
+  "adjust microphone volume automatically" is on in their settings): lock it,
+  or turn that setting off in the app. Sound Mixer answers an app that keeps
+  changing it less often, so the two never fight.
+- An app isn't in the list: it shows up once it has made a sound since it
+  started. Some apps only open their sound when they play.
+- An app didn't move to another output: some apps pick their output
+  themselves (Discord, Zoom, many games). Choose the output in the app's own
+  settings instead.
+- Scrolling on the tray icon does nothing: the icon may be behind the ^ arrow.
+  Drag it onto the taskbar (on Windows 11, check that "Keep icon next to the
+  clock" is on).
+- No volume icon at all: Sound Mixer may have been closed while it was
+  standing in for Windows' icon. Start it again, or turn off "Use it as the
+  Windows volume icon". Uninstalling it also brings Windows' icon back.
+- The media card doesn't show: it only appears while an app shares what it's
+  playing with Windows (most browsers, Spotify, Media Player do). Check that
+  "Show what's playing" is on in the toolkit's Sound page.
+- Clicking the card brings the browser forward but not the right tab: the tab's
+  title may not match the song's title. The log says how many tabs it looked at.
+- If the installer says it "didn't stay running", Smart App Control or
+  antivirus may have blocked the newly built program.

@@ -1,7 +1,7 @@
 STARTUP MINIMIZER
 =================
 
-> Part of [Windows Unlocked Toolkit](../../README.md). The easiest way to
+> Part of [Oyster Toolkit](../../README.md). The easiest way to
 > install it is the toolkit's setup app, which lets you pick this tool from a
 > list. The steps below are for installing it on its own from this folder.
 
@@ -24,7 +24,7 @@ you pick some apps.
 
 USE
 ---
-Open the Windows Unlocked Toolkit tray app's settings and go to the Startup
+Open the Oyster Toolkit tray app's settings and go to the Startup
 Minimizer page. It lists the apps that open when you sign in (the same ones
 Task Manager shows under Startup apps). For each one, pick:
 
@@ -67,8 +67,11 @@ WHAT IT DOES (AND DOESN'T DO)
 -----------------------------
 - For a few minutes after you sign in, it looks at the titles and process names
   of new windows, and minimizes the ones you picked. Then it quits.
-- If an app pops itself back up within a few seconds, it minimizes it again,
-  unless you've touched the mouse or keyboard since (then it was probably you).
+- It keeps an eye on each app for the whole watch time. Apps like Discord and
+  Claude often show a splash or updater window first and their real window a bit
+  later, or pop back up once they finish loading. Each of those windows is
+  minimized too. Once you open the app yourself (you click it and it comes to
+  the front), it's left alone.
 - "Later" works by switching the app off in Windows' own startup list, the same
   switch as in Task Manager, and opening it itself after the delay. That's why
   those apps show as off in Task Manager. Nothing is deleted, and turning
@@ -85,8 +88,10 @@ IF IT DOESN'T WORK
 - An app isn't minimized: open the log (paste
   %LOCALAPPDATA%\StartupMinimizer\log.txt into File Explorer's address bar).
   If the app isn't mentioned, its window may have opened after the watch time;
-  raise "Keep watching for". Some apps start with a splash screen first; raise
-  MinimizeDelayMs in settings.ini.
+  raise "Keep watching for".
+- An app that has a tray icon (qBittorrent, for example) usually has its own
+  "start minimized to the tray" setting. Use that instead if you want it to
+  start with no window at all.
 - An app set to open later doesn't open: check it's still in Task Manager's
   startup list, then sign out and in again.
 - If the installer fails, Smart App Control or antivirus may have blocked the
