@@ -731,7 +731,10 @@
     <Border.Effect>
       <DropShadowEffect BlurRadius="26" ShadowDepth="6" Direction="270" Opacity="0.30" Color="#000000"/>
     </Border.Effect>
-    <StackPanel>
+    <!-- Normally only the apps list scrolls (the app sizes it to fit the screen). On a screen too short for even
+         that, the whole panel scrolls instead of its top going off the screen. -->
+    <ScrollViewer x:Name="PanelScroll" MaxHeight="{Binding PanelMax}" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+    <StackPanel x:Name="PanelBody">
 
       <!-- Output: which device, and its volume -->
       <Border x:Name="HeroBox" CornerRadius="13,13,0,0" Background="{DynamicResource Hero}" Padding="0,10,0,6">
@@ -805,7 +808,7 @@
       <TextBlock Text="{Binding EmptyText}" FontSize="13" Foreground="{DynamicResource Mut}" Margin="20,4,20,14" TextWrapping="Wrap"
                  Visibility="{Binding NoApps, Converter={StaticResource Vis}}"/>
       <!-- The top padding gives the volume bubble of the first app room to show. -->
-      <ScrollViewer MaxHeight="{Binding ListMax}" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False" Margin="0,-8,2,6">
+      <ScrollViewer x:Name="AppScroll" MaxHeight="{Binding ListMax}" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False" Margin="0,-8,2,6">
         <ItemsControl x:Name="AppList" ItemsSource="{Binding Apps}" ItemTemplate="{StaticResource AppRow}" Focusable="False" Margin="0,16,0,0"/>
       </ScrollViewer>
 
@@ -929,6 +932,7 @@
         </Button>
       </DockPanel>
     </StackPanel>
+    </ScrollViewer>
   </Border>
   </StackPanel>
 </Window>

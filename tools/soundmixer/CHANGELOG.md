@@ -1,5 +1,10 @@
 # Sound Mixer changelog
 
+## 1.45
+- The top of the mixer is no longer cut off when the screen is short, such as in Leanback mode at 175% scaling. The apps list now takes only the room that is left, and still scrolls when it needs to.
+- On a very short screen the media card folds away until there is room for it again, and if even that isn't enough the whole mixer scrolls instead of going off the screen.
+- Opening the output list or the microphone's options keeps the mixer on screen too.
+
 ## 1.44
 - Sound Mixer hears volume and microphone changes the moment they happen again. Since 1.26 Windows' change notices never reached it, so it only noticed every second or two: the tray icon's mute x, the mixer's sliders and the mic lock now follow a change from the keyboard, Windows or another app right away.
 - With the mic lock on, a level another app sets is put back in well under a second.
