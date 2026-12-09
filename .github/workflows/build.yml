@@ -427,8 +427,9 @@ jobs:
     # redirects are followed the same way): from the github.io address built into every app, which GitHub
     # redirects to oystertoolkit.com, and from oystertoolkit.com itself. Fails if either doesn't serve this
     # build's manifest.ini and install.ps1, so a domain or DNS problem that would stop updates shows up here.
-    if: github.event_name != 'pull_request'
-    needs: deploy
+    # On a pull request nothing is deployed, so it checks that the live site serves a complete toolkit.
+    if: always() && needs.build.result == 'success' && (needs.deploy.result == 'success' || github.event_name == 'pull_request')
+    needs: [build, deploy]
     runs-on: windows-latest
     steps:
       - uses: actions/download-artifact@v4
@@ -441,6 +442,7 @@ jobs:
         run: |
           [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
           $want = (Get-Content dist\manifest.ini | Where-Object { $_ -like 'build=*' } | Select-Object -First 1)
+          if ('${{ github.event_name }}' -eq 'pull_request') { $want = 'build=' }
           Write-Host "expecting $want"
           $sites = @('https://2wanderingcrows.github.io/oyster-toolkit/', 'https://oystertoolkit.com/')
           $bad = 0
