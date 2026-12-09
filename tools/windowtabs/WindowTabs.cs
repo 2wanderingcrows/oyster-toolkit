@@ -1432,10 +1432,10 @@ namespace WindowTabs
                 {
                     // A grid of points across the client area (a little in from its edges).
                     int first = -1, differ = 0;
-                    for (int gy = 0; gy < 12; gy++)
-                        for (int gx = 0; gx < 16; gx++)
+                    for (int gy = 0; gy < 24; gy++)
+                        for (int gx = 0; gx < 32; gx++)
                         {
-                            int x = c.X + c.Width * (2 * gx + 1) / 32, y = c.Y + c.Height * (2 * gy + 1) / 24;
+                            int x = c.X + c.Width * (2 * gx + 1) / 64, y = c.Y + c.Height * (2 * gy + 1) / 48;
                             int v = Marshal.ReadInt32(bd.Scan0, y * bd.Stride + x * 4) & 0xFFFFFF;
                             if (first < 0) { first = v; continue; }
                             int d = Math.Abs((v & 255) - (first & 255)) + Math.Abs(((v >> 8) & 255) - ((first >> 8) & 255)) + Math.Abs(((v >> 16) & 255) - ((first >> 16) & 255));
@@ -1649,6 +1649,8 @@ namespace WindowTabs
         public bool StagedFocus;
         public DateTime StagedAt;
         public int StagedSeen;     // how many looks in a row found it drawn
+        public int StagedLooks;
+        public bool StagedCovered; // an app that doesn't draw while it's covered
         public Tab Current { get { return Active >= 0 && Active < Tabs.Count ? Tabs[Active] : null; } }
         public int IndexOf(IntPtr h) { for (int i = 0; i < Tabs.Count; i++) if (Tabs[i].H == h) return i; return -1; }
         public string Apps()
@@ -5072,6 +5074,7 @@ namespace WindowTabs
             BadgeNow(g);
             if (from != null && N.IsWindow(from.H))
             {
+                if (StageSwitch && N.IsWindowVisible(from.H) && !N.IsIconic(from.H)) { bool sl; from.Plain = !Shots.Drawn(from.H, out sl) && !sl; }
                 from.Hidden = true;
                 from.Grace = DateTime.UtcNow.AddMilliseconds(700);
                 W.Hide(from.H);
@@ -5091,7 +5094,7 @@ namespace WindowTabs
         // the flash. So the new tab is first shown right behind the one in front, at its exact spot and size, where
         // it's covered; it comes to the front (and the old one hides) once it has drawn, or after StageMaxMs at most.
         public bool StageSwitch = true;   // (self-test turns it off to compare)
-        public int StageMaxMs = 700;
+        public int StageMaxMs = 500;
         System.Windows.Forms.Timer stageTimer;
 
         bool CanStage(Group g, Tab from, Tab to)
@@ -5135,6 +5138,10 @@ namespace WindowTabs
             g.StagedFocus = focus;
             g.StagedAt = DateTime.UtcNow;
             g.StagedSeen = 0;
+            g.StagedLooks = 0;
+            // Chromium browsers and Electron apps (Edge, Chrome, Discord) stop drawing a window that's fully covered,
+            // so for them a first look that finds nothing means it won't draw until it's in front: no use waiting.
+            g.StagedCovered = W.ClassOf(to.H).StartsWith("Chrome_WidgetWin", StringComparison.Ordinal);
             if (stageTimer == null)
             {
                 stageTimer = new System.Windows.Forms.Timer { Interval = 15 };
@@ -5173,7 +5180,8 @@ namespace WindowTabs
                     // which some apps then clear before drawing again.
                     bool d = Shots.Drawn(t.H, out slow);
                     g.StagedSeen = d ? g.StagedSeen + 1 : 0;
-                    ready = slow || g.StagedSeen >= 2;
+                    g.StagedLooks++;
+                    ready = slow || g.StagedSeen >= 2 || (!d && g.StagedCovered && g.StagedLooks == 1);
                 }
                 if (!ready && ms >= StageMaxMs)
                 {
@@ -7613,18 +7621,24 @@ namespace WindowTabs
                         {
                             bool hs = m.S.HoldShift;
                             m.S.HoldShift = true;
-                            bool openedNoShift = false;
+                            bool openedNoShift = false, shiftSeen = false;
+                            int shiftBefore = N.GetAsyncKeyState(N.VK_SHIFT);
+                            // An earlier step on this desktop may have left Shift down: let go of it first.
+                            foreach (byte k in new byte[] { 0x10, 0xA0, 0xA1 }) keybd_event(k, 0, 2, IntPtr.Zero);
+                            Pump(100);
+                            Program.Log("test: Shift state before the Hold Shift drag " + shiftBefore.ToString("X") + ", after letting go " + N.GetAsyncKeyState(N.VK_SHIFT).ToString("X"));
                             bool fdOn = FullDrag(true);
                             try
                             {
                                 Drag(new Point(xf.Left + 120, xf.Top + 14), pill, 700, delegate
                                 {
                                     if (g.Strip != null && g.Strip.IsUp && !g.Strip.Collapsed) openedNoShift = true;
+                                    if ((N.GetAsyncKeyState(N.VK_SHIFT) & 0x8000) != 0) shiftSeen = true;
                                 });
                             }
                             finally { m.S.HoldShift = hs; if (!fdOn) FullDrag(false); }
                             Pump(900);
-                            Program.Log("test: Hold Shift drag without Shift: bar opened " + openedNoShift + ", grouped " + (m.GroupOf(fox) != null));
+                            Program.Log("test: Hold Shift drag without Shift: bar opened " + openedNoShift + ", grouped " + (m.GroupOf(fox) != null) + ", Shift seen down " + shiftSeen);
                             Check(!openedNoShift, "with Hold Shift on, dragging a window over compact tabs without Shift keeps them tucked away");
                             Check(m.GroupOf(fox) == null && g.Tabs.Count == sizeBefore, "with Hold Shift on, letting go there without Shift doesn't group");
                             N.SetWindowPos(fox, N.HWND_TOP, xb.Left, xb.Top, xb.Width, xb.Height, N.SWP_NOACTIVATE);
