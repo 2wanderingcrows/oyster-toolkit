@@ -51,7 +51,16 @@
         <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="6,0,0,12">
           <Border Width="36" Height="36" CornerRadius="11" Background="{DynamicResource AccentGrad}">
             <Border.Effect><DropShadowEffect BlurRadius="10" ShadowDepth="2" Direction="270" Opacity="0.25" Color="#000000"/></Border.Effect>
-            <Path Width="22" Height="22" Stretch="Uniform" Data="M 11,31 C 12,17 33,7 52,13 Z M 11,37 L 54,39 C 51,53 20,56 11,37 Z M 30.6,29.5 A 6.4,6.4 0 1 1 43.4,29.5 A 6.4,6.4 0 1 1 30.6,29.5 Z" Fill="#FFFFFF" Stroke="#FFFFFF" StrokeThickness="0.8" StrokeLineJoin="Round"/>
+            <!-- The oyster mark in one colour: the shell (scripts/icons.py "oyster") with a gap around the pearl, as the taskbar icon has it. -->
+            <Path Width="22" Height="22" Stretch="Uniform" Fill="#FFFFFF">
+              <Path.Data><GeometryGroup FillRule="Nonzero">
+                <CombinedGeometry GeometryCombineMode="Exclude">
+                  <CombinedGeometry.Geometry1><GeometryGroup FillRule="Nonzero"><PathGeometry Figures="M2.4 10.8C2.2 6.4 6 2.6 11.2 2.1C15 1.7 18.4 2.8 19.6 4.4C19.9 4.9 19.7 5.5 19.1 5.7L3.6 11.6C3 11.8 2.4 11.4 2.4 10.8Z"/><PathGeometry Figures="M2 13.2C2 12.7 2.4 12.4 2.9 12.4H21.1C21.6 12.4 22 12.7 22 13.2C21.4 18 17.2 21 12 21C6.8 21 2.6 18 2 13.2Z"/></GeometryGroup></CombinedGeometry.Geometry1>
+                  <CombinedGeometry.Geometry2><EllipseGeometry Center="14.2,10.1" RadiusX="4.6" RadiusY="4.6"/></CombinedGeometry.Geometry2>
+                </CombinedGeometry>
+                <EllipseGeometry Center="14.2,10.1" RadiusX="3.8" RadiusY="3.8"/>
+              </GeometryGroup></Path.Data>
+            </Path>
           </Border>
           <StackPanel Margin="11,0,0,0" VerticalAlignment="Center">
             <TextBlock Text="Oyster Toolkit" FontFamily="{StaticResource DisplayFont}" FontWeight="SemiBold" FontSize="15"/>
