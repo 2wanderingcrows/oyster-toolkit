@@ -1,8 +1,8 @@
 # Toolkit tray app changelog
 
 ## 1.97
-- The Defender circle follows real-time protection straight away. After you turn it back on (from the circle, the Privacy page or Windows Security), the circle turns green within a second or two and says "Turning on" until Windows confirms it, instead of staying red on "Protection off" for a while. Turning it off works the same way, with "Turning off".
-- If Windows never confirms the change, the circle goes back to what Windows reports after two minutes, so it never shows a state that isn't true.
+- The toolkit no longer switches Microsoft Defender off. Microsoft Defender flagged the toolkit as a threat after it turned real-time protection off, because that is what harmful apps do. The Defender circle and the Privacy and security page now only show whether real-time protection is on, and a click opens Windows Security, where you change it. Cloud protection, sample submission and exclusions are gone from the toolkit too; they're all in Windows Security.
+- The Defender circle follows changes you make in Windows Security straight away. It shows "Turning on" or "Turning off" until Windows confirms the change, instead of staying on the old state for a while.
 
 ## 1.96
 - Buttons, switches and circles no longer keep a border after you click them, also when the click closes the panel or opens another window. As in Windows, the border only shows when you move around with Tab or the arrow keys. The setup app and the Updates window work the same way.
