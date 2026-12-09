@@ -3,6 +3,9 @@
 ## 1.27
 - Clicking a tab no longer makes the tabs flicker. The tab you click lights up straight away and stays lit, instead of going back for a moment while the app gets ready to show.
 - On snapped, compact and full-screen groups, the tab bar no longer disappears for a split second when you switch tabs. The window coming to the front used to cover it until Window Tabs put the bar back on top. Now the bar stays on top for the whole switch.
+- A tab's taskbar preview no longer falls back to just the app's icon after its window left the group for a moment and came back (or moved to another group). The preview kept pointing at the window's old tab, which no longer had a picture. Window Tabs now also remembers a window's last picture when it leaves a group, in case it comes back.
+- If a tab's picture can't be taken, the log says so, to help track down a preview that shows only the icon.
+- Apps with see-through window edges, like Claude, Discord and Slack, are no longer briefly click-through while you switch away from them.
 
 ## 1.26
 - Switching to a tab no longer flashes in Claude, Discord, Slack, VS Code, Chrome, Edge and other apps built on Chromium. These apps stop drawing while another window fully covers them, so the tab that waits behind the one in front (since 1.25) stayed blank and came to the front blank. Now the window in front is marked as see-through for that moment, so they keep drawing. Nothing changes on screen, and the mark comes off as soon as the switch is done.

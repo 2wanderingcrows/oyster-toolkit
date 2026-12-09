@@ -126,6 +126,7 @@ namespace WindowTabs
         [DllImport("user32.dll")] public static extern bool IsHungAppWindow(IntPtr h);
         [DllImport("user32.dll")] public static extern int GetWindowLong(IntPtr h, int index);
         [DllImport("user32.dll")] public static extern int SetWindowLong(IntPtr h, int index, int value);
+        [DllImport("user32.dll")] public static extern bool GetLayeredWindowAttributes(IntPtr h, out uint key, out byte alpha, out uint flags);
         [DllImport("user32.dll")] public static extern IntPtr GetWindow(IntPtr h, uint cmd);
         [DllImport("user32.dll")] public static extern IntPtr GetAncestor(IntPtr h, uint flags);
         [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowText(IntPtr h, StringBuilder sb, int max);
@@ -247,6 +248,13 @@ namespace WindowTabs
             if (SeeThrough.Contains(h)) return true;
             int ex = ExStyle(h);
             if ((ex & N.WS_EX_TRANSPARENT) != 0) return true; // already: nothing to undo later
+            if ((ex & N.WS_EX_LAYERED) != 0)
+            {
+                // Layered (Electron apps like Claude are): on these the mark would also let clicks fall through.
+                // Chromium already doesn't count one as covering unless it's fully opaque by SetLayeredWindowAttributes.
+                byte a; uint key, fl;
+                if (!N.GetLayeredWindowAttributes(h, out key, out a, out fl) || (fl & 2) != 0 && a < 255 || (fl & 1) != 0) return true;
+            }
             N.SetWindowLong(h, N.GWL_EXSTYLE, ex | N.WS_EX_TRANSPARENT);
             if ((ExStyle(h) & N.WS_EX_TRANSPARENT) == 0) return false; // refused (an app running as administrator)
             SeeThrough.Add(h);
@@ -1534,7 +1542,7 @@ namespace WindowTabs
         [DllImport("user32.dll")] static extern bool DestroyIcon(IntPtr h);
 
         readonly Manager mgr;
-        public readonly Tab Tab;
+        public Tab Tab;            // kept current by Manager.Previews: a window taken out and put back gets a new Tab
         public IntPtr Main;        // the window it's registered to (the tab in front), or zero
         public string Id;          // the taskbar ID it carries (its group's)
         public bool Asked;         // Explorer has asked it for a picture (logged once)
@@ -1660,6 +1668,7 @@ namespace WindowTabs
         public Point ShotAt;     // where its visible frame sits inside its window rectangle (for peeking)
         public DateTime Grace;   // ignore visibility changes until then (we just changed it)
         public DateTime GoneAt;  // when the tab in front was first seen hidden by its app
+        public bool ShotFailLogged;
         public bool Plain;       // it looked like one flat colour the last time it went behind (so flat isn't "not drawn yet")
     }
 
@@ -4812,7 +4821,7 @@ namespace WindowTabs
             if (!S.TaskbarGroups || previewsFailed) return;
             Point at;
             var b = Shots.Take(t.H, ShotMax, out at);
-            if (b == null) return;
+            if (b == null) { if (!t.ShotFailLogged) { t.ShotFailLogged = true; Program.Log("Couldn't take a picture of \"" + t.Title + "\" for its preview."); } return; }
             if (t.Shot != null) t.Shot.Dispose();
             t.Shot = b; t.ShotAt = at;
         }
@@ -4837,7 +4846,13 @@ namespace WindowTabs
                     {
                         TabProxy p;
                         if (!proxies.TryGetValue(t.H, out p)) { p = new TabProxy(this, t); proxies[t.H] = p; fresh = true; }
-                        else p.Update();
+                        else
+                        {
+                            // The window left its group and came back (or moved to another) before the stand-in went
+                            // away: it must show the tab as it is now, not the old one, whose picture is gone.
+                            if (p.Tab != t) { p.Tab = t; p.Invalidate(); }
+                            p.Update();
+                        }
                         // Explorer only shows a stand-in on a button with the same taskbar ID, so each one carries the
                         // group's. (Without it the stand-ins count as Window Tabs' own windows and the button shows
                         // just the tab in front.)
@@ -5031,7 +5046,24 @@ namespace WindowTabs
             t.Title = W.Title(h);
             t.Icon = W.IconOf(h, t.Exe);
             t.IconAt = DateTime.UtcNow;
+            KeptShot ks;
+            if (keptShots.TryGetValue(h, out ks)) { keptShots.Remove(h); t.Shot = ks.Shot; t.ShotAt = ks.At; }
             return t;
+        }
+
+        // The last picture of a window that left a group, in case it comes back as a tab before it's shown again
+        // (an app that hides its window for a moment, or a window moved from one group to another): then its preview
+        // still has a picture instead of just its icon.
+        class KeptShot { public Bitmap Shot; public Point At; }
+        readonly Dictionary<IntPtr, KeptShot> keptShots = new Dictionary<IntPtr, KeptShot>();
+        void KeepShot(IntPtr h, Bitmap b, Point at)
+        {
+            KeptShot old;
+            if (keptShots.TryGetValue(h, out old) && old.Shot != null && old.Shot != b) old.Shot.Dispose();
+            keptShots[h] = new KeptShot { Shot = b, At = at };
+            foreach (var k in new List<IntPtr>(keptShots.Keys))
+                if (!N.IsWindow(k)) { keptShots[k].Shot.Dispose(); keptShots.Remove(k); }
+            while (keptShots.Count > 16) { foreach (var k in keptShots.Keys) { if (k == h) continue; keptShots[k].Shot.Dispose(); keptShots.Remove(k); break; } }
         }
 
         // Adds window "moving" to the group "target" is in (making a group if there isn't one) as the tab in front.
@@ -5298,7 +5330,7 @@ namespace WindowTabs
             g.Tabs.RemoveAt(i);
             byHwnd.Remove(h);
             if (t.Icon != null) t.Icon.Dispose();
-            if (t.Shot != null) { t.Shot.Dispose(); t.Shot = null; }
+            if (t.Shot != null) { if (alive) KeepShot(h, t.Shot, t.ShotAt); else t.Shot.Dispose(); t.Shot = null; }
             if (alive && t.AppId != null) Taskbar.Badge(h, 0, Color.Empty);
             if (alive && showIt && t.Hidden && g.HavePlace) W.ShowPlaced(h, g.Place, false);
             if (i < g.Active) g.Active--;
@@ -5337,7 +5369,7 @@ namespace WindowTabs
                     if (keepSpot) W.FitFrame(t.H, g.Spot);
                 }
                 if (t.Icon != null) t.Icon.Dispose();
-                if (t.Shot != null) { t.Shot.Dispose(); t.Shot = null; }
+                if (t.Shot != null) { if (N.IsWindow(t.H)) KeepShot(t.H, t.Shot, t.ShotAt); else t.Shot.Dispose(); t.Shot = null; }
             }
             g.Tabs.Clear();
             Groups.Remove(g);
