@@ -126,6 +126,7 @@ namespace WindowTabs
         [DllImport("user32.dll")] public static extern bool IsHungAppWindow(IntPtr h);
         [DllImport("user32.dll")] public static extern int GetWindowLong(IntPtr h, int index);
         [DllImport("user32.dll")] public static extern int SetWindowLong(IntPtr h, int index, int value);
+        [DllImport("user32.dll")] public static extern bool GetLayeredWindowAttributes(IntPtr h, out uint key, out byte alpha, out uint flags);
         [DllImport("user32.dll")] public static extern IntPtr GetWindow(IntPtr h, uint cmd);
         [DllImport("user32.dll")] public static extern IntPtr GetAncestor(IntPtr h, uint flags);
         [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowText(IntPtr h, StringBuilder sb, int max);
@@ -234,11 +235,26 @@ namespace WindowTabs
         // front window carries that mark for a moment. It changes nothing on screen (the mark only means something
         // for layered windows and child windows), and it's taken off as soon as the switch is done.
         public static readonly HashSet<IntPtr> SeeThrough = new HashSet<IntPtr>();
+
+        // True if window a is somewhere above window b in the z-order.
+        public static bool Above(IntPtr a, IntPtr b)
+        {
+            IntPtr h = b;
+            for (int i = 0; i < 600; i++) { h = N.GetWindow(h, N.GW_HWNDPREV); if (h == IntPtr.Zero) return false; if (h == a) return true; }
+            return false;
+        }
         public static bool SetSeeThrough(IntPtr h)
         {
             if (SeeThrough.Contains(h)) return true;
             int ex = ExStyle(h);
             if ((ex & N.WS_EX_TRANSPARENT) != 0) return true; // already: nothing to undo later
+            if ((ex & N.WS_EX_LAYERED) != 0)
+            {
+                // Layered (Electron apps like Claude are): on these the mark would also let clicks fall through.
+                // Chromium already doesn't count one as covering unless it's fully opaque by SetLayeredWindowAttributes.
+                byte a; uint key, fl;
+                if (!N.GetLayeredWindowAttributes(h, out key, out a, out fl) || (fl & 2) != 0 && a < 255 || (fl & 1) != 0) return true;
+            }
             N.SetWindowLong(h, N.GWL_EXSTYLE, ex | N.WS_EX_TRANSPARENT);
             if ((ExStyle(h) & N.WS_EX_TRANSPARENT) == 0) return false; // refused (an app running as administrator)
             SeeThrough.Add(h);
@@ -1526,7 +1542,7 @@ namespace WindowTabs
         [DllImport("user32.dll")] static extern bool DestroyIcon(IntPtr h);
 
         readonly Manager mgr;
-        public readonly Tab Tab;
+        public Tab Tab;            // kept current by Manager.Previews: a window taken out and put back gets a new Tab
         public IntPtr Main;        // the window it's registered to (the tab in front), or zero
         public string Id;          // the taskbar ID it carries (its group's)
         public bool Asked;         // Explorer has asked it for a picture (logged once)
@@ -1652,6 +1668,7 @@ namespace WindowTabs
         public Point ShotAt;     // where its visible frame sits inside its window rectangle (for peeking)
         public DateTime Grace;   // ignore visibility changes until then (we just changed it)
         public DateTime GoneAt;  // when the tab in front was first seen hidden by its app
+        public bool ShotFailLogged;
         public bool Plain;       // it looked like one flat colour the last time it went behind (so flat isn't "not drawn yet")
     }
 
@@ -1666,6 +1683,7 @@ namespace WindowTabs
         public Rectangle SnapFrame; // where Windows snapped the group; other tabs shown there count as snapped too
         public Rectangle Spot; // the visible frame of the tab in front when it was last seen (not maximized); snapped sizes live here
         public DateTime RevealUntil;
+        public DateTime RowTopUntil; // the tab row stays always-on-top until then, right after a switch (see SwitchTo)
         public string AppId, MenuKey, BadgeKey; // its taskbar button: ID, and what its menu and badge show now
         public string PreviewKey;  // the window in front and the tab order its taskbar previews were set up for
         public DateTime PreviewAgain = DateTime.MinValue; // set the previews up once more then (after a switch)
@@ -1705,6 +1723,9 @@ namespace WindowTabs
     {
         readonly Manager mgr;
         public readonly Group G;
+        // The tab drawn as the one in front: the tab being switched to as soon as it's clicked, even while it's still
+        // drawing behind the window in front (Manager.Stage), so the row never goes clicked, back, then selected.
+        int Lit { get { int s = G.Staged != null ? G.IndexOf(G.Staged.H) : -1; return s >= 0 ? s : G.Active; } }
         public Rectangle Capsule;   // the visible pill, in screen pixels
         public bool IsUp, Inside;   // Inside: the row sits in the window's title bar; otherwise it is attached above the window
         double s = 1;
@@ -1916,7 +1937,7 @@ namespace WindowTabs
             }
 
             var key = new StringBuilder();
-            key.Append(inside).Append(capW).Append('x').Append(capH).Append('|').Append(G.Active).Append('|').Append(hover).Append(hoverClose)
+            key.Append(inside).Append(capW).Append('x').Append(capH).Append('|').Append(Lit).Append('|').Append(hover).Append(hoverClose)
                .Append('|').Append(dark).Append(accent.ToArgb()).Append('|').Append(s);
             foreach (var t in G.Tabs) key.Append('|').Append(t.Title).Append(t.Icon != null);
             if (dragTab != null || slideX.Count > 0) key.Append("|anim").Append(dragX).Append(slideX.Count).Append(DateTime.UtcNow.Ticks);
@@ -2319,7 +2340,7 @@ namespace WindowTabs
                             float total = n * dot + (n - 1) * dgap, dx0 = hr.X + (hr.Width - total) / 2f, dy0 = hr.Y + (hr.Height - dot) / 2f;
                             for (int k = 0; k < n; k++)
                             {
-                                bool cur = k == Math.Min(G.Active, n - 1);
+                                bool cur = k == Math.Min(Lit, n - 1);
                                 Color dc = cur ? lastAccent : (lastDark ? Color.FromArgb(170, 255, 255, 255) : Color.FromArgb(120, 0, 0, 0));
                                 using (var b = new SolidBrush(Color.FromArgb(a * dc.A / 255, dc.R, dc.G, dc.B)))
                                     g.FillEllipse(b, dx0 + k * (dot + dgap), dy0, dot, dot);
@@ -2478,7 +2499,7 @@ namespace WindowTabs
                     var t = G.Tabs[i];
                     var r = TabRect(i);
                     r.X = (float)Math.Round(DrawX(i)); // whole pixels, even while sliding, so edges and text stay sharp
-                    bool active = i == G.Active, hov = i == hover && !animating;
+                    bool active = i == Lit, hov = i == hover && !animating;
                     if (t == dragTab && !active)
                     {
                         // lifted: a soft card under the dragged tab so it reads as picked up
@@ -2524,7 +2545,7 @@ namespace WindowTabs
                         using (var p = Look.Round(r, R(8)))
                         using (var b = new SolidBrush(Color.FromArgb((int)(hoverBg.A * hl * 1.6f), hoverBg.R, hoverBg.G, hoverBg.B))) g.FillPath(b, p);
                     }
-                    else if (gl <= 0 && !animating && i > 0 && i - 1 != G.Active && i - 1 != hover && !IsPicked(i - 1))
+                    else if (gl <= 0 && !animating && i > 0 && i - 1 != Lit && i - 1 != hover && !IsPicked(i - 1))
                     {
                         using (var pen = new Pen(Color.FromArgb(dark ? 30 : 24, fg.R, fg.G, fg.B), 1f))
                             g.DrawLine(pen, r.X - gap / 2f, r.Y + R(8), r.X - gap / 2f, r.Bottom - R(8));
@@ -2617,7 +2638,7 @@ namespace WindowTabs
                 {
                     g.ResetClip();
                     bool actL = false, actR = false;
-                    if (G.Active >= 0 && G.Active < G.Tabs.Count && !Shown(G.Active)) { if (SlotX(G.Active) < clipL - 0.5f) actL = true; else actR = true; }
+                    if (Lit >= 0 && Lit < G.Tabs.Count && !Shown(Lit)) { if (SlotX(Lit) < clipL - 0.5f) actL = true; else actR = true; }
                     DrawPill(g, pillL, nL, aL, pillHover == 0, actL, dark, accent);
                     DrawPill(g, pillR, nR, aR, pillHover == 1, actR, dark, accent);
                 }
@@ -2664,7 +2685,7 @@ namespace WindowTabs
                 {
                     var c = CloseCenter(r);
                     double dx = client.X - c.X, dy = client.Y - c.Y;
-                    onClose = !mgr.S.IconTabs && (i == G.Active || i == hover) && dx * dx + dy * dy <= R(10) * R(10);
+                    onClose = !mgr.S.IconTabs && (i == Lit || i == hover) && dx * dx + dy * dy <= R(10) * R(10);
                     return i;
                 }
             }
@@ -4801,7 +4822,7 @@ namespace WindowTabs
             if (!S.TaskbarGroups || previewsFailed) return;
             Point at;
             var b = Shots.Take(t.H, ShotMax, out at);
-            if (b == null) return;
+            if (b == null) { if (!t.ShotFailLogged) { t.ShotFailLogged = true; Program.Log("Couldn't take a picture of \"" + t.Title + "\" for its preview."); } return; }
             if (t.Shot != null) t.Shot.Dispose();
             t.Shot = b; t.ShotAt = at;
         }
@@ -4826,7 +4847,13 @@ namespace WindowTabs
                     {
                         TabProxy p;
                         if (!proxies.TryGetValue(t.H, out p)) { p = new TabProxy(this, t); proxies[t.H] = p; fresh = true; }
-                        else p.Update();
+                        else
+                        {
+                            // The window left its group and came back (or moved to another) before the stand-in went
+                            // away: it must show the tab as it is now, not the old one, whose picture is gone.
+                            if (p.Tab != t) { p.Tab = t; p.Invalidate(); }
+                            p.Update();
+                        }
                         // Explorer only shows a stand-in on a button with the same taskbar ID, so each one carries the
                         // group's. (Without it the stand-ins count as Window Tabs' own windows and the button shows
                         // just the tab in front.)
@@ -5020,7 +5047,24 @@ namespace WindowTabs
             t.Title = W.Title(h);
             t.Icon = W.IconOf(h, t.Exe);
             t.IconAt = DateTime.UtcNow;
+            KeptShot ks;
+            if (keptShots.TryGetValue(h, out ks)) { keptShots.Remove(h); t.Shot = ks.Shot; t.ShotAt = ks.At; }
             return t;
+        }
+
+        // The last picture of a window that left a group, in case it comes back as a tab before it's shown again
+        // (an app that hides its window for a moment, or a window moved from one group to another): then its preview
+        // still has a picture instead of just its icon.
+        class KeptShot { public Bitmap Shot; public Point At; }
+        readonly Dictionary<IntPtr, KeptShot> keptShots = new Dictionary<IntPtr, KeptShot>();
+        void KeepShot(IntPtr h, Bitmap b, Point at)
+        {
+            KeptShot old;
+            if (keptShots.TryGetValue(h, out old) && old.Shot != null && old.Shot != b) old.Shot.Dispose();
+            keptShots[h] = new KeptShot { Shot = b, At = at };
+            foreach (var k in new List<IntPtr>(keptShots.Keys))
+                if (!N.IsWindow(k)) { keptShots[k].Shot.Dispose(); keptShots.Remove(k); }
+            while (keptShots.Count > 16) { foreach (var k in keptShots.Keys) { if (k == h) continue; keptShots[k].Shot.Dispose(); keptShots.Remove(k); break; } }
         }
 
         // Adds window "moving" to the group "target" is in (making a group if there isn't one) as the tab in front.
@@ -5097,12 +5141,21 @@ namespace WindowTabs
             g.Active = i;
             to.Hidden = false;
             to.Grace = DateTime.UtcNow.AddMilliseconds(700);
+            // The new tab comes to the front by being activated, which puts it above everything, the tab row included,
+            // until UpdateStrip puts the row back on top a moment later: on snapped, compact and full-screen groups the
+            // row sits inside the window, so for that moment it vanished (the tab "flickered" when clicked). So the row
+            // is kept always-on-top just for the switch; PlaceZ (in UpdateStrip below) takes that off again.
+            bool rowUp = focus && g.Strip != null && g.Strip.IsUp;
+            if (rowUp && RowOnTop) g.RowTopUntil = DateTime.UtcNow.AddMilliseconds(400); // apps that raise themselves again a moment after activation (Electron)
+            if (rowUp && RowOnTop && (W.ExStyle(g.Strip.Handle) & N.WS_EX_TOPMOST) == 0)
+                N.SetWindowPos(g.Strip.Handle, N.HWND_TOPMOST, 0, 0, 0, 0, N.SWP_NOMOVE | N.SWP_NOSIZE | N.SWP_NOACTIVATE | N.SWP_NOOWNERZORDER);
             // Snapped (or just moved) windows: the next tab takes the exact spot and size, not the size it had before snapping.
             bool keepSpot = g.HavePlace && !g.Spot.IsEmpty && g.Place.showCmd != N.SW_SHOWMAXIMIZED;
             if (g.HavePlace) W.ShowPlaced(to.H, keepSpot ? W.PlacementAt(to.H, g.Place, g.Spot) : g.Place, focus);
             else N.ShowWindow(to.H, focus ? N.SW_SHOW : N.SW_SHOWNA);
             if (keepSpot) W.FitFrame(to.H, g.Spot);
             if (focus) W.Focus(to.H);
+            if (rowUp && !W.Above(g.Strip.Handle, to.H)) { RowCovered++; if (Quiet) Program.Log("Switch to \"" + to.Title + "\": the tab row was under the window for a moment"); }
             BadgeNow(g);
             if (from != null && N.IsWindow(from.H))
             {
@@ -5194,6 +5247,7 @@ namespace WindowTabs
                 stageTimer.Tick += delegate { Safe(StageTick); };
             }
             stageTimer.Start();
+            UpdateStrip(g); // the clicked tab lights up now, not once the switch is done
         }
 
         // The tab waiting behind goes back into hiding (unless it's "keep", which is about to show anyway).
@@ -5222,6 +5276,8 @@ namespace WindowTabs
         }
 
         public int StagedSwitches, StageTimeouts; // for the self-test and the log
+        public int RowCovered; // switches where the new tab came up over its own tab row (self-test)
+        public bool RowOnTop = true; // (self-test turns it off to compare)
         void StageTick()
         {
             bool any = false;
@@ -5276,7 +5332,7 @@ namespace WindowTabs
             g.Tabs.RemoveAt(i);
             byHwnd.Remove(h);
             if (t.Icon != null) t.Icon.Dispose();
-            if (t.Shot != null) { t.Shot.Dispose(); t.Shot = null; }
+            if (t.Shot != null) { if (alive) KeepShot(h, t.Shot, t.ShotAt); else t.Shot.Dispose(); t.Shot = null; }
             if (alive && t.AppId != null) Taskbar.Badge(h, 0, Color.Empty);
             if (alive && showIt && t.Hidden && g.HavePlace) W.ShowPlaced(h, g.Place, false);
             if (i < g.Active) g.Active--;
@@ -5315,7 +5371,7 @@ namespace WindowTabs
                     if (keepSpot) W.FitFrame(t.H, g.Spot);
                 }
                 if (t.Icon != null) t.Icon.Dispose();
-                if (t.Shot != null) { t.Shot.Dispose(); t.Shot = null; }
+                if (t.Shot != null) { if (N.IsWindow(t.H)) KeepShot(t.H, t.Shot, t.ShotAt); else t.Shot.Dispose(); t.Shot = null; }
             }
             g.Tabs.Clear();
             Groups.Remove(g);
@@ -5698,6 +5754,15 @@ namespace WindowTabs
             const uint fl = N.SWP_NOMOVE | N.SWP_NOSIZE | N.SWP_NOACTIVATE | N.SWP_NOOWNERZORDER;
             bool winTop = (W.ExStyle(active) & N.WS_EX_TOPMOST) != 0;
             bool isTop = (W.ExStyle(st.Handle) & N.WS_EX_TOPMOST) != 0;
+            // Just after a switch the row stays always-on-top for a moment while its window is the one in front:
+            // some apps (Electron) raise their window once more as they take the activation, which would put it
+            // over the row for a moment. Tick/UpdateStrip lowers it again once that time is up or another window
+            // comes to the front.
+            if (DateTime.UtcNow < st.G.RowTopUntil && N.GetForegroundWindow() == active)
+            {
+                if (!isTop) N.SetWindowPos(st.Handle, N.HWND_TOPMOST, 0, 0, 0, 0, fl);
+                return;
+            }
             if (isTop && !winTop) N.SetWindowPos(st.Handle, N.HWND_NOTOPMOST, 0, 0, 0, 0, fl);
             else if (!isTop && winTop) N.SetWindowPos(st.Handle, N.HWND_TOPMOST, 0, 0, 0, 0, fl);
             if (JustAbove(st.Handle, active)) return; // already in place: touching it again would only cause flicker
@@ -8038,7 +8103,7 @@ namespace WindowTabs
                         IntPtr win = WaitWindow(pt);
                         string et = "WT Flash " + (dark ? "D" : "L") + (snap ? "S" : "F");
                         var before = new HashSet<IntPtr>(W.TopLevel());
-                        var psi = new ProcessStartInfo("msedge.exe", "--no-first-run --no-default-browser-check --disable-features=msEdgeSidebarV2 --user-data-dir=\"" + prof + "\" --new-window \"data:text/html,<title>" + et
+                        var psi = new ProcessStartInfo("msedge.exe", "--no-first-run --no-default-browser-check --hide-crash-restore-bubble --disable-features=msEdgeSidebarV2 --user-data-dir=\"" + prof + "\" --new-window \"data:text/html,<title>" + et
                             + "</title><body style='background:%23" + page.R.ToString("x2") + page.G.ToString("x2") + page.B.ToString("x2") + ";margin:0'></body>\"");
                         psi.UseShellExecute = true;
                         try { Process.Start(psi); } catch (Exception ex) { Program.Log("test: flash test: Edge didn't start: " + ex.Message); return; }
@@ -8049,7 +8114,12 @@ namespace WindowTabs
                             foreach (var h in W.TopLevel())
                                 if (!before.Contains(h) && N.IsWindowVisible(h) && W.Title(h).StartsWith(et) && W.Tabbable(h, true, null)) { edge = h; break; }
                         }
-                        if (win == IntPtr.Zero || edge == IntPtr.Zero) { Program.Log("test: flash test (" + mode + "): no Edge window (" + (edge != IntPtr.Zero) + ") or test window (" + (win != IntPtr.Zero) + "), skipped"); continue; }
+                        if (win == IntPtr.Zero || edge == IntPtr.Zero)
+                        {
+                            Program.Log("test: flash test (" + mode + "): no Edge window (" + (edge != IntPtr.Zero) + ") or test window (" + (win != IntPtr.Zero) + ")");
+                            if (edgeSeen || win == IntPtr.Zero) Check(false, "flash test (" + mode + "): Edge and the test window open"); // Edge is on this machine: not a skip
+                            continue;
+                        }
                         edgeSeen = true;
                         N.SetWindowPos(edge, IntPtr.Zero, 120, 120, 640, 420, N.SWP_NOZORDER | N.SWP_NOACTIVATE);
                         Pump(1500);
@@ -8074,7 +8144,7 @@ namespace WindowTabs
                             }
                             Program.Log("test: flash test: snapped by Windows " + really + ", frame " + W.Frame(g.Current.H));
                         }
-                        int flashes = 0, looks = 0, worst = 0, missed = 0;
+                        int flashes = 0, looks = 0, worst = 0, missed = 0, covered0 = m.RowCovered, rowLooks = 0;
                         var notes = new List<string>();
                         for (int round = 0; round < 3; round++)
                             for (int dir2 = 0; dir2 < 2; dir2++)
@@ -8086,7 +8156,9 @@ namespace WindowTabs
                                 var fr = W.Frame(fromH);
                                 // The lower middle of the window: clear of the tab row, title bars and the test window's label.
                                 var area = new Rectangle(fr.Left + fr.Width / 4, fr.Top + fr.Height / 2, fr.Width / 2, fr.Height * 2 / 5);
-                                int[] res = WatchSwitch(area, a, b, delegate { m.Activate(g, g.IndexOf(toH), true); });
+                                int under0 = rowUnder;
+                                int[] res = WatchSwitch(area, a, b, delegate { m.Activate(g, g.IndexOf(toH), true); }, delegate { RowLook(g); });
+                                rowLooks += rowUnder - under0;
                                 // res: looks, flash looks, first flash at ms, ms until it showed b, the odd colour
                                 looks += res[0];
                                 flashes += res[1];
@@ -8094,15 +8166,39 @@ namespace WindowTabs
                                 worst = Math.Max(worst, res[3]);
                                 if (res[1] > 0) notes.Add((toH == edge ? "to Edge" : "to the plain window") + ": " + res[1] + " odd looks from " + res[2] + " ms, like #" + res[4].ToString("x6"));
                             }
+                        if (snap && !dark)
+                        {
+                            // For comparison: without keeping the row on top, does the check above notice it going under?
+                            int c1 = m.RowCovered;
+                            m.RowOnTop = false;
+                            int u1 = rowUnder;
+                            try
+                            {
+                                for (int k = 0; k < 2; k++)
+                                {
+                                    m.Activate(g, g.Current.H == edge ? g.IndexOf(win) : g.IndexOf(edge), true);
+                                    var swc = Stopwatch.StartNew();
+                                    while (swc.ElapsedMilliseconds < 1200) { Application.DoEvents(); RowLook(g); Thread.Sleep(3); }
+                                }
+                            }
+                            finally { m.RowOnTop = true; }
+                            Program.Log("test: flash test: without keeping the row on top it went under the window in " + (m.RowCovered - c1) + " of 2 switches, and was seen under it in " + (rowUnder - u1) + " looks");
+                            covered0 += m.RowCovered - c1;
+                        }
                         Program.Log("test: flash test (" + mode + (snap ? (really ? ", snapped by Windows" : ", placed like a snapped window") : "") + "): " + flashes + " flash looks in " + looks
                             + ", slowest switch " + worst + " ms, staged " + m.StagedSwitches + ", timeouts " + m.StageTimeouts + (notes.Count > 0 ? "; " + string.Join("; ", notes.ToArray()) : ""));
                         Check(missed == 0, "flash test (" + mode + "): every switch shows the new tab");
+                        Check(m.RowCovered == covered0 && rowLooks == 0, "flash test (" + mode + "): the tab row stays on top of the window during every switch (covered " + (m.RowCovered - covered0) + " times, seen under it " + rowLooks + " times)");
                         Check(flashes == 0, "flash test (" + mode + "): switching between a Chromium tab and another tab never flashes");
                         Check(W.SeeThrough.Count == 0 && (W.ExStyle(edge) & N.WS_EX_TRANSPARENT) == 0 && (W.ExStyle(win) & N.WS_EX_TRANSPARENT) == 0,
                             "flash test (" + mode + "): no window is left marked see-through after switching");
                         m.Ungroup(g);
                         Pump(300);
+                        // Edge is closed completely between rounds: a new window asked of an Edge that's still shutting
+                        // down after its last window closed never opens. Closed, not ended by force: after that, Edge
+                        // opens with a white "Restore pages?" bubble over its page.
                         try { N.PostMessage(edge, 0x0010, IntPtr.Zero, IntPtr.Zero); } catch { } // WM_CLOSE
+                        WaitEdgeGone();
                         try { if (!pp.HasExited) { pp.Kill(); pp.WaitForExit(3000); } } catch { }
                         Pump(800);
                     }
@@ -8112,7 +8208,7 @@ namespace WindowTabs
             finally
             {
                 m.S.Theme = "Auto";
-                try { foreach (var p in Process.GetProcessesByName("msedge")) { try { if (p.StartTime > DateTime.Now.AddMinutes(-10)) p.Kill(); } catch { } } } catch { }
+                KillRecentEdge();
                 foreach (var p in started) try { if (!p.HasExited) p.Kill(); } catch { }
                 Pump(500);
             }
@@ -8121,7 +8217,16 @@ namespace WindowTabs
         // Looks at the screen area over and over while "go" switches tabs and for 1.5 s after. Each look checks 12
         // points: all must be colour a (before) or colour b (after). Returns looks, odd looks, first odd look (ms),
         // when b first showed everywhere (ms, -1 never), and the first odd colour seen.
-        static int[] WatchSwitch(Rectangle area, Color a, Color b, Action go)
+        // One look at whether group g's tab row is above its window right now (counted in rowUnder if not).
+        static int rowUnder;
+        static void RowLook(Group g)
+        {
+            var st = g.Strip; var cur = g.Current;
+            if (st == null || !st.IsUp || cur == null || !N.IsWindowVisible(st.Handle) || !N.IsWindowVisible(cur.H)) return;
+            if (!W.Above(st.Handle, cur.H)) rowUnder++;
+        }
+
+        static int[] WatchSwitch(Rectangle area, Color a, Color b, Action go, Action each)
         {
             int looks = 0, odd = 0, firstOdd = -1, shownAt = -1, oddColor = 0;
             using (var bmp = new Bitmap(area.Width, area.Height, PixelFormat.Format32bppRgb))
@@ -8133,6 +8238,7 @@ namespace WindowTabs
                 {
                     Application.DoEvents();
                     gp.CopyFromScreen(area.Location, Point.Empty, area.Size);
+                    if (each != null) each();
                     looks++;
                     int na = 0, nb = 0, other = -1;
                     for (int y = 0; y < 3; y++)
@@ -8149,6 +8255,27 @@ namespace WindowTabs
                 }
             }
             return new[] { looks, odd, firstOdd, shownAt, oddColor };
+        }
+        static void WaitEdgeGone()
+        {
+            var sw = Stopwatch.StartNew();
+            while (sw.ElapsedMilliseconds < 15000)
+            {
+                bool any = false;
+                try { foreach (var p in Process.GetProcessesByName("msedge")) { try { if (p.StartTime > DateTime.Now.AddMinutes(-15)) any = true; } catch { } } } catch { }
+                if (!any) { Pump(300); return; }
+                Pump(200);
+            }
+            Program.Log("test: Edge didn't close by itself within 15 s, ended it");
+            KillRecentEdge();
+        }
+
+        static void KillRecentEdge()
+        {
+            var ps = new List<Process>();
+            try { foreach (var p in Process.GetProcessesByName("msedge")) { try { if (p.StartTime > DateTime.Now.AddMinutes(-15)) { p.Kill(); ps.Add(p); } } catch { } } } catch { }
+            foreach (var p in ps) try { p.WaitForExit(5000); } catch { }
+            Pump(500);
         }
         static bool ColorNear(Color c, Color want) { return Math.Abs(c.R - want.R) <= 14 && Math.Abs(c.G - want.G) <= 14 && Math.Abs(c.B - want.B) <= 14; }
 
