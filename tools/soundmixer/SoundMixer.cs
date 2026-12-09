@@ -3037,7 +3037,7 @@ namespace SoundMixer
         const int KeepEntries = 60;
         readonly Mixer owner;
         readonly Dispatcher ui;
-        readonly string file = Path.Combine(Program.Dir, "mic-changes.txt");
+        readonly string file;
         Settings cfg = new Settings();
         string id = "", name = "";
         IAudioEndpointVolume ep;
@@ -3053,9 +3053,12 @@ namespace SoundMixer
         readonly List<DateTime> putBacks = new List<DateTime>();
         public readonly List<MicChange> Entries = new List<MicChange>();
 
-        public MicGuard(Mixer owner)
+        public MicGuard(Mixer owner) : this(owner, Path.Combine(Program.Dir, "mic-changes.txt")) { }
+
+        public MicGuard(Mixer owner, string historyFile)
         {
             this.owner = owner;
+            file = historyFile;
             ui = Dispatcher.CurrentDispatcher;
             settle.Interval = TimeSpan.FromMilliseconds(500);
             settle.Tick += delegate { settle.Stop(); Settled(); };
@@ -3121,11 +3124,26 @@ namespace SoundMixer
             var d = Audio.Default(Audio.Capture);
             if (d == null || d.Endpoint == null) { id = ""; Show(); return; }
             Audio.Release(d.Meter);
-            ep = d.Endpoint;
-            name = d.Name;
+            Attach(d.Endpoint, d.Name, d.Volume);
+        }
+
+        // Listens to this microphone's level (the self-test hands it a stand-in for a real one).
+        public bool Listening { get { return watchPtr != IntPtr.Zero; } }
+
+        public void Attach(string newId, IAudioEndpointVolume endpoint, string deviceName, float volume)
+        {
+            Unbind();
+            id = newId ?? "";
+            Attach(endpoint, deviceName, volume);
+        }
+
+        void Attach(IAudioEndpointVolume endpoint, string deviceName, float volume)
+        {
+            ep = endpoint;
+            name = deviceName ?? "";
             int open = name.IndexOf(" (", StringComparison.Ordinal);
             if (open > 0) name = name.Substring(0, open);
-            known = (int)Math.Round(d.Volume * 100);
+            known = (int)Math.Round(volume * 100);
             try
             {
                 watch = new VolumeWatch();
@@ -3337,9 +3355,14 @@ namespace SoundMixer
         static Thread worker;
         static string slowLogged = "";
 
+        // The self-test catches the levels here instead of writing them to a real device.
+        public static Action<string, double> Test;
+
         public static void Set(string id, double v01)
         {
             if (string.IsNullOrEmpty(id)) return;
+            var t = Test;
+            if (t != null) { t(id, Math.Max(0, Math.Min(1, v01))); return; }
             lock (gate)
             {
                 want[id] = Math.Max(0, Math.Min(1, v01));
@@ -3424,9 +3447,12 @@ namespace SoundMixer
         }
     }
 
-    // Windows calls this (on a thread of its own) when a microphone's level or mute changes.
+    // Windows calls this (on a thread of its own) when a device's level or mute changes.
+    // Both this class and the interface must be public: Windows reaches them through a COM wrapper, and
+    // .NET only makes one for types that are visible from COM ("The specified type must be visible from
+    // COM" otherwise, and Sound Mixer fell back to checking every second or two).
     [ComVisible(true), ClassInterface(ClassInterfaceType.None)]
-    class VolumeWatch : IAudioEndpointVolumeCallback
+    public class VolumeWatch : IAudioEndpointVolumeCallback
     {
         public Action<Guid, float> Changed;
         public int OnNotify(IntPtr data)
@@ -5335,6 +5361,178 @@ namespace SoundMixer
             public override void WriteLine(string message) { Text.AppendLine(message); Count++; }
         }
 
+        // A stand-in for a device's volume control: keeps a level, and calls the listener the way Windows does,
+        // through its COM pointer from a thread of its own.
+        class FakeEndpoint : IAudioEndpointVolume
+        {
+            public float Level;
+            public IntPtr Notify = IntPtr.Zero;
+            public int Registered;
+
+            [UnmanagedFunctionPointer(CallingConvention.StdCall)]
+            delegate int OnNotifyFn(IntPtr self, IntPtr data);
+
+            public int RegisterControlChangeNotify(IntPtr notify) { Marshal.AddRef(notify); Notify = notify; Registered++; return 0; }
+            public int UnregisterControlChangeNotify(IntPtr notify)
+            {
+                if (notify == IntPtr.Zero || notify != Notify) return unchecked((int)0x80070490);
+                Marshal.Release(notify); Notify = IntPtr.Zero; Registered--; return 0;
+            }
+            public int GetChannelCount(out int count) { count = 1; return 0; }
+            public int SetMasterVolumeLevel(float levelDb, ref Guid context) { return 0; }
+            public int SetMasterVolumeLevelScalar(float level, ref Guid context) { Level = level; return 0; }
+            public int GetMasterVolumeLevel(out float levelDb) { levelDb = 0; return 0; }
+            public int GetMasterVolumeLevelScalar(out float level) { level = Level; return 0; }
+            public int SetChannelVolumeLevel(int channel, float levelDb, ref Guid context) { return 0; }
+            public int SetChannelVolumeLevelScalar(int channel, float level, ref Guid context) { return 0; }
+            public int GetChannelVolumeLevel(int channel, out float levelDb) { levelDb = 0; return 0; }
+            public int GetChannelVolumeLevelScalar(int channel, out float level) { level = Level; return 0; }
+            public int SetMute(bool mute, ref Guid context) { return 0; }
+            public int GetMute(out bool mute) { mute = false; return 0; }
+
+            // Another app moved the level: change it, then tell the listener.
+            public void Move(float level, Guid context) { Level = level; Call(Notify, level, context); }
+
+            // Calls IAudioEndpointVolumeCallback::OnNotify through the pointer, on a thread of its own, with
+            // AUDIO_VOLUME_NOTIFICATION_DATA laid out as Windows lays it out.
+            public static int Call(IntPtr callback, float level, Guid context)
+            {
+                if (callback == IntPtr.Zero) return -1;
+                int hr = -1;
+                var t = new Thread(delegate()
+                {
+                    IntPtr data = Marshal.AllocHGlobal(32);
+                    try
+                    {
+                        Marshal.Copy(context.ToByteArray(), 0, data, 16);
+                        Marshal.WriteInt32(data, 16, 0);                                                         // bMuted
+                        Marshal.WriteInt32(data, 20, BitConverter.ToInt32(BitConverter.GetBytes(level), 0));    // fMasterVolume
+                        Marshal.WriteInt32(data, 24, 1);                                                         // nChannels
+                        Marshal.WriteInt32(data, 28, BitConverter.ToInt32(BitConverter.GetBytes(level), 0));    // afChannelVolumes[0]
+                        IntPtr vtable = Marshal.ReadIntPtr(callback);
+                        var fn = (OnNotifyFn)Marshal.GetDelegateForFunctionPointer(Marshal.ReadIntPtr(vtable, 3 * IntPtr.Size), typeof(OnNotifyFn));
+                        hr = fn(callback, data);
+                    }
+                    finally { Marshal.FreeHGlobal(data); }
+                });
+                t.SetApartmentState(ApartmentState.MTA);
+                t.Start();
+                t.Join();
+                return hr;
+            }
+        }
+
+        // Lets the window's timers run until done() or the time is up.
+        static void Pump(Func<bool> done, int ms)
+        {
+            var sw = Stopwatch.StartNew();
+            while (!done() && sw.ElapsedMilliseconds < ms)
+            {
+                var frame = new DispatcherFrame();
+                Dispatcher.CurrentDispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(delegate { frame.Continue = false; }));
+                Dispatcher.PushFrame(frame);
+                Thread.Sleep(5);
+            }
+        }
+
+        static bool ListenerCheck(Mixer mixer, string outDir, StringBuilder report)
+        {
+            var fails = new List<string>();
+            string history = Path.Combine(outDir, "mic-changes-test.txt");
+            MicGuard guard = null;
+            try
+            {
+                // 1. Windows can get a COM pointer for the listener (this is what failed from 1.26 to 1.43), and a
+                //    call through it arrives with the right level and context.
+                var watch = new VolumeWatch();
+                Guid gotCtx = Guid.Empty; float gotLevel = -1; int calls = 0;
+                watch.Changed = delegate(Guid c, float v) { gotCtx = c; gotLevel = v; calls++; };
+                IntPtr ptr = IntPtr.Zero;
+                try { ptr = Marshal.GetComInterfaceForObject(watch, typeof(IAudioEndpointVolumeCallback)); }
+                catch (Exception ex) { fails.Add("no COM pointer for the listener: " + ex.Message); }
+                if (ptr != IntPtr.Zero)
+                {
+                    Guid ctx = Guid.NewGuid();
+                    int hr = FakeEndpoint.Call(ptr, 0.37f, ctx);
+                    if (hr != 0 || calls != 1 || gotCtx != ctx || Math.Abs(gotLevel - 0.37f) > 0.0001f)
+                        fails.Add("a change note came through wrong (hr " + hr + ", " + calls + " calls, level " + gotLevel + ")");
+                    Marshal.Release(ptr);
+                }
+
+                // 2. The mic lock, on a stand-in microphone: a change from another app is noticed through the listener
+                //    alone (nothing checks the level by hand here), written down, and put back within about a second.
+                //    Sound Mixer's own changes are neither written down nor fought.
+                try { File.Delete(history); } catch { }
+                var fake = new FakeEndpoint { Level = 0.6f };
+                LevelWriter.Test = delegate(string id, double v) { if (id == "test-mic") fake.Move((float)v, Audio.Context); };
+                guard = new MicGuard(mixer, history);
+                guard.Configure(new Settings { MicLock = true, MicLockLevel = 60, MicLockDevice = "test-mic", MicLog = true });
+                guard.Attach("test-mic", fake, "Test microphone (USB Audio)", 0.6f);
+                if (!guard.Listening || fake.Registered != 1) fails.Add("mic lock: not listening to the microphone");
+                else
+                {
+                    var sw = Stopwatch.StartNew();
+                    fake.Move(0.2f, Guid.Empty);
+                    Pump(() => Math.Abs(fake.Level - 0.6f) < 0.001f, 4000);
+                    long back = sw.ElapsedMilliseconds;
+                    report.AppendLine("mic lock: another app set 20%, back at " + Math.Round(fake.Level * 100) + "% after " + back + " ms");
+                    if (Math.Abs(fake.Level - 0.6f) > 0.001f) fails.Add("mic lock: level not put back (" + Math.Round(fake.Level * 100) + "%)");
+                    else if (back > 2000) fails.Add("mic lock: put back too slowly (" + back + " ms)");
+                    var last = guard.Entries.Count > 0 ? guard.Entries[guard.Entries.Count - 1] : null;
+                    if (last == null || last.From != 60 || last.To != 20 || !last.Blocked) fails.Add("mic lock: the change wasn't written down as blocked");
+
+                    int before = guard.Entries.Count;
+                    Pump(() => false, 300);                          // let the glide's own notes settle
+                    fake.Move(0.5f, Audio.Context);
+                    Pump(() => false, 1200);
+                    if (Math.Abs(fake.Level - 0.5f) > 0.001f) fails.Add("mic lock: fought Sound Mixer's own change");
+                    if (guard.Entries.Count != before) fails.Add("mic lock: wrote down Sound Mixer's own change");
+                }
+                guard.Dispose();
+                guard = null;
+                if (fake.Registered != 0 || fake.Notify != IntPtr.Zero) fails.Add("mic lock: still listening after it stopped");
+            }
+            catch (Exception ex) { fails.Add(ex.GetType().Name + ": " + ex.Message); }
+            finally
+            {
+                LevelWriter.Test = null;
+                if (guard != null) { try { guard.Dispose(); } catch { } }
+                try { File.Delete(history); } catch { }
+            }
+            report.AppendLine("level change listener + mic lock: " + (fails.Count == 0 ? "ok" : "FAILED: " + string.Join("; ", fails.ToArray())));
+
+            // 3. A real output, when this PC has one: Windows calls the listener when its level moves.
+            try
+            {
+                var d = Audio.Default(Audio.Render);
+                if (d == null || d.Endpoint == null) report.AppendLine("real output listener: no speakers on this PC, skipped");
+                else
+                {
+                    Audio.Release(d.Meter);
+                    var watch = new VolumeWatch();
+                    var heard = new ManualResetEvent(false);
+                    watch.Changed = delegate(Guid c, float v) { heard.Set(); };
+                    IntPtr ptr = Marshal.GetComInterfaceForObject(watch, typeof(IAudioEndpointVolumeCallback));
+                    int hr = d.Endpoint.RegisterControlChangeNotify(ptr);
+                    if (hr != 0) { report.AppendLine("real output listener: Windows said 0x" + hr.ToString("X8")); fails.Add("real output: couldn't register"); }
+                    else
+                    {
+                        float v0; d.Endpoint.GetMasterVolumeLevelScalar(out v0);
+                        Guid g = Guid.NewGuid();
+                        d.Endpoint.SetMasterVolumeLevelScalar(v0 > 0.5f ? v0 - 0.02f : v0 + 0.02f, ref g);
+                        bool ok = heard.WaitOne(2000);
+                        d.Endpoint.SetMasterVolumeLevelScalar(v0, ref g);
+                        d.Endpoint.UnregisterControlChangeNotify(ptr);
+                        report.AppendLine("real output listener: " + (ok ? "Windows called it" : "registered, but no call within 2 s (is Windows Audio running?)"));
+                    }
+                    Marshal.Release(ptr);
+                    Audio.Release(d.Endpoint);
+                }
+            }
+            catch (Exception ex) { report.AppendLine("real output listener: " + ex.Message); fails.Add("real output: " + ex.Message); }
+            return fails.Count == 0;
+        }
+
         public static int Run(string outDir)
         {
             var report = new StringBuilder();
@@ -5531,6 +5729,9 @@ namespace SoundMixer
                     if (fails.Count > 0) rc = 1;
                     report.AppendLine("web app in a browser copy of its own: " + WebAppCheck());
                 }
+
+                // Windows can tell Sound Mixer about level changes the moment they happen, and the mic lock answers them.
+                if (!ListenerCheck(mixer, outDir, report)) rc = 1;
 
                 // The real thing, on whatever this PC has (build machines often have no sound devices).
                 try
@@ -6004,7 +6205,7 @@ namespace SoundMixer
     }
 
     [ComVisible(true), Guid("657804FA-D6AD-4496-8A60-352752AF4F89"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    interface IAudioEndpointVolumeCallback
+    public interface IAudioEndpointVolumeCallback
     {
         [PreserveSig] int OnNotify(IntPtr data);
     }

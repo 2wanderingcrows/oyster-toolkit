@@ -1,5 +1,9 @@
 # Sound Mixer changelog
 
+## 1.44
+- Sound Mixer hears volume and microphone changes the moment they happen again. Since 1.26 Windows' change notices never reached it, so it only noticed every second or two: the tray icon's mute x, the mixer's sliders and the mic lock now follow a change from the keyboard, Windows or another app right away.
+- With the mic lock on, a level another app sets is put back in well under a second.
+
 ## 1.43
 - Give a web app like YouTube Music a slider of its own: right-click Chrome's (or Edge's) row and choose "Give YouTube Music its own slider". It then opens in a window of its own, with its own row, name and icon in the mixer, while your other tabs stay under Chrome. Sign in there once. "Move back into Google Chrome" on its row undoes it.
 - While a web app is the only thing Chrome or Edge is playing, the browser's row shows that app's name and icon.
