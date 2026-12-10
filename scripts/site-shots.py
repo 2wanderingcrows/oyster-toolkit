@@ -48,7 +48,7 @@ def page_crop(name, y0=0, x0=520, x1=None, h=None):
     h = h or round((x1 - x0) / 1.95)
     return im.crop((x0, y0, x1, min(im.height, y0 + h)))
 
-def page_card(tool, accent, name, y0=20, extra=None):
+def page_card(tool, accent, name, y0=20, extra=None, out=None):
     st = stage(accent)
     side, top = 150, 110
     crop = page_crop(name, y0, h=1)  # width only
@@ -63,15 +63,15 @@ def page_card(tool, accent, name, y0=20, extra=None):
     tall.paste(crop, (0, 0))
     place(st, tall, side, top)
     if extra: extra(st)
-    st.convert('RGB').save(os.path.join(OUT, tool + '.png'), optimize=True)
-    print('wrote', tool, crop.size)
+    st.convert('RGB').save(os.path.join(OUT, (out or tool) + '.png'), optimize=True)
+    print('wrote', out or tool, crop.size)
 
-def lean():
+def lean(out='leanback'):
     im = Image.open(os.path.join(SRC, 'leanback-quick-menu.png')).convert('RGB')
     bg = im.getpixel((5, 5))
     st = Image.new('RGB', (W, H), bg)
     st.paste(im, ((W - im.width) // 2, (H - im.height) // 2 + 20))
-    st.save(os.path.join(OUT, 'leanback.png'), optimize=True); print('wrote leanback')
+    st.save(os.path.join(OUT, out + '.png'), optimize=True); print('wrote', out)
 
 def panel_card(tool, accent, name, box, scale=1.0):
     st = stage(accent)
@@ -120,4 +120,73 @@ page_card('windowtabs', '#6366f1', 'settings-tabs.png')
 page_card('gamemode', '#16a34a', 'settings-game.png')
 if os.path.exists(os.path.join(SRC, 'settings-privacy.png')):
     page_card('privacy', '#3b6cf6', 'settings-privacy.png', y0=1800)
+
+# ---- More pictures per tool (the gallery under each tool's main picture): site/assets/<id>-2.png and so on.
+
+def trimmed(n):
+    im = load(n); bb = im.getbbox(); return im.crop(bb) if bb else im
+
+def row(out, accent, names, height, gap=70, radius=0, shadow=0.0, dy=0):
+    """Pictures side by side, scaled to one height, centred on the tool's stage."""
+    st = stage(accent); ims = []
+    for n in names:
+        im = trimmed(n); s = height / im.height
+        ims.append(im.resize((round(im.width * s), height), Image.LANCZOS) if s != 1 else im)
+    total = sum(i.width for i in ims) + gap * (len(ims) - 1)
+    x = (W - total) // 2
+    for im in ims:
+        if radius or shadow: place(st, im, x, (H - height) // 2 + dy, r=radius, shadow=shadow)
+        else: st.alpha_composite(im, (x, (H - height) // 2 + dy))
+        x += im.width + gap
+    st.convert('RGB').save(os.path.join(OUT, out + '.png'), optimize=True); print('wrote', out)
+
+def column(out, accent, names, width, gap=60, radius=0, shadow=0.0):
+    """Pictures stacked, scaled to one width, centred on the tool's stage."""
+    st = stage(accent); ims = []
+    for n in names:
+        im = trimmed(n); s = width / im.width
+        ims.append(im.resize((width, round(im.height * s)), Image.LANCZOS))
+    total = sum(i.height for i in ims) + gap * (len(ims) - 1)
+    y = (H - total) // 2
+    for im in ims:
+        if radius or shadow: place(st, im, (W - width) // 2, y, r=radius, shadow=shadow)
+        else: st.alpha_composite(im, ((W - width) // 2, y))
+        y += im.height + gap
+    st.convert('RGB').save(os.path.join(OUT, out + '.png'), optimize=True); print('wrote', out)
+
+def has(*names): return all(os.path.exists(os.path.join(SRC, n)) for n in names)
+
+def lean_menu(out):
+    im = load('leanback-quick-menu.png')
+    bg = im.getpixel((5, 5))
+    m = im.crop((480, 40, 1440, 1040)); s = 1240 / m.height
+    m = m.resize((round(m.width * s), 1240), Image.LANCZOS)
+    st = Image.new('RGBA', (W, H), bg); st.alpha_composite(m, ((W - m.width) // 2, (H - m.height) // 2))
+    st.convert('RGB').save(os.path.join(OUT, out + '.png'), optimize=True); print('wrote', out)
+
+def browser(out, accent, name, top=68, height=1100):
+    st = stage(accent); im = load(name); im = im.crop((0, top, im.width, im.height))
+    s = height / im.height; im = im.resize((round(im.width * s), height), Image.LANCZOS)
+    place(st, im, (W - im.width) // 2, (H - height) // 2, r=20, shadow=0.22)
+    st.convert('RGB').save(os.path.join(OUT, out + '.png'), optimize=True); print('wrote', out)
+
+if has('leanback-quick-menu.png'): lean_menu('leanback-2')
+if has('dark-settings-lean.png'): page_card('leanback', '#5b5bff', 'dark-settings-lean.png', out='leanback-3')
+if has('mixer-media-glow.png'): row('mediatabjump-2', '#f2552c', ['mixer-media-glow.png', 'mixer-dark.png'], 1200, gap=80)
+if has('mixer-open.png', 'mixer-mic-options.png'): row('soundmixer-2', '#0e8fa3', ['mixer-open.png', 'mixer-mic-options.png'], 1200, gap=90)
+if has('osd.png', 'osd-output.png', 'mic-pill.png'): column('soundmixer-3', '#0e8fa3', ['osd.png', 'osd-output.png', 'mic-pill.png'], 1100, gap=50)
+if has('settings-az-screen.png'): page_card('autozoom', '#d98e04', 'settings-az-screen.png', out='autozoom-2')
+if has('dark-settings-az.png'): page_card('autozoom', '#d98e04', 'dark-settings-az.png', out='autozoom-3')
+if has('dark-settings-sm.png'): page_card('startupminimizer', '#16a37b', 'dark-settings-sm.png', out='startupminimizer-2')
+if has('blocked-chrome.png'): browser('focusguard-2', '#7b4dff', 'blocked-chrome.png')
+if has('notice.png', 'notice-dark.png'): column('focusguard-3', '#7b4dff', ['notice.png', 'notice-dark.png'], 1300, gap=70, radius=24, shadow=0.2)
+if has('dark-settings-focus.png'): page_card('focusguard', '#7b4dff', 'dark-settings-focus.png', out='focusguard-4')
+if has('tabs-light.png', 'tabs-dark.png'): column('windowtabs-2', '#6366f1', ['tabs-light.png', 'tabs-dark.png'], 1700, gap=90, radius=16, shadow=0.2)
+if has('dark-settings-tabs.png'): page_card('windowtabs', '#6366f1', 'dark-settings-tabs.png', out='windowtabs-3')
+if has('note.png'): column('gamemode-2', '#16a34a', ['note.png'], 1500, radius=60, shadow=0.25)
+if has('dark-settings-game.png'): page_card('gamemode', '#16a34a', 'dark-settings-game.png', out='gamemode-3')
+if has('tray-menu.png', 'tray-menu-dark.png'): row('privacy-2', '#3b6cf6', ['tray-menu.png', 'tray-menu-dark.png'], 1160, gap=90)
+if has('settings-home.png'): page_card('privacy', '#3b6cf6', 'settings-home.png', out='privacy-3')
+if has('updater.png', 'updater-dark.png'): row('privacy-4', '#3b6cf6', ['updater.png', 'updater-dark.png'], 1050, gap=80, radius=20, shadow=0.2)
+
 print('Now run: python scripts/site-images.py (the website serves WebP copies of these)')

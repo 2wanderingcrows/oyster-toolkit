@@ -155,7 +155,7 @@ def rich(text):
     return "".join(f"<b>{p}</b>" if i % 2 else p for i, p in enumerate(parts))
 
 
-def picture(src, alt, attrs, sizes):
+def picture(src, alt, attrs, sizes, widths=(1200, 2400), cls=""):
     """<picture> with the WebP copies from scripts/site-images.py and the PNG as a fallback."""
     e = html.escape
     path = ROOT / "site" / src
@@ -163,11 +163,34 @@ def picture(src, alt, attrs, sizes):
         fail(f"{src} is missing")
     stem = src[:-4]
     stamp = path.with_suffix(".webp.src")
-    if not stamp.exists() or stamp.read_text().strip() != hashlib.sha256(path.read_bytes()).hexdigest()[:16]:
+    if not stamp.exists() or stamp.read_text().strip() != hashlib.sha256(path.read_bytes()).hexdigest()[:16] or \
+            not all((ROOT / "site" / f"{stem}-{w}.webp").exists() for w in (480, 1200, 2400)):
         fail(f"{src} has no up-to-date WebP copies: run python scripts/site-images.py")
-    srcset = ", ".join(f"{e(stem)}-{w}.webp {w}w" for w in (1200, 2400))
-    return (f"<picture><source type=\"image/webp\" srcset=\"{srcset}\" sizes=\"{sizes}\">"
+    srcset = ", ".join(f"{e(stem)}-{w}.webp {w}w" for w in widths)
+    c = f" class=\"{cls}\"" if cls else ""
+    return (f"<picture{c}><source type=\"image/webp\" srcset=\"{srcset}\" sizes=\"{sizes}\">"
             f"<img src=\"{e(src)}\" alt=\"{e(alt)}\" {attrs}></picture>")
+
+
+def gallery(show):
+    """The tool's main picture, and thumbnails that swap in its other pictures."""
+    shots = [{"image": show["image"], "alt": show.get("alt", "")}] + list(show.get("gallery", []))
+    big = "(max-width: 900px) 100vw, 820px"
+    slides = []
+    for i, s in enumerate(shots):
+        # The first one loads right after the hero; the rest load as they come near the screen.
+        load = "decoding=\"async\" fetchpriority=\"low\"" if i == 0 else "decoding=\"async\" loading=\"lazy\""
+        slides.append(picture(s["image"], s["alt"], f"width=\"1200\" height=\"640\" {load}", big,
+                              cls="slide on" if i == 0 else "slide"))
+    out = "      <figure class=\"gallery\">\n        <div class=\"stage\">" + "".join(slides) + "</div>\n"
+    if len(shots) > 1:
+        thumbs = "".join(
+            f"<button type=\"button\" class=\"thumb-btn{' on' if i == 0 else ''}\" aria-label=\"Show picture {i + 1}: {html.escape(s['alt'])}\""
+            f"{' aria-current=\"true\"' if i == 0 else ''}>"
+            + picture(s["image"], "", "width=\"240\" height=\"128\" loading=\"lazy\" decoding=\"async\"", "160px", widths=(480,))
+            + "</button>" for i, s in enumerate(shots))
+        out += f"        <div class=\"thumbs\">{thumbs}</div>\n"
+    return out + "      </figure>\n"
 
 
 def tool_card(t, show, index):
@@ -188,16 +211,9 @@ def tool_card(t, show, index):
     bullets = "\n".join(f"          <li>{rich(b)}</li>" for b in show.get("bullets", []))
     checks = f"        <ul class=\"checks\">\n{bullets}\n        </ul>\n" if bullets else ""
     admin = "Needs admin" if t.get("admin") else "No admin needed"
-    figure = ""
-    if image:
-        badge = "<span class=\"mock\">Illustration</span>" if show.get("mockup") else ""
-        # Not lazy: the pictures sit in closed <details>, and lazy ones would only start loading when a tool is
-        # opened. Low priority instead, so they load right after the hero, small WebP first.
-        img = picture(image, show.get("alt", ""), "width=\"1200\" height=\"640\" decoding=\"async\" fetchpriority=\"low\"",
-                      "(max-width: 800px) 100vw, 560px")
-        figure = f"      <figure class=\"shot\">{badge}{img}</figure>\n"
+    figure = gallery(show) if image else ""
     return (
-        f"    <details class=\"tool\" id=\"{e(t['id'])}\"{style}>\n"
+        f"    <details class=\"tool\" id=\"{e(t['id'])}\"{style} open>\n"
         "      <summary>\n"
         f"        <span class=\"thumb\">{thumb}</span>\n"
         f"        <span class=\"title\"><b>{e(t['name'])}</b> <span class=\"ver\">v{e(t['version'])}</span>"
@@ -234,7 +250,7 @@ def build_site(tools, build):
                     .replace("{{REPO_URL}}", REPO_URL)
                     .replace("{{SITE_URL}}", SITE_URL)
                     .replace("{{HERO_IMG}}", picture("assets/toolkit.png", HERO_ALT,
-                             "width=\"1200\" height=\"640\" fetchpriority=\"high\"", "(max-width: 1100px) 100vw, 1040px")))
+                             "width=\"1200\" height=\"640\" fetchpriority=\"high\"", "(max-width: 1260px) 100vw, 1200px")))
 
 
 def build_manifest(tools, build):

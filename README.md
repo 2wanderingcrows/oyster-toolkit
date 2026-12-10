@@ -2,6 +2,8 @@
 
 # Oyster Toolkit
 
+**Open up Windows with Oyster Toolkit.**
+
 Small, free tools that open up more of Windows and give you back a little time
 every day. Install the ones you want, skip the rest. The world is your oyster!
 
