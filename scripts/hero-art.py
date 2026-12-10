@@ -1,18 +1,20 @@
-"""Draws the website's hero illustration, site/assets/hero-oyster.svg: an open oyster with a pearl on a
-sunlit seabed. Plain SVG (gradients, a few blurs), so it stays sharp at any size and small to download.
+"""Draws the website's illustrations: site/assets/hero-oyster.svg, an open oyster with a pearl floating
+in sunlit water (transparent, over the page's ocean background), and site/assets/seabed.svg, the sand
+at the bottom of the page. Plain SVG (gradients, a few blurs), so it stays sharp at any size and small to download.
 
     python scripts/hero-art.py
 """
 from pathlib import Path
 import math, random, sys
-OUT = Path(__file__).resolve().parent.parent / "site" / "assets" / "hero-oyster.svg"
+ASSETS = Path(__file__).resolve().parent.parent / "site" / "assets"
+OUT = ASSETS / "hero-oyster.svg"
 random.seed(7)
 W,H=1600,900
 DX=330
 def f(x): return f"{x:.1f}".rstrip('0').rstrip('.')
 out=[]
 A=out.append
-A(f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" role="img" aria-label="An open oyster with a pearl on a sunlit sandy seabed">')
+A(f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" role="img" aria-label="An open oyster with a pearl, floating in sunlit water">')
 A('''<defs>
 <linearGradient id="water" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1a7fb5"/><stop offset=".35" stop-color="#0d5a92"/><stop offset=".75" stop-color="#083c6c"/><stop offset="1" stop-color="#062a50"/></linearGradient>
 <radialGradient id="sun" cx=".72" cy="-.05" r=".7"><stop offset="0" stop-color="#bff3ff" stop-opacity=".55"/><stop offset=".5" stop-color="#7fd6f2" stop-opacity=".12"/><stop offset="1" stop-color="#7fd6f2" stop-opacity="0"/></radialGradient>
@@ -34,8 +36,9 @@ A('''<defs>
 <radialGradient id="glow" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#ffffff" stop-opacity=".55"/><stop offset="1" stop-color="#bfe9ff" stop-opacity="0"/></radialGradient>
 <radialGradient id="bub" cx=".35" cy=".3" r=".7"><stop offset="0" stop-color="#ffffff" stop-opacity=".55"/><stop offset=".55" stop-color="#bdefff" stop-opacity=".08"/><stop offset="1" stop-color="#bdefff" stop-opacity=".35"/></radialGradient>
 <linearGradient id="haze" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0b4a7c" stop-opacity=".9"/><stop offset=".45" stop-color="#3d7499" stop-opacity=".45"/><stop offset="1" stop-color="#9fb3b8" stop-opacity="0"/></linearGradient>
+<radialGradient id="halo" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#9fe3ff" stop-opacity=".32"/><stop offset=".6" stop-color="#5fb7e6" stop-opacity=".1"/><stop offset="1" stop-color="#5fb7e6" stop-opacity="0"/></radialGradient>
 </defs>''')
-A(f'<rect width="{W}" height="{H}" fill="url(#water)"/><rect width="{W}" height="{H}" fill="url(#sun)"/>')
+A(f'<rect width="{W}" height="{H}" fill="url(#sun)"/>')
 # surface ripples
 for i in range(14):
     y=18+i*9+random.uniform(-3,3); x0=random.uniform(-100,900); w=random.uniform(300,900)
@@ -49,19 +52,9 @@ for i in range(9):
     nx,ny=-math.sin(ang),math.cos(ang)
     pts=[(sx+nx*w0/2,-40+ny*w0/2),(sx-nx*w0/2,-40-ny*w0/2),(ex-nx*w1/2,ey-ny*w1/2),(ex+nx*w1/2,ey+ny*w1/2)]
     A(f'<polygon points="{" ".join(f(a)+","+f(b) for a,b in pts)}" fill="url(#ray)" opacity="{f(random.uniform(.55,.95))}" filter="url(#blur8)"/>')
-# sand
-A('<path d="M0 640 C 300 600 600 612 800 618 C 1050 624 1300 600 1600 632 V900 H0Z" fill="url(#sand)"/>')
-A('<rect x="0" y="590" width="1600" height="120" fill="url(#haze)"/><ellipse cx="1170" cy="730" rx="600" ry="130" fill="url(#pool)"/>')
-# sand ripples & pebbles
-for i in range(26):
-    x=random.uniform(0,W); y=random.uniform(690,880); w=random.uniform(60,200)
-    A(f'<path d="M{f(x)} {f(y)} q{f(w/2)} -8 {f(w)} 0" fill="none" stroke="#8d8068" stroke-opacity=".28" stroke-width="2"/>')
-for i in range(12):
-    x=random.uniform(0,W); y=random.uniform(720,890); r=random.uniform(3,8)
-    A(f'<ellipse cx="{f(x)}" cy="{f(y)}" rx="{f(r*1.6)}" ry="{f(r)}" fill="#8a8574" fill-opacity=".45"/><ellipse cx="{f(x-r*.4)}" cy="{f(y-r*.35)}" rx="{f(r*.7)}" ry="{f(r*.35)}" fill="#e8e2d0" fill-opacity=".35"/>')
 # shadow under shell
 A(f'<g transform="translate({DX} 0)">')
-A('<ellipse cx="830" cy="728" rx="360" ry="44" fill="#1c2a3a" opacity=".55" filter="url(#blur20)"/>')
+A('<ellipse cx="830" cy="520" rx="470" ry="360" fill="url(#halo)"/>')
 # lid: a rounded scallop shell hinged at the back of the bowl, tilted up and back
 LC=(828,642); LRX,LRY,TILT=312,410,0
 def lid_pts(scale=1.0, bumps=11, amp=14, extra=0):
@@ -125,3 +118,33 @@ for i in range(60):
     A(f'<circle cx="{f(x)}" cy="{f(y)}" r="{f(r)}" fill="#dff7ff" opacity="{f(random.uniform(.2,.6))}"/>')
 A('</svg>')
 open(OUT, "w").write('\n'.join(out))
+
+# ---- The seabed at the bottom of the page: sand, ripples, pebbles and a little seaweed.
+SW, SH = 1600, 360
+out = []
+A = out.append
+A(f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {SW} {SH}" preserveAspectRatio="xMidYMax slice" aria-hidden="true">')
+A('''<defs>
+<linearGradient id="sand" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4f6f80"/><stop offset=".22" stop-color="#9c9a88"/><stop offset=".6" stop-color="#cfc4a6"/><stop offset="1" stop-color="#d9ceb1"/></linearGradient>
+<linearGradient id="weed" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#1f6b5a"/><stop offset="1" stop-color="#3fa58a" stop-opacity=".85"/></linearGradient>
+<radialGradient id="pool" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#fff6df" stop-opacity=".55"/><stop offset="1" stop-color="#fff1d0" stop-opacity="0"/></radialGradient>
+</defs>''')
+random.seed(11)
+# seaweed behind the sand line
+for x0, n, hgt in ((90, 4, 200), (230, 3, 150), (1380, 4, 210), (1500, 3, 140)):
+    for i in range(n):
+        x = x0 + i * 22; h = hgt * random.uniform(.7, 1.05); sway = random.uniform(-40, 40)
+        A(f'<path d="M{f(x)} 150 C {f(x + sway)} {f(150 - h * .35)} {f(x - sway)} {f(150 - h * .7)} {f(x + sway * .6)} {f(150 - h)}" fill="none" stroke="url(#weed)" stroke-width="{f(random.uniform(9, 14))}" stroke-linecap="round"/>')
+A('<path d="M0 120 C 260 92 520 104 800 112 C 1080 120 1340 96 1600 118 V360 H0Z" fill="url(#sand)"/>')
+A('<ellipse cx="800" cy="250" rx="700" ry="110" fill="url(#pool)"/>')
+for i in range(30):
+    x = random.uniform(0, SW); y = random.uniform(150, 340); w = random.uniform(60, 200)
+    A(f'<path d="M{f(x)} {f(y)} q{f(w / 2)} -7 {f(w)} 0" fill="none" stroke="#8d8068" stroke-opacity=".3" stroke-width="2"/>')
+for i in range(16):
+    x = random.uniform(0, SW); y = random.uniform(160, 340); r = random.uniform(3, 9)
+    A(f'<ellipse cx="{f(x)}" cy="{f(y)}" rx="{f(r * 1.6)}" ry="{f(r)}" fill="#8a8574" fill-opacity=".5"/><ellipse cx="{f(x - r * .4)}" cy="{f(y - r * .35)}" rx="{f(r * .7)}" ry="{f(r * .35)}" fill="#f4eedc" fill-opacity=".4"/>')
+# two rocks
+for cx, cy, rx, ry in ((330, 150, 70, 34), (1250, 146, 90, 40)):
+    A(f'<ellipse cx="{cx}" cy="{cy}" rx="{rx}" ry="{ry}" fill="#4d5d68"/><ellipse cx="{cx - rx * .25}" cy="{cy - ry * .35}" rx="{rx * .55}" ry="{ry * .4}" fill="#6f8290" opacity=".7"/>')
+A('</svg>')
+(ASSETS / "seabed.svg").write_text("\n".join(out))

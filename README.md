@@ -39,22 +39,6 @@ Pick up a controller and Windows rearranges itself for the couch. Put it down an
 </details>
 
 <details>
-<summary><img src="site/assets/icons/mediatabjump.svg" width="20" height="20" alt=""> <b>Media Tab Jump</b>: click the player in the volume flyout to jump to the tab that is playing.</summary>
-
-Something's playing in one of thirty tabs. Click the player in the volume flyout and land right on it.
-
-- Jumps to the exact tab, even in another window or screen
-- Edge, Chrome, Brave, Firefox, Opera and Vivaldi
-- A soft glow shows the card is clickable
-- **Media keys go to what's playing**, not some app in the background
-- Pauses when your headphones disconnect
-- Play, pause and skip work like always
-- No browser extension, nothing to sign in to
-
-[More about Media Tab Jump](tools/mediatabjump) · [Install just this](https://oystertoolkit.com/install-mediatabjump.cmd)
-</details>
-
-<details>
 <summary><img src="site/assets/icons/autozoom.svg" width="20" height="20" alt=""> <b>AutoZoom</b>: set a zoom level per app for maximized and smaller windows.</summary>
 
 Set how zoomed in each app is when maximized and when not. AutoZoom switches as you resize.
@@ -104,7 +88,9 @@ Music too loud, call too quiet, game on the wrong speakers. Set each app's volum
 
 - **A slider for every app**, with a live level so you see what's making noise
 - **Send any app to other speakers or headphones**, or switch where all sound plays
-- **What's playing on top**, with play, pause and skip; click it to jump to its tab
+- **What's playing on top**, with play, pause and skip
+- **Jump to the tab that's playing**: click the player in Windows' volume flyout, even if the tab is in another window or on another screen (Edge, Chrome, Brave, Firefox, Opera and Vivaldi, no extension)
+- **Media keys go to what's playing**, and it pauses when your headphones disconnect
 - **Lock your mic level** so apps can't turn it down, and see which one tried
 - Slim sliders, or thick pills in each app's own colour, on frosted glass if you like
 - Right-click an app you never touch to hide it from the list
@@ -113,6 +99,8 @@ Music too loud, call too quiet, game on the wrong speakers. Set each app's volum
 - **One shortcut mutes your microphone** in every app, with a pill on screen while it's off, or hold to talk
 
 [More about Sound Mixer](tools/soundmixer) · [Install just this](https://oystertoolkit.com/install-soundmixer.cmd)
+
+The tab jump and media keys are Media Tab Jump, which installs on its own too: [more about it](tools/mediatabjump) · [install just Media Tab Jump](https://oystertoolkit.com/install-mediatabjump.cmd)
 </details>
 
 <details>

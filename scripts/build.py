@@ -40,7 +40,7 @@ SITE_URL = "https://oystertoolkit.com"
 # The GitHub Pages address that installed apps have built in. GitHub redirects it to SITE_URL, and it keeps
 # working on its own if the domain ever lapses, so updates stay on it.
 PAGES_URL = "https://2wanderingcrows.github.io/oyster-toolkit"
-HERO_ALT = "The toolkit's settings window on All tools, with a greeting banner and a card for each tool, next to the tray panel with profiles and a round switch for each tool"
+HERO_ALT = "The toolkit's settings window in dark mode on All tools, with a greeting banner and a card for each tool, next to the tray panel with profiles and a round switch for each tool"
 REQUIRED = ["id", "name", "version", "summary", "install", "uninstall"]
 
 
@@ -193,7 +193,7 @@ def gallery(show):
     return out + "      </figure>\n"
 
 
-def tool_card(t, show, index):
+def tool_card(t, show, index, names=None):
     e = html.escape
     show = show or {}
     src = f"{REPO_URL}/tree/main/tools/{t['id']}"
@@ -212,6 +212,10 @@ def tool_card(t, show, index):
     checks = f"        <ul class=\"checks\">\n{bullets}\n        </ul>\n" if bullets else ""
     admin = "Needs admin" if t.get("admin") else "No admin needed"
     figure = gallery(show) if image else ""
+    also = "".join(
+        f"        <p class=\"also\">Includes <b>{e((names or {}).get(a, a))}</b>, which installs on its own: "
+        f"<a href=\"install-{e(a)}.cmd\" download>install just {e((names or {}).get(a, a))}</a>.</p>\n"
+        for a in show.get("also", []))
     return (
         f"    <details class=\"tool\" id=\"{e(t['id'])}\"{style} open>\n"
         "      <summary>\n"
@@ -226,6 +230,7 @@ def tool_card(t, show, index):
         f"{checks}"
         f"        <div class=\"meta\"><a class=\"btn small\" href=\"install-{e(t['id'])}.cmd\" download>Install just this</a>"
         f"<span class=\"pill\">{admin}</span><a class=\"more\" href=\"{src}\">Details and source &rarr;</a></div>\n"
+        f"{also}"
         "      </div>\n"
         f"{figure}"
         "      </div>\n"
@@ -236,7 +241,10 @@ def tool_card(t, show, index):
 def build_site(tools, build):
     template = (ROOT / "site" / "index.template.html").read_text(encoding="utf-8")
     showcase, upcoming = load_showcase()
-    cards = "\n".join(tool_card(t, showcase.get(t["id"]), i) for i, t in enumerate(tools))
+    # A tool with "mergedInto" has no card of its own: it's a feature on another tool's card.
+    shown = [t for t in tools if not (showcase.get(t["id"]) or {}).get("mergedInto")]
+    names = {t["id"]: t["name"] for t in tools}
+    cards = "\n".join(tool_card(t, showcase.get(t["id"]), i, names) for i, t in enumerate(shown))
     soon = "\n".join(
         f"      <li><b>{html.escape(u['name'])}</b><span>{html.escape(u.get('note', ''))}</span></li>"
         for u in upcoming
@@ -245,7 +253,7 @@ def build_site(tools, build):
         template = re.sub(r"\s*<!--UPCOMING-->.*?<!--/UPCOMING-->", "", template, flags=re.S)
     return (template.replace("{{TOOLS}}", cards)
                     .replace("{{UPCOMING}}", soon)
-                    .replace("{{TOOL_COUNT}}", str(len(tools)))
+                    .replace("{{TOOL_COUNT}}", str(len(shown)))
                     .replace("{{BUILD}}", html.escape(build))
                     .replace("{{REPO_URL}}", REPO_URL)
                     .replace("{{SITE_URL}}", SITE_URL)
