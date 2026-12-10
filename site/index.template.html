@@ -172,8 +172,8 @@
   details.more-ways { max-width:900px; margin:16px auto 0; }
   details.more-ways > div { margin-top:14px; }
   .alt { margin-top:14px; display:grid; grid-template-columns:minmax(0,1.6fr) minmax(280px,1fr); gap:16px; }
-  @media (max-width:820px) { .alt { grid-template-columns:1fr; } }
-  .alt.one { grid-template-columns:1fr; max-width:900px; margin:0 auto; }
+  @media (max-width:820px) { .alt { grid-template-columns:minmax(0, 1fr); } }
+  .alt.one { grid-template-columns:minmax(0, 1fr); max-width:900px; margin:0 auto; }
   .alt > div { background:var(--bg2); border-radius:16px; padding:20px; }
   .alt h3 { font-size:1.05rem; margin-bottom:6px; }
   .alt p { margin:0 0 14px; color:var(--muted); font-size:.95rem; }
@@ -236,6 +236,24 @@
   nav, header, section, .showcase, footer, .kofi { position:relative; z-index:1; }
   nav { position:sticky; z-index:10; }
   .kofi { position:fixed; z-index:50; }
+
+  /* Phones: nothing may be wider than the screen, and the pictures use the whole width.
+     The cards' pictures lose the empty ocean margin around the app on each side (every render keeps
+     its window inside the middle 84%), so the app itself is as big as the screen allows. */
+  html, body { overflow-x:clip; }
+  @media (max-width:600px) {
+    .wrap { padding:0 12px; }
+    .showcase .wrap { padding:0 8px; }
+    .hero-shot { border-radius:18px; }
+    details.tool .body { padding:0 14px 20px; }
+    details.tool > summary { padding:14px 16px 14px 14px; gap:14px; }
+    .gallery { margin:0 -14px; }
+    .stage { border-radius:0; aspect-ratio:2016 / 1280; }
+    .stage .slide, .stage picture { height:100%; }
+    .stage img { height:100%; object-fit:cover; }
+    .thumbs { padding:0 14px; }
+    .alt > div { padding:16px; }
+  }
 
   @media (prefers-reduced-motion: reduce) { * { transition:none !important; scroll-behavior:auto !important; } .hero-art { animation:none; } .bubbles { display:none; } }
 </style>
