@@ -1,5 +1,9 @@
 # Toolkit tray app changelog
 
+## 2.02
+- Each focus mode on the Focus Guard page has its own banner: Work is a clear morning blue with soft ribbons, Study a warm lamplight orange, Deep focus a starry night, and Off a calm slate. Breaks get a fresh teal, and modes you make get one of four extra looks. Switching modes fades softly from one to the next.
+- New "Panel circle" setting on the Focus Guard page. By default a click on the circle now turns one mode on and the next click turns it off; pick which mode, or choose "Every mode in turn" to keep the old way of stepping through every mode.
+
 ## 2.01
 - The Window Tabs page has a new slider, Tuck tabs away after, for how long tucked-away tabs (compact tabs, snapped and full-screen windows) stay down after the pointer leaves or you switch tabs. It starts at 0.7 seconds.
 

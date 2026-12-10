@@ -1,5 +1,8 @@
 # Focus Guard changelog
 
+## 2.2
+- A tab showing the block page now goes back to the page you wanted as soon as that site opens again: when you switch to Off or another mode that allows it, when a break starts, when the session ends, or when Focus Guard is turned off. Refreshing the tab does the same. Before, the block page stayed until you typed the address again.
+
 ## 2.1
 - Focus Guard is now mainly a site and app blocker, built around focus modes. Work, Study and Deep focus come ready to use: pick one and it blocks that mode's lists and apps until you switch, with no timer needed. Make your own modes, rename them or delete them.
 - Ready-made block lists you tick on or off for each mode: Social media, News, Video and streaming, Gaming, Shopping, Gambling and Adult content, plus My sites and any lists of your own. Add or take off sites in any list, make a copy of one, or put a list back as it came.
