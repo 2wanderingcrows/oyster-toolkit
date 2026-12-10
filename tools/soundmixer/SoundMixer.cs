@@ -5507,6 +5507,20 @@ namespace SoundMixer
         [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
         [DllImport("user32.dll")] static extern IntPtr GetActiveWindow();
 
+        // Like Pump, but leaves the message queue empty in between, so WinForms timers (the tooltip's delay,
+        // the menu's fade) tick as they do in the app. Pump keeps a message waiting all the time, and Windows
+        // only makes timer messages when nothing else is waiting.
+        static void Wait(Func<bool> done, int ms)
+        {
+            var sw = Stopwatch.StartNew();
+            if (done()) return;
+            var frame = new DispatcherFrame();
+            var t = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(15) };
+            t.Tick += delegate { if (done() || sw.ElapsedMilliseconds >= ms) { t.Stop(); frame.Continue = false; } };
+            t.Start();
+            Dispatcher.PushFrame(frame);
+        }
+
         // A right-click menu opened from the mixer stays open while the pointer rests on an item and its tooltip
         // shows, the tooltip stays too, and the mixer keeps the focus. (Up to 1.45 showing the tooltip took the
         // focus, so WinForms' menu code saw another window become active, closed the menu, and the mixer hid.)
@@ -5533,7 +5547,7 @@ namespace SoundMixer
                     {
                         w.Show();
                         w.Activate();
-                        Pump(delegate { return w.IsActive; }, 3000);
+                        Wait(delegate { return w.IsActive; }, 3000);
                         var hwnd = new WindowInteropHelper(w).Handle;
                         if (!w.IsActive) { fails.Add(mode + ": the test window never became active"); continue; }
                         m = new WF.ContextMenuStrip();
@@ -5550,12 +5564,12 @@ namespace SoundMixer
                         item.MouseEnter += delegate { log.Add("hover " + clock.ElapsedMilliseconds); };
                         var at = w.PointToScreen(new Point(40, 90));
                         SetCursorPos((int)at.X, (int)at.Y);
-                        Pump(delegate { return false; }, 150);
+                        Wait(delegate { return false; }, 150);
                         ModernMenuRenderer.ShowAt(m, new SD.Point((int)at.X, (int)at.Y));
-                        Pump(delegate { return false; }, 400); // the opening fade
+                        Wait(delegate { return false; }, 400); // the opening fade
                         var r = m.RectangleToScreen(item.Bounds);
                         SetCursorPos(r.Left + r.Width / 2, r.Top + r.Height / 2);
-                        Pump(delegate { return item.Selected; }, 600);
+                        Wait(delegate { return item.Selected; }, 600);
                         if (!item.Selected && m.Visible)
                         {
                             // The test machine doesn't always pass a moved pointer on as a hover: do what a hover does.
@@ -5563,10 +5577,10 @@ namespace SoundMixer
                             item.Select();
                             ModernMenuRenderer.TestHover(item);
                         }
-                        Pump(delegate { return ModernMenuRenderer.TipShowing || !m.Visible; }, 2500);
+                        Wait(delegate { return ModernMenuRenderer.TipShowing || !m.Visible; }, 2500);
                         if (!ModernMenuRenderer.TipShowing) fails.Add(mode + ": the tooltip never showed" + (m.Visible ? "" : " (the menu had closed)") + "; " + (ModernMenuRenderer.TipNote ?? "no note") + "; " + string.Join(", ", log.ToArray()));
                         // Then rest there a while, as a person reading the tooltip would.
-                        Pump(delegate { return !m.Visible || !ModernMenuRenderer.TipShowing; }, 2500);
+                        Wait(delegate { return !m.Visible || !ModernMenuRenderer.TipShowing; }, 2500);
                         if (!m.Visible) fails.Add(mode + ": the menu closed by itself while the pointer rested on an item; " + string.Join(", ", log.ToArray()));
                         else if (!ModernMenuRenderer.TipShowing) fails.Add(mode + ": the tooltip went away while the pointer rested on its item");
                         if (GetActiveWindow() != hwnd) fails.Add(mode + ": the mixer lost the focus to the menu or its tooltip");
@@ -5587,10 +5601,10 @@ namespace SoundMixer
                     }
                     finally
                     {
-                        if (m != null) { m.Close(); Pump(delegate { return !m.Visible; }, 1000); m.Dispose(); }
+                        if (m != null) { m.Close(); Wait(delegate { return !m.Visible; }, 1000); m.Dispose(); }
                         SetCursorPos(1, 1);
                         w.Close();
-                        Pump(delegate { return false; }, 100);
+                        Wait(delegate { return false; }, 100);
                     }
                 }
             }
