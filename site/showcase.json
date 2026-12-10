@@ -1,5 +1,5 @@
 {
-  "_about": "Website copy, keyed by tool id. Keep it short: tagline (a few words), problem (one or two sentences, shown when a tool is opened), bullets (about 10 words each; **bold** works). Images live in site/assets/. Set mockup to false once the image is a real screenshot.",
+  "_about": "Website copy, keyed by tool id. Keep it short: tagline (a few words), problem (one or two sentences, shown when a tool is opened), bullets (about 10 words each; **bold** works). Images live in site/assets/. Set mockup to false once the image is a real screenshot. gallery: more pictures shown as thumbnails under the main one (made by scripts/site-shots.py).",
   "tools": {
     "leanback": {
       "tagline": "Use your PC from the couch with a controller.",
@@ -21,7 +21,17 @@
       "image": "assets/leanback.png",
       "alt": "The Leanback Mode page in the toolkit, with the Leanback screen picked, and the controller's round quick menu on top with Sound selected",
       "mockup": false,
-      "accent": "#5b5bff"
+      "accent": "#5b5bff",
+      "gallery": [
+        {
+          "image": "assets/leanback-2.png",
+          "alt": "The controller quick menu: sound output, volume, keyboard, sleep and more around a clock"
+        },
+        {
+          "image": "assets/leanback-3.png",
+          "alt": "The Leanback Mode page in dark mode, with the screen picker"
+        }
+      ]
     },
     "mediatabjump": {
       "tagline": "Jump to the tab that's playing.",
@@ -38,7 +48,13 @@
       "image": "assets/mediatabjump.png",
       "alt": "Media Tab Jump's switches on the Sound Mixer page, and Sound Mixer's now-playing card with its soft glow",
       "mockup": false,
-      "accent": "#f2552c"
+      "accent": "#f2552c",
+      "gallery": [
+        {
+          "image": "assets/mediatabjump-2.png",
+          "alt": "Sound Mixer with the now-playing card, in light and dark"
+        }
+      ]
     },
     "autozoom": {
       "tagline": "A zoom level per app, for big and small windows.",
@@ -54,7 +70,17 @@
       "image": "assets/autozoom.png",
       "alt": "The AutoZoom page: a zoom level per screen, and Claude set to +4 maximized and +1 when not",
       "mockup": false,
-      "accent": "#d98e04"
+      "accent": "#d98e04",
+      "gallery": [
+        {
+          "image": "assets/autozoom-2.png",
+          "alt": "AutoZoom levels for one screen"
+        },
+        {
+          "image": "assets/autozoom-3.png",
+          "alt": "The AutoZoom page in dark mode"
+        }
+      ]
     },
     "focusguard": {
       "tagline": "Your attention, on your work.",
@@ -69,7 +95,21 @@
       "image": "assets/focusguard.png",
       "alt": "The Focus Guard page: a Pomodoro focus round with 17:42 left, and sites blocked 2 times so far",
       "accent": "#7b4dff",
-      "mockup": false
+      "mockup": false,
+      "gallery": [
+        {
+          "image": "assets/focusguard-2.png",
+          "alt": "A blocked site in the browser, with a countdown until it opens again"
+        },
+        {
+          "image": "assets/focusguard-3.png",
+          "alt": "Focus Guard notices for a Pomodoro break and a blocked app"
+        },
+        {
+          "image": "assets/focusguard-4.png",
+          "alt": "Focus modes in dark mode"
+        }
+      ]
     },
     "windowtabs": {
       "tagline": "Any windows, together as tabs.",
@@ -87,7 +127,17 @@
       "image": "assets/windowtabs.png",
       "alt": "The Window Tabs page: two groups of tabs open, and saved groups called Morning and Music and chat",
       "mockup": false,
-      "accent": "#6366f1"
+      "accent": "#6366f1",
+      "gallery": [
+        {
+          "image": "assets/windowtabs-2.png",
+          "alt": "A tab row above a window, in light and dark"
+        },
+        {
+          "image": "assets/windowtabs-3.png",
+          "alt": "The Window Tabs page in dark mode, with saved groups"
+        }
+      ]
     },
     "gamemode": {
       "tagline": "Free up your PC in one press.",
@@ -103,7 +153,17 @@
       "image": "assets/gamemode.png",
       "alt": "The Game Mode page: Gaming is on, 3 apps paused, 2 calmed and 2.1 GB freed",
       "mockup": false,
-      "accent": "#16a34a"
+      "accent": "#16a34a",
+      "gallery": [
+        {
+          "image": "assets/gamemode-2.png",
+          "alt": "The Game Mode pill: gaming on, 6 apps paused, 2.1 GB freed"
+        },
+        {
+          "image": "assets/gamemode-3.png",
+          "alt": "The Game Mode page in dark mode"
+        }
+      ]
     },
     "toolkit": {
       "tagline": "Every tool behind one tray icon.",
@@ -120,7 +180,21 @@
       "image": "assets/privacy.png",
       "alt": "The toolkit's Privacy and security page, with the tray panel of round switches beside it",
       "mockup": false,
-      "accent": "#3b6cf6"
+      "accent": "#3b6cf6",
+      "gallery": [
+        {
+          "image": "assets/privacy-2.png",
+          "alt": "The tray panel in light and dark, with profiles and a round switch for each tool"
+        },
+        {
+          "image": "assets/privacy-3.png",
+          "alt": "All tools, with a greeting and a card for each tool"
+        },
+        {
+          "image": "assets/privacy-4.png",
+          "alt": "Updates, in light and dark"
+        }
+      ]
     },
     "startupminimizer": {
       "tagline": "Sign in to a calm desktop.",
@@ -135,7 +209,13 @@
       "image": "assets/startupminimizer.png",
       "alt": "The Startup Minimizer page: Discord opens later and minimized, Steam minimized, Docker Desktop later",
       "mockup": false,
-      "accent": "#16a37b"
+      "accent": "#16a37b",
+      "gallery": [
+        {
+          "image": "assets/startupminimizer-2.png",
+          "alt": "The Startup Minimizer page in dark mode"
+        }
+      ]
     },
     "soundmixer": {
       "tagline": "A volume for every app, plus a global mic on/off toggle.",
@@ -154,7 +234,17 @@
       "image": "assets/soundmixer.png",
       "alt": "Sound Mixer three ways: standard sliders, App colours pill sliders, and dark glass, each with the now-playing card on top",
       "mockup": false,
-      "accent": "#0e8fa3"
+      "accent": "#0e8fa3",
+      "gallery": [
+        {
+          "image": "assets/soundmixer-2.png",
+          "alt": "Picking an output for one app, and the microphone options"
+        },
+        {
+          "image": "assets/soundmixer-3.png",
+          "alt": "On-screen volume and output pop-ups, and the microphone-off pill"
+        }
+      ]
     }
   },
   "upcoming": []

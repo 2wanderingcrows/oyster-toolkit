@@ -1,6 +1,6 @@
 """Make the website's light copies of each picture in site/assets.
 
-For every assets/<name>.png it writes <name>-1200.webp and <name>-2400.webp (WebP, quality 92: text
+For every assets/<name>.png it writes <name>-480.webp, <name>-1200.webp and <name>-2400.webp (WebP, quality 92: text
 stays crisp at about a fifth of the PNG's size). The page serves those through srcset and keeps the
 PNG as a fallback. Run it after changing a picture (scripts/site-shots.py reminds you):
 
@@ -16,7 +16,7 @@ from pathlib import Path
 from PIL import Image
 
 ASSETS = Path(__file__).resolve().parent.parent / "site" / "assets"
-WIDTHS = (1200, 2400)
+WIDTHS = (480, 1200, 2400)
 QUALITY = 92
 
 
