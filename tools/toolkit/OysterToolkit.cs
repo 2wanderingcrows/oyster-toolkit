@@ -68,7 +68,7 @@ namespace OysterToolkit
 
     static class Program
     {
-        public const string Version = "2.00";
+        public const string Version = "2.02";
         public const string Site = "https://2wanderingcrows.github.io/oyster-toolkit/";
         public const string Repo = "https://github.com/2wanderingcrows/oyster-toolkit";
         public const string Kofi = "https://ko-fi.com/wanderingcrow";
@@ -2392,6 +2392,185 @@ namespace OysterToolkit
                 };
                 t.Start();
             };
+        }
+    }
+
+    // ---- Focus Guard's banner pictures. Every focus mode gets its own: a deep gradient with soft light and a
+    // little quiet art (ribbons, rings, lamp-light circles, a starry night) kept to the right and the bottom,
+    // away from the title. Text on the banner is white, so the gradients are deepened until it reads (WhiteOn),
+    // and the art stays faint. Modes you make yourself get one of the extra pictures, picked by their id so
+    // it doesn't change when another mode is added or deleted.
+    static class FocusScenes
+    {
+        const double W = 800, H = 260;
+        static readonly Dictionary<string, Brush> made = new Dictionary<string, Brush>(StringComparer.Ordinal);
+
+        public static Brush For(string key)
+        {
+            key = key ?? "off";
+            Brush b;
+            if (!made.TryGetValue(key, out b)) { b = Make(key); made[key] = b; }
+            return b;
+        }
+
+        // The pictures by name, for the self-test and the previews.
+        public static readonly string[] Names = { "off", "work", "study", "deep", "break", "paused", "custom-forest", "custom-rose", "custom-ocean", "custom-ember" };
+
+        static Brush Make(string key)
+        {
+            switch (key)
+            {
+                case "off": case "paused": return Scene("#454C5C", "#1E222C", Glow(120, -40, 420, 240, "#9AA7BD", 0.22), Rings(690, 150, "#FFFFFF", 0.07));
+                case "work": return Scene("#2563D8", "#1B2C86", Glow(720, -30, 460, 260, "#38BDF8", 0.55), Glow(560, 300, 360, 160, "#6366F1", 0.35), Ribbons("#BAE6FD", 0.16));
+                case "study": return Scene("#B4501F", "#5E1A4A", Glow(760, -20, 440, 260, "#FBBF24", 0.42), Glow(420, 320, 420, 170, "#F43F5E", 0.25), Lamp("#FDE68A", 0.10));
+                case "deep": return Scene("#2A1C66", "#080B24", Glow(640, 20, 420, 150, "#2DD4BF", 0.30, -14), Glow(760, 110, 360, 170, "#A78BFA", 0.36, -14), Stars(31));
+                case "break": return Scene("#0E9384", "#0B4F5E", Glow(730, -20, 420, 240, "#5EEAD4", 0.45), Glow(500, 300, 380, 150, "#34D399", 0.25), Ribbons("#CCFBF1", 0.14));
+            }
+            string[] extra = { "custom-forest", "custom-rose", "custom-ocean", "custom-ember" };
+            string pick = key.StartsWith("custom-") ? key : extra[(int)(Hash(key) % (uint)extra.Length)];
+            switch (pick)
+            {
+                case "custom-forest": return Scene("#1F7A4D", "#0B3B35", Glow(720, -30, 440, 250, "#A3E635", 0.30), Ribbons("#D9F99D", 0.14));
+                case "custom-rose": return Scene("#B0306E", "#3E1A78", Glow(740, -20, 440, 250, "#F9A8D4", 0.36), Lamp("#FBCFE8", 0.09));
+                case "custom-ocean": return Scene("#0F6C93", "#10325C", Glow(700, 10, 440, 240, "#67E8F9", 0.38), Rings(700, 140, "#E0F2FE", 0.08));
+                default: return Scene("#C0392B", "#4A1530", Glow(740, -30, 460, 260, "#FB923C", 0.40), Ribbons("#FED7AA", 0.13));
+            }
+        }
+
+        static uint Hash(string s) { uint h = 2166136261; foreach (char c in s) { h ^= c; h *= 16777619; } return h; }
+        static Color C(string hex, double alpha)
+        {
+            var c = Theme.Parse(hex, Colors.Gray);
+            return Color.FromArgb((byte)Math.Round(255 * Math.Max(0, Math.Min(1, alpha))), c.R, c.G, c.B);
+        }
+
+        static Brush Scene(string from, string to, params Drawing[] layers)
+        {
+            var g = new DrawingGroup();
+            var bg = new LinearGradientBrush(Theme.WhiteOn(Theme.Parse(from, Colors.Gray), Theme.HeroContrast), Theme.WhiteOn(Theme.Parse(to, Colors.Black), Theme.HeroContrast), new Point(0, 0), new Point(1, 1));
+            g.Children.Add(new GeometryDrawing(bg, null, new RectangleGeometry(new Rect(0, 0, W, H))));
+            foreach (var d in layers) g.Children.Add(d);
+            // The text sits on the left: a soft shade there keeps it reading however bright the light on the right is.
+            var shade = new LinearGradientBrush(new GradientStopCollection { new GradientStop(Color.FromArgb(46, 0, 0, 0), 0), new GradientStop(Color.FromArgb(0, 0, 0, 0), 0.6) }, new Point(0, 0.5), new Point(1, 0.5));
+            g.Children.Add(new GeometryDrawing(shade, null, new RectangleGeometry(new Rect(0, 0, W, H))));
+            g.ClipGeometry = new RectangleGeometry(new Rect(0, 0, W, H));
+            var b = new DrawingBrush(g);
+            b.Stretch = Stretch.UniformToFill;
+            b.AlignmentX = AlignmentX.Right;
+            b.Viewbox = new Rect(0, 0, W, H); b.ViewboxUnits = BrushMappingMode.Absolute;
+            RenderOptions.SetCachingHint(b, CachingHint.Cache);
+            b.Freeze();
+            return b;
+        }
+
+        // A soft round light that fades to nothing at its edge.
+        static Drawing Glow(double x, double y, double rx, double ry, string hex, double alpha, double tilt = 0)
+        {
+            var r = new RadialGradientBrush();
+            r.GradientStops.Add(new GradientStop(C(hex, alpha), 0));
+            r.GradientStops.Add(new GradientStop(C(hex, alpha * 0.45), 0.45));
+            r.GradientStops.Add(new GradientStop(C(hex, 0), 1));
+            var e = new EllipseGeometry(new Point(x, y), rx, ry);
+            if (tilt != 0) e.Transform = new RotateTransform(tilt, x, y);
+            return new GeometryDrawing(r, null, e);
+        }
+
+        // Two long ribbons sweeping up from the bottom left, brightest on the right.
+        static Drawing Ribbons(string hex, double alpha)
+        {
+            var g = new DrawingGroup();
+            string[] paths = {
+                "M 0,250 C 220,210 380,250 560,170 C 680,118 760,70 800,40 L 800,96 C 740,140 650,190 540,220 C 360,268 180,250 0,270 Z",
+                "M 120,272 C 330,240 470,262 640,190 C 720,156 770,128 800,110 L 800,150 C 760,170 700,206 620,230 C 470,272 300,268 120,280 Z" };
+            for (int i = 0; i < paths.Length; i++)
+            {
+                var fill = new LinearGradientBrush(C(hex, 0), C(hex, alpha * (i == 0 ? 1 : 0.7)), new Point(0, 0.5), new Point(1, 0.5));
+                g.Children.Add(new GeometryDrawing(fill, null, Geometry.Parse(paths[i])));
+            }
+            return g;
+        }
+
+        // Thin circles spreading out from one point, like ripples on still water.
+        static Drawing Rings(double x, double y, string hex, double alpha)
+        {
+            var g = new DrawingGroup();
+            for (int i = 0; i < 7; i++)
+            {
+                double r = 46 + i * 42;
+                var pen = new Pen(new SolidColorBrush(C(hex, alpha * (1 - i * 0.11))), 1.4);
+                g.Children.Add(new GeometryDrawing(null, pen, new EllipseGeometry(new Point(x, y), r, r)));
+            }
+            return g;
+        }
+
+        // Overlapping soft circles of warm light, like a desk lamp out of focus.
+        static Drawing Lamp(string hex, double alpha)
+        {
+            var g = new DrawingGroup();
+            double[,] dots = { { 690, 70, 70 }, { 600, 170, 46 }, { 760, 190, 54 }, { 520, 60, 28 }, { 470, 210, 22 }, { 650, 250, 34 } };
+            for (int i = 0; i < dots.GetLength(0); i++)
+            {
+                var fill = new RadialGradientBrush(C(hex, alpha * 1.3), C(hex, alpha * 0.6));
+                g.Children.Add(new GeometryDrawing(fill, new Pen(new SolidColorBrush(C(hex, alpha * 1.4)), 1), new EllipseGeometry(new Point(dots[i, 0], dots[i, 1]), dots[i, 2], dots[i, 2])));
+            }
+            return g;
+        }
+
+        // A sprinkle of small stars, thicker toward the right, always in the same places.
+        static Drawing Stars(int seed)
+        {
+            var g = new DrawingGroup();
+            var rnd = new Random(seed);
+            for (int i = 0; i < 70; i++)
+            {
+                double x = 300 + Math.Sqrt(rnd.NextDouble()) * 500, y = rnd.NextDouble() * H;
+                double r = 0.6 + rnd.NextDouble() * rnd.NextDouble() * 1.4;
+                double a = 0.25 + rnd.NextDouble() * 0.55;
+                g.Children.Add(new GeometryDrawing(new SolidColorBrush(C("#FFFFFF", a)), null, new EllipseGeometry(new Point(x, y), r, r)));
+            }
+            return g;
+        }
+    }
+
+    // Crossfades a banner from one background to the next (Focus Guard's modes), drawn as one brush so nothing
+    // else on the banner moves or repaints. Off-screen banners, and anything with motion turned off, just switch.
+    static class HeroFade
+    {
+        public static readonly DependencyProperty BrushProperty = DependencyProperty.RegisterAttached("Brush", typeof(Brush), typeof(HeroFade), new PropertyMetadata(null, Changed));
+        public const double Ms = 520;
+
+        public static void Bind(Border b, string path)
+        {
+            if (b == null) return;
+            System.Windows.Data.BindingOperations.SetBinding(b, BrushProperty, new System.Windows.Data.Binding(path));
+        }
+
+        static void Changed(DependencyObject d, DependencyPropertyChangedEventArgs e)
+        {
+            var b = d as Border;
+            var next = e.NewValue as Brush;
+            if (b == null) return;
+            var shown = b.Background;
+            double w = b.ActualWidth, h = b.ActualHeight;
+            if (shown == null || next == null || !Fx.On || !b.IsVisible || w < 1 || h < 1 || PresentationSource.FromVisual(b) == null)
+            {
+                b.Background = next;
+                return;
+            }
+            var area = new RectangleGeometry(new Rect(0, 0, w, h));
+            var top = new DrawingGroup();
+            top.Children.Add(new GeometryDrawing(next, null, area));
+            top.Opacity = 0;
+            var mix = new DrawingGroup();
+            mix.Children.Add(new GeometryDrawing(shown, null, area));
+            mix.Children.Add(top);
+            var brush = new DrawingBrush(mix);
+            brush.Stretch = Stretch.Fill;
+            b.Background = brush;
+            var fade = new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(Ms));
+            fade.EasingFunction = new CubicEase { EasingMode = EasingMode.EaseInOut };
+            fade.Completed += delegate { if (b.Background == brush) b.Background = (Brush)b.GetValue(BrushProperty); };
+            top.BeginAnimation(DrawingGroup.OpacityProperty, fade);
         }
     }
 
@@ -8341,15 +8520,18 @@ namespace OysterToolkit
             }
         }
 
-        public Brush HeroBrush { get { return Theme.ForWhite(HeroBase, Theme.HeroContrast); } }
-        Brush HeroBase
+        // Each focus mode has its own picture behind the banner (FocusScenes); a break and a pause have theirs too.
+        // The same brush comes back while nothing changes, so the clock ticking doesn't restart the crossfade.
+        public Brush HeroBrush { get { return FocusScenes.For(SceneKey); } }
+        public string SceneKey
         {
             get
             {
-                if ((!On || !InMode) && !Active && !Shell.Demo) return Theme.Gradient(Theme.Parse("#5B6472", Colors.Gray), Theme.Parse("#2A2F3A", Colors.Black));
-                if (Paused) return Theme.Gradient(Theme.Parse("#6B7280", Colors.Gray), Theme.Parse("#374151", Colors.Black));
-                if (OnBreak) return Theme.Gradient(Theme.Parse("#14B8A6", Colors.Teal), Theme.Parse("#0F766E", Colors.Black));
-                return Theme.Gradient(Theme.Parse("#22A6E6", Colors.Blue), Theme.Parse("#2448C0", Colors.Black));
+                if (!Active) return (!On && !Shell.Demo) || !InMode ? "off" : CurrentModeId;
+                if (Paused) return "paused";
+                if (OnBreak) return "break";
+                var m = FindMode(session.Mode);
+                return m == null ? "work" : m.Id;
             }
         }
 
@@ -8459,6 +8641,7 @@ namespace OysterToolkit
         void InitLists()
         {
             ModeChips = new ObservableCollection<FgChip>();
+            CircleChips = new ObservableCollection<FgChip>();
             ModeTabs = new ObservableCollection<FgChip>();
             ListTiles = new ObservableCollection<FgListTile>();
             EditRows = new ObservableCollection<FgSite>();
@@ -8556,11 +8739,44 @@ namespace OysterToolkit
         }
 
         // What a click on the panel circle does: Off, then each mode in turn, then Off again.
+        // What a click on the circle does (CircleClick= in settings.ini): "toggle" (the default) goes between Off and
+        // one mode you pick (CircleMode=, the first mode until you pick one); "cycle" goes through every mode in turn.
+        public bool CircleToggle
+        {
+            get { return Ini.Get(values, "CircleClick", "toggle") != "cycle"; }
+            set { if (value) { Put("CircleClick", "toggle"); ListsChanged(false); } }
+        }
+        public bool CircleCycle
+        {
+            get { return !CircleToggle; }
+            set { if (value) { Put("CircleClick", "cycle"); ListsChanged(false); } }
+        }
+        public string CircleModeId
+        {
+            get
+            {
+                string id = Ini.Get(values, "CircleMode", "").ToLowerInvariant();
+                if (FindMode(id) != null) return id;
+                return modes.Count > 0 ? modes[0].Id : "off";
+            }
+        }
+        public string CircleHint
+        {
+            get
+            {
+                var m = FindMode(CircleModeId);
+                if (!CircleToggle || m == null) return "Each click goes to the next mode: Off, then each mode in turn, then Off again.";
+                return "A click turns " + m.Name + " mode on, and the next click turns it off. Right-click the circle for the other modes.";
+            }
+        }
+        public ObservableCollection<FgChip> CircleChips { get; private set; }
+
         public string NextModeId
         {
             get
             {
                 string cur = CurrentModeId;
+                if (CircleToggle) return cur == "off" ? CircleModeId : "off";
                 if (cur == "off") return modes.Count > 0 ? modes[0].Id : "off";
                 int i = modes.IndexOf(CurrentMode);
                 return i >= 0 && i + 1 < modes.Count ? modes[i + 1].Id : "off";
@@ -8673,6 +8889,17 @@ namespace OysterToolkit
                 c.Id = id; c.Name = m.Name; c.Sub = ListNames(m); c.IsCurrent = id == cur;
                 c.Pick = new Cmd(delegate { SetMode(id); });
                 ModeChips.Add(c);
+            }
+
+            CircleChips.Clear();
+            string pref = CircleModeId;
+            foreach (var m in modes)
+            {
+                var c = new FgChip();
+                string id = m.Id;
+                c.Id = id; c.Name = m.Name; c.IsCurrent = id == pref;
+                c.Pick = new Cmd(delegate { Put("CircleMode", id); ListsChanged(false); shell.RefreshTiles(); });
+                CircleChips.Add(c);
             }
 
             ModeTabs.Clear();
@@ -9003,6 +9230,31 @@ namespace OysterToolkit
         }
 
         FgMode TimerMode { get { return modes.Count > 0 ? modes[0] : null; } }
+
+        // For the self-test pictures of each mode's banner: a mode by id (a made-up one is added for a custom mode).
+        public void SampleScene(string id, string name)
+        {
+            session = null;
+            clock.Stop();
+            if (id != "off" && FindMode(id) == null)
+            {
+                var m = new FgMode();
+                m.Id = id; m.Name = name;
+                m.Lists.AddRange(new[] { "social", "video" });
+                modes.Add(m);
+            }
+            values["Mode"] = id;
+            ListsChanged();
+            foreach (var n in ClockProps) Raise(n);
+        }
+
+        public void DropSampleMode(string id)
+        {
+            modes.RemoveAll(m => m.Id == id);
+            if (CurrentModeId == "off") values["Mode"] = "work";
+            ListsChanged();
+            foreach (var n in ClockProps) Raise(n);
+        }
 
         // For the self-test: in Work mode with no timer, editing the Social media list.
         public void SampleIdle()
@@ -13735,6 +13987,7 @@ namespace OysterToolkit
             w.SourceInitialized += delegate { Theme.Dress(w); SetWindowIcons(w); };
             Ui.AnimatePages(w, vm);
             WireThanks(w);
+            HeroFade.Bind(w.FindName("FocusHero") as Border, "HeroBrush");
             // Sound Mixer's page: the microphone section folds open and closed.
             var micFold = w.FindName("MicFold") as FrameworkElement;
             var micChevron = w.FindName("MicChevron") as RotateTransform;
@@ -14466,6 +14719,31 @@ namespace OysterToolkit
             public override void WriteLine(string message) { Text.AppendLine(message); Count++; }
         }
 
+        // Focus Guard's page in each mode (and a mode you made), so the legibility check reads the banner text on
+        // every picture, and for previews of them.
+        static void SaveScenes(Shell shell, FrameworkElement main, string outDir, string prefix, StringBuilder report)
+        {
+            var f = shell.Vm.Focus;
+            foreach (var id in new[] { "off", "work", "study", "deep", "reading" })
+            {
+                f.SampleScene(id, "Reading");
+                Save(main, 1100, Path.Combine(outDir, prefix + "focus-scene-" + id + ".png"), report);
+            }
+            f.DropSampleMode("reading");
+            f.SampleIdle();
+            if (prefix.Length > 0) return;
+            // Every picture side by side, the break and pause ones and the extra ones for modes you make too.
+            var all = new StackPanel { Background = Brushes.White };
+            foreach (var name in FocusScenes.Names)
+            {
+                var card = new Border { Width = 760, Height = 190, CornerRadius = new CornerRadius(14), Margin = new Thickness(20, 20, 20, 0), Background = FocusScenes.For(name), Padding = new Thickness(26, 22, 26, 22) };
+                card.Child = new TextBlock { Text = name, Foreground = Brushes.White, FontSize = 30, FontWeight = FontWeights.SemiBold };
+                all.Children.Add(card);
+            }
+            all.Children.Add(new Border { Height = 20 });
+            Save(all, 800, Path.Combine(outDir, "focus-scenes-all.png"), report);
+        }
+
         static int CheckFocusModes(Shell shell, StringBuilder report)
         {
             var f = shell.Vm.Focus;
@@ -14474,8 +14752,19 @@ namespace OysterToolkit
             Action<bool, string> check = delegate(bool ok, string what) { report.AppendLine((ok ? "ok: " : "FAILED: ") + what); if (!ok) rc |= 1; };
             check(f.CurrentModeId == "work" && f.InMode && !f.Active, "Focus Guard sample is in Work mode with no timer");
             var order = new List<string>();
+            for (int i = 0; i < 4; i++) { f.NextMode(); order.Add(f.CurrentModeId); }
+            check(f.CircleToggle && string.Join(",", order.ToArray()) == "off,work,off,work", "by default the Focus Guard circle goes between Off and Work (" + string.Join(",", order.ToArray()) + ")");
+            f.CircleChips[2].Pick.Execute(null);
+            order.Clear();
+            for (int i = 0; i < 4; i++) { f.NextMode(); order.Add(f.CurrentModeId); }
+            check(string.Join(",", order.ToArray()) == "off,deep,off,deep", "with Deep focus picked, the circle goes between Off and Deep focus (" + string.Join(",", order.ToArray()) + ")");
+            f.CircleCycle = true;
+            f.SetMode("work");
+            order.Clear();
             for (int i = 0; i < 5; i++) { f.NextMode(); order.Add(f.CurrentModeId); }
-            check(string.Join(",", order.ToArray()) == "study,deep,off,work,study", "the Focus Guard circle goes through the modes and Off (" + string.Join(",", order.ToArray()) + ")");
+            check(string.Join(",", order.ToArray()) == "study,deep,off,work,study", "set to every mode in turn, the circle goes through the modes and Off (" + string.Join(",", order.ToArray()) + ")");
+            f.CircleToggle = true;
+            f.CircleChips[0].Pick.Execute(null);
             f.SetMode("work");
             FgListTile news = null;
             foreach (var t in f.ListTiles) if (t.Id == "news") news = t;
@@ -14489,6 +14778,17 @@ namespace OysterToolkit
             string menu = "";
             foreach (var t in shell.Fvm.Tiles) if (t.Id == "focusguard") menu = shell.TileMenuText(t);
             check(menu.Contains("Study") && menu.Contains("Focus mode off"), "the circle's right-click menu lists the modes: " + menu);
+            // Each mode has its own banner picture, and the same one comes back while nothing changes (or the
+            // clock ticking every second would restart the crossfade).
+            var seen = new HashSet<Brush>();
+            foreach (var id in new[] { "off", "work", "study", "deep" })
+            {
+                f.SetMode(id);
+                var one = f.HeroBrush;
+                check(one != null && ReferenceEquals(one, f.HeroBrush) && seen.Add(one), "the " + id + " banner has its own picture and keeps it");
+            }
+            check(!ReferenceEquals(FocusScenes.For("reading"), FocusScenes.For("work")) && ReferenceEquals(FocusScenes.For("reading"), FocusScenes.For("reading")), "a mode you make gets a picture of its own");
+            f.SampleIdle();
             return rc;
         }
 
@@ -14573,6 +14873,7 @@ namespace OysterToolkit
                 rc |= Defender.CheckSettling(report);
                 Defender.Sample();
                 Save(main, 1100, Path.Combine(outDir, "settings-focus-modes.png"), report);
+                SaveScenes(shell, main, outDir, "", report);
                 shell.Vm.Page = "about";
                 Save(WithThanks(shell.BuildMain()), 1100, Path.Combine(outDir, "settings-thanks.png"), report);
                 // No button, switch or circle keeps a focus ring, border or shade after a mouse press, hiding and
@@ -14659,6 +14960,7 @@ namespace OysterToolkit
                         shell.Vm.Page = page;
                         Save(mainDark, 1100, Path.Combine(outDir, tag + "-settings-" + page + ".png"), report);
                     }
+                    if (tag == "dark") { shell.Vm.Page = "focus"; SaveScenes(shell, mainDark, outDir, "dark-", report); }
                     shell.Vm.Page = "sound";
                     shell.Vm.Sound.MicOpen = true;
                     Save(mainDark, 1100, Path.Combine(outDir, tag + "-settings-sound-mic.png"), report);

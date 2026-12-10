@@ -36,9 +36,14 @@ FOCUS MODES AND BLOCK LISTS
 ---------------------------
 Everything is on the Focus Guard page of the Oyster Toolkit tray app.
 
-- Pick a mode in the blue banner, or click the Focus Guard circle in the tray
-  panel: each click moves on to the next mode (Off, Work, Study, Deep focus,
-  Off). Right-click the circle to pick one directly.
+- Pick a mode in the banner at the top (each mode has its own colours), or
+  click the Focus Guard circle in the tray panel. A click turns your chosen
+  mode on and the next one turns it off; under "Panel circle" you can pick
+  that mode, or have each click move on to the next mode instead (Off, Work,
+  Study, Deep focus, Off). Right-click the circle to pick any mode directly.
+- When a site opens again (you switch modes, a break starts, or the session
+  ends), a tab showing the block page goes back to the page you wanted by
+  itself.
 - Under "Focus modes", pick a mode to change it: tick the block lists it uses
   and add apps. Edit a list to find a site, add one, or take one off. Make a
   copy of a list, put a list back as it came, or make a new list or mode.
