@@ -2553,6 +2553,9 @@ namespace OysterToolkit
             tipTimer.Start();
         }
 
+        // For the self-tests: whether a menu item's tooltip is on screen now.
+        public static bool TipShowing { get { return tipForm != null && tipForm.Visible; } }
+
         static void HideTip()
         {
             if (tipTimer != null) tipTimer.Stop();

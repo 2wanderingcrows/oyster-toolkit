@@ -4297,6 +4297,9 @@ namespace SoundMixer
             tipTimer.Start();
         }
 
+        // For the self-tests: whether a menu item's tooltip is on screen now.
+        public static bool TipShowing { get { return tipForm != null && tipForm.Visible; } }
+
         static void HideTip()
         {
             if (tipTimer != null) tipTimer.Stop();
@@ -5494,6 +5497,100 @@ namespace SoundMixer
             }
         }
 
+        [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
+        [DllImport("user32.dll")] static extern IntPtr GetActiveWindow();
+
+        // A right-click menu opened from the mixer stays open while the pointer rests on an item and its tooltip
+        // shows, the tooltip stays too, and the mixer keeps the focus. (Up to 1.45 showing the tooltip took the
+        // focus, so WinForms' menu code saw another window become active, closed the menu, and the mixer hid.)
+        // Done with the taskbar in light and in dark mode; menu-tooltip-light.png / -dark.png show how it looks.
+        static bool MenuTipCheck(string outDir, StringBuilder report)
+        {
+            var fails = new List<string>();
+            const string themes = @"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
+            object before = null;
+            try { using (var k = Registry.CurrentUser.OpenSubKey(themes)) before = k == null ? null : k.GetValue("SystemUsesLightTheme"); } catch { }
+            try
+            {
+                foreach (bool dark in new[] { false, true })
+                {
+                    string mode = dark ? "dark" : "light";
+                    try { using (var k = Registry.CurrentUser.CreateSubKey(themes)) k.SetValue("SystemUsesLightTheme", dark ? 0 : 1, RegistryValueKind.DWord); } catch { }
+                    var w = new Window
+                    {
+                        Width = 360, Height = 260, Left = 40, Top = 40, WindowStartupLocation = WindowStartupLocation.Manual,
+                        ShowActivated = true, Title = "Sound Mixer menu test", Background = new SolidColorBrush(dark ? Color.FromRgb(0x20, 0x20, 0x20) : Color.FromRgb(0xF3, 0xF3, 0xF3))
+                    };
+                    WF.ContextMenuStrip m = null;
+                    try
+                    {
+                        w.Show();
+                        w.Activate();
+                        Pump(delegate { return w.IsActive; }, 3000);
+                        var hwnd = new WindowInteropHelper(w).Handle;
+                        if (!w.IsActive) { fails.Add(mode + ": the test window never became active"); continue; }
+                        m = new WF.ContextMenuStrip();
+                        var item = new WF.ToolStripMenuItem("Hide from mixer") { Tag = "", ToolTipText = "It keeps playing at its volume. Bring it back from this menu or the toolkit's Sound Mixer page." };
+                        m.Items.Add(item);
+                        m.Items.Add(new WF.ToolStripSeparator());
+                        m.Items.Add(new WF.ToolStripMenuItem("Show Steam") { Tag = "" });
+                        ModernMenuRenderer.Style(m, true);
+                        var at = w.PointToScreen(new Point(40, 90));
+                        SetCursorPos((int)at.X, (int)at.Y);
+                        Pump(delegate { return false; }, 150);
+                        ModernMenuRenderer.ShowAt(m, new SD.Point((int)at.X, (int)at.Y));
+                        Pump(delegate { return false; }, 400); // the opening fade
+                        var r = m.RectangleToScreen(item.Bounds);
+                        SetCursorPos(r.Left + r.Width / 2, r.Top + r.Height / 2);
+                        Pump(delegate { return ModernMenuRenderer.TipShowing || !m.Visible; }, 2500);
+                        if (!ModernMenuRenderer.TipShowing) fails.Add(mode + ": the tooltip never showed" + (m.Visible ? "" : " (the menu had closed)"));
+                        // Then rest there a while, as a person reading the tooltip would.
+                        Pump(delegate { return !m.Visible || !ModernMenuRenderer.TipShowing; }, 2500);
+                        if (!m.Visible) fails.Add(mode + ": the menu closed by itself while the pointer rested on an item");
+                        else if (!ModernMenuRenderer.TipShowing) fails.Add(mode + ": the tooltip went away while the pointer rested on its item");
+                        if (GetActiveWindow() != hwnd) fails.Add(mode + ": the mixer lost the focus to the menu or its tooltip");
+                        if (m.Visible)
+                        {
+                            try
+                            {
+                                var shot = SD.Rectangle.Union(r, m.Bounds);
+                                shot.Inflate(60, 60);
+                                using (var bmp = new SD.Bitmap(shot.Width, shot.Height))
+                                {
+                                    using (var g = SD.Graphics.FromImage(bmp)) g.CopyFromScreen(shot.Location, SD.Point.Empty, shot.Size);
+                                    bmp.Save(Path.Combine(outDir, "menu-tooltip-" + mode + ".png"), SD.Imaging.ImageFormat.Png);
+                                }
+                            }
+                            catch (Exception ex) { report.AppendLine("menu tooltip " + mode + ": no picture (" + ex.Message + ")"); }
+                        }
+                    }
+                    finally
+                    {
+                        if (m != null) { m.Close(); Pump(delegate { return !m.Visible; }, 1000); m.Dispose(); }
+                        SetCursorPos(1, 1);
+                        w.Close();
+                        Pump(delegate { return false; }, 100);
+                    }
+                }
+            }
+            catch (Exception ex) { fails.Add("crashed: " + ex.Message); }
+            finally
+            {
+                try
+                {
+                    using (var k = Registry.CurrentUser.CreateSubKey(themes))
+                    {
+                        if (before == null) k.DeleteValue("SystemUsesLightTheme", false);
+                        else k.SetValue("SystemUsesLightTheme", before, RegistryValueKind.DWord);
+                    }
+                }
+                catch { }
+            }
+            foreach (var f in fails) report.AppendLine("menu tooltip: " + f);
+            report.AppendLine("menu stays open under its tooltip " + (fails.Count == 0 ? "OK" : "FAILED"));
+            return fails.Count == 0;
+        }
+
         static bool ListenerCheck(Mixer mixer, string outDir, StringBuilder report)
         {
             var fails = new List<string>();
@@ -5642,6 +5739,9 @@ namespace SoundMixer
                 live.WindowStartupLocation = WindowStartupLocation.Manual; live.Left = 16; live.Top = 16;
                 if (!FocusRing.SelfTest(live, "Sound Mixer", report, 40, null)) rc = 1;
                 live.Close();
+
+                // A right-click menu stays open under its tooltip (Hide from mixer closed by itself up to 1.45).
+                if (!MenuTipCheck(outDir, report)) rc = 1;
 
                 // Leanback's 175% scaling makes the screen short. Nothing may be cut off at the top, with the
                 // microphone's history and options and the output list open too, in light and dark.
