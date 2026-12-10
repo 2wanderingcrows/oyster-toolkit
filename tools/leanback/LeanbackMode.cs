@@ -2803,6 +2803,7 @@ namespace LeanbackMode
     {
         [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
         [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
+        [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
 
         // Set by an app that has its own "Motion" switch turned off.
         public static bool Motion = true;
@@ -2897,11 +2898,15 @@ namespace LeanbackMode
             public string Text2 = "";
             public TipForm()
             {
-                FormBorderStyle = WF.FormBorderStyle.None; ShowInTaskbar = false; StartPosition = WF.FormStartPosition.Manual; TopMost = true;
+                // Not TopMost = true: WinForms gives a TopMost form the focus each time it's shown, ShowWithoutActivation
+                // or not. That made the tooltip the active window, so the menu under it closed by itself (its owner had
+                // lost the focus) the moment the tooltip appeared. The tooltip is put on top in ShowTip instead.
+                FormBorderStyle = WF.FormBorderStyle.None; ShowInTaskbar = false; StartPosition = WF.FormStartPosition.Manual;
                 SetStyle(WF.ControlStyles.OptimizedDoubleBuffer | WF.ControlStyles.AllPaintingInWmPaint | WF.ControlStyles.UserPaint, true);
             }
             protected override bool ShowWithoutActivation { get { return true; } }
-            protected override WF.CreateParams CreateParams { get { var cp = base.CreateParams; cp.ExStyle |= 0x08000000 | 0x80 | 0x20; return cp; } }
+            // WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TRANSPARENT | WS_EX_TOPMOST
+            protected override WF.CreateParams CreateParams { get { var cp = base.CreateParams; cp.ExStyle |= 0x08000000 | 0x80 | 0x20 | 0x08; return cp; } }
             protected override void OnPaint(WF.PaintEventArgs e)
             {
                 var g = e.Graphics;
@@ -2985,6 +2990,8 @@ namespace LeanbackMode
                 tipForm.SetBounds(x, y, size.Width, size.Height);
                 tipForm.Invalidate();
                 if (!tipForm.Visible) tipForm.Show();
+                // Above the menu (which is topmost too and may be newer), without taking the focus.
+                SetWindowPos(tipForm.Handle, new IntPtr(-1), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010); // HWND_TOPMOST; NOSIZE | NOMOVE | NOACTIVATE
             }
             catch (Exception ex) { TipNote = ex.GetType().Name + ": " + ex.Message; }
         }
