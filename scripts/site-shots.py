@@ -6,8 +6,8 @@ leanback-quick-menu.png) into one folder, then run:
 
     python scripts/site-shots.py <renders folder> <output folder>
 
-and copy the results into site/assets/. The hero picture, site/assets/toolkit.png, is
-site-toolkit.png from the tray app's self-test as it is.
+and copy the results into site/assets/. They use the dark-mode renders (dark-*.png), and
+toolkit.png, the picture under the hero, is drawn here from the dark settings window and tray panel.
 """
 import sys, os
 from PIL import Image, ImageDraw, ImageFilter
@@ -17,9 +17,11 @@ W, H = 2400, 1280
 def hexrgb(h): h = h.lstrip('#'); return tuple(int(h[i:i+2], 16) for i in (0, 2, 4))
 def mix(a, b, t): return tuple(round(a[i] * (1 - t) + b[i] * t) for i in range(3))
 
+DARK = True  # the website shows dark-mode renders on deep-water stages
+
 def stage(accent):
-    a = hexrgb(accent); white = (255, 255, 255)
-    c1, c2 = mix(white, a, 0.16), mix(white, a, 0.07)
+    a = hexrgb(accent); base = (8, 22, 44) if DARK else (255, 255, 255)
+    c1, c2 = (mix(base, a, 0.30), mix(base, a, 0.10)) if DARK else (mix(base, a, 0.16), mix(base, a, 0.07))
     im = Image.new('RGB', (W, H))
     px = im.load()
     for y in range(H):
@@ -110,17 +112,6 @@ def mixers():
     for im in ims: st.alpha_composite(im, (x, 40)); x += im.width + gap
     st.convert('RGB').save(os.path.join(OUT, 'soundmixer.png'), optimize=True); print('wrote soundmixer')
 
-page_card('leanback', '#5b5bff', 'settings-lean.png', extra=overlay_menu)
-page_card('mediatabjump', '#f2552c', 'settings-sound.png', y0=3230, extra=overlay_media)
-mixers()
-page_card('autozoom', '#d98e04', 'settings-az.png')
-page_card('startupminimizer', '#16a37b', 'settings-sm.png')
-page_card('focusguard', '#7b4dff', 'settings-focus.png')
-page_card('windowtabs', '#6366f1', 'settings-tabs.png')
-page_card('gamemode', '#16a34a', 'settings-game.png')
-if os.path.exists(os.path.join(SRC, 'settings-privacy.png')):
-    page_card('privacy', '#3b6cf6', 'settings-privacy.png', y0=1800)
-
 # ---- More pictures per tool (the gallery under each tool's main picture): site/assets/<id>-2.png and so on.
 
 def trimmed(n):
@@ -170,23 +161,45 @@ def browser(out, accent, name, top=68, height=1100):
     place(st, im, (W - im.width) // 2, (H - height) // 2, r=20, shadow=0.22)
     st.convert('RGB').save(os.path.join(OUT, out + '.png'), optimize=True); print('wrote', out)
 
-if has('leanback-quick-menu.png'): lean_menu('leanback-2')
-if has('dark-settings-lean.png'): page_card('leanback', '#5b5bff', 'dark-settings-lean.png', out='leanback-3')
-if has('mixer-media-glow.png'): row('mediatabjump-2', '#f2552c', ['mixer-media-glow.png', 'mixer-dark.png'], 1200, gap=80)
-if has('mixer-open.png', 'mixer-mic-options.png'): row('soundmixer-2', '#0e8fa3', ['mixer-open.png', 'mixer-mic-options.png'], 1200, gap=90)
-if has('osd.png', 'osd-output.png', 'mic-pill.png'): column('soundmixer-3', '#0e8fa3', ['osd.png', 'osd-output.png', 'mic-pill.png'], 1100, gap=50)
-if has('settings-az-screen.png'): page_card('autozoom', '#d98e04', 'settings-az-screen.png', out='autozoom-2')
-if has('dark-settings-az.png'): page_card('autozoom', '#d98e04', 'dark-settings-az.png', out='autozoom-3')
-if has('dark-settings-sm.png'): page_card('startupminimizer', '#16a37b', 'dark-settings-sm.png', out='startupminimizer-2')
-if has('blocked-chrome.png'): browser('focusguard-2', '#7b4dff', 'blocked-chrome.png')
-if has('notice.png', 'notice-dark.png'): column('focusguard-3', '#7b4dff', ['notice.png', 'notice-dark.png'], 1300, gap=70, radius=24, shadow=0.2)
-if has('dark-settings-focus.png'): page_card('focusguard', '#7b4dff', 'dark-settings-focus.png', out='focusguard-4')
-if has('tabs-light.png', 'tabs-dark.png'): column('windowtabs-2', '#6366f1', ['tabs-light.png', 'tabs-dark.png'], 1700, gap=90, radius=16, shadow=0.2)
-if has('dark-settings-tabs.png'): page_card('windowtabs', '#6366f1', 'dark-settings-tabs.png', out='windowtabs-3')
-if has('note.png'): column('gamemode-2', '#16a34a', ['note.png'], 1500, radius=60, shadow=0.25)
-if has('dark-settings-game.png'): page_card('gamemode', '#16a34a', 'dark-settings-game.png', out='gamemode-3')
-if has('tray-menu.png', 'tray-menu-dark.png'): row('privacy-2', '#3b6cf6', ['tray-menu.png', 'tray-menu-dark.png'], 1160, gap=90)
-if has('settings-home.png'): page_card('privacy', '#3b6cf6', 'settings-home.png', out='privacy-3')
-if has('updater.png', 'updater-dark.png'): row('privacy-4', '#3b6cf6', ['updater.png', 'updater-dark.png'], 1050, gap=80, radius=20, shadow=0.2)
+def hero(out='toolkit'):
+    """The settings window on All tools with the tray panel beside it, both in dark mode."""
+    st = stage('#3b6cf6')
+    win = load('dark-settings-home.png'); win = win.crop((0, 0, win.width, min(win.height, round(win.width / 1.55))))
+    s = 1560 / win.width; win = win.resize((1560, round(win.height * s)), Image.LANCZOS)
+    tall = Image.new('RGBA', (win.width, win.height + 60), win.getpixel((10, win.height - 2))); tall.paste(win, (0, 0))
+    place(st, tall, 110, 120, r=26, shadow=0.45)
+    m = trimmed('tray-menu-dark.png'); s = 1100 / m.height; m = m.resize((round(m.width * s), 1100), Image.LANCZOS)
+    st.alpha_composite(m, (W - m.width - 120, H - m.height - 60))
+    st.convert('RGB').save(os.path.join(OUT, out + '.png'), optimize=True); print('wrote', out)
 
+def overlay_media_dark(st):
+    m = load('mixer-dark-new.png').crop((92, 12, 862, 400))
+    st.alpha_composite(m, (W - m.width - 60, H - m.height - 50))
+
+def mixers_dark(out='soundmixer'):
+    row(out, '#0e8fa3', ['mixer-dark-new.png', 'mixer-pills-dark.png', 'mixer-glass-dark.png'], 1200, gap=60)
+
+def overlay_tray_dark(st):
+    m = trimmed('tray-menu-dark.png'); s = 1000 / m.height; m = m.resize((round(m.width * s), 1000), Image.LANCZOS)
+    st.alpha_composite(m, (W - m.width - 70, H - m.height - 60))
+
+hero()
+page_card('leanback', '#5b5bff', 'dark-settings-lean.png', extra=overlay_menu)
+lean_menu('leanback-2')
+page_card('mediatabjump', '#f2552c', 'dark-settings-sound.png', y0=3230, extra=overlay_media_dark)
+mixers_dark()
+row('soundmixer-2', '#0e8fa3', ['mixer-175-1440p-outputs-dark.png', 'mixer-175-1440p-mic-dark.png'], 1200, gap=90)
+page_card('soundmixer', '#0e8fa3', 'dark-settings-sound-mic.png', out='soundmixer-3')
+page_card('autozoom', '#d98e04', 'dark-settings-az.png')
+page_card('startupminimizer', '#16a37b', 'dark-settings-sm.png')
+page_card('focusguard', '#7b4dff', 'dark-settings-focus.png')
+column('focusguard-2', '#7b4dff', ['notice-dark.png'], 1500, radius=28, shadow=0.3)
+page_card('windowtabs', '#6366f1', 'dark-settings-tabs.png')
+column('windowtabs-2', '#6366f1', ['tabs-dark.png'], 1800, radius=18, shadow=0.3)
+page_card('gamemode', '#16a34a', 'dark-settings-game.png')
+column('gamemode-2', '#16a34a', ['note.png'], 1500, radius=60, shadow=0.3)
+page_card('privacy', '#3b6cf6', 'dark-settings-privacy.png', y0=1800)
+row('privacy-2', '#3b6cf6', ['tray-menu-dark.png'], 1160)
+page_card('privacy', '#3b6cf6', 'dark-settings-home.png', out='privacy-3')
+row('privacy-4', '#3b6cf6', ['updater-dark.png'], 1050, radius=20, shadow=0.3)
 print('Now run: python scripts/site-images.py (the website serves WebP copies of these)')
