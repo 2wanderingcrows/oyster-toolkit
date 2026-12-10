@@ -4298,6 +4298,7 @@ namespace SoundMixer
         }
 
         // For the self-tests: whether a menu item's tooltip is on screen now.
+        public static string TipNote; // why the last tooltip didn't show, for the self-tests
         public static bool TipShowing { get { return tipForm != null && tipForm.Visible; } }
         // For the self-tests: what happens when the pointer comes to rest on an item.
         public static void TestHover(WF.ToolStripItem it) { TipEnter(it, EventArgs.Empty); }
@@ -4312,7 +4313,11 @@ namespace SoundMixer
         static void ShowTip()
         {
             var it = tipItem;
-            if (it == null || it.Owner == null || !it.Owner.Visible || !it.Selected) return;
+            if (it == null || it.Owner == null || !it.Owner.Visible || !it.Selected)
+            {
+                TipNote = it == null ? "no item" : it.Owner == null ? "no menu" : !it.Owner.Visible ? "menu hidden" : "item not selected";
+                return;
+            }
             try
             {
                 ReadLook();
@@ -4331,7 +4336,7 @@ namespace SoundMixer
                 tipForm.Invalidate();
                 if (!tipForm.Visible) tipForm.Show();
             }
-            catch { }
+            catch (Exception ex) { TipNote = ex.GetType().Name + ": " + ex.Message; }
         }
 
         static bool Has(string face)
@@ -5537,6 +5542,12 @@ namespace SoundMixer
                         m.Items.Add(new WF.ToolStripSeparator());
                         m.Items.Add(new WF.ToolStripMenuItem("Show Steam") { Tag = "" });
                         ModernMenuRenderer.Style(m, true);
+                        var log = new List<string>();
+                        var clock = Stopwatch.StartNew();
+                        m.Opened += delegate { log.Add("opened " + clock.ElapsedMilliseconds); };
+                        m.Closing += delegate(object s2, WF.ToolStripDropDownClosingEventArgs e2) { log.Add("closing " + e2.CloseReason + " " + clock.ElapsedMilliseconds); };
+                        m.Closed += delegate { log.Add("closed " + clock.ElapsedMilliseconds); };
+                        item.MouseEnter += delegate { log.Add("hover " + clock.ElapsedMilliseconds); };
                         var at = w.PointToScreen(new Point(40, 90));
                         SetCursorPos((int)at.X, (int)at.Y);
                         Pump(delegate { return false; }, 150);
@@ -5553,10 +5564,10 @@ namespace SoundMixer
                             ModernMenuRenderer.TestHover(item);
                         }
                         Pump(delegate { return ModernMenuRenderer.TipShowing || !m.Visible; }, 2500);
-                        if (!ModernMenuRenderer.TipShowing) fails.Add(mode + ": the tooltip never showed" + (m.Visible ? "" : " (the menu had closed)"));
+                        if (!ModernMenuRenderer.TipShowing) fails.Add(mode + ": the tooltip never showed" + (m.Visible ? "" : " (the menu had closed)") + "; " + (ModernMenuRenderer.TipNote ?? "no note") + "; " + string.Join(", ", log.ToArray()));
                         // Then rest there a while, as a person reading the tooltip would.
                         Pump(delegate { return !m.Visible || !ModernMenuRenderer.TipShowing; }, 2500);
-                        if (!m.Visible) fails.Add(mode + ": the menu closed by itself while the pointer rested on an item");
+                        if (!m.Visible) fails.Add(mode + ": the menu closed by itself while the pointer rested on an item; " + string.Join(", ", log.ToArray()));
                         else if (!ModernMenuRenderer.TipShowing) fails.Add(mode + ": the tooltip went away while the pointer rested on its item");
                         if (GetActiveWindow() != hwnd) fails.Add(mode + ": the mixer lost the focus to the menu or its tooltip");
                         if (m.Visible)

@@ -2948,6 +2948,7 @@ namespace LeanbackMode
         }
 
         // For the self-tests: whether a menu item's tooltip is on screen now.
+        public static string TipNote; // why the last tooltip didn't show, for the self-tests
         public static bool TipShowing { get { return tipForm != null && tipForm.Visible; } }
         // For the self-tests: what happens when the pointer comes to rest on an item.
         public static void TestHover(WF.ToolStripItem it) { TipEnter(it, EventArgs.Empty); }
@@ -2962,7 +2963,11 @@ namespace LeanbackMode
         static void ShowTip()
         {
             var it = tipItem;
-            if (it == null || it.Owner == null || !it.Owner.Visible || !it.Selected) return;
+            if (it == null || it.Owner == null || !it.Owner.Visible || !it.Selected)
+            {
+                TipNote = it == null ? "no item" : it.Owner == null ? "no menu" : !it.Owner.Visible ? "menu hidden" : "item not selected";
+                return;
+            }
             try
             {
                 ReadLook();
@@ -2981,7 +2986,7 @@ namespace LeanbackMode
                 tipForm.Invalidate();
                 if (!tipForm.Visible) tipForm.Show();
             }
-            catch { }
+            catch (Exception ex) { TipNote = ex.GetType().Name + ": " + ex.Message; }
         }
 
         static bool Has(string face)
