@@ -4137,6 +4137,7 @@ namespace SoundMixer
     {
         [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
         [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
+        [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
 
         // Set by an app that has its own "Motion" switch turned off.
         public static bool Motion = true;
@@ -4247,11 +4248,15 @@ namespace SoundMixer
             public string Text2 = "";
             public TipForm()
             {
-                FormBorderStyle = WF.FormBorderStyle.None; ShowInTaskbar = false; StartPosition = WF.FormStartPosition.Manual; TopMost = true;
+                // Not TopMost = true: WinForms gives a TopMost form the focus each time it's shown, ShowWithoutActivation
+                // or not. That made the tooltip the active window, so the menu under it closed by itself (its owner had
+                // lost the focus) the moment the tooltip appeared. The tooltip is put on top in ShowTip instead.
+                FormBorderStyle = WF.FormBorderStyle.None; ShowInTaskbar = false; StartPosition = WF.FormStartPosition.Manual;
                 SetStyle(WF.ControlStyles.OptimizedDoubleBuffer | WF.ControlStyles.AllPaintingInWmPaint | WF.ControlStyles.UserPaint, true);
             }
             protected override bool ShowWithoutActivation { get { return true; } }
-            protected override WF.CreateParams CreateParams { get { var cp = base.CreateParams; cp.ExStyle |= 0x08000000 | 0x80 | 0x20; return cp; } }
+            // WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TRANSPARENT | WS_EX_TOPMOST
+            protected override WF.CreateParams CreateParams { get { var cp = base.CreateParams; cp.ExStyle |= 0x08000000 | 0x80 | 0x20 | 0x08; return cp; } }
             protected override void OnPaint(WF.PaintEventArgs e)
             {
                 var g = e.Graphics;
@@ -4297,6 +4302,12 @@ namespace SoundMixer
             tipTimer.Start();
         }
 
+        // For the self-tests: whether a menu item's tooltip is on screen now.
+        public static string TipNote; // why the last tooltip didn't show, for the self-tests
+        public static bool TipShowing { get { return tipForm != null && tipForm.Visible; } }
+        // For the self-tests: what happens when the pointer comes to rest on an item.
+        public static void TestHover(WF.ToolStripItem it) { TipEnter(it, EventArgs.Empty); }
+
         static void HideTip()
         {
             if (tipTimer != null) tipTimer.Stop();
@@ -4307,7 +4318,11 @@ namespace SoundMixer
         static void ShowTip()
         {
             var it = tipItem;
-            if (it == null || it.Owner == null || !it.Owner.Visible || !it.Selected) return;
+            if (it == null || it.Owner == null || !it.Owner.Visible || !it.Selected)
+            {
+                TipNote = it == null ? "no item" : it.Owner == null ? "no menu" : !it.Owner.Visible ? "menu hidden" : "item not selected";
+                return;
+            }
             try
             {
                 ReadLook();
@@ -4325,8 +4340,10 @@ namespace SoundMixer
                 tipForm.SetBounds(x, y, size.Width, size.Height);
                 tipForm.Invalidate();
                 if (!tipForm.Visible) tipForm.Show();
+                // Above the menu (which is topmost too and may be newer), without taking the focus.
+                SetWindowPos(tipForm.Handle, new IntPtr(-1), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010); // HWND_TOPMOST; NOSIZE | NOMOVE | NOACTIVATE
             }
-            catch { }
+            catch (Exception ex) { TipNote = ex.GetType().Name + ": " + ex.Message; }
         }
 
         static bool Has(string face)
@@ -5494,6 +5511,128 @@ namespace SoundMixer
             }
         }
 
+        [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
+        [DllImport("user32.dll")] static extern IntPtr GetActiveWindow();
+
+        // Like Pump, but leaves the message queue empty in between, so WinForms timers (the tooltip's delay,
+        // the menu's fade) tick as they do in the app. Pump keeps a message waiting all the time, and Windows
+        // only makes timer messages when nothing else is waiting.
+        static void Wait(Func<bool> done, int ms)
+        {
+            var sw = Stopwatch.StartNew();
+            if (done()) return;
+            var frame = new DispatcherFrame();
+            var t = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(15) };
+            t.Tick += delegate { if (done() || sw.ElapsedMilliseconds >= ms) { t.Stop(); frame.Continue = false; } };
+            t.Start();
+            Dispatcher.PushFrame(frame);
+        }
+
+        // A right-click menu opened from the mixer stays open while the pointer rests on an item and its tooltip
+        // shows, the tooltip stays too, and the mixer keeps the focus. (Up to 1.45 showing the tooltip took the
+        // focus, so WinForms' menu code saw another window become active, closed the menu, and the mixer hid.)
+        // Done with the taskbar in light and in dark mode; menu-tooltip-light.png / -dark.png show how it looks.
+        static bool MenuTipCheck(string outDir, StringBuilder report)
+        {
+            var fails = new List<string>();
+            const string themes = @"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
+            object before = null;
+            try { using (var k = Registry.CurrentUser.OpenSubKey(themes)) before = k == null ? null : k.GetValue("SystemUsesLightTheme"); } catch { }
+            try
+            {
+                foreach (bool dark in new[] { false, true })
+                {
+                    string mode = dark ? "dark" : "light";
+                    try { using (var k = Registry.CurrentUser.CreateSubKey(themes)) k.SetValue("SystemUsesLightTheme", dark ? 0 : 1, RegistryValueKind.DWord); } catch { }
+                    var w = new Window
+                    {
+                        Width = 360, Height = 260, Left = 40, Top = 40, WindowStartupLocation = WindowStartupLocation.Manual,
+                        ShowActivated = true, Title = "Sound Mixer menu test", Background = new SolidColorBrush(dark ? Color.FromRgb(0x20, 0x20, 0x20) : Color.FromRgb(0xF3, 0xF3, 0xF3))
+                    };
+                    WF.ContextMenuStrip m = null;
+                    try
+                    {
+                        w.Show();
+                        w.Activate();
+                        Wait(delegate { return w.IsActive; }, 3000);
+                        var hwnd = new WindowInteropHelper(w).Handle;
+                        if (!w.IsActive) { fails.Add(mode + ": the test window never became active"); continue; }
+                        m = new WF.ContextMenuStrip();
+                        var item = new WF.ToolStripMenuItem("Hide from mixer") { Tag = "", ToolTipText = "It keeps playing at its volume. Bring it back from this menu or the toolkit's Sound Mixer page." };
+                        m.Items.Add(item);
+                        m.Items.Add(new WF.ToolStripSeparator());
+                        m.Items.Add(new WF.ToolStripMenuItem("Show Steam") { Tag = "" });
+                        ModernMenuRenderer.Style(m, true);
+                        var log = new List<string>();
+                        var clock = Stopwatch.StartNew();
+                        m.Opened += delegate { log.Add("opened " + clock.ElapsedMilliseconds); };
+                        m.Closing += delegate(object s2, WF.ToolStripDropDownClosingEventArgs e2) { log.Add("closing " + e2.CloseReason + " " + clock.ElapsedMilliseconds); };
+                        m.Closed += delegate { log.Add("closed " + clock.ElapsedMilliseconds); };
+                        item.MouseEnter += delegate { log.Add("hover " + clock.ElapsedMilliseconds); };
+                        var at = w.PointToScreen(new Point(40, 90));
+                        SetCursorPos((int)at.X, (int)at.Y);
+                        Wait(delegate { return false; }, 150);
+                        ModernMenuRenderer.ShowAt(m, new SD.Point((int)at.X, (int)at.Y));
+                        Wait(delegate { return false; }, 400); // the opening fade
+                        var r = m.RectangleToScreen(item.Bounds);
+                        SetCursorPos(r.Left + r.Width / 2, r.Top + r.Height / 2);
+                        Wait(delegate { return item.Selected; }, 600);
+                        if (!item.Selected && m.Visible)
+                        {
+                            // The test machine doesn't always pass a moved pointer on as a hover: do what a hover does.
+                            report.AppendLine("menu tooltip " + mode + ": hover not seen, selecting the item directly");
+                            item.Select();
+                            ModernMenuRenderer.TestHover(item);
+                        }
+                        Wait(delegate { return ModernMenuRenderer.TipShowing || !m.Visible; }, 2500);
+                        if (!ModernMenuRenderer.TipShowing) fails.Add(mode + ": the tooltip never showed" + (m.Visible ? "" : " (the menu had closed)") + "; " + (ModernMenuRenderer.TipNote ?? "no note") + "; " + string.Join(", ", log.ToArray()));
+                        // Then rest there a while, as a person reading the tooltip would.
+                        Wait(delegate { return !m.Visible || !ModernMenuRenderer.TipShowing; }, 2500);
+                        if (!m.Visible) fails.Add(mode + ": the menu closed by itself while the pointer rested on an item; " + string.Join(", ", log.ToArray()));
+                        else if (!ModernMenuRenderer.TipShowing) fails.Add(mode + ": the tooltip went away while the pointer rested on its item");
+                        if (GetActiveWindow() != hwnd) fails.Add(mode + ": the mixer lost the focus to the menu or its tooltip");
+                        if (m.Visible)
+                        {
+                            try
+                            {
+                                var shot = SD.Rectangle.Union(r, m.Bounds);
+                                shot.Inflate(60, 60);
+                                using (var bmp = new SD.Bitmap(shot.Width, shot.Height))
+                                {
+                                    using (var g = SD.Graphics.FromImage(bmp)) g.CopyFromScreen(shot.Location, SD.Point.Empty, shot.Size);
+                                    bmp.Save(Path.Combine(outDir, "menu-tooltip-" + mode + ".png"), SD.Imaging.ImageFormat.Png);
+                                }
+                            }
+                            catch (Exception ex) { report.AppendLine("menu tooltip " + mode + ": no picture (" + ex.Message + ")"); }
+                        }
+                    }
+                    finally
+                    {
+                        if (m != null) { m.Close(); Wait(delegate { return !m.Visible; }, 1000); m.Dispose(); }
+                        SetCursorPos(1, 1);
+                        w.Close();
+                        Wait(delegate { return false; }, 100);
+                    }
+                }
+            }
+            catch (Exception ex) { fails.Add("crashed: " + ex.Message); }
+            finally
+            {
+                try
+                {
+                    using (var k = Registry.CurrentUser.CreateSubKey(themes))
+                    {
+                        if (before == null) k.DeleteValue("SystemUsesLightTheme", false);
+                        else k.SetValue("SystemUsesLightTheme", before, RegistryValueKind.DWord);
+                    }
+                }
+                catch { }
+            }
+            foreach (var f in fails) report.AppendLine("menu tooltip: " + f);
+            report.AppendLine("menu stays open under its tooltip " + (fails.Count == 0 ? "OK" : "FAILED"));
+            return fails.Count == 0;
+        }
+
         static bool ListenerCheck(Mixer mixer, string outDir, StringBuilder report)
         {
             var fails = new List<string>();
@@ -5642,6 +5781,9 @@ namespace SoundMixer
                 live.WindowStartupLocation = WindowStartupLocation.Manual; live.Left = 16; live.Top = 16;
                 if (!FocusRing.SelfTest(live, "Sound Mixer", report, 40, null)) rc = 1;
                 live.Close();
+
+                // A right-click menu stays open under its tooltip (Hide from mixer closed by itself up to 1.45).
+                if (!MenuTipCheck(outDir, report)) rc = 1;
 
                 // Leanback's 175% scaling makes the screen short. Nothing may be cut off at the top, with the
                 // microphone's history and options and the output list open too, in light and dark.
