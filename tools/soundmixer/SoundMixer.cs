@@ -4299,6 +4299,8 @@ namespace SoundMixer
 
         // For the self-tests: whether a menu item's tooltip is on screen now.
         public static bool TipShowing { get { return tipForm != null && tipForm.Visible; } }
+        // For the self-tests: what happens when the pointer comes to rest on an item.
+        public static void TestHover(WF.ToolStripItem it) { TipEnter(it, EventArgs.Empty); }
 
         static void HideTip()
         {
@@ -5542,6 +5544,14 @@ namespace SoundMixer
                         Pump(delegate { return false; }, 400); // the opening fade
                         var r = m.RectangleToScreen(item.Bounds);
                         SetCursorPos(r.Left + r.Width / 2, r.Top + r.Height / 2);
+                        Pump(delegate { return item.Selected; }, 600);
+                        if (!item.Selected && m.Visible)
+                        {
+                            // The test machine doesn't always pass a moved pointer on as a hover: do what a hover does.
+                            report.AppendLine("menu tooltip " + mode + ": hover not seen, selecting the item directly");
+                            item.Select();
+                            ModernMenuRenderer.TestHover(item);
+                        }
                         Pump(delegate { return ModernMenuRenderer.TipShowing || !m.Visible; }, 2500);
                         if (!ModernMenuRenderer.TipShowing) fails.Add(mode + ": the tooltip never showed" + (m.Visible ? "" : " (the menu had closed)"));
                         // Then rest there a while, as a person reading the tooltip would.

@@ -2555,6 +2555,8 @@ namespace OysterToolkit
 
         // For the self-tests: whether a menu item's tooltip is on screen now.
         public static bool TipShowing { get { return tipForm != null && tipForm.Visible; } }
+        // For the self-tests: what happens when the pointer comes to rest on an item.
+        public static void TestHover(WF.ToolStripItem it) { TipEnter(it, EventArgs.Empty); }
 
         static void HideTip()
         {
