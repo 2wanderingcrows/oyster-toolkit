@@ -1456,7 +1456,8 @@ namespace SoundMixer
 
         protected override void ApplyVolume(double v01)
         {
-            foreach (var s in Sessions) { try { Guid g = Audio.Context; s.Simple.SetMasterVolume((float)v01, ref g); s.Volume = (float)v01; } catch { } }
+            foreach (var s in Sessions) s.Volume = (float)v01;
+            SessionWriter.Set(Key, Sessions.Select(s => s.DeviceId + "|" + s.Instance).ToArray(), v01);
         }
 
         protected override void ApplyMute(bool on)
@@ -2537,7 +2538,10 @@ namespace SoundMixer
             bool alive = !NowPlaying.Stuck;
             if (Vm.Media.Alive != alive) { Vm.Media.Alive = alive; if (open) Place(); }
             // The panel refreshes every second; closed, it looks every two (for memory and pinned outputs).
-            if (open || tickCount % 2 == 0) Refresh(open);
+            // Not while a slider is being dragged: re-reading every app and output takes a moment on this thread,
+            // and the drag would stutter. The next tick catches up.
+            if (open && panel.IsMouseCaptureWithin) { }
+            else if (open || tickCount % 2 == 0) Refresh(open);
             else ReadMaster();
             if (tickCount % 2 == 0 && tray != null) tray.UpdateRect();
         }
@@ -2692,7 +2696,7 @@ namespace SoundMixer
                 }
                 app.Sessions = kv.Value;
                 app.Playing = kv.Value.Any(s => s.Active);
-                app.Load(kv.Value.Max(s => s.Volume), kv.Value.All(s => s.Muted));
+                if (!SessionWriter.Busy(app.Key)) app.Load(kv.Value.Max(s => s.Volume), kv.Value.All(s => s.Muted));
                 app.CanRoute = route && !first.System;
                 if (app.CanRoute)
                 {
@@ -3616,6 +3620,136 @@ namespace SoundMixer
     // listens for it. Writing every step of a slider drag on the window's thread froze the mixer and flooded the
     // device, so the whole pointer stuttered. Now only the newest level is written, at most every 40 ms, and
     // the window never waits for it.
+    // App volumes, like LevelWriter does for outputs: a slider drag only records the newest level, and a
+    // background thread sets it on the app's sessions at most every 30 ms. Setting a session's volume asks the
+    // audio service across processes (a browser can have a dozen sessions), so doing it on the window's thread
+    // for every pixel of a drag made app sliders lag and jump.
+    static class SessionWriter
+    {
+        const int Gap = 30;
+        static readonly object gate = new object();
+        static readonly Dictionary<string, KeyValuePair<string[], double>> want = new Dictionary<string, KeyValuePair<string[], double>>();
+        static readonly Dictionary<string, DateTime> lastWrite = new Dictionary<string, DateTime>();
+        static readonly AutoResetEvent wake = new AutoResetEvent(false);
+        static Thread worker;
+
+        // The self-test catches the levels here instead of writing them.
+        public static Action<string, double> Test;
+
+        // targets: "<device id>|<session instance id>" for each of the app's sessions.
+        public static void Set(string key, string[] targets, double v01)
+        {
+            if (string.IsNullOrEmpty(key) || targets == null || targets.Length == 0) return;
+            v01 = Math.Max(0, Math.Min(1, v01));
+            var t = Test;
+            if (t != null) { t(key, v01); return; }
+            lock (gate)
+            {
+                want[key] = new KeyValuePair<string[], double>(targets, v01);
+                lastWrite[key] = DateTime.UtcNow;
+                if (worker == null)
+                {
+                    worker = new Thread(Run);
+                    worker.IsBackground = true;
+                    worker.Name = "Sound Mixer app levels";
+                    worker.SetApartmentState(ApartmentState.MTA);
+                    worker.Start();
+                }
+            }
+            wake.Set();
+        }
+
+        // A level for this app is still on its way, or was set a moment ago (Windows may not report it yet).
+        public static bool Busy(string key)
+        {
+            if (string.IsNullOrEmpty(key)) return false;
+            lock (gate)
+            {
+                DateTime t;
+                return want.ContainsKey(key) || (lastWrite.TryGetValue(key, out t) && (DateTime.UtcNow - t).TotalMilliseconds < 500);
+            }
+        }
+
+        static readonly Guid IID_Manager2 = new Guid("77AA99A0-1BD6-484F-8BC7-2C654C9A9B6F");
+
+        static void Run()
+        {
+            var en = (IMMDeviceEnumerator)new MMDeviceEnumeratorCom();
+            var cache = new Dictionary<string, ISimpleAudioVolume>();
+            while (true)
+            {
+                wake.WaitOne(2000);
+                while (true)
+                {
+                    string key; KeyValuePair<string[], double> job;
+                    lock (gate)
+                    {
+                        if (want.Count == 0) break;
+                        var first = want.First();
+                        key = first.Key; job = first.Value;
+                        want.Remove(key);
+                    }
+                    var sw = Stopwatch.StartNew();
+                    foreach (var target in job.Key)
+                    {
+                        ISimpleAudioVolume sv;
+                        if (!cache.TryGetValue(target, out sv) || sv == null)
+                        {
+                            Find(en, target, cache);
+                            cache.TryGetValue(target, out sv);
+                        }
+                        if (sv == null) continue;
+                        try
+                        {
+                            Guid g = Audio.Context;
+                            if (sv.SetMasterVolume((float)job.Value, ref g) != 0) { cache.Remove(target); Audio.Release(sv); }
+                        }
+                        catch { cache.Remove(target); Audio.Release(sv); }
+                    }
+                    lock (gate) { lastWrite[key] = DateTime.UtcNow; }
+                    long ms = sw.ElapsedMilliseconds;
+                    if (ms < Gap) Thread.Sleep((int)(Gap - ms));
+                }
+            }
+        }
+
+        // Reads every session on the target's output into the cache (sessions come and go; old ones are dropped).
+        static void Find(IMMDeviceEnumerator en, string target, Dictionary<string, ISimpleAudioVolume> cache)
+        {
+            int bar = target.IndexOf('|');
+            if (bar <= 0) return;
+            string devId = target.Substring(0, bar);
+            foreach (var k in cache.Keys.Where(k => k.StartsWith(devId + "|", StringComparison.Ordinal)).ToList()) { Audio.Release(cache[k]); cache.Remove(k); }
+            IMMDevice dev = null; IAudioSessionManager2 mgr = null; IAudioSessionEnumerator list = null;
+            try
+            {
+                if (en.GetDevice(devId, out dev) != 0 || dev == null) return;
+                object o; Guid iid = IID_Manager2;
+                if (dev.Activate(ref iid, 23, IntPtr.Zero, out o) != 0 || o == null) return;
+                mgr = (IAudioSessionManager2)o;
+                if (mgr.GetSessionEnumerator(out list) != 0 || list == null) return;
+                int n; list.GetCount(out n);
+                for (int i = 0; i < n; i++)
+                {
+                    IAudioSessionControl2 c;
+                    if (list.GetSession(i, out c) != 0 || c == null) continue;
+                    bool keep = false;
+                    try
+                    {
+                        string inst;
+                        c.GetSessionInstanceIdentifier(out inst);
+                        string k = devId + "|" + (inst ?? "");
+                        if (!string.IsNullOrEmpty(inst) && !cache.ContainsKey(k)) { cache[k] = (ISimpleAudioVolume)c; keep = true; }
+                    }
+                    catch { }
+                    finally { if (!keep) Audio.Release(c); }
+                }
+            }
+            catch (Exception ex) { Program.Log("Couldn't find an app's sound to change its volume: " + ex.Message); }
+            finally { Audio.Release(list); Audio.Release(mgr); Audio.Release(dev); }
+        }
+    }
+
     static class LevelWriter
     {
         const int Gap = 40;

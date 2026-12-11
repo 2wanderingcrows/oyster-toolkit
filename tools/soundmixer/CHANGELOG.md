@@ -1,6 +1,7 @@
 # Sound Mixer changelog
 
 ## 1.47
+- App sliders are as smooth as the master volume and microphone sliders: their volume is set in the background with only the newest level sent, and the mixer no longer re-reads every app while you drag, so they don't lag or jump back.
 - The card's "Go to" tip waits a few seconds before showing, so it doesn't pop up while you're just passing over the card.
 - The output button names outputs that share a name (several "Speakers") by their hardware, such as a headset, and ticks the one the player really plays on.
 - The media card is redesigned after the media player on Pixel phones (Android 17). The song or video's picture now fills the whole card, much bigger than before, with the title, artist and a big play or pause button over it.
