@@ -2639,6 +2639,8 @@ function FindProxyForURL(url, host) { return FocusGuardFind(url, host); }
                     if (address != null && address.Contains("blocked.html")) break;
                 }
                 report.AppendLine("      on the way: " + string.Join(" | ", seen.ToArray()));
+                // Focus Guard keeps checking while the mode is on, as it would on a PC (and sees the block page opened).
+                for (int i = 0; i < 3; i++) { Native.SetForegroundWindow(win); Blocker.TestTick(); Thread.Sleep(350); }
                 Blocker.Current = null;
                 report.AppendLine("      then: " + (address ?? "(no address)"));
                 Check(name + ": swapped the blocked site for the block page", address != null && address.Contains("blocked.html"));
