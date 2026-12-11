@@ -10042,12 +10042,6 @@ namespace SoundMixer
             catch { }
         }
 
-        static bool IsPlaying(global::Windows.Media.Control.GlobalSystemMediaTransportControlsSession s)
-        {
-            try { return s.GetPlaybackInfo().PlaybackStatus == global::Windows.Media.Control.GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing; }
-            catch { return false; }
-        }
-
         static void RunCommands()
         {
             while (true)
