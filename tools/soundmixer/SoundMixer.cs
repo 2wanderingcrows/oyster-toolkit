@@ -8574,8 +8574,13 @@ namespace SoundMixer
         UIElement lastChild;
         int lastIndex;
 
+        // Reading InternalChildren makes an items panel build its cards at once, which WPF forbids while the list
+        // is still putting its template together. So nothing touches them before the first layout.
+        bool ready;
+
         void IndexChanged()
         {
+            if (!ready) { pos = target = Index; vel = 0; lastIndex = Index; return; }
             int n = InternalChildren.Count;
             var child = Index >= 0 && Index < n ? InternalChildren[Index] : null;
             // The same card at a new place (one before it went away): move with it rather than sliding.
@@ -8589,7 +8594,13 @@ namespace SoundMixer
 
         bool CanAnimate { get { return Look.Motion && IsVisible && PresentationSource.FromVisual(this) != null; } }
 
-        public void Snap() { Stop(); pos = target = Index; vel = 0; lastIndex = Index; lastChild = Index >= 0 && Index < InternalChildren.Count ? InternalChildren[Index] : null; InvalidateArrange(); }
+        public void Snap()
+        {
+            Stop(); pos = target = Index; vel = 0; lastIndex = Index;
+            if (!ready) return;
+            lastChild = Index >= 0 && Index < InternalChildren.Count ? InternalChildren[Index] : null;
+            InvalidateArrange();
+        }
 
         void Start()
         {
@@ -8659,6 +8670,7 @@ namespace SoundMixer
 
         protected override Size MeasureOverride(Size avail)
         {
+            ready = true;
             double width = double.IsInfinity(avail.Width) ? 360 : avail.Width;
             double h = 0;
             int n = InternalChildren.Count;
@@ -8745,6 +8757,7 @@ namespace SoundMixer
         protected override void OnPreviewMouseLeftButtonDown(MouseButtonEventArgs e)
         {
             base.OnPreviewMouseLeftButtonDown(e);
+            if (!ready) return;
             var card = CardOf(e.OriginalSource);
             // On a side card, its buttons don't count: the whole pill is one target.
             bool control = OnControl(e.OriginalSource) && card != null && InternalChildren.IndexOf(card) == Index;
@@ -8832,6 +8845,7 @@ namespace SoundMixer
         // they settle on the nearest card when you lift them.
         public void Wheel(int delta, bool horizontal)
         {
+            if (!ready) return;
             int n = InternalChildren.Count;
             if (n < 2) return;
             if (horizontal && Math.Abs(delta) < 120)
@@ -8878,7 +8892,7 @@ namespace SoundMixer
         protected override void OnPreviewMouseWheel(MouseWheelEventArgs e)
         {
             base.OnPreviewMouseWheel(e);
-            if (InternalChildren.Count < 2) return;
+            if (!ready || InternalChildren.Count < 2) return;
             Wheel(e.Delta, false);
             e.Handled = true;
         }
