@@ -146,7 +146,7 @@ jobs:
           $p = Start-Process -FilePath $exe -ArgumentList '--selftest', "`"$shots`"" -Wait -PassThru
           Get-Content (Join-Path $shots 'selftest.txt') -ErrorAction SilentlyContinue
           # The pictures as text, so they can be read from the log too.
-          foreach ($f in 'mixer.png', 'mixer-media-glow.png', 'mixer-dark.png', 'mixer-pills.png', 'mixer-pills-dark.png', 'mixer-glass.png', 'mixer-glass-dark.png', 'mixer-175-1440p.png', 'mixer-175-1440p-mic.png', 'mixer-175-1080p-mic.png', 'mixer-175-1440p-mic-dark.png', 'mixer-175-1080p-dark.png') {
+          foreach ($f in 'tray-mixer-sizes.png', 'mixer.png', 'mixer-media-glow.png', 'mixer-dark.png', 'mixer-pills.png', 'mixer-pills-dark.png', 'mixer-glass.png', 'mixer-glass-dark.png', 'mixer-175-1440p.png', 'mixer-175-1440p-mic.png', 'mixer-175-1080p-mic.png', 'mixer-175-1440p-mic-dark.png', 'mixer-175-1080p-dark.png') {
             $png = Join-Path $shots $f
             if (Test-Path $png) { Write-Host "PNG-BEGIN $f"; [Convert]::ToBase64String([IO.File]::ReadAllBytes($png)) -split '(.{4000})' | Where-Object { $_ } | ForEach-Object { Write-Host "PNG: $_" }; Write-Host "PNG-END $f" }
           }
