@@ -1,6 +1,6 @@
 # Sound Mixer changelog
 
-## 1.47
+## 1.49
 - App sliders are as smooth as the master volume and microphone sliders: their volume is set in the background with only the newest level sent, and the mixer no longer re-reads every app while you drag, so they don't lag or jump back.
 - The card's "Go to" tip waits a few seconds before showing, so it doesn't pop up while you're just passing over the card.
 - The output button names outputs that share a name (several "Speakers") by their hardware, such as a headset, and ticks the one the player really plays on.
@@ -11,6 +11,10 @@
 - The play button is a capsule while paused and squares off while playing, and it eases between the two.
 - The glow around the card stays on while the pointer is anywhere on it, buttons included.
 - Small pictures, like the video stills browsers send, are softened instead of looking blocky.
+
+## 1.48
+- New tray icon: a slider above a speaker. The lines are white on a dark taskbar (dark on a light one), and the knob, speaker and sound waves are a bright green, so it stands out next to the clock.
+- The knob slides along the line as you change the volume. Muted, an x takes the place of the sound waves.
 
 ## 1.46
 - Right-click an app in the mixer and rest the pointer on Hide from mixer: the menu and its tooltip now stay open until you pick something or click away, like Windows' own menus. Before, the menu closed by itself as soon as the tooltip appeared.

@@ -51,9 +51,9 @@ Everything is on the Focus Guard page of the Oyster Toolkit tray app.
   your Work profile can turn on Work mode too.
 - Blocking a site blocks its other addresses too: youtube.com also covers
   m.youtube.com. Add a path, like reddit.com/r/all, to block just that part.
-- Sites are blocked in Chrome, Edge, Firefox, Brave, Opera, Vivaldi and other
-  browsers built on them, in normal and private windows, and in sites
-  installed as apps.
+- Sites are blocked in every browser (Chrome, Edge, Firefox, Brave, Opera,
+  Vivaldi, Arc and the rest), in normal, private and incognito windows, and
+  in sites installed as apps. See "How blocking works" below.
 
 Where the lists come from: Social media, News, Video and streaming, Gaming
 and Shopping were picked by hand for Oyster Toolkit (MIT licence, like the
@@ -117,6 +117,8 @@ You can also edit %LOCALAPPDATA%\FocusGuard\settings.ini yourself:
     Never=Teams          this app never comes to the front by itself
     Mode=work            the focus mode you're in (off, or one from modes.ini)
     Sound=true           a chime when a focus period or break starts
+    EveryBrowser=true    block in every browser and private window, through
+                         Windows' proxy setup script (false: address bar only)
 
 The app name is the process name from Task Manager > Details, without .exe.
 Changes apply within a second.
@@ -145,6 +147,16 @@ WHAT IT DOES (AND DOESN'T DO)
   addresses or send them anywhere.
 - To swap a blocked site, it types the address of its own page
   (blocked.html, in its folder) into that browser's address bar.
+- How blocking works in every browser: while sites are blocked, Focus Guard
+  sets Windows' proxy setup script (Settings > Network & internet > Proxy >
+  Use setup script) to a small script it serves on this PC only. Browsers ask
+  that script where each site goes: blocked sites go to Focus Guard, which
+  refuses them, and everything else goes straight to the internet as usual,
+  never through Focus Guard. The script lists blocked sites only as short
+  fingerprints. When blocking stops, or Focus Guard closes, your proxy
+  settings go back as they were. If you already use a proxy or a setup script
+  of your own, Focus Guard leaves it alone and only checks the address bar.
+  EveryBrowser=false in settings.ini turns this part off.
 - When it holds a window back, it writes the app's name and the time to
   recent.txt (the last 50). When it blocks something, it writes the site or
   app and the time to blocks.txt (the last 200). Window titles and addresses
@@ -162,8 +174,11 @@ IF IT DOESN'T WORK
 ------------------
 - A blocked site still opens: check its list is ticked for the mode you're
   in, and that a mode is on or a timer is running (not paused or on a break). If you're typing in the address bar,
-  Focus Guard waits until you've gone to the page. Browsers not listed above
-  aren't covered.
+  Focus Guard waits until you've gone to the page. A browser set to use its
+  own proxy or VPN (Opera's built-in VPN, for example) skips Windows' proxy
+  settings, so there only the address bar check blocks sites.
+- A site loads slowly or not at all after Focus Guard was ended in Task
+  Manager: start Focus Guard again (it tidies up), or run Uninstall.cmd.
 - A window you wanted didn't come up: its taskbar button is flashing; click
   it. If it happens a lot with one app, pick "Always allow" for it.
 - A window still jumps in front: check the log (paste
