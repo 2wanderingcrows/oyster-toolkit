@@ -1,6 +1,7 @@
 # Sound Mixer changelog
 
 ## 1.47
+- The card's "Go to" tip waits a few seconds before showing, so it doesn't pop up while you're just passing over the card.
 - The output button names outputs that share a name (several "Speakers") by their hardware, such as a headset, and ticks the one the player really plays on.
 - The media card is redesigned after the media player on Pixel phones (Android 17). The song or video's picture now fills the whole card, much bigger than before, with the title, artist and a big play or pause button over it.
 - Several players at once become a carousel: the one you're controlling is the full card, and the others wait as slim cards on each side. Click one, drag the card sideways, swipe with two fingers on a touchpad, or scroll the mouse wheel over it to switch. The cards glide between sizes on a soft spring.

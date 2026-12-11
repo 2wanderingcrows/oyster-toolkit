@@ -782,7 +782,7 @@
          its picture, and what's on it fades away (the carousel sets Full and Open). -->
     <DataTemplate x:Key="MediaCardTpl">
       <Border CornerRadius="16" Background="{DynamicResource MediaBg}" BorderBrush="{DynamicResource Line}" BorderThickness="1" MinHeight="170"
-              ToolTip="{Binding Tip}" AutomationProperties.Name="{Binding Tip}">
+              ToolTip="{Binding Tip}" ToolTipService.InitialShowDelay="2500" AutomationProperties.Name="{Binding Tip}">
         <Border.Effect>
           <DropShadowEffect BlurRadius="26" ShadowDepth="6" Direction="270" Opacity="0.30" Color="#000000"/>
         </Border.Effect>
