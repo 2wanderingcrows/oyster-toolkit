@@ -1,5 +1,27 @@
 # Sound Mixer changelog
 
+## 1.49
+- Clicking the card of a web app in its own window (like YouTube Music) opens that window even while it's paused, instead of the browser's main window.
+- Right-click a card or side card and choose Remove from lineup to take that player out of the carousel. It comes back the next time it starts playing.
+- A long title wraps onto as many lines as it needs instead of losing its end.
+- Dragging the bar no longer nudges the card's contents: the times take the buttons' place on the same line.
+- Headsets that call their output plain speakers (such as Logitech's PRO X 2) get the headset icon everywhere outputs are listed: a device with both an output and a microphone counts as a headset.
+- Each slim side card has a small play/pause button at its foot, so every player can be paused or resumed without bringing it to the middle.
+- The tray icon's menu has Sound Mixer settings, which opens its page in the toolkit's settings. Windows' own page is now called Windows sound settings, in the menu and at the foot of the mixer.
+- Play and pause on the card work for web apps like YouTube Music while their window is in the background.
+- The slim side cards are wider and fully rounded on both sides (they used to be a cut-off slice of a full card), and the full card is a little narrower, closer to the Pixel's proportions.
+- While a web app like YouTube Music plays through a browser's slider, a small i beside the browser's name explains how to give the web app a slider of its own.
+- App sliders are as smooth as the master volume and microphone sliders: their volume is set in the background with only the newest level sent, and the mixer no longer re-reads every app while you drag, so they don't lag or jump back.
+- The card's "Go to" tip waits a few seconds before showing, so it doesn't pop up while you're just passing over the card.
+- The output button names outputs that share a name (several "Speakers") by their hardware, such as a headset, and ticks the one the player really plays on.
+- The media card is redesigned after the media player on Pixel phones (Android 17). The song or video's picture now fills the whole card, much bigger than before, with the title, artist and a big play or pause button over it.
+- Several players at once become a carousel: the one you're controlling is the full card, and the others wait as slim cards on each side. Click one, drag the card sideways, swipe with two fingers on a touchpad, or scroll the mouse wheel over it to switch. The cards glide between sizes on a soft spring.
+- A bar under the title shows how far along the song or video is. It ripples gently while playing and goes flat when paused. Drag it to jump to another spot, where the player allows it (Spotify, YouTube and most browsers do). While you drag, the times show at each end.
+- The app's icon sits at the top left of the card, and a button at the top right shows where it's playing. Click it to move that app to other speakers or headphones, or choose Cast to a device to open Windows' Cast panel for a TV or speaker.
+- The play button is a capsule while paused and squares off while playing, and it eases between the two.
+- The glow around the card stays on while the pointer is anywhere on it, buttons included.
+- Small pictures, like the video stills browsers send, are softened instead of looking blocky.
+
 ## 1.48
 - New tray icon: a slider above a speaker. The lines are white on a dark taskbar (dark on a light one), and the knob, speaker and sound waves are a bright green, so it stands out next to the clock.
 - The knob slides along the line as you change the volume. Muted, an x takes the place of the sound waves.

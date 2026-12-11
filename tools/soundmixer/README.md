@@ -67,13 +67,21 @@ Click the Sound Mixer icon in the tray. At the top is where sound plays right no
 and its volume. Click the device name to see every output, and click one to
 switch everything to it.
 
-When something is playing, a media card sits above the mixer, like the one in
-Windows 11's volume flyout: the song or video, its picture, the app, and
-previous, play or pause, and next. It follows what's playing: start a song
-somewhere else and the card switches to it. With more than one player, the
-arrows at its top right switch between them. Click the card itself to go straight to the
-browser tab or window that's playing. A soft glow lights up around it while
-your pointer is on it (it stays off over the buttons).
+When something is playing, media cards sit above the mixer, in the style of
+the media player on Android phones. The song or video's picture fills the card,
+with the app's icon at the top left, the title and artist, a big play or pause
+button, and previous and next. The bar under the title shows how far along it
+is; drag it to jump to another spot (when the player allows it, as Spotify and
+YouTube do). The button at the top right shows where it's playing: click it to
+send that app to other speakers or headphones, or to cast to a TV or speaker.
+
+With more than one player, the others wait as slim cards on each side. Click
+one, swipe the card sideways (drag it, or swipe with two fingers on a
+touchpad), or scroll the mouse wheel over it to bring another to the middle.
+The cards follow what's playing: start a song somewhere else and its card comes
+to the middle. Click the card itself to go straight to the browser tab or window
+that's playing. A soft glow lights up around it while your pointer is anywhere on
+it, buttons included.
 
 Below that is every app that's using sound. A green dot means it's playing
 right now. For each app:

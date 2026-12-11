@@ -597,6 +597,11 @@
                 <Path Width="8" Height="8" Margin="5,1,0,0" Stretch="Uniform" Stroke="{DynamicResource Mut}" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Data="M 6,9 L 12,15 L 18,9" VerticalAlignment="Center"/>
               </StackPanel>
             </Button>
+            <Border DockPanel.Dock="Right" Width="24" Height="24" Margin="0,0,4,0" CornerRadius="12" Background="Transparent" VerticalAlignment="Center"
+                    Visibility="{Binding HasSplitHint, Converter={StaticResource Vis}}" ToolTip="{Binding SplitHint}" AutomationProperties.Name="{Binding SplitHint}"
+                    ToolTipService.ShowDuration="20000">
+              <TextBlock Text="&#xE946;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="13" Foreground="{DynamicResource Mut}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
               <TextBlock Text="{Binding Name}" FontSize="13.5" TextWrapping="Wrap" MaxWidth="190" VerticalAlignment="Center"/>
               <Ellipse Width="6" Height="6" Margin="7,1,0,0" Fill="{DynamicResource Live}" VerticalAlignment="Center" Visibility="{Binding Playing, Converter={StaticResource Vis}}" ToolTip="Playing now"/>
@@ -633,6 +638,316 @@
         </Border>
       </StackPanel>
     </DataTemplate>
+
+    <!-- ===== The media carousel (after Android 17's): one full card per player, the others as slim pills beside it. ===== -->
+    <sm:Calc x:Key="Calc"/>
+
+    <!-- Previous and next on a card. On a picture they are white; without one they follow the theme. -->
+    <Style x:Key="CardBtn" TargetType="Button">
+      <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+      <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+      <Setter Property="Width" Value="36"/>
+      <Setter Property="Height" Value="36"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Grid Background="Transparent">
+              <Border x:Name="Bg" CornerRadius="18" Background="{TemplateBinding Foreground}" Opacity="0"/>
+              <Border x:Name="Ring" CornerRadius="18" BorderThickness="1.5" BorderBrush="Transparent"/>
+              <ContentPresenter x:Name="Glyph" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Grid>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Trigger.EnterActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="Bg" Storyboard.TargetProperty="Opacity" To="0.12" Duration="0:0:0.15"/></Storyboard></BeginStoryboard></Trigger.EnterActions>
+                <Trigger.ExitActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="Bg" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.2"/></Storyboard></BeginStoryboard></Trigger.ExitActions>
+              </Trigger>
+              <Trigger Property="IsPressed" Value="True"><Setter TargetName="Glyph" Property="Opacity" Value="0.7"/></Trigger>
+              <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Glyph" Property="Opacity" Value="0.4"/></Trigger>
+              <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Ring" Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+      <Style.Triggers>
+        <DataTrigger Binding="{Binding HasThumb}" Value="True"><Setter Property="Foreground" Value="#FFFFFF"/></DataTrigger>
+      </Style.Triggers>
+    </Style>
+    <Style x:Key="CardIcon" TargetType="TextBlock">
+      <Setter Property="FontFamily" Value="Segoe Fluent Icons, Segoe MDL2 Assets"/>
+      <Setter Property="FontSize" Value="16"/>
+      <Setter Property="TextOptions.TextFormattingMode" Value="Ideal"/>
+      <Setter Property="HorizontalAlignment" Value="Center"/>
+      <Setter Property="VerticalAlignment" Value="Center"/>
+    </Style>
+
+    <!-- Play or pause: a big button on the right, a capsule while paused that squares off while playing,
+         as on Android 16 and later. White on a picture; the theme's ink without one. -->
+    <Style x:Key="PlayBtn" TargetType="Button">
+      <Setter Property="Foreground" Value="{DynamicResource Bg}"/>
+      <Setter Property="Background" Value="{DynamicResource Ink}"/>
+      <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+      <Setter Property="Width" Value="64"/>
+      <Setter Property="Height" Value="44"/>
+      <Setter Property="RenderTransformOrigin" Value="0.5,0.5"/>
+      <Setter Property="RenderTransform"><Setter.Value><ScaleTransform/></Setter.Value></Setter>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Grid>
+              <Border x:Name="Bg" Background="{TemplateBinding Background}" sm:Morph.Radius="22"/>
+              <Border x:Name="Shade" Background="{TemplateBinding Foreground}" CornerRadius="{Binding CornerRadius, ElementName=Bg}" Opacity="0"/>
+              <Border x:Name="Ring" BorderThickness="2" BorderBrush="Transparent" Margin="-3" CornerRadius="25"/>
+              <ContentPresenter x:Name="Glyph" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Grid>
+            <ControlTemplate.Triggers>
+              <DataTrigger Binding="{Binding Playing}" Value="True"><Setter TargetName="Bg" Property="sm:Morph.Radius" Value="14"/><Setter TargetName="Ring" Property="CornerRadius" Value="17"/></DataTrigger>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Trigger.EnterActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="Shade" Storyboard.TargetProperty="Opacity" To="0.1" Duration="0:0:0.15"/></Storyboard></BeginStoryboard></Trigger.EnterActions>
+                <Trigger.ExitActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="Shade" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.2"/></Storyboard></BeginStoryboard></Trigger.ExitActions>
+              </Trigger>
+              <Trigger Property="IsPressed" Value="True">
+                <Trigger.EnterActions><BeginStoryboard><Storyboard>
+                  <DoubleAnimation Storyboard.TargetProperty="RenderTransform.ScaleX" To="0.92" Duration="0:0:0.1"/>
+                  <DoubleAnimation Storyboard.TargetProperty="RenderTransform.ScaleY" To="0.92" Duration="0:0:0.1"/>
+                </Storyboard></BeginStoryboard></Trigger.EnterActions>
+                <Trigger.ExitActions><BeginStoryboard><Storyboard>
+                  <DoubleAnimation Storyboard.TargetProperty="RenderTransform.ScaleX" To="1" Duration="0:0:0.3" FillBehavior="Stop"><DoubleAnimation.EasingFunction><BackEase Amplitude="0.4" EasingMode="EaseOut"/></DoubleAnimation.EasingFunction></DoubleAnimation>
+                  <DoubleAnimation Storyboard.TargetProperty="RenderTransform.ScaleY" To="1" Duration="0:0:0.3" FillBehavior="Stop"><DoubleAnimation.EasingFunction><BackEase Amplitude="0.4" EasingMode="EaseOut"/></DoubleAnimation.EasingFunction></DoubleAnimation>
+                </Storyboard></BeginStoryboard></Trigger.ExitActions>
+              </Trigger>
+              <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Glyph" Property="Opacity" Value="0.45"/></Trigger>
+              <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Ring" Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+      <Style.Triggers>
+        <DataTrigger Binding="{Binding HasThumb}" Value="True">
+          <Setter Property="Background" Value="#FFFFFF"/>
+          <Setter Property="Foreground" Value="#1C1C1C"/>
+        </DataTrigger>
+      </Style.Triggers>
+    </Style>
+
+    <!-- The output button, top right: where this player is playing. Click it to pick other speakers or to cast. -->
+    <Style x:Key="ChipBtn" TargetType="Button">
+      <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+      <Setter Property="Background" Value="{DynamicResource Soft}"/>
+      <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+      <Setter Property="MinHeight" Value="28"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Grid>
+              <Border x:Name="Bg" CornerRadius="14" Background="{TemplateBinding Background}"/>
+              <Border x:Name="Shade" CornerRadius="14" Background="{TemplateBinding Foreground}" Opacity="0"/>
+              <Border x:Name="Ring" CornerRadius="14" BorderThickness="1.5" BorderBrush="Transparent"/>
+              <ContentPresenter x:Name="Glyph" Margin="10,4,12,5" VerticalAlignment="Center"/>
+            </Grid>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Trigger.EnterActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="Shade" Storyboard.TargetProperty="Opacity" To="0.1" Duration="0:0:0.15"/></Storyboard></BeginStoryboard></Trigger.EnterActions>
+                <Trigger.ExitActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="Shade" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.2"/></Storyboard></BeginStoryboard></Trigger.ExitActions>
+              </Trigger>
+              <Trigger Property="IsPressed" Value="True"><Setter TargetName="Glyph" Property="Opacity" Value="0.75"/></Trigger>
+              <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Ring" Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+      <Style.Triggers>
+        <DataTrigger Binding="{Binding HasThumb}" Value="True">
+          <Setter Property="Background" Value="#66000000"/>
+          <Setter Property="Foreground" Value="#FFFFFF"/>
+        </DataTrigger>
+      </Style.Triggers>
+    </Style>
+
+    <!-- Text on a card: white over a picture, the theme's ink without one. -->
+    <Style x:Key="CardInk" TargetType="Grid">
+      <Setter Property="TextElement.Foreground" Value="{DynamicResource Ink}"/>
+      <Style.Triggers>
+        <DataTrigger Binding="{Binding HasThumb}" Value="True"><Setter Property="TextElement.Foreground" Value="#FFFFFF"/></DataTrigger>
+      </Style.Triggers>
+    </Style>
+    <Style x:Key="CardSub" TargetType="TextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource Mut}"/>
+      <Style.Triggers>
+        <DataTrigger Binding="{Binding HasThumb}" Value="True"><Setter Property="Foreground" Value="#E0FFFFFF"/></DataTrigger>
+      </Style.Triggers>
+    </Style>
+    <Style x:Key="CardWave" TargetType="sm:Squiggle">
+      <Setter Property="Ink" Value="{DynamicResource Ink}"/>
+      <Style.Triggers>
+        <DataTrigger Binding="{Binding HasThumb}" Value="True"><Setter Property="Ink" Value="#FFFFFF"/></DataTrigger>
+      </Style.Triggers>
+    </Style>
+
+    <!-- One player's card. In the middle it is the full card; to the side it shrinks to a pill showing a sliver of
+         its picture, and what's on it fades away (the carousel sets Full and Open). -->
+    <DataTemplate x:Key="MediaCardTpl">
+      <Border CornerRadius="16" Background="{DynamicResource MediaBg}" BorderBrush="{DynamicResource Line}" BorderThickness="1" MinHeight="170"
+              ToolTip="{Binding Tip}" ToolTipService.InitialShowDelay="2500" AutomationProperties.Name="{Binding Tip}">
+        <Border.Effect>
+          <DropShadowEffect BlurRadius="26" ShadowDepth="6" Direction="270" Opacity="0.30" Color="#000000"/>
+        </Border.Effect>
+        <Grid ClipToBounds="True">
+          <!-- The picture fills the card, with a dark veil so the words stay readable, like Android's. -->
+          <Border CornerRadius="15" Background="{Binding Art}" Visibility="{Binding HasThumb, Converter={StaticResource Vis}}"/>
+          <Border CornerRadius="15" Visibility="{Binding HasThumb, Converter={StaticResource Vis}}"
+                  Opacity="{Binding Open, Converter={StaticResource Calc}, ConverterParameter=lerp:0.45:1}">
+            <Border.Background>
+              <LinearGradientBrush StartPoint="0,0" EndPoint="1,0.4">
+                <GradientStop Color="#C4000000" Offset="0"/>
+                <GradientStop Color="#99000000" Offset="0.55"/>
+                <GradientStop Color="#8C000000" Offset="1"/>
+              </LinearGradientBrush>
+            </Border.Background>
+          </Border>
+          <!-- Without a picture, a side card takes its app's colour so it can be told apart. -->
+          <Border CornerRadius="15" Background="{Binding Tint}" Visibility="{Binding NoThumb, Converter={StaticResource Vis}}"
+                  Opacity="{Binding Open, Converter={StaticResource Calc}, ConverterParameter=fade:0.5}"/>
+
+          <!-- A pill lights up a little under the pointer: click it to bring that player to the middle. -->
+          <Border CornerRadius="15" Background="#FFFFFF" IsHitTestVisible="False">
+            <Border.Style>
+              <Style TargetType="Border">
+                <Setter Property="Opacity" Value="0"/>
+                <Style.Triggers>
+                  <MultiDataTrigger>
+                    <MultiDataTrigger.Conditions>
+                      <Condition Binding="{Binding IsActive}" Value="False"/>
+                      <Condition Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType=Border}}" Value="True"/>
+                    </MultiDataTrigger.Conditions>
+                    <MultiDataTrigger.EnterActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetProperty="Opacity" To="0.16" Duration="0:0:0.15"/></Storyboard></BeginStoryboard></MultiDataTrigger.EnterActions>
+                    <MultiDataTrigger.ExitActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.2"/></Storyboard></BeginStoryboard></MultiDataTrigger.ExitActions>
+                  </MultiDataTrigger>
+                </Style.Triggers>
+              </Style>
+            </Border.Style>
+          </Border>
+
+          <!-- A slim side card keeps a small play/pause at its foot, so every player can be paused from here. -->
+          <Button VerticalAlignment="Bottom" HorizontalAlignment="Center" Margin="0,0,0,10" Width="26" Height="26"
+                  Command="{Binding Toggle}" ToolTip="{Binding PlayTip}" AutomationProperties.Name="{Binding PlayTip}"
+                  Opacity="{Binding Open, Converter={StaticResource Calc}, ConverterParameter=below:0.4}">
+            <Button.Style>
+              <Style TargetType="Button">
+                <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+                <Setter Property="IsHitTestVisible" Value="False"/>
+                <Setter Property="Focusable" Value="False"/>
+                <Setter Property="Template">
+                  <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                      <Grid>
+                        <Border x:Name="Bg" CornerRadius="13" Background="#8C000000"/>
+                        <Border x:Name="Shade" CornerRadius="13" Background="#FFFFFF" Opacity="0"/>
+                        <TextBlock x:Name="Glyph" Text="{Binding PlayGlyph}" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="11" Foreground="#FFFFFF"
+                                   HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                      </Grid>
+                      <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                          <Trigger.EnterActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="Shade" Storyboard.TargetProperty="Opacity" To="0.18" Duration="0:0:0.15"/></Storyboard></BeginStoryboard></Trigger.EnterActions>
+                          <Trigger.ExitActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="Shade" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.2"/></Storyboard></BeginStoryboard></Trigger.ExitActions>
+                        </Trigger>
+                        <Trigger Property="IsPressed" Value="True"><Setter TargetName="Glyph" Property="Opacity" Value="0.7"/></Trigger>
+                        <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Glyph" Property="Opacity" Value="0.4"/></Trigger>
+                      </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                  </Setter.Value>
+                </Setter>
+                <Style.Triggers>
+                  <DataTrigger Binding="{Binding IsActive}" Value="False"><Setter Property="IsHitTestVisible" Value="True"/></DataTrigger>
+                  <DataTrigger Binding="{Binding CanToggle}" Value="False"><Setter Property="IsEnabled" Value="False"/></DataTrigger>
+                </Style.Triggers>
+              </Style>
+            </Button.Style>
+          </Button>
+
+          <Grid Style="{StaticResource CardInk}" HorizontalAlignment="Left" ClipToBounds="True"
+                Width="{Binding Full, Converter={StaticResource Calc}, ConverterParameter=minus:2}"
+                Opacity="{Binding Open}" IsHitTestVisible="{Binding IsActive}">
+            <Grid Margin="16,14,14,10">
+              <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+                <RowDefinition Height="Auto"/>
+              </Grid.RowDefinitions>
+
+              <!-- The app's icon, top left; the output button, top right. -->
+              <DockPanel>
+                <Button DockPanel.Dock="Right" Style="{StaticResource ChipBtn}" Command="{Binding Outputs}" ToolTip="{Binding OutputTip}"
+                        AutomationProperties.Name="{Binding OutputTip}" Visibility="{Binding HasOutput, Converter={StaticResource Vis}}" MaxWidth="190">
+                  <StackPanel Orientation="Horizontal">
+                    <TextBlock Style="{StaticResource CardIcon}" FontSize="14" Text="{Binding OutputGlyph}"/>
+                    <TextBlock Text="{Binding OutputText}" FontSize="12.5" FontWeight="SemiBold" Margin="7,0,0,0" TextWrapping="Wrap" MaxWidth="140" VerticalAlignment="Center"/>
+                  </StackPanel>
+                </Button>
+                <Grid Width="20" Height="20" HorizontalAlignment="Left" VerticalAlignment="Center">
+                  <Border CornerRadius="5" Background="{Binding Tint}" Visibility="{Binding NoIcon, Converter={StaticResource Vis}}">
+                    <TextBlock Text="{Binding Initial}" Foreground="#FFFFFF" FontWeight="SemiBold" FontSize="11" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                  </Border>
+                  <Image Source="{Binding Icon}" RenderOptions.BitmapScalingMode="HighQuality" Visibility="{Binding HasIcon, Converter={StaticResource Vis}}"/>
+                </Grid>
+              </DockPanel>
+
+              <!-- Title and artist (long titles wrap), and play or pause. -->
+              <Grid Grid.Row="1" Margin="0,8,0,6" MinHeight="56">
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width="*"/>
+                  <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
+                  <TextBlock Text="{Binding Title}" FontSize="16" FontWeight="SemiBold" FontFamily="Segoe UI Variable Display, Segoe UI" TextWrapping="Wrap"
+                             LineHeight="21" LineStackingStrategy="BlockLineHeight"/>
+                  <TextBlock Style="{StaticResource CardSub}" Text="{Binding Artist}" FontSize="13" TextWrapping="Wrap" LineHeight="18" LineStackingStrategy="BlockLineHeight"
+                             MaxHeight="36" Margin="0,2,0,0" Visibility="{Binding HasArtist, Converter={StaticResource Vis}}"/>
+                </StackPanel>
+                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                  <!-- With no bar (the player doesn't say how long it is), previous and next sit beside play. -->
+                  <StackPanel Orientation="Horizontal" Margin="0,0,6,0" Visibility="{Binding NoTimeline, Converter={StaticResource Vis}}">
+                    <Button Style="{StaticResource CardBtn}" Command="{Binding Prev}" IsEnabled="{Binding CanPrev}" ToolTip="Previous" AutomationProperties.Name="Previous">
+                      <TextBlock Style="{StaticResource CardIcon}" Text="&#xE892;"/>
+                    </Button>
+                    <Button Style="{StaticResource CardBtn}" Command="{Binding Next}" IsEnabled="{Binding CanNext}" ToolTip="Next" AutomationProperties.Name="Next">
+                      <TextBlock Style="{StaticResource CardIcon}" Text="&#xE893;"/>
+                    </Button>
+                  </StackPanel>
+                  <Button Style="{StaticResource PlayBtn}" Command="{Binding Toggle}" IsEnabled="{Binding CanToggle}" ToolTip="{Binding PlayTip}" AutomationProperties.Name="{Binding PlayTip}">
+                    <TextBlock Style="{StaticResource CardIcon}" FontSize="20" Text="{Binding PlayGlyph}"/>
+                  </Button>
+                </StackPanel>
+              </Grid>
+
+              <!-- Previous, the bar, next. While you drag the bar, the times show where the buttons were. -->
+              <!-- A fixed height: the buttons give way to the times while you drag, and nothing above may move. -->
+              <Grid Grid.Row="2" Height="36" Visibility="{Binding HasTimeline, Converter={StaticResource Vis}}">
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width="44"/>
+                  <ColumnDefinition Width="*"/>
+                  <ColumnDefinition Width="44"/>
+                </Grid.ColumnDefinitions>
+                <Button Style="{StaticResource CardBtn}" HorizontalAlignment="Left" Command="{Binding Prev}" IsEnabled="{Binding CanPrev}" ToolTip="Previous" AutomationProperties.Name="Previous"
+                        Visibility="{Binding NotScrubbing, Converter={StaticResource Vis}}">
+                  <TextBlock Style="{StaticResource CardIcon}" Text="&#xE892;"/>
+                </Button>
+                <TextBlock Text="{Binding Elapsed}" FontSize="12" FontWeight="SemiBold" HorizontalAlignment="Left" VerticalAlignment="Center"
+                           Visibility="{Binding Scrubbing, Converter={StaticResource Vis}}"/>
+                <sm:Squiggle Grid.Column="1" Style="{StaticResource CardWave}" Margin="6,0" VerticalAlignment="Center"
+                             Playing="{Binding Playing}" Seekable="{Binding CanSeek}"
+                             AutomationProperties.Name="Position"/>
+                <Button Grid.Column="2" Style="{StaticResource CardBtn}" HorizontalAlignment="Right" Command="{Binding Next}" IsEnabled="{Binding CanNext}" ToolTip="Next" AutomationProperties.Name="Next"
+                        Visibility="{Binding NotScrubbing, Converter={StaticResource Vis}}">
+                  <TextBlock Style="{StaticResource CardIcon}" Text="&#xE893;"/>
+                </Button>
+                <TextBlock Grid.Column="2" Text="{Binding Total}" FontSize="12" FontWeight="SemiBold" HorizontalAlignment="Right" VerticalAlignment="Center"
+                           Visibility="{Binding Scrubbing, Converter={StaticResource Vis}}"/>
+              </Grid>
+            </Grid>
+          </Grid>
+        </Grid>
+      </Border>
+    </DataTemplate>
   </Window.Resources>
 
   <!-- The left 40 px (right, with the taskbar on the left) are clear: room for the media card's glow. -->
@@ -641,89 +956,33 @@
     <TranslateTransform x:Name="Slide" Y="0"/>
   </StackPanel.RenderTransform>
 
-  <!-- What's playing, like the media card in Windows 11's volume flyout. Hidden when nothing is. Click it to go to
-       the tab or window that's playing; the buttons control the player. -->
+  <!-- What's playing: a carousel of cards, one per player, after Android 17's media carousel. Hidden when nothing
+       plays. Click the card in the middle to go to the tab or window that's playing; click a side card, swipe, or
+       scroll to bring another player to the middle. -->
   <Grid x:Name="MediaWrap" Margin="14,14,14,-6" Visibility="Collapsed" DataContext="{Binding Media}" sm:Reveal.Open="{Binding Show}">
-    <!-- The glow: a soft light around the card while the pointer is on it. It reaches 40 px past the card. -->
-    <Grid x:Name="GlowHalo" Margin="-40" IsHitTestVisible="False" Opacity="0">
-      <Border x:Name="GlowBloom" Margin="40" CornerRadius="14" BorderThickness="4">
-        <Border.Effect><BlurEffect Radius="20"/></Border.Effect>
-      </Border>
-      <Border x:Name="GlowCore" Margin="40" CornerRadius="14" BorderThickness="3">
-        <Border.Effect><BlurEffect Radius="4"/></Border.Effect>
-      </Border>
-    </Grid>
-    <Border x:Name="MediaCard" CornerRadius="14" Background="{DynamicResource MediaBg}" BorderBrush="{DynamicResource Line}" BorderThickness="1"
-            ToolTip="{Binding CardTip}" AutomationProperties.Name="{Binding CardTip}">
-      <Border.Effect>
-        <DropShadowEffect BlurRadius="26" ShadowDepth="6" Direction="270" Opacity="0.30" Color="#000000"/>
-      </Border.Effect>
-      <Grid>
-        <Border x:Name="MediaShade" CornerRadius="13" Background="{DynamicResource Ink}" Opacity="0"/>
-        <StackPanel Margin="16,10,10,10">
-          <!-- The app, and arrows between players when there are several -->
-          <DockPanel>
-            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Visibility="{Binding Multiple, Converter={StaticResource Vis}}">
-              <Button Style="{StaticResource MediaBtn}" Width="32" Height="28" Command="{Binding PrevSession}" ToolTip="Previous player" AutomationProperties.Name="Previous player">
-                <TextBlock Style="{StaticResource MediaIcon}" FontSize="11" Text="&#xE76B;"/>
-              </Button>
-              <Button Style="{StaticResource MediaBtn}" Width="32" Height="28" Command="{Binding NextSession}" ToolTip="Next player" AutomationProperties.Name="Next player">
-                <TextBlock Style="{StaticResource MediaIcon}" FontSize="11" Text="&#xE76C;"/>
-              </Button>
-            </StackPanel>
-            <Grid Width="16" Height="16" VerticalAlignment="Center">
-              <Border CornerRadius="4" Background="{Binding Tint}" Visibility="{Binding NoIcon, Converter={StaticResource Vis}}">
-                <TextBlock Text="{Binding Initial}" Foreground="#FFFFFF" FontWeight="SemiBold" FontSize="10" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-              </Border>
-              <Image Source="{Binding Icon}" RenderOptions.BitmapScalingMode="HighQuality" Visibility="{Binding HasIcon, Converter={StaticResource Vis}}"/>
-            </Grid>
-            <TextBlock Text="{Binding AppName}" FontSize="12" Foreground="{DynamicResource Ink2}" Margin="8,0,8,0" VerticalAlignment="Center" TextWrapping="Wrap"/>
-          </DockPanel>
-
-          <!-- Title and artist, with the album art beside them. Long titles wrap to a second line. -->
-          <Grid Margin="0,10,6,0">
-            <Grid.ColumnDefinitions>
-              <ColumnDefinition Width="*"/>
-              <ColumnDefinition Width="Auto"/>
-            </Grid.ColumnDefinitions>
-            <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
-              <TextBlock Text="{Binding Title}" FontSize="14" FontWeight="SemiBold" TextWrapping="Wrap" LineHeight="19" LineStackingStrategy="BlockLineHeight" MaxHeight="38"/>
-              <TextBlock Text="{Binding Artist}" FontSize="12.5" Foreground="{DynamicResource Mut}" TextWrapping="Wrap" LineHeight="17" LineStackingStrategy="BlockLineHeight" MaxHeight="34" Margin="0,2,0,0"
-                         Visibility="{Binding HasArtist, Converter={StaticResource Vis}}"/>
-            </StackPanel>
-            <Grid Grid.Column="1" Width="72" Height="72" VerticalAlignment="Center">
-              <Border CornerRadius="6" Visibility="{Binding HasThumb, Converter={StaticResource Vis}}">
-                <Border.Background><ImageBrush ImageSource="{Binding Thumb}" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality"/></Border.Background>
-              </Border>
-              <Border CornerRadius="6" Background="{DynamicResource Soft}" Visibility="{Binding NoThumb, Converter={StaticResource Vis}}">
-                <Grid Width="32" Height="32">
-                  <Border CornerRadius="8" Background="{Binding Tint}" Visibility="{Binding NoIcon, Converter={StaticResource Vis}}">
-                    <TextBlock Text="{Binding Initial}" Foreground="#FFFFFF" FontWeight="SemiBold" FontSize="15" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                  </Border>
-                  <Image Source="{Binding Icon}" RenderOptions.BitmapScalingMode="HighQuality" Visibility="{Binding HasIcon, Converter={StaticResource Vis}}"/>
-                </Grid>
-              </Border>
-            </Grid>
-          </Grid>
-
-          <!-- Previous, play or pause, next -->
-          <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,8,0,0">
-            <Button Style="{StaticResource MediaBtn}" Command="{Binding Prev}" IsEnabled="{Binding CanPrev}" ToolTip="Previous" AutomationProperties.Name="Previous">
-              <TextBlock Style="{StaticResource MediaIcon}" Text="&#xE892;"/>
-            </Button>
-            <Button Style="{StaticResource MediaBtn}" Margin="6,0" Command="{Binding Toggle}" IsEnabled="{Binding CanToggle}" ToolTip="{Binding PlayTip}" AutomationProperties.Name="{Binding PlayTip}">
-              <TextBlock Style="{StaticResource MediaIcon}" FontSize="18" Text="{Binding PlayGlyph}"/>
-            </Button>
-            <Button Style="{StaticResource MediaBtn}" Command="{Binding Next}" IsEnabled="{Binding CanNext}" ToolTip="Next" AutomationProperties.Name="Next">
-              <TextBlock Style="{StaticResource MediaIcon}" Text="&#xE893;"/>
-            </Button>
-          </StackPanel>
-        </StackPanel>
+    <!-- The glow: a soft light around the card in the middle while the pointer is on it. It reaches 40 px past the card. -->
+    <Grid x:Name="GlowBack" HorizontalAlignment="Left" VerticalAlignment="Top" IsHitTestVisible="False">
+      <Grid x:Name="GlowHalo" Margin="-40" Opacity="0">
+        <Border x:Name="GlowBloom" Margin="40" CornerRadius="16" BorderThickness="4">
+          <Border.Effect><BlurEffect Radius="20"/></Border.Effect>
+        </Border>
+        <Border x:Name="GlowCore" Margin="40" CornerRadius="16" BorderThickness="3">
+          <Border.Effect><BlurEffect Radius="4"/></Border.Effect>
+        </Border>
       </Grid>
-    </Border>
-    <!-- The lit edge just inside the card, and a touch of white near the pointer. -->
-    <Border x:Name="GlowRim" CornerRadius="14" BorderThickness="1.5" IsHitTestVisible="False" Opacity="0"/>
-    <Border x:Name="GlowSpec" CornerRadius="14" BorderThickness="1.5" BorderBrush="#FFFFFF" IsHitTestVisible="False" Opacity="0"/>
+    </Grid>
+    <ItemsControl x:Name="MediaList" ItemsSource="{Binding Cards}" ItemTemplate="{StaticResource MediaCardTpl}" Focusable="False">
+      <ItemsControl.ItemsPanel>
+        <ItemsPanelTemplate><sm:Carousel Index="{Binding ActiveIndex}"/></ItemsPanelTemplate>
+      </ItemsControl.ItemsPanel>
+    </ItemsControl>
+    <!-- Over the card in the middle: a soft shade on hover, the lit edge just inside it, and a touch of white near the pointer. -->
+    <Grid x:Name="GlowFront" HorizontalAlignment="Left" VerticalAlignment="Top" IsHitTestVisible="False">
+      <Border x:Name="MediaCard" CornerRadius="16" Background="Transparent"/>
+      <Border x:Name="MediaShade" CornerRadius="16" Background="{DynamicResource Ink}" Opacity="0"/>
+      <Border x:Name="GlowRim" CornerRadius="16" BorderThickness="1.5" Opacity="0"/>
+      <Border x:Name="GlowSpec" CornerRadius="16" BorderThickness="1.5" BorderBrush="#FFFFFF" Opacity="0"/>
+    </Grid>
   </Grid>
 
   <!-- Margin leaves room for the shadow. -->
@@ -928,7 +1187,7 @@
           <TextBlock Text="Windows mixer" FontSize="12.5" Foreground="{DynamicResource Ink2}"/>
         </Button>
         <Button Style="{StaticResource Flat}" Padding="8,4" HorizontalAlignment="Left" Command="{Binding OpenSoundSettings}">
-          <TextBlock Text="Sound settings" FontSize="12.5" Foreground="{DynamicResource Ink2}"/>
+          <TextBlock Text="Windows sound settings" FontSize="12.5" Foreground="{DynamicResource Ink2}"/>
         </Button>
       </DockPanel>
     </StackPanel>
