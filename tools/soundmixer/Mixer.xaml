@@ -734,15 +734,16 @@
       <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
       <Setter Property="Background" Value="{DynamicResource Soft}"/>
       <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
-      <Setter Property="MinHeight" Value="28"/>
+      <Setter Property="Width" Value="30"/>
+      <Setter Property="Height" Value="30"/>
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="Button">
             <Grid>
-              <Border x:Name="Bg" CornerRadius="14" Background="{TemplateBinding Background}"/>
-              <Border x:Name="Shade" CornerRadius="14" Background="{TemplateBinding Foreground}" Opacity="0"/>
-              <Border x:Name="Ring" CornerRadius="14" BorderThickness="1.5" BorderBrush="Transparent"/>
-              <ContentPresenter x:Name="Glyph" Margin="10,4,12,5" VerticalAlignment="Center"/>
+              <Border x:Name="Bg" CornerRadius="15" Background="{TemplateBinding Background}"/>
+              <Border x:Name="Shade" CornerRadius="15" Background="{TemplateBinding Foreground}" Opacity="0"/>
+              <Border x:Name="Ring" CornerRadius="15" BorderThickness="1.5" BorderBrush="Transparent"/>
+              <ContentPresenter x:Name="Glyph" HorizontalAlignment="Center" VerticalAlignment="Center"/>
             </Grid>
             <ControlTemplate.Triggers>
               <Trigger Property="IsMouseOver" Value="True">
@@ -877,12 +878,11 @@
 
               <!-- The app's icon, top left; the output button, top right. -->
               <DockPanel>
-                <Button DockPanel.Dock="Right" Style="{StaticResource ChipBtn}" Command="{Binding Outputs}" ToolTip="{Binding OutputTip}"
-                        AutomationProperties.Name="{Binding OutputTip}" Visibility="{Binding HasOutput, Converter={StaticResource Vis}}" MaxWidth="190">
-                  <StackPanel Orientation="Horizontal">
-                    <TextBlock Style="{StaticResource CardIcon}" FontSize="14" Text="{Binding OutputGlyph}"/>
-                    <TextBlock Text="{Binding OutputText}" FontSize="12.5" FontWeight="SemiBold" Margin="7,0,0,0" TextWrapping="Wrap" MaxWidth="140" VerticalAlignment="Center"/>
-                  </StackPanel>
+                <!-- Just the output's icon (headset, speaker, screen); its name is in the tooltip. A 30 px circle
+                     nudged out 3 px so its middle mirrors the 20 px app icon's middle on the left. -->
+                <Button DockPanel.Dock="Right" Style="{StaticResource ChipBtn}" Command="{Binding Outputs}" ToolTip="{Binding OutputTip}" Margin="0,-5,-3,-5"
+                        AutomationProperties.Name="{Binding OutputTip}" Visibility="{Binding HasOutput, Converter={StaticResource Vis}}">
+                  <TextBlock Style="{StaticResource CardIcon}" FontSize="15" Text="{Binding OutputGlyph}"/>
                 </Button>
                 <Grid Width="20" Height="20" HorizontalAlignment="Left" VerticalAlignment="Center">
                   <Border CornerRadius="5" Background="{Binding Tint}" Visibility="{Binding NoIcon, Converter={StaticResource Vis}}">

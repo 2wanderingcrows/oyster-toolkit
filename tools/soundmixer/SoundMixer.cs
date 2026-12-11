@@ -1975,7 +1975,7 @@ namespace SoundMixer
             if (dev == null || dev.Id.Length == 0) { card.SetOutput("", "\uE7F5", ""); return; }
             string who = card.AppName.Length > 0 ? card.AppName : "It";
             string name = OutLabel(dev);
-            card.SetOutput(name, KindGlyph(dev.Kind), who + " plays on " + name + ". Change");
+            card.SetOutput(name, KindGlyph(dev.Kind), who + " plays on " + name + ". Click to change");
         }
 
         public void LabelOutputs() { foreach (var c in Vm.Media.Cards) LabelOutput(c); }
