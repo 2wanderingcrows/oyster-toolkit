@@ -1063,7 +1063,38 @@ namespace FocusGuard
         static readonly Dictionary<IntPtr, int> acted = new Dictionary<IntPtr, int>();
         static readonly Dictionary<string, int> told = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         static int lastSweep = Environment.TickCount - 60000, lastError = Environment.TickCount - 600000;
-        static IntPtr checkWindow; static string checkSite; static int checkAt;
+        static IntPtr checkWindow; static string checkSite; static int checkAt; static bool checkRetried;
+        public static int Minimized;    // windows sent to the taskbar because the block page wouldn't open (for the self-test)
+
+        static string Norm(string a)
+        {
+            string t = (a ?? "").Trim().Replace('\\', '/').ToLowerInvariant();
+            foreach (string pre in new[] { "file:///", "https://", "http://" }) if (t.StartsWith(pre)) { t = t.Substring(pre.Length); break; }
+            return t.TrimEnd('/');
+        }
+
+        // Puts an address in the address bar and goes to it. A browser can put its own address back as the box takes
+        // the keyboard (it shows the full address then), so the box gets a moment first, and the text is checked.
+        static bool PutAddress(IntPtr fg, Bar bar, ValuePattern vp, string url)
+        {
+            try
+            {
+                bar.El.SetFocus();
+                Thread.Sleep(90);
+                for (int i = 0; i < 3; i++)
+                {
+                    vp.SetValue(url);
+                    Thread.Sleep(60);
+                    if (Norm(vp.Current.Value) == Norm(url)) break;
+                    if (i == 2) return false;
+                    Thread.Sleep(80);
+                }
+                if (Native.GetForegroundWindow() != fg || !bar.El.Current.HasKeyboardFocus) return false;
+                Native.Keys(0x0D);
+                return true;
+            }
+            catch { return false; }
+        }
 
         public static void Run()
         {
@@ -1130,18 +1161,31 @@ namespace FocusGuard
             if (!IsBrowser(proc)) return;
             int now = Environment.TickCount, at;
 
-            // Straight after swapping a page: if the address still shows the blocked site, send the window down instead.
+            // Straight after swapping a page: if the address still shows the blocked site, try once more, typing the
+            // address this time; if that doesn't take either, send the window down instead.
+            bool retry = false;
             if (checkWindow != IntPtr.Zero && unchecked(now - checkAt) > 6000) checkWindow = IntPtr.Zero;   // long past: the page has moved on
             if (checkWindow == fg && unchecked(now - checkAt) > 1500)
             {
                 string again = Address(fg);
                 string h2, p2;
+                checkWindow = IntPtr.Zero;
                 if (again != null && SiteMatch.Parse(again, out h2, out p2) && SiteMatch.Matches(checkSite, h2, p2) && r.Sites.Match(h2, p2) != null)
                 {
-                    Program.Log("Couldn't swap the page for " + checkSite + " in " + proc + ": sent the window to the taskbar.");
-                    Native.ShowWindowAsync(fg, 6);
+                    if (!checkRetried)
+                    {
+                        Program.Log("The block page didn't open in " + proc + " (it shows " + again + "): trying again.");
+                        acted.Remove(fg);
+                        retry = true;
+                    }
+                    else
+                    {
+                        Program.Log("Couldn't swap the page for " + checkSite + " in " + proc + ": sent the window to the taskbar.");
+                        Interlocked.Increment(ref Minimized);
+                        Native.ShowWindowAsync(fg, 6);
+                        return;
+                    }
                 }
-                checkWindow = IntPtr.Zero;
             }
             if (acted.TryGetValue(fg, out at) && unchecked(now - at) < 2500) return;
 
@@ -1162,11 +1206,11 @@ namespace FocusGuard
             if (!SiteMatch.Parse(value, out host, out path)) return;
             string hit = r.Sites.Match(host, path);
             if (hit == null) return;
-            Swap(fg, bar, vp, hit, proc, r, value);
+            Swap(fg, bar, vp, hit, proc, r, value, retry);
         }
 
         // Puts the block page where the blocked one was: into the address bar, then Enter.
-        static void Swap(IntPtr fg, Bar bar, ValuePattern vp, string site, string proc, Rules r, string from)
+        static void Swap(IntPtr fg, Bar bar, ValuePattern vp, string site, string proc, Rules r, string from, bool retry)
         {
             acted[fg] = Environment.TickCount;
             if (acted.Count > 64) acted.Clear();
@@ -1174,15 +1218,7 @@ namespace FocusGuard
             Program.NoteShown(site);
             string url = Program.BlockPage(site, r, from);
             lock (pages) { pages[fg] = Environment.TickCount; if (pages.Count > 64) pages.Clear(); }
-            bool done = false;
-            try
-            {
-                bar.El.SetFocus();
-                vp.SetValue(url);
-                Thread.Sleep(60);
-                if (Native.GetForegroundWindow() == fg && bar.El.Current.HasKeyboardFocus) { Native.Keys(0x0D); done = true; }
-            }
-            catch { }
+            bool done = !retry && PutAddress(fg, bar, vp, url);
             if (!done && Native.GetForegroundWindow() == fg)
             {
                 // Some browsers don't take a new address that way: type it, as you would.
@@ -1192,8 +1228,8 @@ namespace FocusGuard
                 Native.Keys(0x0D);
                 done = true;
             }
-            checkWindow = fg; checkSite = site; checkAt = Environment.TickCount;
-            Program.Log("Blocked " + site + " in " + proc + ".");
+            checkWindow = fg; checkSite = site; checkAt = Environment.TickCount; checkRetried = retry;
+            if (!retry) Program.Log("Blocked " + site + " in " + proc + ".");
             Told(site, site, "site");
         }
 
@@ -1230,15 +1266,7 @@ namespace FocusGuard
             if (!Program.ReadBlockPage(value, out site, out back)) { lock (pages) pages.Remove(fg); return; }
             if (Program.StillBlocked(site, r) || back.Length == 0) return;
             acted[fg] = now;
-            bool done = false;
-            try
-            {
-                bar.El.SetFocus();
-                vp.SetValue(back);
-                Thread.Sleep(60);
-                if (Native.GetForegroundWindow() == fg && bar.El.Current.HasKeyboardFocus) { Native.Keys(0x0D); done = true; }
-            }
-            catch { }
+            bool done = PutAddress(fg, bar, vp, back);
             if (!done && Native.GetForegroundWindow() == fg)
             {
                 Native.Keys(0x11, 0x4C);        // Ctrl+L
@@ -2550,6 +2578,7 @@ function FindProxyForURL(url, host) { return FocusGuardFind(url, host); }
 
         static void Browser(string name, string exe, string proc, string folder, bool priv)
         {
+            int minimizedBefore = Blocker.Minimized;
             if (priv) name += (proc == "msedge" ? " InPrivate" : proc == "chrome" ? " incognito" : " private window");
             string profile = Path.Combine(Path.GetTempPath(), "fg-test-" + proc + "-" + Environment.TickCount);
             Process p = null;
@@ -2612,6 +2641,7 @@ function FindProxyForURL(url, host) { return FocusGuardFind(url, host); }
                 report.AppendLine("      after Focus Guard put it back: " + (address ?? "(no address)"));
                 Check(name + ": Focus Guard sent the block page back to the site", address != null && !address.Contains("blocked.html") && address.Contains("example.com"));
                 Program.WriteState(null);
+                Check(name + ": the block page opened without sending the window to the taskbar", Blocker.Minimized == minimizedBefore);
             }
             catch (Exception ex) { Check(name + ": no errors (" + ex.Message + ")", false); }
             finally { Close(proc, since, p, profile); }
