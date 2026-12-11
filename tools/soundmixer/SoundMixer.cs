@@ -8862,8 +8862,9 @@ namespace SoundMixer
             new FrameworkPropertyMetadata(0, FrameworkPropertyMetadataOptions.BindsTwoWayByDefault, (d, e) => ((Carousel)d).IndexChanged()));
         public int Index { get { return (int)GetValue(IndexProperty); } set { SetValue(IndexProperty, value); } }
 
-        // Sizes, in device-independent pixels: a pill is 24 wide, 5 apart, as tall as the full card (as on Android 17).
-        public const double Pill = 24, Gap = 5;
+        // Sizes, in device-independent pixels: a pill is 36 wide, 6 apart, as tall as the full card (about the share of the
+        // width Android 17 gives them). Wide enough that its 16 px rounded corners fit on both sides.
+        public const double Pill = 36, Gap = 6;
         // Material 3 Expressive's default spatial spring (stiffness 700, damping ratio 0.9).
         const double Stiffness = 700, Damping = 0.9;
 
@@ -9643,7 +9644,24 @@ namespace SoundMixer
                 foreach (var s in manager.GetSessions())
                 {
                     if (!string.Equals(s.SourceAppUserModelId ?? "", c.Key, StringComparison.Ordinal)) continue;
-                    if (c.Value == "toggle") { Wait(s.TryTogglePlayPauseAsync(), 1500); break; }
+                    if (c.Value == "toggle")
+                    {
+                        // Ask for play or pause by name: browsers (YouTube Music and other web apps in Chrome or Edge)
+                        // only offer Play and Pause to Windows, not the combined toggle, so a toggle alone could do
+                        // nothing until their window was brought forward. The toggle stays as the fallback.
+                        bool playing = false, canPlay = true, canPause = true;
+                        try
+                        {
+                            var info = s.GetPlaybackInfo();
+                            playing = info.PlaybackStatus == global::Windows.Media.Control.GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing;
+                            canPlay = info.Controls.IsPlayEnabled; canPause = info.Controls.IsPauseEnabled;
+                        }
+                        catch { }
+                        bool done = playing ? (canPause && Wait(s.TryPauseAsync(), 1500)) : (canPlay && Wait(s.TryPlayAsync(), 1500));
+                        if (!done) done = Wait(s.TryTogglePlayPauseAsync(), 1500);
+                        if (!done) Program.Log("A player didn't take " + (playing ? "pause" : "play") + ": " + c.Key);
+                        break;
+                    }
                     if (c.Value.StartsWith("seek:", StringComparison.Ordinal))
                     {
                         long ticks;

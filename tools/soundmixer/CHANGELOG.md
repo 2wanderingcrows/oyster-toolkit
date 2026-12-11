@@ -1,6 +1,8 @@
 # Sound Mixer changelog
 
 ## 1.49
+- Play and pause on the card work for web apps like YouTube Music while their window is in the background.
+- The slim side cards are wider with fully rounded corners, and the full card is a little narrower, closer to the Pixel's proportions.
 - While a web app like YouTube Music plays through a browser's slider, a small i beside the browser's name explains how to give the web app a slider of its own.
 - App sliders are as smooth as the master volume and microphone sliders: their volume is set in the background with only the newest level sent, and the mixer no longer re-reads every app while you drag, so they don't lag or jump back.
 - The card's "Go to" tip waits a few seconds before showing, so it doesn't pop up while you're just passing over the card.
