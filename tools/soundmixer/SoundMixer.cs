@@ -6319,8 +6319,8 @@ namespace SoundMixer
             if (car == null) { report.AppendLine("media carousel: FAILED: no carousel in the card"); return false; }
             var ws = car.SettledWidths();
             report.AppendLine("media carousel: " + ws.Length + " cards, widths " + string.Join(", ", ws.Select(x => x.ToString("0.#", CultureInfo.InvariantCulture)).ToArray()) + ", middle " + car.Index);
-            if (ws.Length != 3 || car.Index != 1 || ws[1] < 250 || Math.Abs(ws[0] - 20) > 0.5 || Math.Abs(ws[2] - 20) > 0.5)
-            { report.AppendLine("media carousel: FAILED: expected a full card between two 20 px pills"); ok = false; }
+            if (ws.Length != 3 || car.Index != 1 || ws[1] < 250 || Math.Abs(ws[0] - Carousel.Pill) > 0.5 || Math.Abs(ws[2] - Carousel.Pill) > 0.5)
+            { report.AppendLine("media carousel: FAILED: expected a full card between two pills"); ok = false; }
 
             // Light: the card without a picture; then scrubbing (the times show where previous and next were).
             string first = vm.Media.Current.Id;
@@ -6345,6 +6345,11 @@ namespace SoundMixer
             if (vm.Media.Current == null || vm.Media.Current.Id != "Chrome") { report.AppendLine("media swipe: FAILED: expected Chrome"); ok = false; }
             vm.Media.ActiveIndex = 0;
             Save(root, W, Path.Combine(outDir, "mixer-media-first.png"), report);
+            // The first card: both pills sit to its right, as on Android.
+            var w0 = car.SettledWidths();
+            report.AppendLine("media carousel first: widths " + string.Join(", ", w0.Select(x => x.ToString("0.#", CultureInfo.InvariantCulture)).ToArray()));
+            if (w0.Length != 3 || w0[0] < 250 || Math.Abs(w0[1] - Carousel.Pill) > 0.5 || Math.Abs(w0[2] - Carousel.Pill) > 0.5)
+            { report.AppendLine("media carousel first: FAILED: expected the full card then two pills"); ok = false; }
 
             // Dark, with pictures.
             Look.Apply(true, Color.FromRgb(0x7C, 0x5C, 0xFF));
@@ -8307,7 +8312,11 @@ namespace SoundMixer
                 if (item.Thumb == null) return null;
                 if (artFor != item.Thumb)
                 {
-                    var b = new ImageBrush(item.Thumb) { Stretch = Stretch.UniformToFill };
+                    // A small picture (browsers often send a small video still) is softened rather than shown blocky.
+                    var bs = item.Thumb as BitmapSource;
+                    ImageSource pic = item.Thumb;
+                    if (bs != null && bs.PixelWidth > 0 && bs.PixelWidth < 400) { var soft = Soften(bs); if (soft != null) pic = soft; }
+                    var b = new ImageBrush(pic) { Stretch = Stretch.UniformToFill };
                     RenderOptions.SetBitmapScalingMode(b, BitmapScalingMode.HighQuality);
                     b.Freeze();
                     art = b; artFor = item.Thumb;
@@ -8357,6 +8366,27 @@ namespace SoundMixer
             if (scrubbing) return scrubAt;
             if (!HasTimeline) return 0;
             return Math.Max(0, Math.Min(1, PositionAt(utcNow).TotalSeconds / item.Duration.TotalSeconds));
+        }
+
+        static ImageSource Soften(BitmapSource src)
+        {
+            try
+            {
+                int w = 480, h = Math.Max(1, (int)Math.Round(480.0 * src.PixelHeight / src.PixelWidth));
+                // Drawn a little larger than the frame, so the blur's soft edges fall outside it.
+                var img = new Image { Source = src, Stretch = Stretch.Fill, Width = w * 1.1, Height = h * 1.1, Effect = new System.Windows.Media.Effects.BlurEffect { Radius = 7 } };
+                RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.HighQuality);
+                var host = new Canvas { Width = w, Height = h, ClipToBounds = true };
+                Canvas.SetLeft(img, -w * 0.05); Canvas.SetTop(img, -h * 0.05);
+                host.Children.Add(img);
+                host.Measure(new Size(w, h));
+                host.Arrange(new Rect(0, 0, w, h));
+                var rtb = new RenderTargetBitmap(w, h, 96, 96, PixelFormats.Pbgra32);
+                rtb.Render(host);
+                rtb.Freeze();
+                return rtb;
+            }
+            catch { return null; }
         }
 
         // ---- dragging the bar (scrubbing): the times show where previous and next were, like on Android.
@@ -8545,7 +8575,8 @@ namespace SoundMixer
             var b = new MediaItem { Id = "Spotify.exe", AppName = "Spotify", Title = "Midnight City (Extended Mix, Remastered Edition 2024)", Artist = "M83", Playing = true, CanPrev = true, CanNext = true, CanToggle = true, CanSeek = true,
                                     Duration = TimeSpan.FromSeconds(243), Position = TimeSpan.FromSeconds(84), Updated = now };
             var c = new MediaItem { Id = "Chrome", AppName = "Google Chrome", Title = "Lo-fi beats to study to", Artist = "Lofi Girl", CanToggle = true };
-            a.Thumb = SampleArt(Color.FromRgb(0x1E, 0x3A, 0x8A), Color.FromRgb(0x0E, 0xA5, 0xE9), true);
+            // A small video still, as browsers often send: the card softens it.
+            a.Thumb = Small(SampleArt(Color.FromRgb(0x1E, 0x3A, 0x8A), Color.FromRgb(0x0E, 0xA5, 0xE9), true), 192, 108);
             b.Thumb = SampleArt(Color.FromRgb(0xFF, 0x8A, 0x5B), Color.FromRgb(0x7B, 0x4D, 0xFF), false);
             c.Thumb = SampleArt(Color.FromRgb(0x14, 0x53, 0x2D), Color.FromRgb(0xA3, 0xE6, 0x35), false);
             pickedId = ""; loaded = false; touched = DateTime.MinValue;
@@ -8563,6 +8594,16 @@ namespace SoundMixer
             var copy = new MediaItem { Id = i.Id, AppName = i.AppName, Title = i.Title, Artist = i.Artist, Playing = i.Playing, CanPrev = i.CanPrev, CanNext = i.CanNext,
                                        CanToggle = i.CanToggle, CanSeek = i.CanSeek, Position = i.Position, Duration = i.Duration, Updated = i.Updated, Icon = i.Icon };
             c.Update(copy);
+        }
+
+        static ImageSource Small(ImageSource art, int w, int h)
+        {
+            var dv = new DrawingVisual();
+            using (var dc = dv.RenderOpen()) dc.DrawImage(art, new Rect(0, 0, w, h));
+            var rtb = new RenderTargetBitmap(w, h, 96, 96, PixelFormats.Pbgra32);
+            rtb.Render(dv);
+            rtb.Freeze();
+            return rtb;
         }
 
         static ImageSource SampleArt(Color from, Color to, bool wide)
@@ -8603,8 +8644,8 @@ namespace SoundMixer
             new FrameworkPropertyMetadata(0, FrameworkPropertyMetadataOptions.BindsTwoWayByDefault, (d, e) => ((Carousel)d).IndexChanged()));
         public int Index { get { return (int)GetValue(IndexProperty); } set { SetValue(IndexProperty, value); } }
 
-        // Sizes, in device-independent pixels. Side cards: the nearest is 20 wide, the next 12, shorter as they recede.
-        const double Near = 20, Far = 12, Gap = 6, InsetNear = 8, InsetFar = 14;
+        // Sizes, in device-independent pixels: a pill is 24 wide, 5 apart, as tall as the full card (as on Android 17).
+        public const double Pill = 24, Gap = 5;
         // Material 3 Expressive's default spatial spring (stiffness 700, damping ratio 0.9).
         const double Stiffness = 700, Damping = 0.9;
 
@@ -8692,32 +8733,48 @@ namespace SoundMixer
 
         // ---- layout
 
-        static double Wedge(double d)
+        // Which cards show with card a in the middle: it and two more, as on Android. The first card's pills both sit
+        // to its right, the last card's to its left, and any other has one on each side.
+        static void Shown(int a, int n, out int lo, out int hi)
         {
-            if (d <= 1) return Near * d;
-            if (d <= 2) return Near + (Far - Near) * (d - 1);
-            if (d <= 3) return Far * (3 - d);
-            return 0;
+            lo = hi = a;
+            if (n <= 1) return;
+            if (a <= 0) { lo = 0; hi = Math.Min(n - 1, 2); }
+            else if (a >= n - 1) { hi = n - 1; lo = Math.Max(0, n - 3); }
+            else { lo = a - 1; hi = a + 1; }
         }
-        static double Inset(double d) { return d <= 1 ? InsetNear * d : InsetNear + (InsetFar - InsetNear) * Math.Min(1, d - 1); }
-        static double Seen(double d) { return Math.Max(0, Math.Min(1, 3 - d)); }
 
-        // Every card's width (and the gap after it) with the carousel at position p.
-        double[] Widths(double width, double p, out double[] gaps)
+        // The settled layout with card a full: the pills a fixed width, the full card takes the rest.
+        double[] Layout(double width, int a, out double[] gaps)
         {
             int n = InternalChildren.Count;
             var w = new double[n];
             gaps = new double[n];
-            double used = 0;
-            for (int k = 0; k < n; k++)
-            {
-                double d = Math.Abs(k - p);
-                w[k] = Wedge(d);
-                used += w[k];
-                if (k < n - 1) { gaps[k] = Gap * Math.Min(Seen(d), Seen(Math.Abs(k + 1 - p))); used += gaps[k]; }
-            }
-            double full = Math.Max(0, width - used);
-            for (int k = 0; k < n; k++) w[k] += Math.Max(0, 1 - Math.Abs(k - p)) * full;
+            if (n == 0) return w;
+            a = Math.Max(0, Math.Min(n - 1, a));
+            int lo, hi;
+            Shown(a, n, out lo, out hi);
+            int pills = hi - lo;
+            double full = Math.Max(0, width - pills * (Pill + Gap));
+            for (int k = lo; k <= hi; k++) { w[k] = k == a ? full : Pill; gaps[k] = k < hi ? Gap : 0; }
+            return w;
+        }
+
+        // Every card's width (and the gap after it) with the carousel at position p: between two settled layouts,
+        // a blend of them, so one card narrows into a pill as the next widens into the full card.
+        double[] Widths(double width, double p, out double[] gaps)
+        {
+            int n = InternalChildren.Count;
+            p = Math.Max(0, Math.Min(Math.Max(0, n - 1), p));
+            int a = (int)Math.Floor(p), b = Math.Min(n - 1, a + 1);
+            double f = p - a;
+            double[] ga, gb;
+            var wa = Layout(width, a, out ga);
+            if (f < 1e-6 || b == a) { gaps = ga; return wa; }
+            var wb = Layout(width, b, out gb);
+            gaps = new double[n];
+            var w = new double[n];
+            for (int k = 0; k < n; k++) { w[k] = wa[k] + (wb[k] - wa[k]) * f; gaps[k] = ga[k] + (gb[k] - ga[k]) * f; }
             return w;
         }
 
@@ -8731,7 +8788,7 @@ namespace SoundMixer
             {
                 var child = InternalChildren[k];
                 double[] g;
-                double full = Widths(width, k, out g)[k];
+                double full = Layout(width, k, out g)[k];
                 if (Math.Abs(GetFull(child) - full) > 0.5) SetFull(child, full);
                 var cv = VmOf(child);
                 if (cv != null) cv.Full = full;
@@ -8755,7 +8812,7 @@ namespace SoundMixer
             {
                 var child = InternalChildren[k];
                 double d = Math.Abs(k - pos);
-                double inset = Inset(Math.Min(d, 2));
+                double inset = 0;
                 var r = new Rect(x, inset, Math.Max(0, w[k]), Math.Max(0, size.Height - 2 * inset));
                 child.Arrange(r);
                 // What's on the card shows only once it's nearly full size, and goes first when it shrinks.
@@ -8793,7 +8850,7 @@ namespace SoundMixer
         DispatcherTimer wheelSettle;
 
         // The width one card step takes under the pointer.
-        double StepWidth { get { return Math.Max(120, ActualWidth - 2 * (Near + Far + 2 * Gap)); } }
+        double StepWidth { get { return Math.Max(120, ActualWidth - 2 * (Pill + Gap)); } }
 
         static bool OnControl(object src)
         {
@@ -8963,7 +9020,7 @@ namespace SoundMixer
         }
 
         // For the self-test: the settled widths of the cards.
-        public double[] SettledWidths() { double[] g; return Widths(ActualWidth, Index, out g); }
+        public double[] SettledWidths() { double[] g; return Layout(ActualWidth, Index, out g); }
     }
 
     // The bar under the title, after Android's media seek bar: the played part is a gentle wave that drifts while
@@ -9173,7 +9230,8 @@ namespace SoundMixer
         public void Nudge() { if (!running) InvalidateVisual(); }
     }
 
-    // Small sums for the card's XAML: "minus:2" (a width less the card's border), "fade:0.45" (up to 0.45 as a card closes).
+    // Small sums for the card's XAML: "minus:2" (a width less the card's border), "fade:0.45" (up to 0.45 as a card
+    // closes), "lerp:0.5:1" (0.5 for a pill, 1 for the full card).
     public class Calc : System.Windows.Data.IValueConverter
     {
         public object Convert(object value, Type type, object param, CultureInfo culture)
@@ -9186,6 +9244,12 @@ namespace SoundMixer
             {
                 case "minus": return Math.Max(0, v - n);
                 case "fade": return n * Math.Max(0, Math.Min(1, 1 - v));
+                case "lerp":
+                {
+                    double m = 1;
+                    if (p.Length > 2) double.TryParse(p[2], NumberStyles.Float, CultureInfo.InvariantCulture, out m);
+                    return n + (m - n) * Math.Max(0, Math.Min(1, v));
+                }
                 default: return v;
             }
         }
@@ -9506,11 +9570,20 @@ namespace SoundMixer
                 if (got == 0) return null;
                 var bytes = new byte[got];
                 reader.ReadBytes(bytes);
+                // Never past the picture's own size (a small picture made bigger here only looks blocky; the card
+                // softens it instead), and no more than the card needs at 175%.
+                int px = 720;
+                try
+                {
+                    var dec = BitmapDecoder.Create(new MemoryStream(bytes), BitmapCreateOptions.IgnoreColorProfile | BitmapCreateOptions.DelayCreation, BitmapCacheOption.None);
+                    if (dec.Frames.Count > 0 && dec.Frames[0].PixelWidth > 0) px = Math.Min(720, dec.Frames[0].PixelWidth);
+                }
+                catch { }
                 var img = new BitmapImage();
                 img.BeginInit();
                 img.CacheOption = BitmapCacheOption.OnLoad;
                 img.CreateOptions = BitmapCreateOptions.IgnoreColorProfile;
-                img.DecodePixelWidth = 720;   // the card's whole background, sharp at 175%
+                img.DecodePixelWidth = px;
                 img.StreamSource = new MemoryStream(bytes);
                 img.EndInit();
                 img.Freeze();

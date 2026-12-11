@@ -675,27 +675,27 @@
       <Setter Property="VerticalAlignment" Value="Center"/>
     </Style>
 
-    <!-- Play or pause: a big button on the right, a circle while paused that becomes a rounded square while playing,
+    <!-- Play or pause: a big button on the right, a capsule while paused that squares off while playing,
          as on Android 16 and later. White on a picture; the theme's ink without one. -->
     <Style x:Key="PlayBtn" TargetType="Button">
       <Setter Property="Foreground" Value="{DynamicResource Bg}"/>
       <Setter Property="Background" Value="{DynamicResource Ink}"/>
       <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
-      <Setter Property="Width" Value="52"/>
-      <Setter Property="Height" Value="52"/>
+      <Setter Property="Width" Value="64"/>
+      <Setter Property="Height" Value="44"/>
       <Setter Property="RenderTransformOrigin" Value="0.5,0.5"/>
       <Setter Property="RenderTransform"><Setter.Value><ScaleTransform/></Setter.Value></Setter>
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="Button">
             <Grid>
-              <Border x:Name="Bg" Background="{TemplateBinding Background}" sm:Morph.Radius="26"/>
+              <Border x:Name="Bg" Background="{TemplateBinding Background}" sm:Morph.Radius="22"/>
               <Border x:Name="Shade" Background="{TemplateBinding Foreground}" CornerRadius="{Binding CornerRadius, ElementName=Bg}" Opacity="0"/>
-              <Border x:Name="Ring" BorderThickness="2" BorderBrush="Transparent" Margin="-3" CornerRadius="29"/>
+              <Border x:Name="Ring" BorderThickness="2" BorderBrush="Transparent" Margin="-3" CornerRadius="25"/>
               <ContentPresenter x:Name="Glyph" HorizontalAlignment="Center" VerticalAlignment="Center"/>
             </Grid>
             <ControlTemplate.Triggers>
-              <DataTrigger Binding="{Binding Playing}" Value="True"><Setter TargetName="Bg" Property="sm:Morph.Radius" Value="16"/><Setter TargetName="Ring" Property="CornerRadius" Value="19"/></DataTrigger>
+              <DataTrigger Binding="{Binding Playing}" Value="True"><Setter TargetName="Bg" Property="sm:Morph.Radius" Value="14"/><Setter TargetName="Ring" Property="CornerRadius" Value="17"/></DataTrigger>
               <Trigger Property="IsMouseOver" Value="True">
                 <Trigger.EnterActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="Shade" Storyboard.TargetProperty="Opacity" To="0.1" Duration="0:0:0.15"/></Storyboard></BeginStoryboard></Trigger.EnterActions>
                 <Trigger.ExitActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="Shade" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.2"/></Storyboard></BeginStoryboard></Trigger.ExitActions>
@@ -789,7 +789,8 @@
         <Grid ClipToBounds="True">
           <!-- The picture fills the card, with a dark veil so the words stay readable, like Android's. -->
           <Border CornerRadius="15" Background="{Binding Art}" Visibility="{Binding HasThumb, Converter={StaticResource Vis}}"/>
-          <Border CornerRadius="15" Visibility="{Binding HasThumb, Converter={StaticResource Vis}}">
+          <Border CornerRadius="15" Visibility="{Binding HasThumb, Converter={StaticResource Vis}}"
+                  Opacity="{Binding Open, Converter={StaticResource Calc}, ConverterParameter=lerp:0.45:1}">
             <Border.Background>
               <LinearGradientBrush StartPoint="0,0" EndPoint="1,0.4">
                 <GradientStop Color="#C4000000" Offset="0"/>
@@ -801,6 +802,25 @@
           <!-- Without a picture, a side card takes its app's colour so it can be told apart. -->
           <Border CornerRadius="15" Background="{Binding Tint}" Visibility="{Binding NoThumb, Converter={StaticResource Vis}}"
                   Opacity="{Binding Open, Converter={StaticResource Calc}, ConverterParameter=fade:0.5}"/>
+
+          <!-- A pill lights up a little under the pointer: click it to bring that player to the middle. -->
+          <Border CornerRadius="15" Background="#FFFFFF" IsHitTestVisible="False">
+            <Border.Style>
+              <Style TargetType="Border">
+                <Setter Property="Opacity" Value="0"/>
+                <Style.Triggers>
+                  <MultiDataTrigger>
+                    <MultiDataTrigger.Conditions>
+                      <Condition Binding="{Binding IsActive}" Value="False"/>
+                      <Condition Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType=Border}}" Value="True"/>
+                    </MultiDataTrigger.Conditions>
+                    <MultiDataTrigger.EnterActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetProperty="Opacity" To="0.16" Duration="0:0:0.15"/></Storyboard></BeginStoryboard></MultiDataTrigger.EnterActions>
+                    <MultiDataTrigger.ExitActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.2"/></Storyboard></BeginStoryboard></MultiDataTrigger.ExitActions>
+                  </MultiDataTrigger>
+                </Style.Triggers>
+              </Style>
+            </Border.Style>
+          </Border>
 
           <Grid Style="{StaticResource CardInk}" HorizontalAlignment="Left" ClipToBounds="True"
                 Width="{Binding Full, Converter={StaticResource Calc}, ConverterParameter=minus:2}"
