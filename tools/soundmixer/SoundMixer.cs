@@ -10954,18 +10954,24 @@ namespace SoundMixer
                 File.WriteAllText(a, "<!doctype html><title>Owner Video Sample Title - YouTube</title><p>video");
                 File.WriteAllText(b, "<!doctype html><title>Some Other Page</title><p>other");
                 string common = "--user-data-dir=\"" + Path.Combine(dir, "profile") + "\" --no-first-run --no-default-browser-check --disable-features=msEdgeTabPreview ";
-                Process.Start(exe, common + "--new-window \"" + new Uri(a).AbsoluteUri + "\"");
-                Thread.Sleep(7000);
-                Process.Start(exe, common + "\"" + new Uri(b).AbsoluteUri + "\"");
-                Thread.Sleep(3000);
+                // One window, two tabs: the browser shows the first address it's given, the video waits behind it.
+                Process.Start(exe, common + "\"" + new Uri(b).AbsoluteUri + "\" \"" + new Uri(a).AbsoluteUri + "\"");
                 IntPtr win = IntPtr.Zero;
-                foreach (var w in BrowserWindows(process))
+                var wait = Stopwatch.StartNew();
+                string titles = "";
+                while (win == IntPtr.Zero && wait.ElapsedMilliseconds < 20000)
                 {
-                    uint pid;
-                    GetWindowThreadProcessId(w, out pid);
-                    if (Procs.CommandLine(pid).IndexOf(dir, StringComparison.OrdinalIgnoreCase) >= 0 && Title(w).IndexOf("Some Other Page", StringComparison.OrdinalIgnoreCase) >= 0) { win = w; break; }
+                    Thread.Sleep(500);
+                    titles = "";
+                    foreach (var w in BrowserWindows(process))
+                    {
+                        string tt = Title(w);
+                        titles += "[" + tt + "] ";
+                        if (tt.IndexOf("Some Other Page", StringComparison.OrdinalIgnoreCase) >= 0) { win = w; break; }
+                    }
                 }
-                if (win == IntPtr.Zero) return "FAILED: test window not found or the newer tab isn't in front";
+                if (win == IntPtr.Zero) return "FAILED: test window not found; " + process + " windows: " + titles;
+                Thread.Sleep(1500); // let the second tab finish loading
                 ShowWindow(win, 6); // minimize
                 Thread.Sleep(800);
                 string id = Shortcut.WindowAumid(win);
