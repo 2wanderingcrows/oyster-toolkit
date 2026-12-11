@@ -1064,7 +1064,7 @@ namespace FocusGuard
         static readonly Dictionary<string, int> told = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         static int lastSweep = Environment.TickCount - 60000, lastError = Environment.TickCount - 600000;
         static IntPtr checkWindow; static string checkSite; static int checkAt; static bool checkRetried;
-        public static int Minimized;    // windows sent to the taskbar because the block page wouldn't open (for the self-test)
+        public static int Minimized, Retried;    // block pages that took a second try, or never opened (for the self-test)
 
         static string Norm(string a)
         {
@@ -1075,6 +1075,8 @@ namespace FocusGuard
 
         // Puts an address in the address bar and goes to it. A browser can put its own address back as the box takes
         // the keyboard (it shows the full address then), so the box gets a moment first, and the text is checked.
+        // Text put in through the accessibility interface doesn't count as typed in Chrome, Edge or Firefox: Enter
+        // would just reload the page it was on. A space typed and taken away again makes it count.
         static bool PutAddress(IntPtr fg, Bar bar, ValuePattern vp, string url)
         {
             try
@@ -1090,6 +1092,11 @@ namespace FocusGuard
                     Thread.Sleep(80);
                 }
                 if (Native.GetForegroundWindow() != fg || !bar.El.Current.HasKeyboardFocus) return false;
+                Native.Keys(0x23);              // End
+                Native.Keys(0x20);              // Space
+                Native.Keys(0x08);              // Backspace
+                Thread.Sleep(40);
+                if (Norm(vp.Current.Value) != Norm(url) || Native.GetForegroundWindow() != fg) return false;
                 Native.Keys(0x0D);
                 return true;
             }
@@ -1175,6 +1182,7 @@ namespace FocusGuard
                     if (!checkRetried)
                     {
                         Program.Log("The block page didn't open in " + proc + " (it shows " + again + "): trying again.");
+                        Interlocked.Increment(ref Retried);
                         acted.Remove(fg);
                         retry = true;
                     }
@@ -2578,7 +2586,7 @@ function FindProxyForURL(url, host) { return FocusGuardFind(url, host); }
 
         static void Browser(string name, string exe, string proc, string folder, bool priv)
         {
-            int minimizedBefore = Blocker.Minimized;
+            int minimizedBefore = Blocker.Minimized, retriedBefore = Blocker.Retried;
             if (priv) name += (proc == "msedge" ? " InPrivate" : proc == "chrome" ? " incognito" : " private window");
             string profile = Path.Combine(Path.GetTempPath(), "fg-test-" + proc + "-" + Environment.TickCount);
             Process p = null;
@@ -2642,6 +2650,7 @@ function FindProxyForURL(url, host) { return FocusGuardFind(url, host); }
                 Check(name + ": Focus Guard sent the block page back to the site", address != null && !address.Contains("blocked.html") && address.Contains("example.com"));
                 Program.WriteState(null);
                 Check(name + ": the block page opened without sending the window to the taskbar", Blocker.Minimized == minimizedBefore);
+                Check(name + ": and on the first try", Blocker.Retried == retriedBefore);
             }
             catch (Exception ex) { Check(name + ": no errors (" + ex.Message + ")", false); }
             finally { Close(proc, since, p, profile); }
