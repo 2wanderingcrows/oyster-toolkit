@@ -8866,10 +8866,11 @@ namespace SoundMixer
                 if (item.Thumb == null) return null;
                 if (artFor != item.Thumb)
                 {
-                    // A small picture (browsers often send a small video still) is softened rather than shown blocky.
+                    // Shown as sharp as the player sends it, scaled smoothly. Chrome and Edge only hand Windows a picture
+                    // of about 150 px; only a really tiny one (under 120 px) is softened rather than shown blocky.
                     var bs = item.Thumb as BitmapSource;
                     ImageSource pic = item.Thumb;
-                    if (bs != null && bs.PixelWidth > 0 && bs.PixelWidth < 400) { var soft = Soften(bs); if (soft != null) pic = soft; }
+                    if (bs != null && bs.PixelWidth > 0 && bs.PixelWidth < 120) { var soft = Soften(bs); if (soft != null) pic = soft; }
                     var b = new ImageBrush(pic) { Stretch = Stretch.UniformToFill };
                     RenderOptions.SetBitmapScalingMode(b, BitmapScalingMode.HighQuality);
                     b.Freeze();
@@ -10250,8 +10251,21 @@ namespace SoundMixer
                 if (thumbs.TryGetValue(id, out t) && t.Key == key) item.Thumb = t.Value;
                 else if (open && props != null)
                 {
-                    item.Thumb = ReadThumb(props.Thumbnail);
-                    thumbs[id] = new KeyValuePair<string, ImageSource>(key, item.Thumb);
+                    int srcW, srcH;
+                    item.Thumb = ReadThumb(props.Thumbnail, out srcW, out srcH);
+                    // A page often names the song a moment before its picture arrives: no picture yet is asked again,
+                    // a few times.
+                    int tries;
+                    string tryKey = id + "|" + key;
+                    thumbTries.TryGetValue(tryKey, out tries);
+                    thumbTries[tryKey] = ++tries;
+                    if (thumbTries.Count > 200) thumbTries.Clear();
+                    if (item.Thumb != null || tries >= 4) thumbs[id] = new KeyValuePair<string, ImageSource>(key, item.Thumb);
+                    if (item.Thumb != null)
+                    {
+                        string sizeKey = id + " " + srcW + "x" + srcH;
+                        if (!loggedArt.Contains(sizeKey)) { if (loggedArt.Count > 300) loggedArt.Clear(); loggedArt.Add(sizeKey); Program.Log("Media card: " + id + " sends its picture at " + srcW + " x " + srcH + " px."); }
+                    }
                 }
                 if (id == current) list.Insert(0, item); else list.Add(item);
             }
@@ -10271,8 +10285,12 @@ namespace SoundMixer
             catch { return false; }
         }
 
-        static ImageSource ReadThumb(global::Windows.Storage.Streams.IRandomAccessStreamReference reference)
+        static readonly HashSet<string> loggedArt = new HashSet<string>();
+        static readonly Dictionary<string, int> thumbTries = new Dictionary<string, int>();
+
+        static ImageSource ReadThumb(global::Windows.Storage.Streams.IRandomAccessStreamReference reference, out int srcW, out int srcH)
         {
+            srcW = srcH = 0;
             if (reference == null) return null;
             global::Windows.Storage.Streams.IRandomAccessStreamWithContentType stream = null;
             global::Windows.Storage.Streams.DataReader reader = null;
@@ -10287,13 +10305,13 @@ namespace SoundMixer
                 if (got == 0) return null;
                 var bytes = new byte[got];
                 reader.ReadBytes(bytes);
-                // Never past the picture's own size (a small picture made bigger here only looks blocky; the card
-                // softens it instead), and no more than the card needs at 175%.
-                int px = 720;
+                // Kept at the picture's full size up to what the widest card needs on a 4K screen at 200%; never
+                // made bigger here (the card scales it smoothly as it draws).
+                int px = 1200;
                 try
                 {
                     var dec = BitmapDecoder.Create(new MemoryStream(bytes), BitmapCreateOptions.IgnoreColorProfile | BitmapCreateOptions.DelayCreation, BitmapCacheOption.None);
-                    if (dec.Frames.Count > 0 && dec.Frames[0].PixelWidth > 0) px = Math.Min(720, dec.Frames[0].PixelWidth);
+                    if (dec.Frames.Count > 0 && dec.Frames[0].PixelWidth > 0) { srcW = dec.Frames[0].PixelWidth; srcH = dec.Frames[0].PixelHeight; px = Math.Min(1200, srcW); }
                 }
                 catch { }
                 var img = new BitmapImage();
