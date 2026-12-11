@@ -1829,6 +1829,51 @@ namespace SoundMixer
             c.ActiveMoved += PlaceGlow;
             c.InvalidateArrange();   // places the glow now, not at the next change
             if (!demo) c.Clicked += delegate { JumpToMedia(); };
+            c.PreviewMouseRightButtonUp += delegate(object s, MouseButtonEventArgs e)
+            {
+                var d = e.OriginalSource as DependencyObject;
+                CardVm card = null;
+                while (d != null && card == null)
+                {
+                    var fe = d as FrameworkElement;
+                    if (fe != null) card = fe.DataContext as CardVm;
+                    d = d is Visual ? VisualTreeHelper.GetParent(d) : LogicalTreeHelper.GetParent(d);
+                }
+                if (card == null) return;
+                e.Handled = true;
+                ShowCardMenu(card);
+            };
+        }
+
+        // Right-click a card: take that player out of the lineup (it comes back when it next starts playing).
+        void ShowCardMenu(CardVm card)
+        {
+            if (panel == null) return;
+            if (rowMenu != null && !rowMenu.Visible) { rowMenu.Dispose(); rowMenu = null; }
+            if (rowMenu != null) return;
+            var m = new WF.ContextMenuStrip();
+            string who = card.AppName.Length > 0 ? card.AppName : "this player";
+            m.Items.Add(new WF.ToolStripMenuItem("Remove from lineup", null, delegate { Vm.Media.Dismiss(card); })
+                { Tag = "\uE711", ToolTipText = who + " comes back the next time it starts playing." });
+            ModernMenuRenderer.Style(m, true);
+            bool picked = false;
+            m.ItemClicked += delegate { picked = true; };
+            m.Closed += delegate
+            {
+                panel.Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(delegate
+                {
+                    rowMenuUp = false;
+                    if (rowMenu == m) rowMenu = null;
+                    if (panel.IsVisible && !panel.IsActive)
+                    {
+                        if (picked) panel.Activate();
+                        else Hide();
+                    }
+                }));
+            };
+            rowMenu = m;
+            rowMenuUp = true;
+            ModernMenuRenderer.ShowAt(m, WF.Cursor.Position);
         }
 
         // The glow (and the hover shade) follow the card in the middle as the cards move.
@@ -8779,7 +8824,8 @@ namespace SoundMixer
         public void Load(List<MediaItem> list)
         {
             bool had = Show;
-            items = list ?? new List<MediaItem>();
+            raw = list ?? new List<MediaItem>();
+            items = Lineup(raw);
             bool scrubbing = Cards.Any(c => c.Scrubbing);
             string pick = Follow(items, pickedId, wasPlaying, !loaded, scrubbing || (DateTime.UtcNow - touched).TotalSeconds < 8);
             if (pick != null) pickedId = pick;
@@ -8788,6 +8834,33 @@ namespace SoundMixer
             Sync();
             Mark();
             if (had != Show) RaiseAll();
+        }
+
+        // Players taken out of the lineup (right-click a card): id -> whether it was playing then. One comes back the
+        // next time it starts playing; a player that closes is forgotten.
+        readonly Dictionary<string, bool> dismissed = new Dictionary<string, bool>();
+        List<MediaItem> raw = new List<MediaItem>();
+
+        List<MediaItem> Lineup(List<MediaItem> list)
+        {
+            foreach (var id in dismissed.Keys.ToList()) if (!list.Any(i => i.Id == id)) dismissed.Remove(id);
+            var keep = new List<MediaItem>();
+            foreach (var i in list)
+            {
+                bool wasOn;
+                if (!dismissed.TryGetValue(i.Id, out wasOn)) { keep.Add(i); continue; }
+                if (!i.Playing) dismissed[i.Id] = false;
+                else if (!wasOn) { dismissed.Remove(i.Id); keep.Add(i); }
+            }
+            return keep;
+        }
+
+        public void Dismiss(CardVm card)
+        {
+            if (card == null) return;
+            dismissed[card.Id] = card.Item.Playing;
+            touched = DateTime.MinValue;
+            Load(raw);
         }
 
         // Brings Cards in line with the list, keeping each player's card where it is, so the cards never shuffle
