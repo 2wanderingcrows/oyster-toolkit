@@ -8958,7 +8958,7 @@ namespace SoundMixer
             int n = InternalChildren.Count;
             var child = Index >= 0 && Index < n ? InternalChildren[Index] : null;
             // The same card at a new place (one before it went away): move with it rather than sliding.
-            if (child != null && child == lastChild && Index != lastIndex) { pos += Index - lastIndex; target = Index; lastIndex = Index; InvalidateArrange(); return; }
+            if (child != null && child == lastChild && Index != lastIndex) { pos += Index - lastIndex; target = Index; lastIndex = Index; InvalidateMeasure(); return; }
             lastChild = child; lastIndex = Index;
             target = Index;
             if (dragging) return;
@@ -8973,7 +8973,7 @@ namespace SoundMixer
             Stop(); pos = target = Index; vel = 0; lastIndex = Index;
             if (!ready) return;
             lastChild = Index >= 0 && Index < InternalChildren.Count ? InternalChildren[Index] : null;
-            InvalidateArrange();
+            InvalidateMeasure();
         }
 
         void Start()
@@ -8997,7 +8997,7 @@ namespace SoundMixer
             var now = DateTime.UtcNow;
             double dt = Math.Min(1 / 30.0, Math.Max(0.001, (now - lastFrame).TotalSeconds));
             lastFrame = now;
-            if (dragging || wheeling) { InvalidateArrange(); return; }
+            if (dragging || wheeling) { InvalidateMeasure(); return; }
             // A damped spring, stepped in small slices so it stays steady at any frame rate.
             double c = 2 * Damping * Math.Sqrt(Stiffness);
             for (int i = 0; i < 4; i++)
@@ -9008,7 +9008,7 @@ namespace SoundMixer
                 pos += vel * h;
             }
             if (Math.Abs(pos - target) < 0.0008 && Math.Abs(vel) < 0.002) { pos = target; vel = 0; settled = true; Stop(); }
-            InvalidateArrange();
+            InvalidateMeasure();
         }
 
         // ---- layout
@@ -9064,6 +9064,11 @@ namespace SoundMixer
             double width = double.IsInfinity(avail.Width) ? 360 : avail.Width;
             double h = 0;
             int n = InternalChildren.Count;
+            // Each card is measured at the width it has now, not its full width: a card bigger than its slot would be
+            // laid out full size and cut off, so a pill lost its right-hand rounded corners and anything centred on it.
+            // (The words inside keep the full card's width, so they don't rewrap as it shrinks.)
+            double[] nowGaps;
+            var now = Widths(width, pos, out nowGaps);
             for (int k = 0; k < n; k++)
             {
                 var child = InternalChildren[k];
@@ -9072,7 +9077,7 @@ namespace SoundMixer
                 if (Math.Abs(GetFull(child) - full) > 0.5) SetFull(child, full);
                 var cv = VmOf(child);
                 if (cv != null) cv.Full = full;
-                child.Measure(new Size(full, double.PositiveInfinity));
+                child.Measure(new Size(Math.Max(0, k < now.Length ? now[k] : full), double.PositiveInfinity));
                 h = Math.Max(h, child.DesiredSize.Height);
             }
             return new Size(width, h);
@@ -9192,7 +9197,7 @@ namespace SoundMixer
             pos = p;
             trail.Add(new KeyValuePair<DateTime, double>(DateTime.UtcNow, p));
             if (trail.Count > 6) trail.RemoveAt(0);
-            InvalidateArrange();
+            InvalidateMeasure();
             e.Handled = true;
         }
 
@@ -9274,7 +9279,7 @@ namespace SoundMixer
                     };
                 }
                 wheelSettle.Stop(); wheelSettle.Start();
-                InvalidateArrange();
+                InvalidateMeasure();
                 return;
             }
             // Mouse notches (and vertical touchpad scrolling, added up): one card per notch, not too fast.
@@ -9524,6 +9529,7 @@ namespace SoundMixer
             {
                 case "minus": return Math.Max(0, v - n);
                 case "fade": return n * Math.Max(0, Math.Min(1, 1 - v));
+                case "below": return n <= 0 ? 0 : Math.Max(0, Math.Min(1, 1 - v / n));   // 1 when closed, gone by v = n
                 case "lerp":
                 {
                     double m = 1;
