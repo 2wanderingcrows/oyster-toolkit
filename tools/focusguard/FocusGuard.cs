@@ -1180,8 +1180,11 @@ namespace FocusGuard
             // address this time; if that doesn't take either, send the window down instead.
             bool retry = false;
             if (checkWindow != IntPtr.Zero && unchecked(now - checkAt) > 6000) checkWindow = IntPtr.Zero;   // long past: the page has moved on
+            string seenSite, seenBack;
+            if (checkWindow == fg && Program.ReadBlockPage(Address(fg), out seenSite, out seenBack)) checkWindow = IntPtr.Zero;   // it opened
             if (checkWindow == fg && unchecked(now - checkAt) > 1500)
             {
+                // (Once the block page has been seen, a site shown later is a new visit: it's simply swapped again.)
                 string again = Address(fg);
                 string h2, p2;
                 checkWindow = IntPtr.Zero;
