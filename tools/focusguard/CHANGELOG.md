@@ -4,7 +4,7 @@
 - Blocking now works in every browser and in every private or incognito window: Chrome, Edge, Firefox, Brave, Opera, Vivaldi, Arc and the rest, and any browser Windows lists as installed. While a mode or timer blocks sites, Focus Guard sets Windows' proxy setup script to a tiny one it serves on your PC only, so browsers refuse blocked sites themselves. Everything else still goes straight to the internet, and your settings go back as they were when blocking stops.
 - Where it can, the tab is still swapped for the calm block page. In a browser it can't do that in, the blocked site just won't load.
 - If you set up your own proxy in Windows, Focus Guard leaves it alone and blocks through the address bar as before. To turn the new part off, add EveryBrowser=false to settings.ini.
-- Firefox's address bar is found again, so blocked sites in Firefox get the block page too.
+- Blocked sites in Firefox now get the calm block page too (Focus Guard couldn't find Firefox's address bar before).
 - Switching a mode off and straight back on no longer sends the browser window to the taskbar.
 
 ## 2.2
