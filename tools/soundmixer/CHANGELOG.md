@@ -1,6 +1,7 @@
 # Sound Mixer changelog
 
 ## 1.49
+- A long title wraps onto as many lines as it needs instead of losing its end.
 - Dragging the bar no longer nudges the card's contents: the times take the buttons' place on the same line.
 - Headsets that call their output plain speakers (such as Logitech's PRO X 2) get the headset icon everywhere outputs are listed: a device with both an output and a microphone counts as a headset.
 - Each slim side card has a small play/pause button at its foot, so every player can be paused or resumed without bringing it to the middle.

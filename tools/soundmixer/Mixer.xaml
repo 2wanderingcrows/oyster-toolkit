@@ -899,7 +899,7 @@
                 </Grid.ColumnDefinitions>
                 <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
                   <TextBlock Text="{Binding Title}" FontSize="16" FontWeight="SemiBold" FontFamily="Segoe UI Variable Display, Segoe UI" TextWrapping="Wrap"
-                             LineHeight="21" LineStackingStrategy="BlockLineHeight" MaxHeight="63"/>
+                             LineHeight="21" LineStackingStrategy="BlockLineHeight"/>
                   <TextBlock Style="{StaticResource CardSub}" Text="{Binding Artist}" FontSize="13" TextWrapping="Wrap" LineHeight="18" LineStackingStrategy="BlockLineHeight"
                              MaxHeight="36" Margin="0,2,0,0" Visibility="{Binding HasArtist, Converter={StaticResource Vis}}"/>
                 </StackPanel>
