@@ -1,5 +1,8 @@
 # Toolkit tray app changelog
 
+## 2.05
+- Sound Mixer's page has a new Advanced section with the Split all installed web apps switch, what it costs (a one-time sign-in for each web app, more memory), and how many web apps have a slider of their own.
+
 ## 2.04
 - Sound Mixer's icon in the tray panel, sidebar and tool pages is now the new green slider and speaker, to match its tray icon.
 

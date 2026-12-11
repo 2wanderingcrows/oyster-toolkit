@@ -139,6 +139,14 @@ browser. That window keeps its own sign-in and settings, so sign in there once;
 your browser's extensions aren't in it. Right-click its row and choose "Move
 back into Google Chrome" to undo it.
 
+To split every installed web app at once, turn on Split all installed web apps
+under Advanced on Sound Mixer's page in the toolkit's settings. It's off unless
+you turn it on. Each web app then opens in its own copy of its browser the next
+time you start it, so you sign in to each one once, and each copy uses more
+memory while it's open. Web apps you install later are split within a minute.
+Turning the switch off moves them back into their browser (and signs them out
+of the separate copies); ones you split yourself stay split.
+
 Hide an app you never adjust: right-click it in the mixer and choose Hide
 from mixer. It keeps playing at the volume it has; it just isn't listed. To
 bring it back, right-click any app and choose Show with its name, or press

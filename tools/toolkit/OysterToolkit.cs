@@ -68,7 +68,7 @@ namespace OysterToolkit
 
     static class Program
     {
-        public const string Version = "2.04";
+        public const string Version = "2.05";
         public const string Site = "https://2wanderingcrows.github.io/oyster-toolkit/";
         public const string Repo = "https://github.com/2wanderingcrows/oyster-toolkit";
         public const string Kofi = "https://ko-fi.com/wanderingcrow";
@@ -6585,6 +6585,21 @@ namespace OysterToolkit
         public bool Osd { get { return Ini.Bool(cfg, "ShowOsd", true); } set { Put("ShowOsd", value ? "true" : "false"); } }
         public bool VolumeSound { get { return Ini.Bool(cfg, "VolumeSound", true); } set { Put("VolumeSound", value ? "true" : "false"); } }
         public bool KeepIconInView { get { return Ini.Bool(cfg, "KeepIconInView", true); } set { Put("KeepIconInView", value ? "true" : "false"); } }
+        public bool SplitWebApps { get { return Ini.Bool(cfg, "SplitWebApps", false); } set { Put("SplitWebApps", value ? "true" : "false"); } }
+        // How many web apps have a slider of their own, as Sound Mixer reports it: WebApps=<all>|<split by the switch>.
+        public string WebAppsText
+        {
+            get
+            {
+                var f = Ini.Get(S.SmxStatus, "WebApps", "0|0").Split('|');
+                int all = 0, auto = 0;
+                int.TryParse(f[0], out all);
+                if (f.Length > 1) int.TryParse(f[1], out auto);
+                if (all == 0) return SplitWebApps ? "No web apps split yet. Sound Mixer looks for newly installed ones every minute." : "No web apps have a slider of their own yet. To split just one, right-click your browser in the mixer.";
+                string n = all == 1 ? "1 web app has" : all + " web apps have";
+                return n + " a slider of their own" + (auto > 0 && auto < all ? ", " + auto + " of them split by this switch." : ".");
+            }
+        }
         public bool CanPinIcon { get { return TrayPin.Supported; } }
         public double Step
         {

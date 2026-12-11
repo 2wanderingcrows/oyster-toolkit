@@ -1740,6 +1740,33 @@
             <TextBlock Style="{StaticResource Hint}" TextWrapping="Wrap" Margin="4,0,0,16" Text="It uses the same microphone switch as Windows Settings, so apps hear nothing even if their own mute button still shows on. A microphone you plug in while muted is muted too. It never records or listens to anything."/>
           </StackPanel>
 
+          <!-- Advanced: every installed web app gets its own slider. Off by default; the costs are spelled out. -->
+          <TextBlock Text="Advanced" Style="{StaticResource Section}"/>
+          <Border Style="{StaticResource Card}">
+            <StackPanel>
+              <Border Style="{StaticResource RowFirst}">
+                <DockPanel>
+                  <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" IsChecked="{Binding SplitWebApps, Mode=TwoWay}" AutomationProperties.Name="Split all installed web apps"/>
+                  <StackPanel Margin="0,0,12,0">
+                    <TextBlock Text="Split all installed web apps" Style="{StaticResource Label}"/>
+                    <TextBlock Text="Every web app installed in Chrome, Edge or Brave, like YouTube Music or Spotify, gets a slider of its own instead of sharing the browser's. New ones are split as you install them." Style="{StaticResource Hint}" TextWrapping="Wrap"/>
+                  </StackPanel>
+                </DockPanel>
+              </Border>
+              <Border Style="{StaticResource Row}">
+                <StackPanel>
+                  <TextBlock Text="Before you turn this on" Style="{StaticResource Label}"/>
+                  <TextBlock Style="{StaticResource Hint}" TextWrapping="Wrap" Text="&#x2022; Each web app opens in a separate copy of its browser, so you sign in to each one once, the next time you open it."/>
+                  <TextBlock Style="{StaticResource Hint}" TextWrapping="Wrap" Margin="0,2,0,0" Text="&#x2022; Each copy runs on its own, so it uses more memory while it's open than a window of your browser would."/>
+                  <TextBlock Style="{StaticResource Hint}" TextWrapping="Wrap" Margin="0,2,0,0" Text="&#x2022; Turning this off moves them back into their browser and signs them out. Web apps you split yourself from the mixer stay split."/>
+                </StackPanel>
+              </Border>
+              <Border Style="{StaticResource Row}">
+                <TextBlock Text="{Binding WebAppsText}" Style="{StaticResource Hint}" TextWrapping="Wrap"/>
+              </Border>
+            </StackPanel>
+          </Border>
+
           <TextBlock Style="{StaticResource Hint}" TextWrapping="Wrap" Margin="4,14,0,0" Visibility="{Binding NoPerApp, Converter={StaticResource Vis}}" Text="Sending single apps to other outputs needs Windows 10 (April 2018 update) or newer, so the mixer leaves that out on this PC."/>
           <TextBlock Style="{StaticResource Hint}" TextWrapping="Wrap" Margin="4,14,0,0" Text="Sound Mixer changes the same settings as Windows' own volume mixer. It never records or sends any sound, and doesn't go online. Some apps, like Discord and many games, pick their output themselves; set those in the app."/>
         </StackPanel>

@@ -56,6 +56,8 @@
 //   GlowColor=#3B6CF6             the colour GlowStyle=Accent uses
 //   GlowBrightness=100            10 to 150 (percent)
 //   GlowSize=100                  50 to 200 (percent)
+//   SplitWebApps=false            give every web app installed in Chrome, Edge or Brave its own slider (each runs in a
+//                                 separate copy of its browser: sign in there once; uses more memory). Off moves them back.
 // WebApps\<id>\: a web app with its own slider (app.ini, its icon, and the browser profile it runs in).
 // volumes.ini: the volume each app had last time (RememberVolumes). status.ini: written for the toolkit tray app.
 // mic-changes.txt: the microphone level history (MicLog), newest last.
@@ -373,6 +375,7 @@ namespace SoundMixer
         public string MicLockDevice = "", MicLogClearedAt = "";
         // The media card and its glow.
         public bool MediaCard = true, MediaGlow = true;
+        public bool SplitWebApps;
         public string GlowStyle = "Shift", GlowColor = "";
         public int GlowBrightness = 100, GlowSize = 100;
         // Apps hidden from the list: each is { key, name, path }. Their volume isn't touched.
@@ -424,6 +427,7 @@ namespace SoundMixer
             s.GlowColor = Ini.Get(d, "GlowColor", "");
             s.GlowBrightness = Ini.Int(d, "GlowBrightness", 100, 10, 150);
             s.GlowSize = Ini.Int(d, "GlowSize", 100, 50, 200);
+            s.SplitWebApps = Ini.Bool(d, "SplitWebApps", false);
             s.HiddenApps = ParseHidden(Ini.Get(d, "HiddenApps", ""));
             foreach (var h in s.HiddenApps) s.HiddenKeys.Add(h[0]);
             return s;
@@ -1653,10 +1657,12 @@ namespace SoundMixer
             Vm.OpenSettings = new Cmd(OpenToolkit);
             panel = BuildPanel();
             StartMedia();
-            // Web apps with their own slider: point shortcuts the browser wrote again back at them.
-            var tidy = new Thread(delegate() { WebApps.Tidy(); });
+            // Web apps with their own slider: point shortcuts the browser wrote again back at them, then keep
+            // "Split all installed web apps" in line (new web apps get split while it's on).
+            var tidy = new Thread(WebAppWorker);
             tidy.IsBackground = true;
             tidy.SetApartmentState(ApartmentState.STA);
+            tidy.Name = "Sound Mixer web apps";
             tidy.Start();
             osd = new Osd();
             tray = new Tray(this);
@@ -2202,6 +2208,39 @@ namespace SoundMixer
 
         // ---- web apps with a slider of their own
 
+        // One thread does all the automatic web app work, a pass at a time, so turning the switch off and on
+        // quickly never runs two passes at once: each pass does what the switch says when it starts, and a change
+        // during a pass just makes another pass follow. While on, it looks for newly installed web apps each minute.
+        readonly AutoResetEvent webAppWake = new AutoResetEvent(false);
+
+        void WebAppWorker()
+        {
+            try { WebApps.Tidy(); } catch (Exception ex) { Program.Log("Web apps: " + ex.Message); }
+            bool? last = null;
+            var d = panel != null ? panel.Dispatcher : null;
+            while (true)
+            {
+                bool on = cfg.SplitWebApps;
+                if (on || last == true || (last == null && WebApps.All().Any(a => a.Auto)))
+                {
+                    int n = 0;
+                    try { n = WebApps.SplitAll(on); }
+                    catch (Exception ex) { Program.Log("Split all web apps: " + ex.Message); }
+                    if (n > 0)
+                    {
+                        Program.Log((on ? "Gave " + n + " web app(s) their own slider." : "Moved " + n + " web app(s) back into their browser."));
+                        if (d != null) d.BeginInvoke(new Action(delegate
+                        {
+                            if (statusOutputs != null) WriteStatus(statusOutputs);
+                            if (panel != null && panel.IsVisible) Refresh(true);
+                        }));
+                    }
+                }
+                last = on;
+                webAppWake.WaitOne(on ? 60000 : Timeout.Infinite);
+            }
+        }
+
         // Reads the browser's files and starts the app's own window off the mixer's thread; a note says how it went.
         void SeparateWebApp(WebApps.Installed i)
         {
@@ -2319,6 +2358,7 @@ namespace SoundMixer
             }
             foreach (var d in Vm.Devices) d.LoadPreferred(cfg.Preferred.Contains(d.Id));
             if (!hiddenBefore.SetEquals(cfg.HiddenKeys)) ApplyHidden(hiddenBefore);
+            webAppWake.Set();
             if (!force) Program.Log("Settings changed.");
         }
 
@@ -2774,7 +2814,8 @@ namespace SoundMixer
                 // While a web app plays through the browser's stream, a small "i" says it can have a slider of its own.
                 var web = a.Playing ? WebApps.SharedWebApp(a.Key, media) : null;
                 a.SplitHint = web == null ? "" : "To set " + web.AppName + "'s volume apart from your other tabs, right-click here and choose \"Give " +
-                    web.AppName + " its own slider\". It then opens in its own window, where you sign in once.";
+                    web.AppName + " its own slider\". It then opens in its own window, where you sign in once." +
+                    " To split every web app at once, see Advanced on Sound Mixer's settings page.";
             }
         }
 
@@ -3030,6 +3071,8 @@ namespace SoundMixer
                 var recent = guard.Entries.AsEnumerable().Reverse().Take(5).ToList();
                 for (int i = 0; i < recent.Count; i++) sb.AppendLine("MicChange" + (i + 1) + "=" + recent[i].Line());
             }
+            var webs = WebApps.All();
+            sb.AppendLine("WebApps=" + webs.Count.ToString(CultureInfo.InvariantCulture) + "|" + webs.Count(w => w.Auto).ToString(CultureInfo.InvariantCulture));
             sb.AppendLine("MicHotkeyOk=" + (cfg.MicHold || keys == null || !keys.Taken.Contains(cfg.MicHotkey) ? "true" : "false"));
             string text = sb.ToString();
             if (text == lastStatus) return;
@@ -6390,6 +6433,9 @@ namespace SoundMixer
                     report.AppendLine("media card follows playing + web app pieces: " + (fails.Count == 0 ? "ok" : "FAILED: " + string.Join("; ", fails.ToArray())));
                     if (fails.Count > 0) rc = 1;
                     report.AppendLine("web app in a browser copy of its own: " + WebAppCheck());
+                    string split = SplitAllCheck();
+                    report.AppendLine("split all installed web apps: " + split);
+                    if (split.StartsWith("FAILED")) rc = 1;
                 }
 
                 // Windows can tell Sound Mixer about level changes the moment they happen, and the mic lock answers them.
@@ -6492,6 +6538,61 @@ namespace SoundMixer
                 try { Directory.Delete(a.Folder, true); } catch { }
             }
             return sb.ToString();
+        }
+
+        // "Split all installed web apps": a web app's Start menu shortcut is pointed at a copy of its own when the
+        // switch is on (without opening it), and put back as it was, with the copy gone, when it's turned off.
+        static string SplitAllCheck()
+        {
+            string exe = "";
+            foreach (var c in new[] {
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), @"Google\Chrome\Application\chrome.exe"),
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), @"Google\Chrome\Application\chrome.exe"),
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), @"Microsoft\Edge\Application\msedge.exe") })
+                if (File.Exists(c)) { exe = c; break; }
+            if (exe.Length == 0) return "no Chrome or Edge here, skipped";
+            string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), "Sound Mixer self-test apps");
+            string lnk = Path.Combine(dir, "Spotify.lnk");
+            const string id = "pjibgclleladliembfgfagdaldikeohf";
+            string args = "--profile-directory=Default --app-id=" + id;
+            var fails = new List<string>();
+            var before = new HashSet<string>(WebApps.All().Select(a => a.Id), StringComparer.OrdinalIgnoreCase);
+            try
+            {
+                Directory.CreateDirectory(dir);
+                if (!Shortcut.Write(lnk, exe, args, "", exe, 0)) return "FAILED: couldn't write a test shortcut";
+                WebApps.Reset();
+                if (!WebApps.AllInstalled().Any(i => i.AppId == id)) fails.Add("the test web app wasn't found");
+                int n = WebApps.SplitAll(true);
+                var made = WebApps.All().FirstOrDefault(a => a.AppId == id);
+                if (made == null) fails.Add("on: no copy of its own (" + n + " split)");
+                else
+                {
+                    if (!made.Auto) fails.Add("on: not marked as split by the switch");
+                    if (made.Url != "https://open.spotify.com/") fails.Add("on: address " + made.Url);
+                    var l = Shortcut.Read(lnk);
+                    if (l == null || l.Args.IndexOf(made.Profile, StringComparison.OrdinalIgnoreCase) < 0) fails.Add("on: shortcut not pointed at the copy: " + (l == null ? "null" : l.Args));
+                    foreach (var p in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(exe)))
+                        try { if (Procs.CommandLine((uint)p.Id).IndexOf(made.Profile, StringComparison.OrdinalIgnoreCase) >= 0) { fails.Add("on: it was opened"); break; } } catch { }
+                    if (WebApps.SplitAll(true) != 0) fails.Add("on again: split twice");
+                }
+                WebApps.SplitAll(false);
+                WebApps.Reset();
+                if (WebApps.All().Any(a => a.AppId == id)) fails.Add("off: still has a copy of its own");
+                if (made != null && Directory.Exists(made.Folder)) fails.Add("off: its folder is still there");
+                var back = Shortcut.Read(lnk);
+                if (back == null || back.Args != args || !back.Target.Equals(exe, StringComparison.OrdinalIgnoreCase)) fails.Add("off: shortcut not put back: " + (back == null ? "null" : back.Target + " " + back.Args));
+                // Ones split by hand stay when the switch goes off.
+                foreach (var a in WebApps.All()) if (!before.Contains(a.Id)) fails.Add("off: left " + a.Id);
+            }
+            catch (Exception ex) { fails.Add("error: " + ex.Message); }
+            finally
+            {
+                foreach (var a in WebApps.All()) if (!before.Contains(a.Id)) WebApps.Merge(a);
+                try { Directory.Delete(dir, true); } catch { }
+                WebApps.Reset();
+            }
+            return fails.Count == 0 ? "ok" : "FAILED: " + string.Join("; ", fails.ToArray());
         }
 
         const double W = 436;   // the window: the panel plus room for the media card's glow
@@ -7729,6 +7830,7 @@ namespace SoundMixer
         public class App
         {
             public string Id = "", Name = "", Url = "", Browser = "", Icon = "", AppId = "", Aumid = "";
+            public bool Auto;   // split by "Split all installed web apps": moved back when that's turned off
             public List<string> Links = new List<string>();   // path>target>args>aumid>icon, as each shortcut was
             public string Folder { get { return Path.Combine(Root, Id); } }
             // The browser names its windows on the taskbar after this folder's name, so it's the app's own id.
@@ -7774,7 +7876,8 @@ namespace SoundMixer
                             var a = new App
                             {
                                 Id = Path.GetFileName(dir), Name = Ini.Get(d, "Name", ""), Url = Ini.Get(d, "Url", ""), Browser = Ini.Get(d, "Browser", ""),
-                                Icon = Ini.Get(d, "Icon", ""), AppId = Ini.Get(d, "AppId", ""), Aumid = Ini.Get(d, "Aumid", "")
+                                Icon = Ini.Get(d, "Icon", ""), AppId = Ini.Get(d, "AppId", ""), Aumid = Ini.Get(d, "Aumid", ""),
+                                Auto = Ini.Bool(d, "Auto", false)
                             };
                             for (int i = 0; i < 16; i++) { string l = Ini.Get(d, "Link" + i, ""); if (l.Length > 0) a.Links.Add(l); }
                             if (a.Name.Length > 0 && a.Url.Length > 0) list.Add(a);
@@ -7794,6 +7897,7 @@ namespace SoundMixer
                 "# A web app with its own slider in Sound Mixer. Delete this folder (with the app closed) to forget it.",
                 "Name=" + a.Name, "Url=" + a.Url, "Browser=" + a.Browser, "Icon=" + a.Icon, "AppId=" + a.AppId, "Aumid=" + a.Aumid
             };
+            if (a.Auto) lines.Add("Auto=true");
             for (int i = 0; i < a.Links.Count; i++) lines.Add("Link" + i + "=" + a.Links[i]);
             Directory.CreateDirectory(a.Folder);
             File.WriteAllLines(Path.Combine(a.Folder, "app.ini"), lines.ToArray());
@@ -8156,12 +8260,14 @@ namespace SoundMixer
         // ---- giving a web app its own slider, and taking it back
 
         // Runs on a thread of its own (it reads files and waits for the window). Returns a problem to show, or null.
-        public static string Separate(Installed i, out App made)
+        // auto: split by the "Split all installed web apps" switch; it isn't started (it opens the next time you
+        // start it from its shortcut) and goes back when the switch is turned off.
+        public static string Separate(Installed i, out App made, bool auto = false)
         {
             made = null;
             string url = FindUrl(i);
             if (url == null) return "Couldn't find " + i.Name + "'s web address";
-            var a = new App { Name = i.Name, Url = url, Browser = i.Browser, AppId = i.AppId };
+            var a = new App { Name = i.Name, Url = url, Browser = i.Browser, AppId = i.AppId, Auto = auto };
             string baseId = new string(i.Name.ToLowerInvariant().Where(char.IsLetterOrDigit).Take(24).ToArray());
             if (baseId.Length == 0) baseId = "webapp";
             a.Id = baseId;
@@ -8198,9 +8304,58 @@ namespace SoundMixer
             }
             Program.Log("Gave " + a.Name + " (" + a.Url + ") its own slider: it runs in " + a.Folder + ".");
             lock (gate) found = null;
-            Launch(a);
+            if (!auto) Launch(a);
             made = a;
             return null;
+        }
+
+        // ---- "Split all installed web apps"
+
+        // Installed web apps whose address couldn't be found: not tried again until Sound Mixer restarts.
+        static readonly HashSet<string> missed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        // Every web app installed in a browser that doesn't have its own slider yet.
+        public static List<Installed> AllInstalled()
+        {
+            var list = new List<Installed>();
+            foreach (var b in Browsers) list.AddRange(InstalledIn(b));
+            return list;
+        }
+
+        // Brings things in line with the switch. On: every installed web app gets its own slider (without opening
+        // it), and those split before learn their taskbar id once their window is up. Off: the ones the switch split
+        // go back into their browser; ones you split yourself stay. Runs on the web app worker only, one pass at a time.
+        public static int SplitAll(bool on)
+        {
+            int changed = 0;
+            if (on)
+            {
+                foreach (var i in AllInstalled())
+                {
+                    lock (missed) if (missed.Contains(i.AppId)) continue;
+                    App made;
+                    string problem = null;
+                    try { problem = Separate(i, out made, true); }
+                    catch (Exception ex) { made = null; problem = ex.Message; }
+                    if (made != null) { changed++; continue; }
+                    lock (missed) missed.Add(i.AppId);
+                    Program.Log("Split all web apps: skipped " + i.Name + " (" + problem + ").");
+                }
+                foreach (var a in All().Where(x => x.Aumid.Length == 0))
+                {
+                    string id = WindowAumid(a);
+                    if (id.Length == 0) continue;
+                    a.Aumid = id;
+                    foreach (var x in a.Links) Shortcut.Write(x.Split('>')[0], a.Browser, a.Args, a.Aumid, a.Icon, 0);
+                    try { Save(a); } catch { }
+                    Program.Log(a.Name + " is " + a.Aumid + " on the taskbar.");
+                }
+            }
+            else
+            {
+                foreach (var a in All().Where(x => x.Auto).ToList()) { Merge(a); changed++; }
+            }
+            return changed;
         }
 
         // Points the browser's shortcuts for the web app at the separate copy, keeping how each was.
