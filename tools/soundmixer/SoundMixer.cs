@@ -1822,6 +1822,7 @@ namespace SoundMixer
             if (c == null || carousel == c) return;
             carousel = c;
             c.ActiveMoved += PlaceGlow;
+            c.InvalidateArrange();   // places the glow now, not at the next change
             if (!demo) c.Clicked += delegate { JumpToMedia(); };
         }
 
@@ -6297,6 +6298,19 @@ namespace SoundMixer
             vm.AppsChanged();
         }
 
+        static List<T> FindAll<T>(DependencyObject d) where T : DependencyObject
+        {
+            var list = new List<T>();
+            int n = VisualTreeHelper.GetChildrenCount(d);
+            for (int i = 0; i < n; i++)
+            {
+                var c = VisualTreeHelper.GetChild(d, i);
+                if (c is T) list.Add((T)c);
+                list.AddRange(FindAll<T>(c));
+            }
+            return list;
+        }
+
         static bool CarouselCheck(Mixer mixer, FrameworkElement root, string outDir, StringBuilder report)
         {
             bool ok = true;
@@ -6317,6 +6331,7 @@ namespace SoundMixer
             var oldSend = vm.Media.Send;
             vm.Media.Send = delegate(MediaItem it, string what) { sent = it.Id + " " + what; };
             ac.BeginScrub(0.5);
+            foreach (var sq in FindAll<Squiggle>(root)) sq.Wake();
             Save(root, W, Path.Combine(outDir, "mixer-media-scrub.png"), report);
             ac.EndScrub(true);
             string want = first + " seek:" + TimeSpan.FromSeconds(121.5).Ticks;
