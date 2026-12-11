@@ -7021,7 +7021,7 @@ namespace SoundMixer
 
     class DeviceInfo
     {
-        public string Id = "", Name = "", Short = "";
+        public string Id = "", Name = "", Short = "", Container = "";
         public DeviceKind Kind;
         public bool IsDefault;
         public float Volume;
@@ -7156,7 +7156,66 @@ namespace SoundMixer
             }
             catch (Exception ex) { Program.Log("Couldn't list audio devices: " + ex.Message); }
             finally { Release(col); }
+            if (flow == Render) MarkHeadsets(list);
             return list;
+        }
+
+        // Many headsets (Logitech's PRO X 2, for one) call their output plain speakers. A headset is one piece of
+        // hardware with both an output and a microphone, so an output whose device also has a microphone is a
+        // headset. Not the PC's own sound chip (its built-in speakers and mic share the computer's own container),
+        // and not a screen.
+        const string ComputerContainer = "{00000000-0000-0000-ffff-ffffffffffff}";
+        static HashSet<string> micContainers;
+        static DateTime micContainersAt;
+
+        static void MarkHeadsets(List<DeviceInfo> outputs)
+        {
+            if (!outputs.Any(d => d.Kind == DeviceKind.Speakers || d.Kind == DeviceKind.Other)) return;
+            if (micContainers == null || (DateTime.UtcNow - micContainersAt).TotalSeconds > 10)
+            {
+                var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                IMMDeviceCollection col = null;
+                try
+                {
+                    if (En.EnumAudioEndpoints(Capture, DEVICE_STATE_ACTIVE, out col) == 0 && col != null)
+                    {
+                        int n; col.GetCount(out n);
+                        for (int i = 0; i < n; i++)
+                        {
+                            IMMDevice dev;
+                            if (col.Item(i, out dev) != 0 || dev == null) continue;
+                            IPropertyStore store = null;
+                            try { if (dev.OpenPropertyStore(STGM_READ, out store) == 0 && store != null) { string c = ReadGuid(store, ContainerId); if (c.Length > 0) set.Add(c); } }
+                            catch { }
+                            finally { Release(store); Release(dev); }
+                        }
+                    }
+                }
+                catch { }
+                finally { Release(col); }
+                micContainers = set; micContainersAt = DateTime.UtcNow;
+            }
+            foreach (var d in outputs)
+                if ((d.Kind == DeviceKind.Speakers || d.Kind == DeviceKind.Other) && d.Container.Length > 0 &&
+                    !string.Equals(d.Container, ComputerContainer, StringComparison.OrdinalIgnoreCase) && micContainers.Contains(d.Container))
+                    d.Kind = DeviceKind.Headphones;
+        }
+
+        static readonly PropKey ContainerId = new PropKey("8c7ed206-3f8a-4827-b3ab-ae9e1faefc6c", 2);
+        const ushort VT_CLSID = 72;
+
+        static string ReadGuid(IPropertyStore store, PropKey key)
+        {
+            var pv = new PropVariant();
+            try
+            {
+                if (store.GetValue(ref key, out pv) != 0) return "";
+                if (pv.Vt != VT_CLSID || pv.Ptr == IntPtr.Zero) return "";
+                var g = (Guid)Marshal.PtrToStructure(pv.Ptr, typeof(Guid));
+                return g.ToString("B").ToLowerInvariant();
+            }
+            catch { return ""; }
+            finally { try { PropVariantClear(ref pv); } catch { } }
         }
 
         static void ReadNames(IMMDevice dev, DeviceInfo info, int flow)
@@ -7167,6 +7226,7 @@ namespace SoundMixer
                 if (dev.OpenPropertyStore(STGM_READ, out store) != 0 || store == null) return;
                 info.Name = ReadString(store, FriendlyName);
                 info.Short = ReadString(store, DeviceDesc);
+                info.Container = ReadGuid(store, ContainerId);
                 uint ff = ReadUInt(store, FormFactor, 10);
                 if (flow == Capture) info.Kind = DeviceKind.Mic;
                 else if (ff == 3 || ff == 5 || ff == 6) info.Kind = DeviceKind.Headphones;
