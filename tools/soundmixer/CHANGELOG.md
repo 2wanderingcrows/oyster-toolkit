@@ -1,5 +1,9 @@
 # Sound Mixer changelog
 
+## 1.51
+- A player you take out of the lineup (right-click, Remove from lineup) stays out until it truly starts playing again: it has to be paused for a few seconds and then play. Players that flicker between playing and paused, or that briefly drop off Windows' list (such as a tab in Aloha or another browser loading its next video), no longer pop straight back.
+- When a browser has several tabs with media, the card follows the one that's playing instead of switching between tabs.
+
 ## 1.50
 - New advanced setting, Split all installed web apps (off unless you turn it on): every web app installed in Chrome, Edge or Brave, like YouTube Music or Spotify, gets a slider of its own, and ones you install later are split within a minute. Each opens in a separate copy of its browser, so you sign in to each once, and it uses more memory while open. Turning it off moves them back; ones you split yourself from the mixer stay split.
 - The small play/pause on each slim side card sits on the same line as the full card's previous, bar and next buttons.

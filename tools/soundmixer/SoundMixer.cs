@@ -6390,6 +6390,27 @@ namespace SoundMixer
                     if (MediaVm.Follow(new List<MediaItem> { mk("A", true), mk("B", true) }, "A", new HashSet<string> { "A" }, false, false) != "B") fails.Add("second player started: not shown");
                     if (MediaVm.Follow(new List<MediaItem> { mk("A", true), mk("B", true) }, "A", new HashSet<string> { "A", "B" }, false, false) != "A") fails.Add("both playing: jumped");
 
+                    // Remove from lineup: blips and drop-outs keep a player out; a real pause and play brings it back.
+                    {
+                        var lineupDm = new Dictionary<string, MediaVm.Dismissal>();
+                        var lineupT0 = new DateTime(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc);
+                        Func<double, DateTime> lineupAt = lsec => lineupT0.AddSeconds(lsec);
+                        Func<bool, double, bool> lineupShown = (lon, lsec) => MediaVm.Lineup(new List<MediaItem> { mk("A", lon), mk("B", true) }, lineupDm, lineupAt(lsec), null).Any(lmi => lmi.Id == "A");
+                        Func<double, bool> lineupGone = lsec => MediaVm.Lineup(new List<MediaItem> { mk("B", true) }, lineupDm, lineupAt(lsec), null).Any(lmi => lmi.Id == "A");
+                        lineupDm["A"] = new MediaVm.Dismissal();                                    // removed while playing
+                        if (lineupShown(true, 0) || lineupShown(true, 5)) fails.Add("lineup: removed player came back while still playing");
+                        if (lineupShown(false, 6) || lineupShown(true, 7) || lineupShown(true, 9)) fails.Add("lineup: a one-second pause brought it back");
+                        lineupGone(10); lineupGone(30);                                               // drops off Windows' list for a while
+                        if (lineupShown(true, 31) || lineupShown(true, 33)) fails.Add("lineup: dropping off the list for a moment brought it back");
+                        if (lineupShown(false, 34) || lineupShown(false, 38)) fails.Add("lineup: shown while paused");
+                        if (lineupShown(true, 39)) fails.Add("lineup: back before playing steadily");
+                        if (!lineupShown(true, 40.5)) fails.Add("lineup: didn't come back after a real pause and play");
+                        lineupDm.Clear(); lineupDm["A"] = new MediaVm.Dismissal { QuietSince = lineupAt(100) };  // removed while paused
+                        if (lineupShown(true, 101) || lineupShown(false, 101.5) || lineupShown(true, 102) || lineupShown(true, 104)) fails.Add("lineup: a playing blip right after removing it brought it back");
+                        lineupGone(110); lineupGone(171);
+                        if (lineupDm.ContainsKey("A")) fails.Add("lineup: a player gone for a minute wasn't forgotten");
+                    }
+
                     string ytId = WebApps.AppIdOf("https://music.youtube.com/?source=pwa");
                     if (ytId != "hdlinipmgijhmcflchogagdngjpcmmhp") fails.Add("web app id: " + ytId);
                     var rec = new List<byte> { 0x0A, 0x20 };
@@ -8991,21 +9012,56 @@ namespace SoundMixer
             if (had != Show) RaiseAll();
         }
 
-        // Players taken out of the lineup (right-click a card): id -> whether it was playing then. One comes back the
-        // next time it starts playing; a player that closes is forgotten.
-        readonly Dictionary<string, bool> dismissed = new Dictionary<string, bool>();
+        // Players taken out of the lineup (right-click a card). One comes back only when it truly starts playing again:
+        // it has been paused or stopped for a few seconds, then plays steadily. Players that flicker between playing
+        // and paused (a browser loading the next video, a page with looping clips, a tab Windows briefly reports as
+        // paused) stay out. A player that drops off Windows' list for a moment (no title while a page loads, a
+        // browser re-creating its media session, a look at Windows that failed) keeps its place out of the lineup;
+        // it is forgotten only once it has been gone for a minute.
+        public class Dismissal { public DateTime Gone = DateTime.MinValue, QuietSince = DateTime.MinValue, PlayingSince = DateTime.MinValue; }
+        public static readonly TimeSpan DismissQuiet = TimeSpan.FromSeconds(3), DismissSteady = TimeSpan.FromSeconds(1), DismissForget = TimeSpan.FromSeconds(60);
+        readonly Dictionary<string, Dismissal> dismissed = new Dictionary<string, Dismissal>();
         List<MediaItem> raw = new List<MediaItem>();
 
         List<MediaItem> Lineup(List<MediaItem> list)
         {
-            foreach (var id in dismissed.Keys.ToList()) if (!list.Any(i => i.Id == id)) dismissed.Remove(id);
+            var back = new List<string>();
+            var keep = Lineup(list, dismissed, DateTime.UtcNow, back);
+            foreach (var id in back) Program.Log("Media card: " + id + " is back in the lineup (it started playing again).");
+            return keep;
+        }
+
+        // Kept apart from the card, with the clock passed in, so the self-test can check it.
+        public static List<MediaItem> Lineup(List<MediaItem> list, Dictionary<string, Dismissal> dismissed, DateTime now, List<string> back)
+        {
+            foreach (var id in dismissed.Keys.ToList())
+            {
+                var d = dismissed[id];
+                if (list.Any(i => i.Id == id)) { d.Gone = DateTime.MinValue; continue; }
+                if (d.Gone == DateTime.MinValue) d.Gone = now;
+                else if (now - d.Gone >= DismissForget) dismissed.Remove(id);
+            }
             var keep = new List<MediaItem>();
             foreach (var i in list)
             {
-                bool wasOn;
-                if (!dismissed.TryGetValue(i.Id, out wasOn)) { keep.Add(i); continue; }
-                if (!i.Playing) dismissed[i.Id] = false;
-                else if (!wasOn) { dismissed.Remove(i.Id); keep.Add(i); }
+                Dismissal d;
+                if (!dismissed.TryGetValue(i.Id, out d)) { keep.Add(i); continue; }
+                if (!i.Playing)
+                {
+                    if (d.QuietSince == DateTime.MinValue || d.PlayingSince != DateTime.MinValue) d.QuietSince = now;
+                    d.PlayingSince = DateTime.MinValue;
+                    continue;
+                }
+                if (d.PlayingSince == DateTime.MinValue)
+                {
+                    // Only a real pause counts: a short one is a blip, and the player stays out.
+                    if (d.QuietSince == DateTime.MinValue || now - d.QuietSince < DismissQuiet) { d.QuietSince = DateTime.MinValue; continue; }
+                    d.PlayingSince = now;
+                }
+                if (now - d.PlayingSince < DismissSteady) continue;
+                dismissed.Remove(i.Id);
+                keep.Add(i);
+                if (back != null) back.Add(i.Id);
             }
             return keep;
         }
@@ -9013,7 +9069,9 @@ namespace SoundMixer
         public void Dismiss(CardVm card)
         {
             if (card == null) return;
-            dismissed[card.Id] = card.Item.Playing;
+            var d = new Dismissal();
+            if (!card.Item.Playing) d.QuietSince = DateTime.UtcNow;
+            dismissed[card.Id] = d;
             touched = DateTime.MinValue;
             Load(raw);
         }
@@ -10006,13 +10064,26 @@ namespace SoundMixer
             var list = new List<MediaItem>();
             var sig = new StringBuilder();
             var seen = new HashSet<string>();
-            int n = 0;
+            // A browser can hold more than one session under the same id (one per tab or window, as Aloha does). Use
+            // the one that's playing, so the card doesn't flip between a paused and a playing tab from look to look.
+            var pick = new Dictionary<string, WMC.GlobalSystemMediaTransportControlsSession>();
+            var order = new List<string>();
             foreach (var s in sessions)
+            {
+                string id = s.SourceAppUserModelId ?? "";
+                if (id.Length == 0) continue;
+                WMC.GlobalSystemMediaTransportControlsSession had;
+                if (!pick.TryGetValue(id, out had)) { pick[id] = s; order.Add(id); continue; }
+                if (!IsPlaying(had) && IsPlaying(s)) pick[id] = s;
+            }
+            int n = 0;
+            foreach (var oid in order)
             {
                 if (++n > 8) break;
                 Beat();
-                string id = s.SourceAppUserModelId ?? "";
-                if (id.Length == 0 || !seen.Add(id)) continue;
+                var s = pick[oid];
+                string id = oid;
+                if (!seen.Add(id)) continue;
                 var item = new MediaItem { Id = id };
                 try
                 {
@@ -10084,6 +10155,12 @@ namespace SoundMixer
             Post(list, sig.ToString());
         }
         static volatile List<MediaItem> lastList;
+
+        static bool IsPlaying(WMC.GlobalSystemMediaTransportControlsSession s)
+        {
+            try { var info = s.GetPlaybackInfo(); return info != null && info.PlaybackStatus == WMC.GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing; }
+            catch { return false; }
+        }
 
         static ImageSource ReadThumb(global::Windows.Storage.Streams.IRandomAccessStreamReference reference)
         {
