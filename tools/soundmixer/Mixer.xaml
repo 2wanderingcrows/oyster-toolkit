@@ -827,8 +827,9 @@
             </Border.Style>
           </Border>
 
-          <!-- A slim side card keeps a small play/pause at its foot, so every player can be paused from here. -->
-          <Button VerticalAlignment="Bottom" HorizontalAlignment="Center" Margin="0,0,0,10" Width="26" Height="26"
+          <!-- A slim side card keeps a small play/pause at its foot, so every player can be paused from here. Its centre
+               lines up with the full card's previous / bar / next row (36 px tall, 10 px above the card's foot). -->
+          <Button VerticalAlignment="Bottom" HorizontalAlignment="Center" Margin="0,0,0,15" Width="26" Height="26"
                   Command="{Binding Toggle}" ToolTip="{Binding PlayTip}" AutomationProperties.Name="{Binding PlayTip}"
                   Opacity="{Binding Open, Converter={StaticResource Calc}, ConverterParameter=below:0.4}">
             <Button.Style>

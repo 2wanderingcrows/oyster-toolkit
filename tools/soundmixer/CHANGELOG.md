@@ -1,5 +1,10 @@
 # Sound Mixer changelog
 
+## 1.50
+- New advanced setting, Split all installed web apps (off unless you turn it on): every web app installed in Chrome, Edge or Brave, like YouTube Music or Spotify, gets a slider of its own, and ones you install later are split within a minute. Each opens in a separate copy of its browser, so you sign in to each once, and it uses more memory while open. Turning it off moves them back; ones you split yourself from the mixer stay split.
+- The small play/pause on each slim side card sits on the same line as the full card's previous, bar and next buttons.
+- The small i beside a browser's name now also points to that setting.
+
 ## 1.49
 - Clicking the card of a web app in its own window (like YouTube Music) opens that window even while it's paused, instead of the browser's main window.
 - Right-click a card or side card and choose Remove from lineup to take that player out of the carousel. It comes back the next time it starts playing.
