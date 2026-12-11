@@ -1018,7 +1018,7 @@
                   <Path Width="17" Height="17" Stretch="Uniform" Stroke="{DynamicResource AccentInk}" StrokeThickness="1.8" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Data="{Binding KindGlyph}"/>
                 </Border>
                 <StackPanel Margin="11,0,0,0" VerticalAlignment="Center">
-                  <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="14" MaxWidth="250" TextWrapping="Wrap"/>
+                  <TextBlock Text="{Binding Label}" FontWeight="SemiBold" FontSize="14" MaxWidth="250" TextWrapping="Wrap"/>
                   <TextBlock Text="{Binding DataContext.OutputSub, ElementName=Panel}" FontSize="12" Foreground="{DynamicResource Mut}"/>
                 </StackPanel>
                 <Path Width="10" Height="10" Margin="10,0,0,0" Stretch="Uniform" Stroke="{DynamicResource Mut}" StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
@@ -1175,7 +1175,7 @@
           <DockPanel Grid.Column="1" Margin="4,0,0,0">
             <TextBlock DockPanel.Dock="Right" Style="{StaticResource Pct}" FontSize="12.5"><Run Text="{Binding VolumeText, Mode=OneWay}"/><Run Text="%"/></TextBlock>
             <TextBlock VerticalAlignment="Center" TextWrapping="Wrap">
-              <Run Text="Master volume" FontSize="12.5" FontWeight="SemiBold"/><Run Text="  "/><Run Text="{Binding Name, Mode=OneWay}" FontSize="12" Foreground="{DynamicResource Mut}"/>
+              <Run Text="Master volume" FontSize="12.5" FontWeight="SemiBold"/><Run Text="  "/><Run Text="{Binding Label, Mode=OneWay}" FontSize="12" Foreground="{DynamicResource Mut}"/>
             </TextBlock>
           </DockPanel>
           <Slider Grid.Row="1" Grid.Column="1" Style="{DynamicResource VolStyle}" Margin="2,0,0,0" Value="{Binding Volume, Mode=TwoWay}" AutomationProperties.Name="{Binding VolumeTip}"/>

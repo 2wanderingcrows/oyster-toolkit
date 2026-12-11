@@ -1,5 +1,9 @@
 # Sound Mixer changelog
 
+## 1.52
+- Clicking the card for a browser tab now always opens that tab, even when the video is paused, another tab is in front in that window, or the window is minimized. Before, it could bring the browser back on whatever tab was showing, such as a New Tab page.
+- The output name at the top of the mixer and on the Master volume card shows the headset or speaker's own name (such as PRO X 2 LIGHTSPEED) when several outputs are all called Speakers.
+
 ## 1.51
 - A player you take out of the lineup (right-click, Remove from lineup) stays out until it truly starts playing again: it has to be paused for a few seconds and then play. Players that flicker between playing and paused, or that briefly drop off Windows' list (such as a tab in Aloha or another browser loading its next video), no longer pop straight back.
 - When a browser has several tabs with media, the card follows the one that's playing instead of switching between tabs.

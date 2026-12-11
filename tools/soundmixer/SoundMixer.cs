@@ -1160,6 +1160,22 @@ namespace SoundMixer
 
         public bool IsDefault { get { return isDefault; } set { if (isDefault == value) return; isDefault = value; Raise("IsDefault"); } }
 
+        // The name to show on its own (the panel's header, the master volume card): outputs that share a name
+        // ("Speakers") go by their hardware ("PRO X 2 LIGHTSPEED"), as the card's output menu does.
+        string label;
+        public string Label { get { return string.IsNullOrEmpty(label) ? Name : label; } }
+        public void SetLabel(string text) { if (label == text) return; label = text; Raise("Label"); }
+
+        public static string LabelFor(DeviceVm d, IList<DeviceVm> all)
+        {
+            if (d == null) return "";
+            bool shared = all.Count(x => string.Equals(x.Name, d.Name, StringComparison.OrdinalIgnoreCase)) > 1;
+            if (!shared || string.IsNullOrEmpty(d.Detail) || d.Detail == d.Name) return d.Name;
+            bool detailShared = all.Count(x => x != d && string.Equals(x.Name, d.Name, StringComparison.OrdinalIgnoreCase) &&
+                                               string.Equals(x.Detail, d.Detail, StringComparison.OrdinalIgnoreCase)) > 0;
+            return detailShared ? d.Name + " (" + d.Detail + ")" : d.Detail;
+        }
+
         public bool Preferred
         {
             get { return preferred; }
@@ -1528,7 +1544,7 @@ namespace SoundMixer
                 return Devices.Count > 1 ? "Output, " + Devices.Count + " available" : "Output";
             }
         }
-        public string DevicesTip { get { return "Output: " + output.Name + ". Choose where sound plays"; } }
+        public string DevicesTip { get { return "Output: " + output.Label + ". Choose where sound plays"; } }
 
         bool showMic = true, hasMic;
         public bool ShowMic { get { return showMic && hasMic; } }
@@ -1937,15 +1953,7 @@ namespace SoundMixer
 
         // Several outputs are often all called "Speakers" (a USB headset, the motherboard, a screen); those go by
         // their hardware ("PRO X 2 LIGHTSPEED") so they can be told apart, as the mixer's output list does.
-        string OutLabel(DeviceVm d)
-        {
-            if (d == null) return "";
-            bool shared = Vm.Devices.Count(x => string.Equals(x.Name, d.Name, StringComparison.OrdinalIgnoreCase)) > 1;
-            if (!shared || string.IsNullOrEmpty(d.Detail) || d.Detail == d.Name) return d.Name;
-            bool detailShared = Vm.Devices.Count(x => x != d && string.Equals(x.Name, d.Name, StringComparison.OrdinalIgnoreCase) &&
-                                                     string.Equals(x.Detail, d.Detail, StringComparison.OrdinalIgnoreCase)) > 0;
-            return detailShared ? d.Name + " (" + d.Detail + ")" : d.Detail;
-        }
+        string OutLabel(DeviceVm d) { return DeviceVm.LabelFor(d, Vm.Devices); }
 
         // Where a player's sound really goes: the output its app's playing session is on, else the app's chosen
         // output, else Windows' default.
@@ -2742,6 +2750,7 @@ namespace SoundMixer
                 vm.LoadPreferred(cfg.Preferred.Contains(info.Id));
                 vm.Load(info.Volume, info.Muted);
             }
+            foreach (var vm in Vm.Devices) vm.SetLabel(DeviceVm.LabelFor(vm, Vm.Devices));
             var def = Vm.Devices.FirstOrDefault(d => d.IsDefault);
             if (def == null) def = new DeviceVm(null);
             if (Vm.Output != def) Vm.Output = def;
@@ -6454,6 +6463,9 @@ namespace SoundMixer
                     report.AppendLine("media card follows playing + web app pieces: " + (fails.Count == 0 ? "ok" : "FAILED: " + string.Join("; ", fails.ToArray())));
                     if (fails.Count > 0) rc = 1;
                     report.AppendLine("web app in a browser copy of its own: " + WebAppCheck());
+                    string jump = TabJumpCheck();
+                    report.AppendLine("card opens the paused tab behind a newer one: " + jump);
+                    if (jump.StartsWith("FAILED")) rc = 1;
                     string split = SplitAllCheck();
                     report.AppendLine("split all installed web apps: " + split);
                     if (split.StartsWith("FAILED")) rc = 1;
@@ -6509,6 +6521,16 @@ namespace SoundMixer
 
         // With Chrome or Edge on this PC: starts a separate copy the way a web app with its own slider runs, and
         // checks that its helper processes (the audio one among them) are recognised, and what its window is called.
+        static string TabJumpCheck()
+        {
+            foreach (var c in new[] {
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), @"Google\Chrome\Application\chrome.exe"),
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), @"Google\Chrome\Application\chrome.exe"),
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), @"Microsoft\Edge\Application\msedge.exe") })
+                if (File.Exists(c)) return TabJump.SelfCheck(c);
+            return "no Chrome or Edge here, skipped";
+        }
+
         static string WebAppCheck()
         {
             string exe = "";
@@ -10856,20 +10878,23 @@ namespace SoundMixer
             catch { Interlocked.Exchange(ref busy, 0); }
         }
 
-        static string Go(MediaItem item)
+        internal static string Go(MediaItem item)
         {
             var timer = Stopwatch.StartNew();
-            // A player with a window of its own app id (a web app in its own window, a Store app) goes straight to
-            // that window. Matching by the song's title only works while it plays (paused, the window just says
-            // "YouTube Music"), and then the browser's main window came forward instead.
-            if (!string.IsNullOrEmpty(item.Id))
-            {
-                foreach (var w in AllWindows())
-                    if (string.Equals(Shortcut.WindowAumid(w), item.Id, StringComparison.OrdinalIgnoreCase))
-                        return "brought the player's own window forward: " + (BringToFront(w) ?? "Windows refused") + ".";
-            }
             string process = (item.Process ?? "").ToLowerInvariant();
             bool browser = Browsers.Contains(process);
+            // The windows that carry the player's app id. For a web app in its own window or a Store app that's
+            // the player's own window. Matching by the song's title only works while it plays (paused, the window
+            // just says "YouTube Music"), and then the browser's main window came forward instead.
+            // A browser's ordinary windows carry its app id too ("MSEdge", "Chrome", one per profile), so for a
+            // browser these windows only narrow the search: the tab still has to be found and selected, or a
+            // paused video behind a New Tab page brought the window forward on the New Tab page.
+            var own = new List<IntPtr>();
+            if (!string.IsNullOrEmpty(item.Id))
+                foreach (var w in AllWindows())
+                    if (string.Equals(Shortcut.WindowAumid(w), item.Id, StringComparison.OrdinalIgnoreCase)) own.Add(w);
+            if (own.Count > 0 && !browser)
+                return "brought the player's own window forward: " + (BringToFront(own[0]) ?? "Windows refused") + ".";
             if (!browser)
             {
                 // Any other app: bring its window forward.
@@ -10880,21 +10905,30 @@ namespace SoundMixer
                 return "brought the player's window forward: " + (BringToFront(wins[0]) ?? "Windows refused") + ".";
             }
 
+            // The player's own windows first (its profile, or its web app window), then the browser's others.
             var windows = BrowserWindows(process);
-            if (windows.Count == 0) return "no open " + process + " windows.";
+            var first = windows.Where(w => own.Contains(w)).ToList();
+            foreach (var w in own) if (!first.Contains(w)) first.Add(w);
+            var rest = windows.Where(w => !first.Contains(w)).ToList();
+            if (first.Count + rest.Count == 0) return "no open " + process + " windows.";
+            IntPtr fallback = first.Count > 0 ? first[0] : rest[0];
             string title = Normalize(item.Title);
             if (title.Length >= 6)
-                foreach (var w in windows)
+                foreach (var w in first.Concat(rest))
                     if (Normalize(Title(w)).Contains(title))
                         return "the tab was already in front in its window; " + (BringToFront(w) ?? "Windows refused to bring it forward") + ".";
 
             if (automation == null) automation = CreateAutomation();
-            if (automation == null) { BringToFront(windows[0]); return "UI Automation isn't available; brought the browser forward."; }
-            int seen;
-            Tab best = FindTab(item, windows, out seen);
+            if (automation == null) { BringToFront(fallback); return "UI Automation isn't available; brought the browser forward."; }
+            int seen = 0, more;
+            Tab best = first.Count > 0 ? FindTab(item, first, out seen) : null;
+            // The player's own windows have no tabs at all: a web app in its own window. That's the place.
+            if (best == null && first.Count > 0 && seen == 0)
+                return "brought the player's own window forward: " + (BringToFront(first[0]) ?? "Windows refused") + ".";
+            if (best == null && rest.Count > 0) { best = FindTab(item, rest, out more); seen += more; }
             if (best == null)
             {
-                BringToFront(windows[0]);
+                BringToFront(fallback);
                 return "none of " + seen + " tabs matched, so the browser was brought forward.";
             }
             string raised = BringToFront(best.Window);
@@ -10904,6 +10938,58 @@ namespace SoundMixer
         }
 
         class Tab { public IUIAutomationElement Element; public string Name = ""; public IntPtr Window; public int Score; }
+
+        // Self-test: a real browser window with a paused "video" tab behind a newer tab, minimized. Clicking the
+        // card must bring the window back on the video's tab, not on the newer one (the window carries the same
+        // app id Windows' media controls report for the browser, so it used to count as "the player's own window").
+        internal static string SelfCheck(string exe)
+        {
+            string dir = Path.Combine(Path.GetTempPath(), "oyster-tabjump-test");
+            string process = Path.GetFileNameWithoutExtension(exe).ToLowerInvariant();
+            var sb = new StringBuilder();
+            try
+            {
+                Directory.CreateDirectory(dir);
+                string a = Path.Combine(dir, "video.html"), b = Path.Combine(dir, "other.html");
+                File.WriteAllText(a, "<!doctype html><title>Owner Video Sample Title - YouTube</title><p>video");
+                File.WriteAllText(b, "<!doctype html><title>Some Other Page</title><p>other");
+                string common = "--user-data-dir=\"" + Path.Combine(dir, "profile") + "\" --no-first-run --no-default-browser-check --disable-features=msEdgeTabPreview ";
+                Process.Start(exe, common + "--new-window \"" + new Uri(a).AbsoluteUri + "\"");
+                Thread.Sleep(7000);
+                Process.Start(exe, common + "\"" + new Uri(b).AbsoluteUri + "\"");
+                Thread.Sleep(3000);
+                IntPtr win = IntPtr.Zero;
+                foreach (var w in BrowserWindows(process))
+                {
+                    uint pid;
+                    GetWindowThreadProcessId(w, out pid);
+                    if (Procs.CommandLine(pid).IndexOf(dir, StringComparison.OrdinalIgnoreCase) >= 0 && Title(w).IndexOf("Some Other Page", StringComparison.OrdinalIgnoreCase) >= 0) { win = w; break; }
+                }
+                if (win == IntPtr.Zero) return "FAILED: test window not found or the newer tab isn't in front";
+                ShowWindow(win, 6); // minimize
+                Thread.Sleep(800);
+                string id = Shortcut.WindowAumid(win);
+                var item = new MediaItem { Process = process, Id = id, Title = "Owner Video Sample Title", AppName = "Browser" };
+                string said = "";
+                var t = new Thread(delegate() { try { said = Go(item); } catch (Exception ex) { said = "error " + ex.Message; } });
+                t.SetApartmentState(ApartmentState.MTA);
+                t.Start();
+                t.Join(15000);
+                Thread.Sleep(1000);
+                string now = Title(win);
+                bool ok = now.IndexOf("Owner Video Sample Title", StringComparison.OrdinalIgnoreCase) >= 0 && !IsIconic(win);
+                sb.Append((ok ? "ok" : "FAILED") + " (window app id \"" + id + "\", " + said + " window now: " + now + (IsIconic(win) ? ", still minimized" : "") + ")");
+            }
+            catch (Exception ex) { sb.Append("FAILED: " + ex.Message); }
+            finally
+            {
+                foreach (var p in Process.GetProcessesByName(process))
+                    try { if (Procs.CommandLine((uint)p.Id).IndexOf(dir, StringComparison.OrdinalIgnoreCase) >= 0) p.Kill(); } catch { }
+                Thread.Sleep(1500);
+                try { Directory.Delete(dir, true); } catch { }
+            }
+            return sb.ToString();
+        }
 
         static IUIAutomation CreateAutomation()
         {
