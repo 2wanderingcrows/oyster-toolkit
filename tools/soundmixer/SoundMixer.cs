@@ -10010,6 +10010,44 @@ namespace SoundMixer
             return default(T);
         }
 
+        // A player can say yes to Play and still not play: a browser page Edge or Chrome put to sleep (or
+        // froze while minimized) keeps its place in Windows' media list, but the press never reaches it. So a
+        // second and a half later, if it still isn't playing, its window comes forward (which wakes the page)
+        // and it's asked again. Each step goes in the log.
+        static void CheckPlayed(global::Windows.Media.Control.GlobalSystemMediaTransportControlsSession s, string id)
+        {
+            try
+            {
+                var t = new Thread(delegate()
+                {
+                    try
+                    {
+                        Thread.Sleep(1500);
+                        if (IsPlaying(s)) { Program.Log("Media card: play: " + id + " is playing."); return; }
+                        var known = lastList;
+                        MediaItem item = known == null ? null : known.FirstOrDefault(i => i.Id == id);
+                        string jumped = item != null ? "jumped: " + TabJump.GoNow(item) : "player not in the list.";
+                        Thread.Sleep(800);
+                        bool again = Wait(s.TryPlayAsync(), 1500);
+                        Thread.Sleep(1200);
+                        Program.Log("Media card: play: " + id + " said yes but stayed paused; " + jumped + " Asked again (" + (again ? "accepted" : "refused") + "): " + (IsPlaying(s) ? "now playing." : "still paused."));
+                    }
+                    catch (Exception ex) { try { Program.Log("Media card: play check failed (" + ex.Message + ")."); } catch { } }
+                });
+                t.IsBackground = true;
+                t.Name = "Sound Mixer play check";
+                t.SetApartmentState(ApartmentState.MTA);
+                t.Start();
+            }
+            catch { }
+        }
+
+        static bool IsPlaying(global::Windows.Media.Control.GlobalSystemMediaTransportControlsSession s)
+        {
+            try { return s.GetPlaybackInfo().PlaybackStatus == global::Windows.Media.Control.GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing; }
+            catch { return false; }
+        }
+
         static void RunCommands()
         {
             while (true)
@@ -10035,6 +10073,7 @@ namespace SoundMixer
                         bool done = playing ? (canPause && Wait(s.TryPauseAsync(), 1500)) : (canPlay && Wait(s.TryPlayAsync(), 1500));
                         if (!done) done = Wait(s.TryTogglePlayPauseAsync(), 1500);
                         if (!done) Program.Log("A player didn't take " + (playing ? "pause" : "play") + ": " + c.Key);
+                        else if (!playing) CheckPlayed(s, c.Key);
                         break;
                     }
                     if (c.Value.StartsWith("seek:", StringComparison.Ordinal))
@@ -10876,6 +10915,15 @@ namespace SoundMixer
                 t.Start();
             }
             catch { Interlocked.Exchange(ref busy, 0); }
+        }
+
+        // The same jump, on the caller's thread, unless one is already running.
+        internal static string GoNow(MediaItem item)
+        {
+            if (item == null) return "no player.";
+            if (Interlocked.Exchange(ref busy, 1) == 1) return "a jump was already running.";
+            try { return Go(item); }
+            finally { Interlocked.Exchange(ref busy, 0); }
         }
 
         internal static string Go(MediaItem item)
