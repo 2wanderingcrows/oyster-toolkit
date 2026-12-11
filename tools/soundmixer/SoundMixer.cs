@@ -1727,6 +1727,8 @@ namespace SoundMixer
         void StartMedia()
         {
             Vm.Media.Send = delegate(MediaItem item, string what) { NowPlaying.Command(item.Id, what); };
+            Vm.Media.Changed = LabelOutput;
+            Vm.Media.OpenOutputs = ShowCardOutputs;
             Vm.Media.Enabled = cfg.MediaCard && NowPlaying.Built;
             NowPlaying.SetEnabled(cfg.MediaCard);
             var d = Dispatcher.CurrentDispatcher;
@@ -1747,6 +1749,10 @@ namespace SoundMixer
             });
         }
 
+        Carousel carousel;
+        FrameworkElement glowBack, glowFront, mediaList;
+        public Carousel MediaCarousel { get { return carousel; } }
+
         void WireMedia(Window w)
         {
             try
@@ -1758,25 +1764,199 @@ namespace SoundMixer
                 appScroll = w.FindName("AppScroll") as FrameworkElement;
                 panelBox = w.FindName("Panel") as FrameworkElement;
                 panelBody = w.FindName("PanelBody") as FrameworkElement;
-                if (card == null) return;
+                glowBack = w.FindName("GlowBack") as FrameworkElement;
+                glowFront = w.FindName("GlowFront") as FrameworkElement;
+                mediaList = w.FindName("MediaList") as FrameworkElement;
+                if (card == null || mediaList == null) return;
                 glow = new MediaGlow(card, (FrameworkElement)w.FindName("GlowHalo"), (Border)w.FindName("GlowBloom"), (Border)w.FindName("GlowCore"),
                                      (FrameworkElement)w.FindName("GlowRim"), (FrameworkElement)w.FindName("GlowSpec"), (FrameworkElement)w.FindName("MediaShade"));
                 ConfigureGlow();
+                // The carousel is the list's panel: it exists once the list has drawn.
+                mediaList.LayoutUpdated += delegate { if (carousel == null) HookCarousel(FindChild<Carousel>(mediaList)); };
                 if (demo) return;
-                bool pressed = false;
-                Func<object, bool> onButton = src => FindParent<ButtonBase>(src as DependencyObject) != null;
-                card.MouseEnter += delegate { glow.Enter(); };
-                card.MouseLeave += delegate { pressed = false; glow.Leave(); };
-                card.MouseMove += delegate(object s, MouseEventArgs e) { glow.Move(e, onButton(e.OriginalSource)); };
-                card.PreviewMouseLeftButtonDown += delegate(object s, MouseButtonEventArgs e) { pressed = !onButton(e.OriginalSource); };
-                card.PreviewMouseLeftButtonUp += delegate(object s, MouseButtonEventArgs e)
+                bool inside = false;
+                Func<object, bool> onButton = src => { var d = src as DependencyObject; return FindParent<ButtonBase>(d) != null || FindParent<Squiggle>(d) != null; };
+                // The glow lights the card in the middle only, not the side cards.
+                mediaList.MouseMove += delegate(object s, MouseEventArgs e)
                 {
-                    if (!pressed || onButton(e.OriginalSource)) { pressed = false; return; }
-                    pressed = false;
-                    JumpToMedia();
+                    var at = e.GetPosition(card);
+                    bool over = at.X >= 0 && at.Y >= 0 && at.X <= card.ActualWidth && at.Y <= card.ActualHeight;
+                    if (over && !inside) { inside = true; glow.Enter(); }
+                    else if (!over && inside) { inside = false; glow.Leave(); }
+                    if (over) glow.Move(e, onButton(e.OriginalSource));
+                };
+                mediaList.MouseLeave += delegate { if (inside) { inside = false; glow.Leave(); } };
+                // A touchpad's sideways swipe (and a mouse's tilt wheel) comes as WM_MOUSEHWHEEL, which WPF doesn't pass on.
+                w.SourceInitialized += delegate
+                {
+                    var src = HwndSource.FromHwnd(new WindowInteropHelper(w).Handle);
+                    if (src == null) return;
+                    src.AddHook(delegate(IntPtr hwnd, int msg, IntPtr wp, IntPtr lp, ref bool handled)
+                    {
+                        if (msg == 0x020E && carousel != null && mediaList.IsMouseOver)
+                        {
+                            int delta = (short)(((long)wp >> 16) & 0xFFFF);
+                            try { carousel.Wheel(delta, true); } catch { }
+                            handled = true;
+                        }
+                        return IntPtr.Zero;
+                    });
                 };
             }
             catch (Exception ex) { Program.Log("Media card: couldn't set up the card (" + ex.Message + ")."); }
+        }
+
+        void HookCarousel(Carousel c)
+        {
+            if (c == null || carousel == c) return;
+            carousel = c;
+            c.ActiveMoved += PlaceGlow;
+            if (!demo) c.Clicked += delegate { JumpToMedia(); };
+        }
+
+        // The glow (and the hover shade) follow the card in the middle as the cards move.
+        void PlaceGlow(Rect r)
+        {
+            foreach (var g in new[] { glowBack, glowFront })
+            {
+                if (g == null) continue;
+                var m = new Thickness(r.X, r.Y, 0, 0);
+                if (g.Margin != m) g.Margin = m;
+                if (Math.Abs(g.Width - r.Width) > 0.01 || double.IsNaN(g.Width)) g.Width = r.Width;
+                if (Math.Abs(g.Height - r.Height) > 0.01 || double.IsNaN(g.Height)) g.Height = r.Height;
+            }
+        }
+
+        static T FindChild<T>(DependencyObject d) where T : DependencyObject
+        {
+            if (d == null) return null;
+            int n = VisualTreeHelper.GetChildrenCount(d);
+            for (int i = 0; i < n; i++)
+            {
+                var c = VisualTreeHelper.GetChild(d, i);
+                var t = c as T;
+                if (t != null) return t;
+                t = FindChild<T>(c);
+                if (t != null) return t;
+            }
+            return null;
+        }
+
+        // ---- the output button on a card (Android's output switcher, top right)
+
+        // The mixer row a player belongs to, to move just that app to other speakers (null: none to move).
+        AppVm AppFor(MediaItem i)
+        {
+            if (i == null) return null;
+            var rows = Vm.Apps.Where(a => !a.Leaving).ToList();
+            if (WebApps.IsSeparate(i))
+                return rows.FirstOrDefault(a => a.Key.StartsWith("web:", StringComparison.Ordinal) && string.Equals(a.Name, i.AppName, StringComparison.OrdinalIgnoreCase));
+            if (i.Process.Length == 0) return null;
+            var mine = rows.Where(a => !a.Key.StartsWith("web:", StringComparison.Ordinal) && a.Path.Length > 0 &&
+                                       string.Equals(Path.GetFileNameWithoutExtension(a.Path), i.Process, StringComparison.OrdinalIgnoreCase)).ToList();
+            return mine.FirstOrDefault(a => a.Playing) ?? mine.FirstOrDefault();
+        }
+
+        static string KindGlyph(DeviceKind k)
+        {
+            switch (k)
+            {
+                case DeviceKind.Headphones: return "\uE7F6";
+                case DeviceKind.Screen: return "\uE7F4";
+                default: return "\uE7F5";
+            }
+        }
+
+        void LabelOutput(CardVm card)
+        {
+            if (card == null) return;
+            var app = AppFor(card.Item);
+            string id = app != null ? app.RouteId : "";
+            var dev = id.Length > 0 ? Vm.Devices.FirstOrDefault(d => d.Id == id) : Vm.Devices.FirstOrDefault(d => d.IsDefault);
+            if (dev == null || dev.Id.Length == 0) { card.SetOutput("", "\uE7F5", ""); return; }
+            string who = card.AppName.Length > 0 ? card.AppName : "It";
+            card.SetOutput(dev.Name, KindGlyph(dev.Kind), who + " plays on " + dev.Name + ". Change");
+        }
+
+        public void LabelOutputs() { foreach (var c in Vm.Media.Cards) LabelOutput(c); }
+
+        // Lists the outputs: picking one moves just this app there (or, if it can't be moved on its own, changes
+        // the default output). At the bottom, Cast opens Windows' own Cast panel (Win+K) for TVs and speakers.
+        void ShowCardOutputs(CardVm card)
+        {
+            if (card == null || panel == null) return;
+            if (rowMenu != null && !rowMenu.Visible) { rowMenu.Dispose(); rowMenu = null; }
+            if (rowMenu != null) return;
+            var app = AppFor(card.Item);
+            bool perApp = app != null && Routing.Available && Vm.Devices.Count > 1;
+            var m = new WF.ContextMenuStrip();
+            var def = Vm.Devices.FirstOrDefault(d => d.IsDefault);
+            if (perApp)
+            {
+                string cur = app.RouteId;
+                var item = new WF.ToolStripMenuItem("Default" + (def != null ? " (" + def.Name + ")" : ""), null, delegate { Route(app, ""); LabelOutputs(); })
+                    { Tag = "\uE7F5", Checked = cur.Length == 0, ToolTipText = app.Name + " follows Windows' default output." };
+                m.Items.Add(item);
+                foreach (var d in Vm.Devices.ToList())
+                {
+                    string id = d.Id;
+                    m.Items.Add(new WF.ToolStripMenuItem(d.Name, null, delegate { Route(app, id); LabelOutputs(); }) { Tag = KindGlyph(d.Kind), Checked = cur == id });
+                }
+            }
+            else
+            {
+                foreach (var d in Vm.Devices.ToList())
+                {
+                    string id = d.Id;
+                    m.Items.Add(new WF.ToolStripMenuItem(d.Name, null, delegate { UseOutput(id); LabelOutputs(); })
+                        { Tag = KindGlyph(d.Kind), Checked = d.IsDefault, ToolTipText = "Everything plays on " + d.Name + "." });
+                }
+            }
+            if (m.Items.Count > 0) m.Items.Add(new WF.ToolStripSeparator());
+            m.Items.Add(new WF.ToolStripMenuItem("Cast to a device", null, delegate { castAfter = true; })
+                { Tag = "\uEC15", ToolTipText = "Opens Windows' Cast panel, for TVs and wireless speakers nearby." });
+            ModernMenuRenderer.Style(m, true);
+            bool picked = false;
+            m.ItemClicked += delegate { picked = true; };
+            m.Closed += delegate
+            {
+                panel.Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(delegate
+                {
+                    rowMenuUp = false;
+                    if (rowMenu == m) rowMenu = null;
+                    if (castAfter) { castAfter = false; Hide(); OpenCast(); return; }
+                    if (panel.IsVisible && !panel.IsActive)
+                    {
+                        if (picked) panel.Activate();
+                        else Hide();
+                    }
+                }));
+            };
+            rowMenu = m;
+            rowMenuUp = true;
+            ModernMenuRenderer.ShowAt(m, WF.Cursor.Position);
+        }
+        bool castAfter;
+
+        [DllImport("user32.dll")] static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
+
+        // Win+K: Windows' Cast panel (Quick Settings on Windows 11, Connect on Windows 10).
+        static void OpenCast()
+        {
+            var t = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(180) };
+            t.Tick += delegate
+            {
+                t.Stop();
+                try
+                {
+                    keybd_event(0x5B, 0, 0, UIntPtr.Zero);
+                    keybd_event(0x4B, 0, 0, UIntPtr.Zero);
+                    keybd_event(0x4B, 0, 2, UIntPtr.Zero);
+                    keybd_event(0x5B, 0, 2, UIntPtr.Zero);
+                }
+                catch (Exception ex) { Program.Log("Couldn't open Cast: " + ex.Message); }
+            };
+            t.Start();
         }
 
         void ConfigureGlow()
@@ -2258,7 +2438,7 @@ namespace SoundMixer
                 mediaFull = mediaCard.ActualHeight + mediaWrap.Margin.Top + mediaWrap.Margin.Bottom;
             return mediaFull;
         }
-        double mediaFull = 178;
+        double mediaFull = 196;
         FrameworkElement appScroll, panelBox, panelBody;
 
         // The accent wash starts at the top of the media card when it shows, else at the top of the panel.
@@ -2430,6 +2610,7 @@ namespace SoundMixer
             if (def == null) def = new DeviceVm(null);
             if (Vm.Output != def) Vm.Output = def;
             Vm.AppsChanged();
+            LabelOutputs();
         }
 
         void ShowApps(List<SessionInfo> sessions)
@@ -5752,6 +5933,7 @@ namespace SoundMixer
                 var vm = mixer.Vm;
                 Sample(mixer);
                 vm.Media.Sample();
+                mixer.LabelOutputs();
                 Look.HeroSpan(0.72, false);
                 var root = Detach(mixer.BuildPanel());
                 Save(root, W, Path.Combine(outDir, "mixer.png"), report);
@@ -5761,6 +5943,10 @@ namespace SoundMixer
                 mixer.Glow.ShowStill(new Point(90, 40));
                 Save(root, W, Path.Combine(outDir, "mixer-media-glow.png"), report);
                 mixer.Glow.Reset();
+
+                // The carousel: three players, the one in the middle full width with a pill on each side; a swipe
+                // (a tilt of the wheel here) moves to the next; dragging the bar seeks.
+                if (!CarouselCheck(mixer, root, outDir, report)) rc = 1;
 
                 vm.ShowDevices = true;
                 vm.Apps[1].Expanded = true;
@@ -6094,6 +6280,54 @@ namespace SoundMixer
                 new MicChange { At = today.AddHours(10).AddMinutes(41), From = 85, To = 30, Who = "3CXSoftphone;Microsoft Edge", Blocked = true, Count = 3 },
             });
             vm.AppsChanged();
+        }
+
+        static bool CarouselCheck(Mixer mixer, FrameworkElement root, string outDir, StringBuilder report)
+        {
+            bool ok = true;
+            var vm = mixer.Vm;
+            var car = mixer.MediaCarousel;
+            if (car == null) { report.AppendLine("media carousel: FAILED: no carousel in the card"); return false; }
+            var ws = car.SettledWidths();
+            report.AppendLine("media carousel: " + ws.Length + " cards, widths " + string.Join(", ", ws.Select(x => x.ToString("0.#", CultureInfo.InvariantCulture)).ToArray()) + ", middle " + car.Index);
+            if (ws.Length != 3 || car.Index != 1 || ws[1] < 250 || Math.Abs(ws[0] - 20) > 0.5 || Math.Abs(ws[2] - 20) > 0.5)
+            { report.AppendLine("media carousel: FAILED: expected a full card between two 20 px pills"); ok = false; }
+
+            // Light: the card without a picture; then scrubbing (the times show where previous and next were).
+            string first = vm.Media.Current.Id;
+            vm.Media.SampleNoArt();
+            Save(root, W, Path.Combine(outDir, "mixer-media-noart.png"), report);
+            var ac = vm.Media.ActiveCard;
+            string sent = null;
+            var oldSend = vm.Media.Send;
+            vm.Media.Send = delegate(MediaItem it, string what) { sent = it.Id + " " + what; };
+            ac.BeginScrub(0.5);
+            Save(root, W, Path.Combine(outDir, "mixer-media-scrub.png"), report);
+            ac.EndScrub(true);
+            string want = first + " seek:" + TimeSpan.FromSeconds(121.5).Ticks;
+            report.AppendLine("media seek: sent \"" + sent + "\"");
+            if (sent != want) { report.AppendLine("media seek: FAILED: expected \"" + want + "\""); ok = false; }
+            vm.Media.Send = oldSend;
+
+            // A tilt of the wheel to the right brings the next player to the middle.
+            car.Wheel(120, true);
+            report.AppendLine("media swipe: middle now " + (vm.Media.Current == null ? "none" : vm.Media.Current.Id));
+            if (vm.Media.Current == null || vm.Media.Current.Id != "Chrome") { report.AppendLine("media swipe: FAILED: expected Chrome"); ok = false; }
+            vm.Media.ActiveIndex = 0;
+            Save(root, W, Path.Combine(outDir, "mixer-media-first.png"), report);
+
+            // Dark, with pictures.
+            Look.Apply(true, Color.FromRgb(0x7C, 0x5C, 0xFF));
+            vm.Media.Sample();
+            mixer.LabelOutputs();
+            var dark = Detach(mixer.BuildPanel());
+            Save(dark, W, Path.Combine(outDir, "mixer-media-dark.png"), report);
+            vm.Media.SampleNoArt();
+            Save(dark, W, Path.Combine(outDir, "mixer-media-noart-dark.png"), report);
+            Look.Apply(false, Color.FromRgb(0x3B, 0x6C, 0xF6));
+            vm.Media.Sample();
+            mixer.LabelOutputs();
+            return ok;
         }
 
         static FrameworkElement Detach(Window w)
@@ -7961,7 +8195,161 @@ namespace SoundMixer
     {
         public string Id = "", AppName = "", Title = "", Artist = "", Process = "";
         public ImageSource Icon, Thumb;
-        public bool Playing, CanPrev, CanNext, CanToggle;
+        public bool Playing, CanPrev, CanNext, CanToggle, CanSeek;
+        // Where the player is, as Windows last heard it (Updated, UTC). Duration zero: the player doesn't say.
+        public TimeSpan Position, Duration;
+        public DateTime Updated;
+    }
+
+    // One card in the carousel: one player. Kept while the player stays, so its card doesn't redraw when the list
+    // changes; only Update copies the new details in.
+    class CardVm : Obs
+    {
+        readonly MediaVm owner;
+        MediaItem item;
+        bool active, scrubbing;
+        double scrubAt;
+        // A seek just sent: the bar holds it until Windows' timeline catches up (or a few seconds pass).
+        TimeSpan heldAt; DateTime heldUntil = DateTime.MinValue;
+        string outputText = "", outputGlyph = "", outputTip = "";
+
+        public CardVm(MediaVm owner, MediaItem item)
+        {
+            this.owner = owner;
+            this.item = item;
+            Prev = new Cmd(delegate { owner.Do(this, "prev"); });
+            Next = new Cmd(delegate { owner.Do(this, "next"); });
+            Toggle = new Cmd(delegate
+            {
+                if (!this.item.CanToggle) return;
+                // Shows at once; the next look at Windows confirms it. The bar freezes where it is.
+                var now = DateTime.UtcNow;
+                if (this.item.Playing && HasTimeline) { this.item.Position = PositionAt(now); this.item.Updated = now; }
+                else if (!this.item.Playing) this.item.Updated = now;
+                this.item.Playing = !this.item.Playing;
+                owner.Touch();
+                Raise("Playing"); Raise("PlayGlyph"); Raise("PlayTip");
+                owner.Do(this, "toggle");
+            });
+            Pick = new Cmd(delegate { owner.PickCard(this); });
+            Outputs = new Cmd(delegate { var h = owner.OpenOutputs; if (h != null) h(this); });
+        }
+
+        public MediaItem Item { get { return item; } }
+        public string Id { get { return item.Id; } }
+
+        public void Update(MediaItem now)
+        {
+            // While a seek is held, a timeline from before it doesn't move the bar back.
+            if (DateTime.UtcNow < heldUntil && now.Updated < heldUntil.AddSeconds(-4)) { now.Position = heldAt; now.Updated = item.Updated; }
+            item = now;
+            RaiseAll();
+        }
+
+        public ICommand Prev { get; private set; }
+        public ICommand Next { get; private set; }
+        public ICommand Toggle { get; private set; }
+        public ICommand Pick { get; private set; }
+        public ICommand Outputs { get; private set; }
+
+        public bool IsActive { get { return active; } set { if (active == value) return; active = value; Raise("IsActive"); Raise("Tip"); } }
+        public string Title { get { return item.Title; } }
+        public string Artist { get { return item.Artist; } }
+        public bool HasArtist { get { return item.Artist.Length > 0; } }
+        public string AppName { get { return item.AppName; } }
+        public ImageSource Icon { get { return item.Icon; } }
+        public bool HasIcon { get { return item.Icon != null; } }
+        public bool NoIcon { get { return item.Icon == null; } }
+        public string Initial { get { string n = item.AppName; return n.Length > 0 ? n.Substring(0, 1).ToUpperInvariant() : "?"; } }
+        public Brush Tint { get { return Glyphs.Tint(item.Id); } }
+        public ImageSource Thumb { get { return item.Thumb; } }
+        public bool HasThumb { get { return item.Thumb != null; } }
+        public bool NoThumb { get { return item.Thumb == null; } }
+        public bool Playing { get { return item.Playing; } }
+        public bool CanPrev { get { return item.CanPrev; } }
+        public bool CanNext { get { return item.CanNext; } }
+        public bool CanToggle { get { return item.CanToggle; } }
+        public bool CanSeek { get { return item.CanSeek && HasTimeline; } }
+        // Segoe Fluent Icons (Segoe MDL2 Assets on Windows 10): the same pictures Windows' own card uses.
+        public string PlayGlyph { get { return item.Playing ? "" : ""; } }
+        public string PlayTip { get { return item.Playing ? "Pause" : "Play"; } }
+        public string Tip
+        {
+            get
+            {
+                if (active) return item.AppName.Length > 0 ? "Go to " + item.AppName : "Go to what's playing";
+                return (item.AppName.Length > 0 ? item.AppName + ": " : "") + item.Title;
+            }
+        }
+
+        // The bar under the title: only when the player says how long it is (up to a day; live streams say 0).
+        public bool HasTimeline { get { return item.Duration.TotalSeconds >= 1 && item.Duration.TotalHours <= 24; } }
+        public bool NoTimeline { get { return !HasTimeline; } }
+
+        public TimeSpan PositionAt(DateTime utcNow)
+        {
+            var p = item.Position;
+            if (item.Playing && item.Updated > DateTime.MinValue)
+            {
+                var since = utcNow - item.Updated;
+                if (since > TimeSpan.Zero && since.TotalHours < 24) p += since;
+            }
+            if (p < TimeSpan.Zero) p = TimeSpan.Zero;
+            if (p > item.Duration) p = item.Duration;
+            return p;
+        }
+
+        // 0 to 1, now (the bar asks every frame while it plays, so it moves smoothly).
+        public double ProgressAt(DateTime utcNow)
+        {
+            if (scrubbing) return scrubAt;
+            if (!HasTimeline) return 0;
+            return Math.Max(0, Math.Min(1, PositionAt(utcNow).TotalSeconds / item.Duration.TotalSeconds));
+        }
+
+        // ---- dragging the bar (scrubbing): the times show where previous and next were, like on Android.
+        public bool Scrubbing { get { return scrubbing; } }
+        public bool NotScrubbing { get { return !scrubbing; } }
+        public void BeginScrub(double at) { scrubbing = true; scrubAt = Clamp(at); owner.Touch(); Raise("Scrubbing"); Raise("NotScrubbing"); Raise("Elapsed"); Raise("Total"); }
+        public void ScrubTo(double at) { scrubAt = Clamp(at); Raise("Elapsed"); }
+        public void EndScrub(bool apply)
+        {
+            if (!scrubbing) return;
+            scrubbing = false;
+            if (apply && CanSeek)
+            {
+                var to = TimeSpan.FromTicks((long)(item.Duration.Ticks * scrubAt));
+                item.Position = to; item.Updated = DateTime.UtcNow;
+                heldAt = to; heldUntil = DateTime.UtcNow.AddSeconds(4);
+                owner.Seek(this, to);
+            }
+            owner.Touch();
+            Raise("Scrubbing"); Raise("NotScrubbing");
+        }
+        static double Clamp(double v) { return Math.Max(0, Math.Min(1, v)); }
+
+        public string Elapsed
+        {
+            get { return Clock(scrubbing ? TimeSpan.FromTicks((long)(item.Duration.Ticks * scrubAt)) : PositionAt(DateTime.UtcNow)); }
+        }
+        public string Total { get { return Clock(item.Duration); } }
+        string Clock(TimeSpan t)
+        {
+            bool hours = item.Duration.TotalHours >= 1;
+            return hours ? string.Format("{0}:{1:00}:{2:00}", (int)t.TotalHours, t.Minutes, t.Seconds) : string.Format("{0}:{1:00}", (int)t.TotalMinutes, t.Seconds);
+        }
+
+        // ---- the output button, top right (what Android shows as the cast / output switcher)
+        public string OutputText { get { return outputText; } }
+        public string OutputGlyph { get { return outputGlyph; } }
+        public string OutputTip { get { return outputTip; } }
+        public bool HasOutput { get { return outputText.Length > 0; } }
+        public void SetOutput(string text, string glyph, string tip)
+        {
+            if (text == outputText && glyph == outputGlyph && tip == outputTip) return;
+            outputText = text ?? ""; outputGlyph = glyph ?? ""; outputTip = tip ?? "";
+            Raise("OutputText"); Raise("OutputGlyph"); Raise("OutputTip"); Raise("HasOutput");
+        }
     }
 
     class MediaVm : Obs
@@ -7969,66 +8357,99 @@ namespace SoundMixer
         List<MediaItem> items = new List<MediaItem>();
         string pickedId = "";
         bool enabled = true, alive = true, loaded;
+        int activeIndex;
         // What was playing at the last look, to see what has just started.
         HashSet<string> wasPlaying = new HashSet<string>();
-        // When you last picked a player with the arrows or pressed play/pause on the card.
+        // When you last picked a player or pressed something on the card.
         DateTime touched = DateTime.MinValue;
-        public Action<MediaItem, string> Send;   // (player, "toggle" | "prev" | "next")
+        public Action<MediaItem, string> Send;   // (player, "toggle" | "prev" | "next" | "seek:<ticks>")
+        public Action<CardVm> Changed;           // a card's player changed (the mixer labels its output)
+        public Action<CardVm> OpenOutputs;       // the output button on a card
 
         public MediaVm()
         {
-            Prev = new Cmd(delegate { Do("prev"); });
-            Next = new Cmd(delegate { Do("next"); });
-            Toggle = new Cmd(delegate
+            Cards = new ObservableCollection<CardVm>();
+        }
+
+        // Every player, in Windows' order (the one Windows calls current first). The carousel shows them all.
+        public ObservableCollection<CardVm> Cards { get; private set; }
+
+        public void Do(CardVm card, string what)
+        {
+            if (card != null && Send != null) try { Send(card.Item, what); } catch { }
+        }
+        public void Seek(CardVm card, TimeSpan to) { Do(card, "seek:" + to.Ticks); }
+        public void Touch() { touched = DateTime.UtcNow; }
+
+        // The card in the middle of the carousel. Set by a swipe, a click on a side card, or the media card following
+        // what's playing.
+        public int ActiveIndex
+        {
+            get { return activeIndex; }
+            set
             {
-                var c = Current;
-                if (c == null || !c.CanToggle) return;
-                c.Playing = !c.Playing;   // shows at once; the next look at Windows confirms it
+                if (Cards.Count == 0) return;
+                int v = Math.Max(0, Math.Min(Cards.Count - 1, value));
                 touched = DateTime.UtcNow;
-                Raise("PlayGlyph"); Raise("PlayTip");
-                Do("toggle");
-            });
-            PrevSession = new Cmd(delegate { Step(-1); });
-            NextSession = new Cmd(delegate { Step(+1); });
+                if (Cards[v].Id == pickedId && v == activeIndex) return;
+                pickedId = Cards[v].Id;
+                Mark();
+            }
         }
 
-        public ICommand Prev { get; private set; }
-        public ICommand Next { get; private set; }
-        public ICommand Toggle { get; private set; }
-        public ICommand PrevSession { get; private set; }
-        public ICommand NextSession { get; private set; }
+        public void PickCard(CardVm c) { int i = Cards.IndexOf(c); if (i >= 0) ActiveIndex = i; }
 
-        void Do(string what)
-        {
-            var c = Current;
-            if (c != null && Send != null) try { Send(c, what); } catch { }
-        }
+        public void Step(int dir) { ActiveIndex = activeIndex + dir; }
 
-        void Step(int dir)
+        void Mark()
         {
-            if (items.Count < 2) return;
-            int at = Math.Max(0, items.FindIndex(i => i.Id == pickedId));
-            at = (at + dir + items.Count) % items.Count;
-            pickedId = items[at].Id;
-            touched = DateTime.UtcNow;
-            RaiseAll();
+            int at = Math.Max(0, Cards.ToList().FindIndex(c => c.Id == pickedId));
+            for (int i = 0; i < Cards.Count; i++) Cards[i].IsActive = i == at;
+            bool moved = at != activeIndex;
+            activeIndex = at;
+            if (moved) Raise("ActiveIndex");
+            Raise("CardTip"); Raise("AppName");
         }
 
         // A new list from the background thread. The card follows what's playing: a player that has just started
-        // is shown at once, and when the one on the card isn't playing but another is, the card moves to that one
-        // (Windows puts the player it calls current first). A player you picked with the arrows, or just paused or
-        // played on the card, stays for a few seconds, so the card doesn't jump away under your pointer.
+        // is shown at once, and when the one in the middle isn't playing but another is, the carousel moves to that
+        // one (Windows puts the player it calls current first). A player you picked, or just paused or played on the
+        // card, stays for a few seconds, so the card doesn't move away under your pointer.
         public void Load(List<MediaItem> list)
         {
             bool had = Show;
-            string before = Signature;
             items = list ?? new List<MediaItem>();
-            string pick = Follow(items, pickedId, wasPlaying, !loaded, (DateTime.UtcNow - touched).TotalSeconds < 8);
+            bool scrubbing = Cards.Any(c => c.Scrubbing);
+            string pick = Follow(items, pickedId, wasPlaying, !loaded, scrubbing || (DateTime.UtcNow - touched).TotalSeconds < 8);
             if (pick != null) pickedId = pick;
             wasPlaying = new HashSet<string>(items.Where(i => i.Playing).Select(i => i.Id));
             loaded = true;
-            if (Signature == before && had == Show) return;
-            RaiseAll();
+            Sync();
+            Mark();
+            if (had != Show) RaiseAll();
+        }
+
+        // Brings Cards in line with the list, keeping each player's card where it is, so the cards never shuffle
+        // under you when Windows changes which player it calls current. A new player's card joins at the end.
+        void Sync()
+        {
+            for (int i = Cards.Count - 1; i >= 0; i--)
+                if (!items.Any(x => x.Id == Cards[i].Id)) Cards.RemoveAt(i);
+            foreach (var it in items)
+            {
+                var card = Cards.FirstOrDefault(c => c.Id == it.Id);
+                if (card == null) { card = new CardVm(this, it); Cards.Add(card); }
+                else if (!Same(card.Item, it)) card.Update(it);
+                var h = Changed;
+                if (h != null) try { h(card); } catch { }
+            }
+        }
+
+        static bool Same(MediaItem a, MediaItem b)
+        {
+            return a.Title == b.Title && a.Artist == b.Artist && a.AppName == b.AppName && a.Playing == b.Playing && a.CanPrev == b.CanPrev &&
+                   a.CanNext == b.CanNext && a.CanToggle == b.CanToggle && a.CanSeek == b.CanSeek && a.Thumb == b.Thumb && a.Icon == b.Icon &&
+                   a.Position == b.Position && a.Duration == b.Duration && a.Updated == b.Updated;
         }
 
         // Which player the card should show (null: none). Kept apart from the card so the self-test can check it.
@@ -8048,76 +8469,670 @@ namespace SoundMixer
             return cur.Id;
         }
 
-        string Signature
-        {
-            get
-            {
-                var c = Current;
-                return c == null ? "" : c.Id + "|" + c.Title + "|" + c.Artist + "|" + c.Playing + c.CanPrev + c.CanNext + c.CanToggle + "|" +
-                       (c.Thumb == null ? 0 : c.Thumb.GetHashCode()) + "|" + (c.Icon == null ? 0 : c.Icon.GetHashCode()) + "|" + items.Count;
-            }
-        }
-
         public bool Enabled { get { return enabled; } set { if (enabled == value) return; enabled = value; RaiseAll(); } }
         public bool Alive { get { return alive; } set { if (alive == value) return; alive = value; RaiseAll(); } }
 
-        public MediaItem Current
-        {
-            get
-            {
-                if (items.Count == 0) return null;
-                return items.FirstOrDefault(i => i.Id == pickedId) ?? items[0];
-            }
-        }
+        public CardVm ActiveCard { get { return activeIndex >= 0 && activeIndex < Cards.Count ? Cards[activeIndex] : null; } }
+        public MediaItem Current { get { var c = ActiveCard; return c == null ? null : c.Item; } }
 
         public bool Show { get { return Wanted && !squeezed; } }
         // It would show, but the screen is too short for it and the apps (Mixer.Fit).
-        public bool Wanted { get { return enabled && alive && Current != null; } }
+        public bool Wanted { get { return enabled && alive && Cards.Count > 0; } }
         bool squeezed;
         public bool Squeezed { get { return squeezed; } set { if (squeezed == value) return; squeezed = value; RaiseAll(); } }
-        public bool Multiple { get { return items.Count > 1; } }
-        public string Title { get { var c = Current; return c == null ? "" : c.Title; } }
-        public string Artist { get { var c = Current; return c == null ? "" : c.Artist; } }
-        public bool HasArtist { get { return Artist.Length > 0; } }
+        public bool Multiple { get { return Cards.Count > 1; } }
         public string AppName { get { var c = Current; return c == null ? "" : c.AppName; } }
-        public ImageSource Icon { get { var c = Current; return c == null ? null : c.Icon; } }
-        public bool HasIcon { get { return Icon != null; } }
-        public bool NoIcon { get { return Icon == null; } }
-        public string Initial { get { string n = AppName; return n.Length > 0 ? n.Substring(0, 1).ToUpperInvariant() : "?"; } }
-        public Brush Tint { get { var c = Current; return Glyphs.Tint(c == null ? "?" : c.Id); } }
-        public ImageSource Thumb { get { var c = Current; return c == null ? null : c.Thumb; } }
-        public bool HasThumb { get { return Thumb != null; } }
-        public bool NoThumb { get { return Thumb == null; } }
-        public bool Playing { get { var c = Current; return c != null && c.Playing; } }
-        public bool CanPrev { get { var c = Current; return c != null && c.CanPrev; } }
-        public bool CanNext { get { var c = Current; return c != null && c.CanNext; } }
-        public bool CanToggle { get { var c = Current; return c != null && c.CanToggle; } }
-        // Segoe Fluent Icons (Segoe MDL2 Assets on Windows 10): the same pictures Windows' own card uses.
-        public string PlayGlyph { get { return Playing ? "" : ""; } }
-        public string PlayTip { get { return Playing ? "Pause" : "Play"; } }
         public string CardTip { get { return AppName.Length > 0 ? "Go to " + AppName : "Go to what's playing"; } }
-        public string SessionText
+
+        // For the self-test: three players, the middle one in the carousel's middle.
+        public void Sample()
         {
-            get
+            var now = DateTime.UtcNow;
+            var a = new MediaItem { Id = "MSEdge", AppName = "Microsoft Edge", Title = "How the James Webb telescope sees the early universe", Artist = "Science Channel", CanToggle = true, CanNext = true, CanSeek = true,
+                                    Duration = TimeSpan.FromMinutes(14.5), Position = TimeSpan.FromMinutes(3.2), Updated = now };
+            var b = new MediaItem { Id = "Spotify.exe", AppName = "Spotify", Title = "Midnight City (Extended Mix, Remastered Edition 2024)", Artist = "M83", Playing = true, CanPrev = true, CanNext = true, CanToggle = true, CanSeek = true,
+                                    Duration = TimeSpan.FromSeconds(243), Position = TimeSpan.FromSeconds(84), Updated = now };
+            var c = new MediaItem { Id = "Chrome", AppName = "Google Chrome", Title = "Lo-fi beats to study to", Artist = "Lofi Girl", CanToggle = true };
+            a.Thumb = SampleArt(Color.FromRgb(0x1E, 0x3A, 0x8A), Color.FromRgb(0x0E, 0xA5, 0xE9), true);
+            b.Thumb = SampleArt(Color.FromRgb(0xFF, 0x8A, 0x5B), Color.FromRgb(0x7B, 0x4D, 0xFF), false);
+            c.Thumb = SampleArt(Color.FromRgb(0x14, 0x53, 0x2D), Color.FromRgb(0xA3, 0xE6, 0x35), false);
+            pickedId = ""; loaded = false; touched = DateTime.MinValue;
+            Load(new List<MediaItem> { a, b, c });
+            pickedId = b.Id;
+            Mark();
+        }
+
+        // The middle card without its picture (a player that sends none).
+        public void SampleNoArt()
+        {
+            var c = ActiveCard;
+            if (c == null) return;
+            var i = c.Item;
+            var copy = new MediaItem { Id = i.Id, AppName = i.AppName, Title = i.Title, Artist = i.Artist, Playing = i.Playing, CanPrev = i.CanPrev, CanNext = i.CanNext,
+                                       CanToggle = i.CanToggle, CanSeek = i.CanSeek, Position = i.Position, Duration = i.Duration, Updated = i.Updated, Icon = i.Icon };
+            c.Update(copy);
+        }
+
+        static ImageSource SampleArt(Color from, Color to, bool wide)
+        {
+            double w = wide ? 640 : 400, h = wide ? 360 : 400;
+            var g = new DrawingGroup();
+            g.Children.Add(new GeometryDrawing(new LinearGradientBrush(from, to, 45), null, new RectangleGeometry(new Rect(0, 0, w, h))));
+            g.Children.Add(new GeometryDrawing(new SolidColorBrush(Color.FromArgb(0x55, 0xFF, 0xFF, 0xFF)), null, new EllipseGeometry(new Point(w * 0.62, h * 0.45), h * 0.26, h * 0.26)));
+            g.Children.Add(new GeometryDrawing(new SolidColorBrush(Color.FromArgb(0x33, 0x00, 0x00, 0x00)), null, new EllipseGeometry(new Point(w * 0.3, h * 0.8), h * 0.4, h * 0.22)));
+            var img = new DrawingImage(g);
+            img.Freeze();
+            return img;
+        }
+    }
+
+    // ======================================================================
+    // The media carousel, after Android 17's (QPR1): the player in the middle is a full card, the others shrink
+    // into slim pill cards on each side. Swipe (drag, touchpad, mouse wheel) or click a side card to bring it to
+    // the middle; the cards morph between the two sizes on a spring, as Material 3 Expressive's motion does.
+    // ======================================================================
+    public class Carousel : Panel
+    {
+        // The full card's content width when that card is in the middle: set on each card, inherited by what's in it,
+        // so text keeps its width (and doesn't rewrap) while the card grows or shrinks.
+        public static readonly DependencyProperty FullProperty = DependencyProperty.RegisterAttached("Full", typeof(double), typeof(Carousel),
+            new FrameworkPropertyMetadata(300.0, FrameworkPropertyMetadataOptions.Inherits));
+        public static double GetFull(DependencyObject d) { return (double)d.GetValue(FullProperty); }
+        public static void SetFull(DependencyObject d, double v) { d.SetValue(FullProperty, v); }
+
+        // 1 for the card in the middle, 0 once it's a side card: what's on the card fades with it.
+        public static readonly DependencyProperty OpenProperty = DependencyProperty.RegisterAttached("Open", typeof(double), typeof(Carousel),
+            new FrameworkPropertyMetadata(1.0, FrameworkPropertyMetadataOptions.Inherits));
+        public static double GetOpen(DependencyObject d) { return (double)d.GetValue(OpenProperty); }
+        public static void SetOpen(DependencyObject d, double v) { d.SetValue(OpenProperty, v); }
+
+        public static readonly DependencyProperty IndexProperty = DependencyProperty.Register("Index", typeof(int), typeof(Carousel),
+            new FrameworkPropertyMetadata(0, FrameworkPropertyMetadataOptions.BindsTwoWayByDefault, (d, e) => ((Carousel)d).IndexChanged()));
+        public int Index { get { return (int)GetValue(IndexProperty); } set { SetValue(IndexProperty, value); } }
+
+        // Sizes, in device-independent pixels. Side cards: the nearest is 20 wide, the next 12, shorter as they recede.
+        const double Near = 20, Far = 12, Gap = 6, InsetNear = 8, InsetFar = 14;
+        // Material 3 Expressive's default spatial spring (stiffness 700, damping ratio 0.9).
+        const double Stiffness = 700, Damping = 0.9;
+
+        double pos, vel, target;
+        bool running, settled = true;
+        DateTime lastFrame;
+
+        public event Action<Rect> ActiveMoved;     // where the middle card is, for the glow
+        public event Action<FrameworkElement> Clicked;
+
+        public Carousel()
+        {
+            ClipToBounds = false;
+            Unloaded += delegate { Stop(); };
+            IsVisibleChanged += delegate { if (!IsVisible) Snap(); };
+        }
+
+        public double Position { get { return pos; } }
+
+        UIElement lastChild;
+        int lastIndex;
+
+        void IndexChanged()
+        {
+            int n = InternalChildren.Count;
+            var child = Index >= 0 && Index < n ? InternalChildren[Index] : null;
+            // The same card at a new place (one before it went away): move with it rather than sliding.
+            if (child != null && child == lastChild && Index != lastIndex) { pos += Index - lastIndex; target = Index; lastIndex = Index; InvalidateArrange(); return; }
+            lastChild = child; lastIndex = Index;
+            target = Index;
+            if (dragging) return;
+            if (!CanAnimate) { Snap(); return; }
+            Start();
+        }
+
+        bool CanAnimate { get { return Look.Motion && IsVisible && PresentationSource.FromVisual(this) != null; } }
+
+        public void Snap() { Stop(); pos = target = Index; vel = 0; lastIndex = Index; lastChild = Index >= 0 && Index < InternalChildren.Count ? InternalChildren[Index] : null; InvalidateArrange(); }
+
+        void Start()
+        {
+            settled = false;
+            if (running) return;
+            running = true;
+            lastFrame = DateTime.UtcNow;
+            CompositionTarget.Rendering += Frame;
+        }
+
+        void Stop()
+        {
+            if (!running) return;
+            running = false;
+            CompositionTarget.Rendering -= Frame;
+        }
+
+        void Frame(object s, EventArgs e)
+        {
+            var now = DateTime.UtcNow;
+            double dt = Math.Min(1 / 30.0, Math.Max(0.001, (now - lastFrame).TotalSeconds));
+            lastFrame = now;
+            if (dragging || wheeling) { InvalidateArrange(); return; }
+            // A damped spring, stepped in small slices so it stays steady at any frame rate.
+            double c = 2 * Damping * Math.Sqrt(Stiffness);
+            for (int i = 0; i < 4; i++)
             {
-                int at = items.FindIndex(i => i.Id == pickedId);
-                return items.Count < 2 ? "" : (Math.Max(0, at) + 1) + " of " + items.Count;
+                double h = dt / 4;
+                double a = -Stiffness * (pos - target) - c * vel;
+                vel += a * h;
+                pos += vel * h;
+            }
+            if (Math.Abs(pos - target) < 0.0008 && Math.Abs(vel) < 0.002) { pos = target; vel = 0; settled = true; Stop(); }
+            InvalidateArrange();
+        }
+
+        // ---- layout
+
+        static double Wedge(double d)
+        {
+            if (d <= 1) return Near * d;
+            if (d <= 2) return Near + (Far - Near) * (d - 1);
+            if (d <= 3) return Far * (3 - d);
+            return 0;
+        }
+        static double Inset(double d) { return d <= 1 ? InsetNear * d : InsetNear + (InsetFar - InsetNear) * Math.Min(1, d - 1); }
+        static double Seen(double d) { return Math.Max(0, Math.Min(1, 3 - d)); }
+
+        // Every card's width (and the gap after it) with the carousel at position p.
+        double[] Widths(double width, double p, out double[] gaps)
+        {
+            int n = InternalChildren.Count;
+            var w = new double[n];
+            gaps = new double[n];
+            double used = 0;
+            for (int k = 0; k < n; k++)
+            {
+                double d = Math.Abs(k - p);
+                w[k] = Wedge(d);
+                used += w[k];
+                if (k < n - 1) { gaps[k] = Gap * Math.Min(Seen(d), Seen(Math.Abs(k + 1 - p))); used += gaps[k]; }
+            }
+            double full = Math.Max(0, width - used);
+            for (int k = 0; k < n; k++) w[k] += Math.Max(0, 1 - Math.Abs(k - p)) * full;
+            return w;
+        }
+
+        protected override Size MeasureOverride(Size avail)
+        {
+            double width = double.IsInfinity(avail.Width) ? 360 : avail.Width;
+            double h = 0;
+            int n = InternalChildren.Count;
+            for (int k = 0; k < n; k++)
+            {
+                var child = InternalChildren[k];
+                double[] g;
+                double full = Widths(width, k, out g)[k];
+                if (Math.Abs(GetFull(child) - full) > 0.5) SetFull(child, full);
+                child.Measure(new Size(full, double.PositiveInfinity));
+                h = Math.Max(h, child.DesiredSize.Height);
+            }
+            return new Size(width, h);
+        }
+
+        protected override Size ArrangeOverride(Size size)
+        {
+            int n = InternalChildren.Count;
+            if (n == 0) return size;
+            if (pos > n - 1 || target > n - 1) { target = Math.Min(target, n - 1); pos = Math.Min(pos, n - 1); }
+            double[] gaps;
+            var w = Widths(size.Width, pos, out gaps);
+            double x = 0;
+            Rect active = Rect.Empty;
+            int mid = (int)Math.Round(Math.Max(0, Math.Min(n - 1, pos)));
+            for (int k = 0; k < n; k++)
+            {
+                var child = InternalChildren[k];
+                double d = Math.Abs(k - pos);
+                double inset = Inset(Math.Min(d, 2));
+                var r = new Rect(x, inset, Math.Max(0, w[k]), Math.Max(0, size.Height - 2 * inset));
+                child.Arrange(r);
+                // What's on the card shows only once it's nearly full size, and goes first when it shrinks.
+                double open = Math.Max(0, Math.Min(1, 1 - d * 2.2));
+                if (Math.Abs(GetOpen(child) - open) > 0.001) SetOpen(child, open);
+                double shown = w[k] < 0.5 ? 0 : 1;
+                if (child.Opacity != shown) child.Opacity = shown;
+                if (k == mid) active = r;
+                x += w[k] + gaps[k];
+            }
+            var h = ActiveMoved;
+            if (h != null && !active.IsEmpty) h(active);
+            return size;
+        }
+
+        // ---- swiping
+
+        Point downAt;
+        double downPos;
+        bool pressed, dragging, wheeling;
+        FrameworkElement pressedCard;
+        readonly List<KeyValuePair<DateTime, double>> trail = new List<KeyValuePair<DateTime, double>>();
+        double wheelSum;
+        DateTime wheelStep = DateTime.MinValue;
+        DispatcherTimer wheelSettle;
+
+        // The width one card step takes under the pointer.
+        double StepWidth { get { return Math.Max(120, ActualWidth - 2 * (Near + Far + 2 * Gap)); } }
+
+        static bool OnControl(object src)
+        {
+            var d = src as DependencyObject;
+            while (d != null)
+            {
+                if (d is ButtonBase || d is Squiggle) return true;
+                if (d is Carousel) return false;
+                d = d is Visual || d is System.Windows.Media.Media3D.Visual3D ? VisualTreeHelper.GetParent(d) : LogicalTreeHelper.GetParent(d);
+            }
+            return false;
+        }
+
+        FrameworkElement CardOf(object src)
+        {
+            var d = src as DependencyObject;
+            while (d != null)
+            {
+                var parent = d is Visual ? VisualTreeHelper.GetParent(d) : LogicalTreeHelper.GetParent(d);
+                if (parent == this) return d as FrameworkElement;
+                d = parent;
+            }
+            return null;
+        }
+
+        protected override void OnPreviewMouseLeftButtonDown(MouseButtonEventArgs e)
+        {
+            base.OnPreviewMouseLeftButtonDown(e);
+            var card = CardOf(e.OriginalSource);
+            // On a side card, its buttons don't count: the whole pill is one target.
+            bool control = OnControl(e.OriginalSource) && card != null && InternalChildren.IndexOf(card) == Index;
+            if (control) return;
+            pressed = true; dragging = false;
+            pressedCard = card;
+            downAt = e.GetPosition(this);
+            downPos = running ? pos : Index;
+            trail.Clear();
+        }
+
+        protected override void OnPreviewMouseMove(MouseEventArgs e)
+        {
+            base.OnPreviewMouseMove(e);
+            if (!pressed) return;
+            if (e.LeftButton != MouseButtonState.Pressed) { pressed = false; EndDrag(false); return; }
+            double dx = e.GetPosition(this).X - downAt.X;
+            if (!dragging)
+            {
+                if (Math.Abs(dx) < 6 || InternalChildren.Count < 2) return;
+                dragging = true;
+                CaptureMouse();
+                Start();
+            }
+            int n = InternalChildren.Count;
+            double p = downPos - dx / StepWidth;
+            // Past the first or last card it gives, but only a little (like Android's overscroll).
+            if (p < 0) p = -Rubber(-p);
+            if (p > n - 1) p = n - 1 + Rubber(p - (n - 1));
+            pos = p;
+            trail.Add(new KeyValuePair<DateTime, double>(DateTime.UtcNow, p));
+            if (trail.Count > 6) trail.RemoveAt(0);
+            InvalidateArrange();
+            e.Handled = true;
+        }
+
+        static double Rubber(double over) { return 0.3 * (1 - Math.Exp(-over * 3)); }
+
+        protected override void OnPreviewMouseLeftButtonUp(MouseButtonEventArgs e)
+        {
+            base.OnPreviewMouseLeftButtonUp(e);
+            if (!pressed) return;
+            pressed = false;
+            if (dragging) { EndDrag(true); e.Handled = true; return; }
+            var card = CardOf(e.OriginalSource);
+            if (card != null && card == pressedCard)
+            {
+                int i = InternalChildren.IndexOf(card);
+                if (i != Index) { Index = i; e.Handled = true; }
+                else { var h = Clicked; if (h != null) h(card); }
             }
         }
 
-        // For the self-test.
-        public void Sample()
+        protected override void OnLostMouseCapture(MouseEventArgs e)
         {
-            var a = new MediaItem { Id = "Spotify.exe", AppName = "Spotify", Title = "Midnight City (Extended Mix, Remastered Edition 2024)", Artist = "M83", Playing = true, CanPrev = true, CanNext = true, CanToggle = true };
-            var b = new MediaItem { Id = "MSEdge", AppName = "Microsoft Edge", Title = "How the James Webb telescope sees the early universe", Artist = "Science Channel", CanToggle = true, CanNext = true };
-            // A little picture for the album art.
-            var g = new DrawingGroup();
-            g.Children.Add(new GeometryDrawing(new LinearGradientBrush(Color.FromRgb(0xFF, 0x8A, 0x5B), Color.FromRgb(0x7B, 0x4D, 0xFF), 45), null, new RectangleGeometry(new Rect(0, 0, 72, 72))));
-            g.Children.Add(new GeometryDrawing(new SolidColorBrush(Color.FromArgb(0x55, 0xFF, 0xFF, 0xFF)), null, new EllipseGeometry(new Point(36, 36), 18, 18)));
-            var img = new DrawingImage(g);
-            img.Freeze();
-            a.Thumb = img;
-            Load(new List<MediaItem> { a, b });
+            base.OnLostMouseCapture(e);
+            if (dragging) { pressed = false; EndDrag(true); }
+        }
+
+        void EndDrag(bool apply)
+        {
+            if (!dragging) return;
+            dragging = false;
+            if (IsMouseCaptured) ReleaseMouseCapture();
+            int n = InternalChildren.Count;
+            // Speed over the last moments of the drag, in cards per second.
+            double v = 0;
+            if (trail.Count >= 2)
+            {
+                var a = trail[0]; var b = trail[trail.Count - 1];
+                double t = (b.Key - a.Key).TotalSeconds;
+                if (t > 0.005) v = (b.Value - a.Value) / t;
+            }
+            int to = (int)Math.Round(pos + v * 0.12);
+            // A deliberate swipe always moves at least one card.
+            if (apply && Math.Abs(pos - downPos) > 0.18 && to == (int)Math.Round(downPos)) to += pos > downPos ? 1 : -1;
+            to = Math.Max(0, Math.Min(n - 1, to));
+            vel = Math.Max(-12, Math.Min(12, v));
+            target = to;
+            if (Index != to) Index = to; else IndexChanged();
+            Start();
+        }
+
+        // A mouse wheel notch moves one card. A touchpad's horizontal swipe moves the cards with your fingers, and
+        // they settle on the nearest card when you lift them.
+        public void Wheel(int delta, bool horizontal)
+        {
+            int n = InternalChildren.Count;
+            if (n < 2) return;
+            if (horizontal && Math.Abs(delta) < 120)
+            {
+                if (!wheeling) { wheeling = true; downPos = running ? pos : Index; wheelSum = 0; Start(); }
+                wheelSum += delta;
+                double p = downPos + wheelSum / 600.0;
+                if (p < 0) p = -Rubber(-p);
+                if (p > n - 1) p = n - 1 + Rubber(p - (n - 1));
+                pos = p;
+                if (wheelSettle == null)
+                {
+                    wheelSettle = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(140) };
+                    wheelSettle.Tick += delegate
+                    {
+                        wheelSettle.Stop();
+                        wheeling = false;
+                        int to = (int)Math.Round(pos);
+                        if (Math.Abs(pos - downPos) > 0.18 && to == (int)Math.Round(downPos)) to += pos > downPos ? 1 : -1;
+                        to = Math.Max(0, Math.Min(InternalChildren.Count - 1, to));
+                        target = to;
+                        if (Index != to) Index = to; else IndexChanged();
+                        Start();
+                    };
+                }
+                wheelSettle.Stop(); wheelSettle.Start();
+                InvalidateArrange();
+                return;
+            }
+            // Mouse notches (and vertical touchpad scrolling, added up): one card per notch, not too fast.
+            if ((DateTime.UtcNow - wheelStep).TotalMilliseconds > 600) wheelSum = 0;
+            wheelSum += delta;
+            if (Math.Abs(wheelSum) < 120) return;
+            if ((DateTime.UtcNow - wheelStep).TotalMilliseconds < 220) { wheelSum = 0; return; }
+            int dir = wheelSum > 0 ? 1 : -1;
+            wheelSum = 0;
+            wheelStep = DateTime.UtcNow;
+            // Horizontal: right is forward. Vertical: down (a negative delta) is forward, like a list.
+            int step = horizontal ? dir : -dir;
+            int next = Math.Max(0, Math.Min(n - 1, Index + step));
+            if (next != Index) Index = next;
+        }
+
+        protected override void OnPreviewMouseWheel(MouseWheelEventArgs e)
+        {
+            base.OnPreviewMouseWheel(e);
+            if (InternalChildren.Count < 2) return;
+            Wheel(e.Delta, false);
+            e.Handled = true;
+        }
+
+        // For the self-test: the settled widths of the cards.
+        public double[] SettledWidths() { double[] g; return Widths(ActualWidth, Index, out g); }
+    }
+
+    // The bar under the title, after Android's media seek bar: the played part is a gentle wave that drifts while
+    // it plays and flattens when it pauses or while you drag it; the rest is a thin faint line; a slim upright
+    // handle marks the spot when the player lets you move it. The numbers are Android's (SystemUI's SeekBarTrack):
+    // a 20 px wave, 3 px high, drifting 8 px a second, 2 px lines, a 4 x 16 handle.
+    public class Squiggle : FrameworkElement
+    {
+        public static readonly DependencyProperty InkProperty = DependencyProperty.Register("Ink", typeof(Brush), typeof(Squiggle),
+            new FrameworkPropertyMetadata(Brushes.White, FrameworkPropertyMetadataOptions.AffectsRender, (d, e) => ((Squiggle)d).pens = null));
+        public Brush Ink { get { return (Brush)GetValue(InkProperty); } set { SetValue(InkProperty, value); } }
+
+        public static readonly DependencyProperty PlayingProperty = DependencyProperty.Register("Playing", typeof(bool), typeof(Squiggle),
+            new FrameworkPropertyMetadata(false, (d, e) => ((Squiggle)d).Wake()));
+        public bool Playing { get { return (bool)GetValue(PlayingProperty); } set { SetValue(PlayingProperty, value); } }
+
+        public static readonly DependencyProperty SeekableProperty = DependencyProperty.Register("Seekable", typeof(bool), typeof(Squiggle),
+            new FrameworkPropertyMetadata(false, FrameworkPropertyMetadataOptions.AffectsRender));
+        public bool Seekable { get { return (bool)GetValue(SeekableProperty); } set { SetValue(SeekableProperty, value); } }
+
+        const double WaveLength = 20, Amplitude = 3, Speed = 8, Line = 2, ThumbW = 4, ThumbH = 16, HeadGap = 4;
+        double amp, phase;
+        bool running;
+        DateTime last;
+        Pen[] pens;
+        DispatcherTimer slow;
+
+        public Squiggle()
+        {
+            Height = 24;
+            SnapsToDevicePixels = false;
+            Focusable = false;
+            IsVisibleChanged += delegate { Wake(); };
+            Loaded += delegate { Wake(); };
+            Unloaded += delegate { Halt(); if (slow != null) slow.Stop(); };
+            DataContextChanged += delegate { InvalidateVisual(); Wake(); };
+        }
+
+        internal CardVm Card { get { return DataContext as CardVm; } }
+        bool Wavy { get { var c = Card; return Playing && (c == null || !c.Scrubbing); } }
+
+        // Draws every frame only while it moves (playing, or the wave growing or flattening) and can be seen.
+        public void Wake()
+        {
+            bool live = IsVisible && Look.Motion && PresentationSource.FromVisual(this) != null;
+            if (!live)
+            {
+                amp = Wavy && Look.Motion ? Amplitude : 0; Halt(); InvalidateVisual();
+                // Without animations the bar still moves along while it plays, a step a second.
+                bool tick = IsVisible && Playing && PresentationSource.FromVisual(this) != null;
+                if (tick && slow == null) { slow = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) }; slow.Tick += delegate { InvalidateVisual(); }; }
+                if (slow != null) { if (tick) slow.Start(); else slow.Stop(); }
+                return;
+            }
+            if (slow != null) slow.Stop();
+            if (Wavy || amp > 0.01) Run(); else { Halt(); InvalidateVisual(); }
+        }
+
+        void Run()
+        {
+            if (running) return;
+            running = true;
+            last = DateTime.UtcNow;
+            CompositionTarget.Rendering += Frame;
+        }
+
+        void Halt()
+        {
+            if (!running) return;
+            running = false;
+            CompositionTarget.Rendering -= Frame;
+        }
+
+        void Frame(object s, EventArgs e)
+        {
+            var now = DateTime.UtcNow;
+            double dt = Math.Min(0.05, Math.Max(0, (now - last).TotalSeconds));
+            last = now;
+            // Grows over about 0.8 s when it starts playing, flattens in about 0.55 s.
+            double goal = Wavy ? Amplitude : 0;
+            double rate = goal > amp ? Amplitude / 0.8 : Amplitude / 0.55;
+            amp = goal > amp ? Math.Min(goal, amp + rate * dt) : Math.Max(goal, amp - rate * dt);
+            phase = (phase + Speed * dt) % WaveLength;
+            InvalidateVisual();
+            if (!Wavy && amp <= 0.001) Halt();
+        }
+
+        protected override void OnRender(DrawingContext dc)
+        {
+            double w = ActualWidth, h = ActualHeight;
+            if (w < 4) return;
+            // Hit area: the whole strip.
+            dc.DrawRectangle(Brushes.Transparent, null, new Rect(0, 0, w, h));
+            var c = Card;
+            double p = c == null ? 0 : c.ProgressAt(DateTime.UtcNow);
+            double y = Math.Round(h / 2) ;
+            if (pens == null)
+            {
+                var ink = Ink as SolidColorBrush;
+                Color col = ink != null ? ink.Color : Colors.White;
+                var on = new SolidColorBrush(col); on.Freeze();
+                var off = new SolidColorBrush(Color.FromArgb((byte)(col.A * 0.3), col.R, col.G, col.B)); off.Freeze();
+                var a = new Pen(on, Line) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round, LineJoin = PenLineJoin.Round }; a.Freeze();
+                var b = new Pen(off, Line) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round }; b.Freeze();
+                pens = new[] { a, b };
+            }
+            bool thumb = Seekable;
+            double pad = thumb ? ThumbW / 2 : Line / 2;
+            double x0 = pad, x1 = w - pad;
+            double head = x0 + (x1 - x0) * p;
+            double gap = thumb ? HeadGap + ThumbW / 2 : 0;
+
+            // The rest of the track, faint and flat.
+            if (x1 - (head + gap) > 0.5) dc.DrawLine(pens[1], new Point(head + gap, y), new Point(x1, y));
+
+            // The played part: a wave whose height tapers to flat over the last wavelength before the handle.
+            double end = head - gap;
+            if (end - x0 > 0.5)
+            {
+                if (amp < 0.05) dc.DrawLine(pens[0], new Point(x0, y), new Point(end, y));
+                else
+                {
+                    var g = new StreamGeometry();
+                    using (var ctx = g.Open())
+                    {
+                        ctx.BeginFigure(new Point(x0, y + Wave(x0, end)), false, false);
+                        var pts = new List<Point>();
+                        for (double x = x0 + 1; x < end; x += 1) pts.Add(new Point(x, y + Wave(x, end)));
+                        pts.Add(new Point(end, y + Wave(end, end)));
+                        ctx.PolyLineTo(pts, true, true);
+                    }
+                    g.Freeze();
+                    dc.DrawGeometry(null, pens[0], g);
+                }
+            }
+
+            if (thumb)
+            {
+                double tx = Math.Round(head - ThumbW / 2);
+                dc.DrawRoundedRectangle(pens[0].Brush, null, new Rect(tx, y - ThumbH / 2, ThumbW, ThumbH), ThumbW / 2, ThumbW / 2);
+            }
+        }
+
+        double Wave(double x, double end)
+        {
+            double taper = Math.Max(0, Math.Min(1, (end - x) / WaveLength));
+            return -amp * taper * Math.Sin((x - phase) * 2 * Math.PI / WaveLength);
+        }
+
+        // ---- dragging (scrubbing)
+
+        protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e)
+        {
+            base.OnMouseLeftButtonDown(e);
+            var c = Card;
+            if (c == null || !c.CanSeek || !c.IsActive) return;
+            CaptureMouse();
+            c.BeginScrub(At(e));
+            Wake();
+            InvalidateVisual();
+            e.Handled = true;
+        }
+
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            base.OnMouseMove(e);
+            var c = Card;
+            if (c == null || !c.Scrubbing || !IsMouseCaptured) return;
+            c.ScrubTo(At(e));
+            InvalidateVisual();
+        }
+
+        protected override void OnMouseLeftButtonUp(MouseButtonEventArgs e)
+        {
+            base.OnMouseLeftButtonUp(e);
+            var c = Card;
+            if (c == null || !c.Scrubbing) return;
+            c.ScrubTo(At(e));
+            if (IsMouseCaptured) ReleaseMouseCapture();
+            else Finish(true);
+            e.Handled = true;
+        }
+
+        protected override void OnLostMouseCapture(MouseEventArgs e)
+        {
+            base.OnLostMouseCapture(e);
+            Finish(true);
+        }
+
+        void Finish(bool apply)
+        {
+            var c = Card;
+            if (c == null || !c.Scrubbing) return;
+            c.EndScrub(apply);
+            Wake();
+            InvalidateVisual();
+        }
+
+        double At(MouseEventArgs e)
+        {
+            double pad = ThumbW / 2;
+            double w = Math.Max(1, ActualWidth - 2 * pad);
+            return Math.Max(0, Math.Min(1, (e.GetPosition(this).X - pad) / w));
+        }
+
+        // Paused (or not drawing every frame): still redraw now and then so the bar follows a seek from elsewhere.
+        public void Nudge() { if (!running) InvalidateVisual(); }
+    }
+
+    // Small sums for the card's XAML: "minus:2" (a width less the card's border), "fade:0.45" (up to 0.45 as a card closes).
+    public class Calc : System.Windows.Data.IValueConverter
+    {
+        public object Convert(object value, Type type, object param, CultureInfo culture)
+        {
+            double v = value is double ? (double)value : 0;
+            string[] p = (param as string ?? "").Split(':');
+            double n = 0;
+            if (p.Length > 1) double.TryParse(p[1], NumberStyles.Float, CultureInfo.InvariantCulture, out n);
+            switch (p[0])
+            {
+                case "minus": return Math.Max(0, v - n);
+                case "fade": return n * Math.Max(0, Math.Min(1, 1 - v));
+                default: return v;
+            }
+        }
+        public object ConvertBack(object value, Type type, object param, CultureInfo culture) { return System.Windows.Data.Binding.DoNothing; }
+    }
+
+    // A rounded corner that glides to a new radius: the play button is a rounded square while playing and a circle
+    // while paused, as on Android 16 and later.
+    public static class Morph
+    {
+        public static readonly DependencyProperty RadiusProperty = DependencyProperty.RegisterAttached("Radius", typeof(double), typeof(Morph),
+            new PropertyMetadata(-1.0, RadiusChanged));
+        public static double GetRadius(DependencyObject d) { return (double)d.GetValue(RadiusProperty); }
+        public static void SetRadius(DependencyObject d, double v) { d.SetValue(RadiusProperty, v); }
+
+        static readonly DependencyProperty NowProperty = DependencyProperty.RegisterAttached("Now", typeof(double), typeof(Morph),
+            new PropertyMetadata(0.0, (d, e) => { var b = d as Border; if (b != null) b.CornerRadius = new CornerRadius((double)e.NewValue); }));
+
+        static void RadiusChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
+        {
+            var b = d as Border;
+            if (b == null) return;
+            double to = (double)e.NewValue;
+            if ((double)e.OldValue < 0 || !Look.Motion || !b.IsVisible) { b.BeginAnimation(NowProperty, null); b.SetValue(NowProperty, to); return; }
+            var a = new DoubleAnimation(to, TimeSpan.FromMilliseconds(350)) { EasingFunction = new BackEase { Amplitude = 0.25, EasingMode = EasingMode.EaseOut } };
+            b.BeginAnimation(NowProperty, a);
         }
     }
 
@@ -8268,6 +9283,17 @@ namespace SoundMixer
                 {
                     if (!string.Equals(s.SourceAppUserModelId ?? "", c.Key, StringComparison.Ordinal)) continue;
                     if (c.Value == "toggle") { Wait(s.TryTogglePlayPauseAsync(), 1500); break; }
+                    if (c.Value.StartsWith("seek:", StringComparison.Ordinal))
+                    {
+                        long ticks;
+                        if (long.TryParse(c.Value.Substring(5), out ticks))
+                        {
+                            // Windows counts from the timeline's start (nearly always zero).
+                            try { var tl = s.GetTimelineProperties(); if (tl != null) ticks += tl.StartTime.Ticks; } catch { }
+                            Wait(s.TryChangePlaybackPositionAsync(Math.Max(0, ticks)), 1500);
+                        }
+                        break;
+                    }
                     bool next = c.Value == "next";
                     bool native = false;
                     try
@@ -8326,6 +9352,7 @@ namespace SoundMixer
                             item.CanPrev = c.IsPreviousEnabled;
                             item.CanNext = c.IsNextEnabled;
                             item.CanToggle = c.IsPlayPauseToggleEnabled || c.IsPlayEnabled || c.IsPauseEnabled;
+                            item.CanSeek = c.IsPlaybackPositionEnabled;
                         }
                     }
                 }
@@ -8339,6 +9366,23 @@ namespace SoundMixer
                     if (item.Artist.Length == 0) item.Artist = (props.AlbumArtist ?? "").Trim();
                 }
                 if (item.Title.Length == 0 && item.Artist.Length == 0) continue;   // Windows doesn't show these either
+                // Where it is in the song or video, for the bar under the title.
+                try
+                {
+                    var tl = s.GetTimelineProperties();
+                    if (tl != null)
+                    {
+                        var len = tl.EndTime - tl.StartTime;
+                        if (len > TimeSpan.Zero)
+                        {
+                            item.Duration = len;
+                            item.Position = tl.Position - tl.StartTime;
+                            item.Updated = tl.LastUpdatedTime.UtcDateTime;
+                            if (item.Updated > DateTime.UtcNow) item.Updated = DateTime.UtcNow;
+                        }
+                    }
+                }
+                catch { }
                 var app = MediaApps.Get(id);
                 item.AppName = app.Name; item.Icon = app.Icon; item.Process = app.Process;
                 // Some pages (YouTube with a queue, say) don't tell Windows they can skip. While the playing tab is
@@ -8360,7 +9404,8 @@ namespace SoundMixer
             foreach (var old in thumbs.Keys.ToList()) if (!seen.Contains(old)) thumbs.Remove(old);
             foreach (var i in list)
                 sig.Append(i.Id).Append('\u0001').Append(i.Title).Append('\u0001').Append(i.Artist).Append('\u0001')
-                   .Append(i.Playing).Append(i.CanPrev).Append(i.CanNext).Append(i.CanToggle).Append(i.Thumb != null ? i.Thumb.GetHashCode() : 0).Append('\u0002');
+                   .Append(i.Playing).Append(i.CanPrev).Append(i.CanNext).Append(i.CanToggle).Append(i.CanSeek).Append(i.Thumb != null ? i.Thumb.GetHashCode() : 0)
+                   .Append('\u0001').Append(i.Duration.Ticks).Append('\u0001').Append(i.Updated.Ticks).Append('\u0001').Append(i.Position.Ticks).Append('\u0002');
             lastList = list;
             Post(list, sig.ToString());
         }
@@ -8386,7 +9431,7 @@ namespace SoundMixer
                 img.BeginInit();
                 img.CacheOption = BitmapCacheOption.OnLoad;
                 img.CreateOptions = BitmapCreateOptions.IgnoreColorProfile;
-                img.DecodePixelWidth = 160;
+                img.DecodePixelWidth = 720;   // the card's whole background, sharp at 175%
                 img.StreamSource = new MemoryStream(bytes);
                 img.EndInit();
                 img.Freeze();
