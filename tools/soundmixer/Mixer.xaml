@@ -786,11 +786,9 @@
         <Border.Effect>
           <DropShadowEffect BlurRadius="26" ShadowDepth="6" Direction="270" Opacity="0.30" Color="#000000"/>
         </Border.Effect>
-        <Grid>
+        <Grid ClipToBounds="True">
           <!-- The picture fills the card, with a dark veil so the words stay readable, like Android's. -->
-          <Border CornerRadius="15" Visibility="{Binding HasThumb, Converter={StaticResource Vis}}">
-            <Border.Background><ImageBrush ImageSource="{Binding Thumb}" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality"/></Border.Background>
-          </Border>
+          <Border CornerRadius="15" Background="{Binding Art}" Visibility="{Binding HasThumb, Converter={StaticResource Vis}}"/>
           <Border CornerRadius="15" Visibility="{Binding HasThumb, Converter={StaticResource Vis}}">
             <Border.Background>
               <LinearGradientBrush StartPoint="0,0" EndPoint="1,0.4">

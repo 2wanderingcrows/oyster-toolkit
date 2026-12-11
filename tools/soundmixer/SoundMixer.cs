@@ -1772,7 +1772,18 @@ namespace SoundMixer
                                      (FrameworkElement)w.FindName("GlowRim"), (FrameworkElement)w.FindName("GlowSpec"), (FrameworkElement)w.FindName("MediaShade"));
                 ConfigureGlow();
                 // The carousel is the list's panel: it exists once the list has drawn.
-                mediaList.LayoutUpdated += delegate { if (carousel == null) HookCarousel(FindChild<Carousel>(mediaList)); };
+                // (Each panel built, for the self-test's pictures too, hooks its own carousel.)
+                carousel = null;
+                var list = mediaList;
+                EventHandler hook = null;
+                hook = delegate
+                {
+                    var c = FindChild<Carousel>(list);
+                    if (c == null) return;
+                    list.LayoutUpdated -= hook;
+                    HookCarousel(c);
+                };
+                list.LayoutUpdated += hook;
                 if (demo) return;
                 bool inside = false;
                 Func<object, bool> onButton = src => { var d = src as DependencyObject; return FindParent<ButtonBase>(d) != null || FindParent<Squiggle>(d) != null; };
@@ -1990,6 +2001,9 @@ namespace SoundMixer
             {
                 if (s == null) throw new FileNotFoundException("Sound Mixer was built without Mixer.xaml.");
                 Tips.Defaults();
+                // The carousel's attached properties must exist before the XAML names them.
+                System.Runtime.CompilerServices.RuntimeHelpers.RunClassConstructor(typeof(Carousel).TypeHandle);
+                System.Runtime.CompilerServices.RuntimeHelpers.RunClassConstructor(typeof(Morph).TypeHandle);
                 w = (Window)XamlReader.Load(s);
             }
             Tips.Place(w.Resources[typeof(ToolTip)] as Style);
@@ -2433,12 +2447,13 @@ namespace SoundMixer
         // The media card's whole height with its margins, from the last time it showed fully open.
         double MediaRoom()
         {
-            if (mediaWrap != null && mediaCard != null && mediaWrap.Visibility == Visibility.Visible
-                && double.IsPositiveInfinity(mediaWrap.MaxHeight) && mediaCard.ActualHeight > 0)
-                mediaFull = mediaCard.ActualHeight + mediaWrap.Margin.Top + mediaWrap.Margin.Bottom;
+            // The carousel's own height (the cards' glow layer only follows it after it has drawn).
+            if (mediaWrap != null && mediaList != null && mediaWrap.Visibility == Visibility.Visible
+                && double.IsPositiveInfinity(mediaWrap.MaxHeight) && mediaList.ActualHeight > 0)
+                mediaFull = mediaList.ActualHeight + mediaWrap.Margin.Top + mediaWrap.Margin.Bottom;
             return mediaFull;
         }
-        double mediaFull = 196;
+        double mediaFull = 178;
         FrameworkElement appScroll, panelBox, panelBody;
 
         // The accent wash starts at the top of the media card when it shows, else at the top of the panel.
@@ -2447,7 +2462,7 @@ namespace SoundMixer
             double share = -1;
             if (Vm.Media.Show && mediaCard != null && heroBox != null)
             {
-                double card = mediaCard.ActualHeight > 0 ? mediaCard.ActualHeight : 160;
+                double card = mediaList != null && mediaList.ActualHeight > 0 ? mediaList.ActualHeight : 170;
                 double head = heroBox.ActualHeight > 0 ? heroBox.ActualHeight : 64;
                 share = (card + 14) / (card + 14 + head);
                 share = Math.Round(share * 20) / 20; // small size changes don't restart the glide
@@ -8263,6 +8278,23 @@ namespace SoundMixer
         public string Initial { get { string n = item.AppName; return n.Length > 0 ? n.Substring(0, 1).ToUpperInvariant() : "?"; } }
         public Brush Tint { get { return Glyphs.Tint(item.Id); } }
         public ImageSource Thumb { get { return item.Thumb; } }
+        // The picture as the card's background (made here: a brush bound inside a template loses its data).
+        ImageSource artFor; Brush art;
+        public Brush Art
+        {
+            get
+            {
+                if (item.Thumb == null) return null;
+                if (artFor != item.Thumb)
+                {
+                    var b = new ImageBrush(item.Thumb) { Stretch = Stretch.UniformToFill };
+                    RenderOptions.SetBitmapScalingMode(b, BitmapScalingMode.HighQuality);
+                    b.Freeze();
+                    art = b; artFor = item.Thumb;
+                }
+                return art;
+            }
+        }
         public bool HasThumb { get { return item.Thumb != null; } }
         public bool NoThumb { get { return item.Thumb == null; } }
         public bool Playing { get { return item.Playing; } }
@@ -8520,6 +8552,7 @@ namespace SoundMixer
             g.Children.Add(new GeometryDrawing(new LinearGradientBrush(from, to, 45), null, new RectangleGeometry(new Rect(0, 0, w, h))));
             g.Children.Add(new GeometryDrawing(new SolidColorBrush(Color.FromArgb(0x55, 0xFF, 0xFF, 0xFF)), null, new EllipseGeometry(new Point(w * 0.62, h * 0.45), h * 0.26, h * 0.26)));
             g.Children.Add(new GeometryDrawing(new SolidColorBrush(Color.FromArgb(0x33, 0x00, 0x00, 0x00)), null, new EllipseGeometry(new Point(w * 0.3, h * 0.8), h * 0.4, h * 0.22)));
+            g.ClipGeometry = new RectangleGeometry(new Rect(0, 0, w, h));
             var img = new DrawingImage(g);
             img.Freeze();
             return img;
