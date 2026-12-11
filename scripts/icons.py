@@ -84,8 +84,8 @@ GLYPHS = {
     },
     "soundmixer": {
         "name": "Sound Mixer",
-        "hue": ["#8FF2E2", "#2DD4BF", "#0E8A9E"],
-        "parts": [],  # drawn by Mixer(), because the knobs follow the volume
+        "hue": ["#B4F8CB", "#2BEA6A", "#12A150"],
+        "parts": [],  # drawn by PaintMixer(), because the knob follows the volume
     },
     "windowtabs": {
         "name": "Window Tabs",
@@ -258,11 +258,20 @@ GLYPHS.update({
     },
 })
 
-# The mixer at rest (about 60% volume) for the static pictures.
-MIXER_XS = [5, 12, 19]
-MIXER_STATIC_Y = [9.2, 13.8, 11.2]
-# Muted: an x badge in the bottom-right corner (centre x and y, half size, stroke, clear ring radius).
-MIXER_MUTED_BADGE = [18.5, 3.2, 1.9, 6.2]
+# Sound Mixer: a slider (white line, green knob) above a speaker (short white line, green speaker and
+# sound waves), on the 24-unit grid. The knob slides along the top line with the volume.
+MIXER = dict(
+    x0=2.2, x1=21.8,        # left and right ends of both lines
+    line=2.4,               # line thickness
+    ty=6.6, by=16.6,        # centre heights of the slider and speaker rows
+    knob=4.1, gap=0.9,      # knob radius, and the clear gap between knob and line
+    sx=8.4,                 # left edge of the speaker (its line stops 1.4 short of it)
+    box=(2.4, 3.6),         # speaker box width and height
+    cone=(3.4, 8.4),        # cone width and height at its open end
+    wave=2.2, waves=(3.4, 6.4),  # wave thickness; outer radius of each wave, from just inside the cone's mouth
+    xhalf=2.0, xw=1.8,      # muted: half size and thickness of the x where the waves were
+)
+MIXER_STATIC_VOL = 0.6
 
 CS_FILES = [
     "tools/toolkit/OysterToolkit.cs",
@@ -381,18 +390,53 @@ def svg_part(role, data, g):
     return f'<path d="{data}" fill="{c}"/>'
 
 
+def mixer_geometry(vol):
+    """Sound Mixer's shapes on the 24 grid, unsnapped: lines [(xa, xb, y)], knob (cx, cy, r), speaker polygon,
+    waves [(cx, cy, centre radius)] and the muted x (cx, cy, half)."""
+    M = MIXER
+    vol = max(0.0, min(1.0, vol))
+    r = M["knob"]
+    kx = M["x0"] + r + vol * (M["x1"] - M["x0"] - 2 * r)
+    ty, by, sx = M["ty"], M["by"], M["sx"]
+    lines = [(M["x0"], kx - r - M["gap"], ty), (kx + r + M["gap"], M["x1"], ty), (M["x0"], sx - 1.4, by)]
+    bw, bh = M["box"]
+    cw, ch = M["cone"]
+    spk = [(sx, by - bh / 2), (sx + bw, by - bh / 2), (sx + bw + cw, by - ch / 2),
+           (sx + bw + cw, by + ch / 2), (sx + bw, by + bh / 2), (sx, by + bh / 2)]
+    mouth = sx + bw + cw
+    waves = [(mouth - 0.6, by, w - M["wave"] / 2) for w in M["waves"]]
+    return lines, (kx, ty, r), spk, waves, (mouth + 3.2, by, M["xhalf"])
+
+
+def svg_mixer(vol):
+    import math
+    lines, (kx, ky, kr), spk, waves, _ = mixer_geometry(vol)
+    M = MIXER
+    out = ""
+    for xa, xb, y in lines:
+        h = M["line"] / 2
+        if xb - xa > 2 * h:
+            out += (f'<line x1="{r2(xa + h)}" y1="{r2(y)}" x2="{r2(xb - h)}" y2="{r2(y)}" '
+                    f'stroke-width="{M["line"]}" stroke-linecap="round"/>')
+    out += f'<circle class="g" cx="{r2(kx)}" cy="{r2(ky)}" r="{kr}"/>'
+    out += '<path class="g" d="M' + "L".join(f"{r2(x)} {r2(y)}" for x, y in spk) + 'Z"/>'
+    for cx, cy, r in waves:
+        a = math.radians(48)
+        x, y = cx + r * math.cos(a), r * math.sin(a)
+        out += (f'<path class="w" fill="none" stroke-width="{M["wave"]}" stroke-linecap="round" '
+                f'd="M{r2(x)} {r2(cy - y)}A{r2(r)} {r2(r)} 0 0 1 {r2(x)} {r2(cy + y)}"/>')
+    return out
+
+
 def svg(gid):
     g = GLYPHS[gid]
     if gid == "soundmixer":
-        d, m, l = g["hue"][2], g["hue"][1], g["hue"][0]
-        body = "".join(f'<line x1="{x}" y1="3.6" x2="{x}" y2="20.4" stroke="#1B1B21" stroke-width="2.6" stroke-linecap="round"/>'
-                       for x in MIXER_XS)
-        body += "".join(f'<circle cx="{x}" cy="{y}" r="3.9" fill="{d}"/><circle cx="{x}" cy="{y}" r="1.7" fill="{m}"/>'
-                        for x, y in zip(MIXER_XS, MIXER_STATIC_Y))
-        # Tracks follow the page's text colour where the SVG is inlined; as a file they stay dark,
-        # with a light variant for dark pages.
-        body = ('<style>line{stroke:#1B1B21}@media (prefers-color-scheme:dark){line{stroke:#FFFFFF}'
-                f'circle:nth-of-type(odd){{fill:{m}}}circle:nth-of-type(even){{fill:{l}}}}}</style>') + body
+        d, m = g["hue"][2], g["hue"][1]
+        body = svg_mixer(MIXER_STATIC_VOL)
+        # Lines follow the page's text colour where the SVG is inlined; as a file they stay dark, with a light
+        # variant for dark pages. The green is the deep shade on light pages and the bright one on dark pages.
+        body = (f'<style>line{{stroke:#1B1B21}}.g{{fill:{d}}}.w{{stroke:{d}}}@media (prefers-color-scheme:dark)'
+                f'{{line{{stroke:#FFFFFF}}.g{{fill:{m}}}.w{{stroke:{m}}}}}</style>') + body
     else:
         body = "".join(svg_part(r, d, g) for r, d in g["parts"])
     return (f'<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">'
@@ -420,8 +464,10 @@ def cs_block():
                     f"new float[] {{ {fl(h['y'])} }} }}")
         entries.append(f'            {{ {cs_str(gid)}, new object[] {{ new int[] {{ {tones} }}, new string[] {{ {parts} }}{hint} }} }},')
     table = "\n".join(entries)
-    xs = ", ".join(f"{x}f" for x in MIXER_XS)
-    bx_c, bx_half, bx_w, bx_ring = MIXER_MUTED_BADGE
+    M = MIXER
+    mixer = ", ".join(f"{v}f" for v in [M["x0"], M["x1"], M["line"], M["ty"], M["by"], M["knob"], M["gap"], M["sx"],
+                                          *M["box"], *M["cone"], M["wave"], *M["waves"], M["xhalf"], M["xw"]])
+    static_vol = MIXER_STATIC_VOL
     return f"""{BEGIN}
 // The Oyster Toolkit icon set ("Tonal"): flat glyphs on a 24-unit grid, each tool in three shades of its own
 // colour (deep, mid, light) with no tile behind it. The same shapes are in site/assets/icons/*.svg.
@@ -474,7 +520,7 @@ static class OysterGlyphs
                 g.PixelOffsetMode = System.Drawing.Drawing2D.PixelOffsetMode.HighQuality;
                 g.Clear(System.Drawing.Color.Transparent);
                 g.ScaleTransform(k, k);
-                if (id == "soundmixer") PaintMixer(g, size / 24f, 0.6f, false, darkTaskbar);
+                if (id == "soundmixer") PaintMixer(g, size / 24f, {static_vol}f, false, darkTaskbar);
                 else Paint(g, id, Map.For(id, size), tones ?? Tones(id));
             }}
             return Shrink(big, k);
@@ -651,58 +697,65 @@ static class OysterGlyphs
         g.Restore(state);
     }}
 
-    // Sound Mixer: three faders whose knobs follow the volume, staggered like a real mixer. Solid, thick
-    // tracks in the taskbar's ink and big two-tone knobs, so it reads from across the room. Muted, a small
-    // x badge sits in the bottom-right corner, cut out of the faders so it stands clear of them.
-    // Tracks and the x land on whole pixels, so they stay sharp at every scale.
+    // Sound Mixer's shape on the 24 grid (from MIXER in scripts/icons.py): x0, x1, line, slider y, speaker y,
+    // knob radius, knob gap, speaker x, box w, box h, cone w, cone h, wave width, wave radii (2), muted x half, x width.
+    public static readonly float[] MixerShape = {{ {mixer} }};
+
+    // Sound Mixer: a slider above a speaker. The lines are in the taskbar's ink (white on a dark taskbar); the
+    // knob, speaker and sound waves are green. The knob slides along the top line with the volume, with a clear
+    // gap either side so it stands out. Muted, an x takes the place of the waves, like Windows' own speaker.
+    // Lines land on whole pixels, so they stay sharp at every scale.
     public static void PaintMixer(System.Drawing.Graphics g, float s, float vol, bool muted, bool darkTaskbar)
     {{
         var t = Tones("soundmixer");
         var ink = darkTaskbar ? System.Drawing.Color.White : System.Drawing.Color.FromArgb(0x1B, 0x1B, 0x21);
-        var outer = darkTaskbar ? t[1] : t[2];
-        var inner = darkTaskbar ? t[0] : t[1];
-        float[] xs = {{ {xs} }};
-        float[] offsets = {{ 0.18f, -0.12f, 0.06f }};
-        float top = 5.6f, bottom = 18.4f;
-        float tw = Whole(2.6f * s);
-        // The badge: an x of whole pixels, and a clear ring around it where the faders stop.
-        float xw = Whole({bx_w}f * s);
-        float half = (float)System.Math.Max(1, System.Math.Round({bx_half}f * s));
-        float bx = SnapLine({bx_c}f * s, 2 * half), by = SnapLine({bx_c}f * s, 2 * half), ring = {bx_ring}f * s;
-        var state = g.Save();
-        if (muted)
-            using (var hole = new System.Drawing.Drawing2D.GraphicsPath())
-            {{
-                hole.AddEllipse(bx - ring, by - ring, 2 * ring, 2 * ring);
-                using (var cut = new System.Drawing.Region(hole)) g.ExcludeClip(cut);
-            }}
-        using (var track = new System.Drawing.Pen(ink, tw))
-        using (var ob = new System.Drawing.SolidBrush(outer))
-        using (var ib = new System.Drawing.SolidBrush(inner))
+        var green = darkTaskbar ? t[1] : t[2];
+        var m = MixerShape;
+        float x0 = m[0], x1 = m[1], kr = m[5], gap = m[6], sx = m[7];
+        vol = System.Math.Max(0, System.Math.Min(1, vol));
+        float kx = x0 + kr + vol * (x1 - x0 - 2 * kr);
+        float lw = Whole(m[2] * s);
+        float ty = SnapLine(m[3] * s, lw), by = SnapLine(m[4] * s, lw);
+        float bw = m[8], bh = m[9], cw = m[10], ch = m[11];
+        float mouth = sx + bw + cw;
+        using (var line = new System.Drawing.Pen(ink, lw))
+        using (var fill = new System.Drawing.SolidBrush(green))
         {{
-            track.StartCap = track.EndCap = System.Drawing.Drawing2D.LineCap.Round;
-            for (int i = 0; i < 3; i++)
+            line.StartCap = line.EndCap = System.Drawing.Drawing2D.LineCap.Round;
+            System.Action<float, float, float> bar = (xa, xb, y) =>
             {{
-                float x = SnapLine(xs[i] * s, tw);
-                g.DrawLine(track, x, 3.6f * s, x, 20.4f * s);
-            }}
-            for (int i = 0; i < 3; i++)
-            {{
-                float x = SnapLine(xs[i] * s, tw);
-                float level = System.Math.Max(0, System.Math.Min(1, vol + offsets[i] * (vol > 0.005f ? 1 : 0)));
-                float y = bottom - level * (bottom - top);
-                g.FillEllipse(ob, x - 3.9f * s, (y - 3.9f) * s, 7.8f * s, 7.8f * s);
-                g.FillEllipse(ib, x - 1.7f * s, (y - 1.7f) * s, 3.4f * s, 3.4f * s);
-            }}
+                float a = xa * s + lw / 2, b = xb * s - lw / 2;
+                if (b > a) g.DrawLine(line, a, y, b, y);
+            }};
+            bar(x0, kx - kr - gap, ty);
+            bar(kx + kr + gap, x1, ty);
+            bar(x0, sx - 1.4f, by);
+            g.FillEllipse(fill, (kx - kr) * s, ty - kr * s, 2 * kr * s, 2 * kr * s);
+            float c = by / s;
+            g.FillPolygon(fill, new[] {{
+                new System.Drawing.PointF(sx * s, (c - bh / 2) * s), new System.Drawing.PointF((sx + bw) * s, (c - bh / 2) * s),
+                new System.Drawing.PointF(mouth * s, (c - ch / 2) * s), new System.Drawing.PointF(mouth * s, (c + ch / 2) * s),
+                new System.Drawing.PointF((sx + bw) * s, (c + bh / 2) * s), new System.Drawing.PointF(sx * s, (c + bh / 2) * s) }});
+            if (muted)
+                using (var cross = new System.Drawing.Pen(green, Whole(m[16] * s)))
+                {{
+                    cross.StartCap = cross.EndCap = System.Drawing.Drawing2D.LineCap.Round;
+                    float h = m[15] * s, mx = (mouth + 3.2f) * s;
+                    g.DrawLine(cross, mx - h, by - h, mx + h, by + h);
+                    g.DrawLine(cross, mx + h, by - h, mx - h, by + h);
+                }}
+            else
+                using (var wave = new System.Drawing.Pen(green, Whole(m[12] * s)))
+                {{
+                    wave.StartCap = wave.EndCap = System.Drawing.Drawing2D.LineCap.Round;
+                    float wx = (mouth - 0.6f) * s;
+                    for (int i = 13; i <= 14; i++)
+                    {{
+                        float r = m[i] * s - wave.Width / 2;
+                        g.DrawArc(wave, wx - r, by - r, 2 * r, 2 * r, -48, 96);
+                    }}
+                }}
         }}
-        g.Restore(state);
-        if (muted)
-            using (var cross = new System.Drawing.Pen(ink, xw))
-            {{
-                cross.StartCap = cross.EndCap = System.Drawing.Drawing2D.LineCap.Round;
-                g.DrawLine(cross, bx - half, by - half, bx + half, by + half);
-                g.DrawLine(cross, bx + half, by - half, bx - half, by + half);
-            }}
     }}
 
     // A pen width in whole pixels (at least one).

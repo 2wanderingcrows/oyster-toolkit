@@ -36,8 +36,9 @@ INSTALL
 
 It starts automatically each time you sign in.
 
-Its tray icon is three little mixer faders, so you can tell it apart from
-Windows' speaker. On Windows 11 it stays on the taskbar next to the wifi and
+Its tray icon is a slider above a speaker, with a green knob and a green
+speaker, so you can tell it apart from Windows' own. The knob slides along
+with your volume. On Windows 11 it stays on the taskbar next to the wifi and
 sound button: Windows sometimes tucks new tray icons under the ^ arrow (for
 example after an update), and Sound Mixer puts its icon back each time. Turn
 that off with "Keep icon next to the clock" on the Sound page of the tray app.

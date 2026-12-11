@@ -1629,7 +1629,7 @@ static class OysterGlyphs
             { "autozoom", new object[] { new int[] { 0xFFE7A3, 0xFFB938, 0xE8710C, 0xFFE7A3 }, new string[] { "d|M15.2 13.4L21.6 19.8C22.4 20.6 22.4 21.8 21.6 22.6C20.8 23.4 19.6 23.4 18.8 22.6L12.4 16.2Z", "m|O 9.8 9.8 8.2", "l|O 9.8 9.8 5.6", "d|M8.8 6.8H10.8V8.8H12.8V10.8H10.8V12.8H8.8V10.8H6.8V8.8H8.8Z" } } },
             { "startupminimizer", new object[] { new int[] { 0xA6F0D0, 0x2FC98E, 0x0C8C7C, 0xA6F0D0 }, new string[] { "m|M2 5C2 3.9 2.9 3 4 3H20C21.1 3 22 3.9 22 5V14.6C22 15.7 21.1 16.6 20 16.6H4C2.9 16.6 2 15.7 2 14.6Z", "d|M2 5C2 3.9 2.9 3 4 3H20C21.1 3 22 3.9 22 5V6.8H2Z", "l|M8.4 9.4H15.6C16.3 9.4 16.7 10.2 16.2 10.7L12.6 14C12.3 14.3 11.7 14.3 11.4 14L7.8 10.7C7.3 10.2 7.7 9.4 8.4 9.4Z", "d|M5.5 18.6H18.5C19.3 18.6 19.9 19.2 19.9 20C19.9 20.8 19.3 21.4 18.5 21.4H5.5C4.7 21.4 4.1 20.8 4.1 20C4.1 19.2 4.7 18.6 5.5 18.6Z" } } },
             { "focusguard", new object[] { new int[] { 0xB5F0FB, 0x22C3E6, 0x2B6FE0, 0xB5F0FB }, new string[] { "d|M12 1.8L4.2 4.8C3.6 5 3.2 5.6 3.2 6.2V11.2C3.2 16.2 6.8 20.2 12 22.4Z", "m|M12 1.8L19.8 4.8C20.4 5 20.8 5.6 20.8 6.2V11.2C20.8 16.2 17.2 20.2 12 22.4Z", "l|P 8.2 12.2 11 15 16 9.6 2.4" } } },
-            { "soundmixer", new object[] { new int[] { 0x8FF2E2, 0x2DD4BF, 0x0E8A9E, 0x8FF2E2 }, new string[] {  } } },
+            { "soundmixer", new object[] { new int[] { 0xB4F8CB, 0x2BEA6A, 0x12A150, 0xB4F8CB }, new string[] {  } } },
             { "windowtabs", new object[] { new int[] { 0xCDD2FF, 0x7C8CFF, 0x4747D6, 0xCDD2FF }, new string[] { "l|M12.4 7.6V5.4C12.4 4.6 13 4 13.8 4H19.6C20.4 4 21 4.6 21 5.4V7.6Z", "d|M3 8.2V5.4C3 4.6 3.6 4 4.4 4H10.2C11 4 11.6 4.6 11.6 5.4V8.2Z", "m|M3 8H21V18.6C21 19.7 20.1 20.6 19 20.6H5C3.9 20.6 3 19.7 3 18.6Z", "l|M3 8H11.6V9.8H3Z" } } },
             { "gamemode", new object[] { new int[] { 0xDDF59A, 0xA3D93B, 0x3E9B2A, 0xDDF59A }, new string[] { "d|M14.2 1.6L4.1 13.2C3.7 13.7 4 14.4 4.7 14.4H10.9L13.2 10.2Z", "m|M10.9 14.4L9.6 22.4L19.9 10.8C20.3 10.3 20 9.6 19.3 9.6H13.2L14.2 1.6L13.2 10.2Z" } } },
             { "alltools", new object[] { new int[] { 0x86D9EA, 0x1FA2C4, 0x2459E0, 0x86D9EA }, new string[] { "d|M5.2 3H8.8C10.015 3 11 3.985 11 5.2V8.8C11 10.015 10.015 11 8.8 11H5.2C3.985 11 3 10.015 3 8.8V5.2C3 3.985 3.985 3 5.2 3Z", "m|M15.2 3H18.8C20.015 3 21 3.985 21 5.2V8.8C21 10.015 20.015 11 18.8 11H15.2C13.985 11 13 10.015 13 8.8V5.2C13 3.985 13.985 3 15.2 3Z", "m|M5.2 13H8.8C10.015 13 11 13.985 11 15.2V18.8C11 20.015 10.015 21 8.8 21H5.2C3.985 21 3 20.015 3 18.8V15.2C3 13.985 3.985 13 5.2 13Z", "l|M15.2 13H18.8C20.015 13 21 13.985 21 15.2V18.8C21 20.015 20.015 21 18.8 21H15.2C13.985 21 13 20.015 13 18.8V15.2C13 13.985 13.985 13 15.2 13Z" } } },
@@ -1868,58 +1868,65 @@ static class OysterGlyphs
         g.Restore(state);
     }
 
-    // Sound Mixer: three faders whose knobs follow the volume, staggered like a real mixer. Solid, thick
-    // tracks in the taskbar's ink and big two-tone knobs, so it reads from across the room. Muted, a small
-    // x badge sits in the bottom-right corner, cut out of the faders so it stands clear of them.
-    // Tracks and the x land on whole pixels, so they stay sharp at every scale.
+    // Sound Mixer's shape on the 24 grid (from MIXER in scripts/icons.py): x0, x1, line, slider y, speaker y,
+    // knob radius, knob gap, speaker x, box w, box h, cone w, cone h, wave width, wave radii (2), muted x half, x width.
+    public static readonly float[] MixerShape = { 2.2f, 21.8f, 2.4f, 6.6f, 16.6f, 4.1f, 0.9f, 8.4f, 2.4f, 3.6f, 3.4f, 8.4f, 2.2f, 3.4f, 6.4f, 2.0f, 1.8f };
+
+    // Sound Mixer: a slider above a speaker. The lines are in the taskbar's ink (white on a dark taskbar); the
+    // knob, speaker and sound waves are green. The knob slides along the top line with the volume, with a clear
+    // gap either side so it stands out. Muted, an x takes the place of the waves, like Windows' own speaker.
+    // Lines land on whole pixels, so they stay sharp at every scale.
     public static void PaintMixer(System.Drawing.Graphics g, float s, float vol, bool muted, bool darkTaskbar)
     {
         var t = Tones("soundmixer");
         var ink = darkTaskbar ? System.Drawing.Color.White : System.Drawing.Color.FromArgb(0x1B, 0x1B, 0x21);
-        var outer = darkTaskbar ? t[1] : t[2];
-        var inner = darkTaskbar ? t[0] : t[1];
-        float[] xs = { 5f, 12f, 19f };
-        float[] offsets = { 0.18f, -0.12f, 0.06f };
-        float top = 5.6f, bottom = 18.4f;
-        float tw = Whole(2.6f * s);
-        // The badge: an x of whole pixels, and a clear ring around it where the faders stop.
-        float xw = Whole(1.9f * s);
-        float half = (float)System.Math.Max(1, System.Math.Round(3.2f * s));
-        float bx = SnapLine(18.5f * s, 2 * half), by = SnapLine(18.5f * s, 2 * half), ring = 6.2f * s;
-        var state = g.Save();
-        if (muted)
-            using (var hole = new System.Drawing.Drawing2D.GraphicsPath())
-            {
-                hole.AddEllipse(bx - ring, by - ring, 2 * ring, 2 * ring);
-                using (var cut = new System.Drawing.Region(hole)) g.ExcludeClip(cut);
-            }
-        using (var track = new System.Drawing.Pen(ink, tw))
-        using (var ob = new System.Drawing.SolidBrush(outer))
-        using (var ib = new System.Drawing.SolidBrush(inner))
+        var green = darkTaskbar ? t[1] : t[2];
+        var m = MixerShape;
+        float x0 = m[0], x1 = m[1], kr = m[5], gap = m[6], sx = m[7];
+        vol = System.Math.Max(0, System.Math.Min(1, vol));
+        float kx = x0 + kr + vol * (x1 - x0 - 2 * kr);
+        float lw = Whole(m[2] * s);
+        float ty = SnapLine(m[3] * s, lw), by = SnapLine(m[4] * s, lw);
+        float bw = m[8], bh = m[9], cw = m[10], ch = m[11];
+        float mouth = sx + bw + cw;
+        using (var line = new System.Drawing.Pen(ink, lw))
+        using (var fill = new System.Drawing.SolidBrush(green))
         {
-            track.StartCap = track.EndCap = System.Drawing.Drawing2D.LineCap.Round;
-            for (int i = 0; i < 3; i++)
+            line.StartCap = line.EndCap = System.Drawing.Drawing2D.LineCap.Round;
+            System.Action<float, float, float> bar = (xa, xb, y) =>
             {
-                float x = SnapLine(xs[i] * s, tw);
-                g.DrawLine(track, x, 3.6f * s, x, 20.4f * s);
-            }
-            for (int i = 0; i < 3; i++)
-            {
-                float x = SnapLine(xs[i] * s, tw);
-                float level = System.Math.Max(0, System.Math.Min(1, vol + offsets[i] * (vol > 0.005f ? 1 : 0)));
-                float y = bottom - level * (bottom - top);
-                g.FillEllipse(ob, x - 3.9f * s, (y - 3.9f) * s, 7.8f * s, 7.8f * s);
-                g.FillEllipse(ib, x - 1.7f * s, (y - 1.7f) * s, 3.4f * s, 3.4f * s);
-            }
+                float a = xa * s + lw / 2, b = xb * s - lw / 2;
+                if (b > a) g.DrawLine(line, a, y, b, y);
+            };
+            bar(x0, kx - kr - gap, ty);
+            bar(kx + kr + gap, x1, ty);
+            bar(x0, sx - 1.4f, by);
+            g.FillEllipse(fill, (kx - kr) * s, ty - kr * s, 2 * kr * s, 2 * kr * s);
+            float c = by / s;
+            g.FillPolygon(fill, new[] {
+                new System.Drawing.PointF(sx * s, (c - bh / 2) * s), new System.Drawing.PointF((sx + bw) * s, (c - bh / 2) * s),
+                new System.Drawing.PointF(mouth * s, (c - ch / 2) * s), new System.Drawing.PointF(mouth * s, (c + ch / 2) * s),
+                new System.Drawing.PointF((sx + bw) * s, (c + bh / 2) * s), new System.Drawing.PointF(sx * s, (c + bh / 2) * s) });
+            if (muted)
+                using (var cross = new System.Drawing.Pen(green, Whole(m[16] * s)))
+                {
+                    cross.StartCap = cross.EndCap = System.Drawing.Drawing2D.LineCap.Round;
+                    float h = m[15] * s, mx = (mouth + 3.2f) * s;
+                    g.DrawLine(cross, mx - h, by - h, mx + h, by + h);
+                    g.DrawLine(cross, mx + h, by - h, mx - h, by + h);
+                }
+            else
+                using (var wave = new System.Drawing.Pen(green, Whole(m[12] * s)))
+                {
+                    wave.StartCap = wave.EndCap = System.Drawing.Drawing2D.LineCap.Round;
+                    float wx = (mouth - 0.6f) * s;
+                    for (int i = 13; i <= 14; i++)
+                    {
+                        float r = m[i] * s - wave.Width / 2;
+                        g.DrawArc(wave, wx - r, by - r, 2 * r, 2 * r, -48, 96);
+                    }
+                }
         }
-        g.Restore(state);
-        if (muted)
-            using (var cross = new System.Drawing.Pen(ink, xw))
-            {
-                cross.StartCap = cross.EndCap = System.Drawing.Drawing2D.LineCap.Round;
-                g.DrawLine(cross, bx - half, by - half, bx + half, by + half);
-                g.DrawLine(cross, bx + half, by - half, bx - half, by + half);
-            }
     }
 
     // A pen width in whole pixels (at least one).

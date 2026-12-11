@@ -1,5 +1,8 @@
 # Toolkit tray app changelog
 
+## 2.04
+- Sound Mixer's icon in the tray panel, sidebar and tool pages is now the new green slider and speaker, to match its tray icon.
+
 ## 2.03
 - If Focus Guard has to be ended rather than closed when you turn it off, Windows' proxy settings are still put back as they were.
 
