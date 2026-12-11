@@ -1077,30 +1077,38 @@ namespace FocusGuard
         // the keyboard (it shows the full address then), so the box gets a moment first, and the text is checked.
         // Text put in through the accessibility interface doesn't count as typed in Chrome, Edge or Firefox: Enter
         // would just reload the page it was on. A space typed and taken away again makes it count.
+        static string trace = "";      // what the last PutAddress did, for the log when it didn't take
         static bool PutAddress(IntPtr fg, Bar bar, ValuePattern vp, string url)
         {
+            var t = new StringBuilder();
             try
             {
                 bar.El.SetFocus();
                 Thread.Sleep(90);
-                for (int i = 0; i < 3; i++)
+                t.Append("focus " + bar.El.Current.HasKeyboardFocus);
+                int i = 0;
+                for (; i < 3; i++)
                 {
                     vp.SetValue(url);
                     Thread.Sleep(60);
                     if (Norm(vp.Current.Value) == Norm(url)) break;
-                    if (i == 2) return false;
                     Thread.Sleep(80);
                 }
-                if (Native.GetForegroundWindow() != fg || !bar.El.Current.HasKeyboardFocus) return false;
+                t.Append(", set " + (i + 1) + "x");
+                if (i == 3) { t.Append(" but shows " + vp.Current.Value); return false; }
+                if (Native.GetForegroundWindow() != fg || !bar.El.Current.HasKeyboardFocus) { t.Append(", lost focus"); return false; }
                 Native.Keys(0x23);              // End
                 Native.Keys(0x20);              // Space
                 Native.Keys(0x08);              // Backspace
                 Thread.Sleep(40);
-                if (Norm(vp.Current.Value) != Norm(url) || Native.GetForegroundWindow() != fg) return false;
+                string v = vp.Current.Value ?? "";
+                if (Norm(v) != Norm(url) || Native.GetForegroundWindow() != fg) { t.Append(", after keys shows " + v); return false; }
                 Native.Keys(0x0D);
+                t.Append(", Enter");
                 return true;
             }
-            catch { return false; }
+            catch (Exception ex) { t.Append(", " + ex.GetType().Name); return false; }
+            finally { trace = t.ToString(); }
         }
 
         public static void Run()
@@ -1181,7 +1189,7 @@ namespace FocusGuard
                 {
                     if (!checkRetried)
                     {
-                        Program.Log("The block page didn't open in " + proc + " (it shows " + again + "): trying again.");
+                        Program.Log("The block page didn't open in " + proc + " (it shows " + again + "; " + trace + "): trying again.");
                         Interlocked.Increment(ref Retried);
                         acted.Remove(fg);
                         retry = true;
@@ -1227,6 +1235,7 @@ namespace FocusGuard
             string url = Program.BlockPage(site, r, from);
             lock (pages) { pages[fg] = Environment.TickCount; if (pages.Count > 64) pages.Clear(); }
             bool done = !retry && PutAddress(fg, bar, vp, url);
+            if (!done && !retry) trace += ", typed";
             if (!done && Native.GetForegroundWindow() == fg)
             {
                 // Some browsers don't take a new address that way: type it, as you would.
@@ -2616,14 +2625,17 @@ function FindProxyForURL(url, host) { return FocusGuardFind(url, host); }
                 r.UntilUtc = DateTime.UtcNow.AddMinutes(18);
                 Blocker.Current = r;
                 sw.Restart();
+                var seen = new List<string>();
                 while (sw.ElapsedMilliseconds < 10000)
                 {
                     Native.SetForegroundWindow(win);
                     Blocker.TestTick();
                     Thread.Sleep(400);
                     address = Blocker.Address(win);
+                    seen.Add(sw.ElapsedMilliseconds + " ms: " + (address == null ? "-" : address.Contains("blocked.html") ? "block page" : address));
                     if (address != null && address.Contains("blocked.html")) break;
                 }
+                report.AppendLine("      on the way: " + string.Join(" | ", seen.ToArray()));
                 Blocker.Current = null;
                 report.AppendLine("      then: " + (address ?? "(no address)"));
                 Check(name + ": swapped the blocked site for the block page", address != null && address.Contains("blocked.html"));
