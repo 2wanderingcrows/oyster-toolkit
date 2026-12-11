@@ -597,6 +597,11 @@
                 <Path Width="8" Height="8" Margin="5,1,0,0" Stretch="Uniform" Stroke="{DynamicResource Mut}" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Data="M 6,9 L 12,15 L 18,9" VerticalAlignment="Center"/>
               </StackPanel>
             </Button>
+            <Border DockPanel.Dock="Right" Width="24" Height="24" Margin="0,0,4,0" CornerRadius="12" Background="Transparent" VerticalAlignment="Center"
+                    Visibility="{Binding HasSplitHint, Converter={StaticResource Vis}}" ToolTip="{Binding SplitHint}" AutomationProperties.Name="{Binding SplitHint}"
+                    ToolTipService.ShowDuration="20000">
+              <TextBlock Text="&#xE946;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="13" Foreground="{DynamicResource Mut}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
               <TextBlock Text="{Binding Name}" FontSize="13.5" TextWrapping="Wrap" MaxWidth="190" VerticalAlignment="Center"/>
               <Ellipse Width="6" Height="6" Margin="7,1,0,0" Fill="{DynamicResource Live}" VerticalAlignment="Center" Visibility="{Binding Playing, Converter={StaticResource Vis}}" ToolTip="Playing now"/>

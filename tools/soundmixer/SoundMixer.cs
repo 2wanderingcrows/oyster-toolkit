@@ -1377,6 +1377,10 @@ namespace SoundMixer
         // A browser's row can go by the web app it's playing for a while (null: its own name and icon again).
         string ownName, shownAs;
         ImageSource ownIcon;
+        string splitHint = "";
+        public string SplitHint { get { return splitHint; } set { value = value ?? ""; if (splitHint == value) return; splitHint = value; Raise("SplitHint"); Raise("HasSplitHint"); } }
+        public bool HasSplitHint { get { return splitHint.Length > 0; } }
+
         public void ShowAs(string name, ImageSource img)
         {
             if (shownAs == name) return;
@@ -2722,6 +2726,10 @@ namespace SoundMixer
                 var only = cfg.MediaCard ? WebApps.OnlyWebApp(a.Key, media) : null;
                 if (only != null && only.AppName.Length > 0) a.ShowAs(only.AppName, only.Icon);
                 else a.ShowAs(null, null);
+                // While a web app plays through the browser's stream, a small "i" says it can have a slider of its own.
+                var web = a.Playing ? WebApps.SharedWebApp(a.Key, media) : null;
+                a.SplitHint = web == null ? "" : "To set " + web.AppName + "'s volume apart from your other tabs, right-click here and choose \"Give " +
+                    web.AppName + " its own slider\". It then opens in its own window, where you sign in once.";
             }
         }
 
@@ -6483,6 +6491,7 @@ namespace SoundMixer
                 row.CanRoute = (string)a[0] != "#system";
                 row.RouteId = (string)a[6];
                 row.BuildRoutes(vm.Devices.ToList());
+                if ((string)a[0] == "chrome.exe") row.SplitHint = "To set YouTube Music's volume apart from your other tabs, right-click here and choose \"Give YouTube Music its own slider\".";
                 vm.Apps.Add(row);
             }
             vm.Mic.Name = "Microphone \u00B7 HyperX Cloud III Wireless";
@@ -8284,6 +8293,15 @@ namespace SoundMixer
             if (pool.Count == 0 || !pool.All(IsWebAppPlayer)) return null;
             if (pool.Select(i => i.Id.ToLowerInvariant()).Distinct().Count() != 1) return null;
             return pool[0];
+        }
+
+        // A web app (YouTube Music, say) playing through this browser's shared stream, even beside other tabs.
+        public static MediaItem SharedWebApp(string browserKey, List<MediaItem> media)
+        {
+            if (media == null) return null;
+            string proc = Path.GetFileNameWithoutExtension(browserKey ?? "");
+            return media.FirstOrDefault(i => i.Playing && IsWebAppPlayer(i) && !IsSeparate(i) && i.AppName.Length > 0 &&
+                (i.Process.Equals(proc, StringComparison.OrdinalIgnoreCase) || string.Equals(PackagedBrowser(i.Id), browserKey, StringComparison.OrdinalIgnoreCase)));
         }
     }
 
