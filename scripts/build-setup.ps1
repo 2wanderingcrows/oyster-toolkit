@@ -23,7 +23,7 @@ $dist = Join-Path $root 'dist'
 $fw   = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319'
 $csc  = Join-Path $fw 'csc.exe'
 $wpf  = Join-Path $fw 'WPF'
-$work = Join-Path ([IO.Path]::GetTempPath()) 'wut-setup-build'
+$work = Join-Path ([IO.Path]::GetTempPath()) 'oyster-setup-build'
 $exe  = Join-Path $dist 'OysterToolkitSetup.exe'
 $ico  = Join-Path $work 'setup.ico'
 

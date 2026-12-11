@@ -68,7 +68,7 @@ namespace OysterToolkit
 
     static class Program
     {
-        public const string Version = "1.97";
+        public const string Version = "2.02";
         public const string Site = "https://2wanderingcrows.github.io/oyster-toolkit/";
         public const string Repo = "https://github.com/2wanderingcrows/oyster-toolkit";
         public const string Kofi = "https://ko-fi.com/wanderingcrow";
@@ -2395,6 +2395,185 @@ namespace OysterToolkit
         }
     }
 
+    // ---- Focus Guard's banner pictures. Every focus mode gets its own: a deep gradient with soft light and a
+    // little quiet art (ribbons, rings, lamp-light circles, a starry night) kept to the right and the bottom,
+    // away from the title. Text on the banner is white, so the gradients are deepened until it reads (WhiteOn),
+    // and the art stays faint. Modes you make yourself get one of the extra pictures, picked by their id so
+    // it doesn't change when another mode is added or deleted.
+    static class FocusScenes
+    {
+        const double W = 800, H = 260;
+        static readonly Dictionary<string, Brush> made = new Dictionary<string, Brush>(StringComparer.Ordinal);
+
+        public static Brush For(string key)
+        {
+            key = key ?? "off";
+            Brush b;
+            if (!made.TryGetValue(key, out b)) { b = Make(key); made[key] = b; }
+            return b;
+        }
+
+        // The pictures by name, for the self-test and the previews.
+        public static readonly string[] Names = { "off", "work", "study", "deep", "break", "paused", "custom-forest", "custom-rose", "custom-ocean", "custom-ember" };
+
+        static Brush Make(string key)
+        {
+            switch (key)
+            {
+                case "off": case "paused": return Scene("#454C5C", "#1E222C", Glow(120, -40, 420, 240, "#9AA7BD", 0.22), Rings(690, 150, "#FFFFFF", 0.07));
+                case "work": return Scene("#2563D8", "#1B2C86", Glow(720, -30, 460, 260, "#38BDF8", 0.55), Glow(560, 300, 360, 160, "#6366F1", 0.35), Ribbons("#BAE6FD", 0.16));
+                case "study": return Scene("#B4501F", "#5E1A4A", Glow(760, -20, 440, 260, "#FBBF24", 0.42), Glow(420, 320, 420, 170, "#F43F5E", 0.25), Lamp("#FDE68A", 0.10));
+                case "deep": return Scene("#2A1C66", "#080B24", Glow(640, 20, 420, 150, "#2DD4BF", 0.30, -14), Glow(760, 110, 360, 170, "#A78BFA", 0.36, -14), Stars(31));
+                case "break": return Scene("#0E9384", "#0B4F5E", Glow(730, -20, 420, 240, "#5EEAD4", 0.45), Glow(500, 300, 380, 150, "#34D399", 0.25), Ribbons("#CCFBF1", 0.14));
+            }
+            string[] extra = { "custom-forest", "custom-rose", "custom-ocean", "custom-ember" };
+            string pick = key.StartsWith("custom-") ? key : extra[(int)(Hash(key) % (uint)extra.Length)];
+            switch (pick)
+            {
+                case "custom-forest": return Scene("#1F7A4D", "#0B3B35", Glow(720, -30, 440, 250, "#A3E635", 0.30), Ribbons("#D9F99D", 0.14));
+                case "custom-rose": return Scene("#B0306E", "#3E1A78", Glow(740, -20, 440, 250, "#F9A8D4", 0.36), Lamp("#FBCFE8", 0.09));
+                case "custom-ocean": return Scene("#0F6C93", "#10325C", Glow(700, 10, 440, 240, "#67E8F9", 0.38), Rings(700, 140, "#E0F2FE", 0.08));
+                default: return Scene("#C0392B", "#4A1530", Glow(740, -30, 460, 260, "#FB923C", 0.40), Ribbons("#FED7AA", 0.13));
+            }
+        }
+
+        static uint Hash(string s) { uint h = 2166136261; foreach (char c in s) { h ^= c; h *= 16777619; } return h; }
+        static Color C(string hex, double alpha)
+        {
+            var c = Theme.Parse(hex, Colors.Gray);
+            return Color.FromArgb((byte)Math.Round(255 * Math.Max(0, Math.Min(1, alpha))), c.R, c.G, c.B);
+        }
+
+        static Brush Scene(string from, string to, params Drawing[] layers)
+        {
+            var g = new DrawingGroup();
+            var bg = new LinearGradientBrush(Theme.WhiteOn(Theme.Parse(from, Colors.Gray), Theme.HeroContrast), Theme.WhiteOn(Theme.Parse(to, Colors.Black), Theme.HeroContrast), new Point(0, 0), new Point(1, 1));
+            g.Children.Add(new GeometryDrawing(bg, null, new RectangleGeometry(new Rect(0, 0, W, H))));
+            foreach (var d in layers) g.Children.Add(d);
+            // The text sits on the left: a soft shade there keeps it reading however bright the light on the right is.
+            var shade = new LinearGradientBrush(new GradientStopCollection { new GradientStop(Color.FromArgb(46, 0, 0, 0), 0), new GradientStop(Color.FromArgb(0, 0, 0, 0), 0.6) }, new Point(0, 0.5), new Point(1, 0.5));
+            g.Children.Add(new GeometryDrawing(shade, null, new RectangleGeometry(new Rect(0, 0, W, H))));
+            g.ClipGeometry = new RectangleGeometry(new Rect(0, 0, W, H));
+            var b = new DrawingBrush(g);
+            b.Stretch = Stretch.UniformToFill;
+            b.AlignmentX = AlignmentX.Right;
+            b.Viewbox = new Rect(0, 0, W, H); b.ViewboxUnits = BrushMappingMode.Absolute;
+            RenderOptions.SetCachingHint(b, CachingHint.Cache);
+            b.Freeze();
+            return b;
+        }
+
+        // A soft round light that fades to nothing at its edge.
+        static Drawing Glow(double x, double y, double rx, double ry, string hex, double alpha, double tilt = 0)
+        {
+            var r = new RadialGradientBrush();
+            r.GradientStops.Add(new GradientStop(C(hex, alpha), 0));
+            r.GradientStops.Add(new GradientStop(C(hex, alpha * 0.45), 0.45));
+            r.GradientStops.Add(new GradientStop(C(hex, 0), 1));
+            var e = new EllipseGeometry(new Point(x, y), rx, ry);
+            if (tilt != 0) e.Transform = new RotateTransform(tilt, x, y);
+            return new GeometryDrawing(r, null, e);
+        }
+
+        // Two long ribbons sweeping up from the bottom left, brightest on the right.
+        static Drawing Ribbons(string hex, double alpha)
+        {
+            var g = new DrawingGroup();
+            string[] paths = {
+                "M 0,250 C 220,210 380,250 560,170 C 680,118 760,70 800,40 L 800,96 C 740,140 650,190 540,220 C 360,268 180,250 0,270 Z",
+                "M 120,272 C 330,240 470,262 640,190 C 720,156 770,128 800,110 L 800,150 C 760,170 700,206 620,230 C 470,272 300,268 120,280 Z" };
+            for (int i = 0; i < paths.Length; i++)
+            {
+                var fill = new LinearGradientBrush(C(hex, 0), C(hex, alpha * (i == 0 ? 1 : 0.7)), new Point(0, 0.5), new Point(1, 0.5));
+                g.Children.Add(new GeometryDrawing(fill, null, Geometry.Parse(paths[i])));
+            }
+            return g;
+        }
+
+        // Thin circles spreading out from one point, like ripples on still water.
+        static Drawing Rings(double x, double y, string hex, double alpha)
+        {
+            var g = new DrawingGroup();
+            for (int i = 0; i < 7; i++)
+            {
+                double r = 46 + i * 42;
+                var pen = new Pen(new SolidColorBrush(C(hex, alpha * (1 - i * 0.11))), 1.4);
+                g.Children.Add(new GeometryDrawing(null, pen, new EllipseGeometry(new Point(x, y), r, r)));
+            }
+            return g;
+        }
+
+        // Overlapping soft circles of warm light, like a desk lamp out of focus.
+        static Drawing Lamp(string hex, double alpha)
+        {
+            var g = new DrawingGroup();
+            double[,] dots = { { 690, 70, 70 }, { 600, 170, 46 }, { 760, 190, 54 }, { 520, 60, 28 }, { 470, 210, 22 }, { 650, 250, 34 } };
+            for (int i = 0; i < dots.GetLength(0); i++)
+            {
+                var fill = new RadialGradientBrush(C(hex, alpha * 1.3), C(hex, alpha * 0.6));
+                g.Children.Add(new GeometryDrawing(fill, new Pen(new SolidColorBrush(C(hex, alpha * 1.4)), 1), new EllipseGeometry(new Point(dots[i, 0], dots[i, 1]), dots[i, 2], dots[i, 2])));
+            }
+            return g;
+        }
+
+        // A sprinkle of small stars, thicker toward the right, always in the same places.
+        static Drawing Stars(int seed)
+        {
+            var g = new DrawingGroup();
+            var rnd = new Random(seed);
+            for (int i = 0; i < 70; i++)
+            {
+                double x = 300 + Math.Sqrt(rnd.NextDouble()) * 500, y = rnd.NextDouble() * H;
+                double r = 0.6 + rnd.NextDouble() * rnd.NextDouble() * 1.4;
+                double a = 0.25 + rnd.NextDouble() * 0.55;
+                g.Children.Add(new GeometryDrawing(new SolidColorBrush(C("#FFFFFF", a)), null, new EllipseGeometry(new Point(x, y), r, r)));
+            }
+            return g;
+        }
+    }
+
+    // Crossfades a banner from one background to the next (Focus Guard's modes), drawn as one brush so nothing
+    // else on the banner moves or repaints. Off-screen banners, and anything with motion turned off, just switch.
+    static class HeroFade
+    {
+        public static readonly DependencyProperty BrushProperty = DependencyProperty.RegisterAttached("Brush", typeof(Brush), typeof(HeroFade), new PropertyMetadata(null, Changed));
+        public const double Ms = 520;
+
+        public static void Bind(Border b, string path)
+        {
+            if (b == null) return;
+            System.Windows.Data.BindingOperations.SetBinding(b, BrushProperty, new System.Windows.Data.Binding(path));
+        }
+
+        static void Changed(DependencyObject d, DependencyPropertyChangedEventArgs e)
+        {
+            var b = d as Border;
+            var next = e.NewValue as Brush;
+            if (b == null) return;
+            var shown = b.Background;
+            double w = b.ActualWidth, h = b.ActualHeight;
+            if (shown == null || next == null || !Fx.On || !b.IsVisible || w < 1 || h < 1 || PresentationSource.FromVisual(b) == null)
+            {
+                b.Background = next;
+                return;
+            }
+            var area = new RectangleGeometry(new Rect(0, 0, w, h));
+            var top = new DrawingGroup();
+            top.Children.Add(new GeometryDrawing(next, null, area));
+            top.Opacity = 0;
+            var mix = new DrawingGroup();
+            mix.Children.Add(new GeometryDrawing(shown, null, area));
+            mix.Children.Add(top);
+            var brush = new DrawingBrush(mix);
+            brush.Stretch = Stretch.Fill;
+            b.Background = brush;
+            var fade = new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(Ms));
+            fade.EasingFunction = new CubicEase { EasingMode = EasingMode.EaseInOut };
+            fade.Completed += delegate { if (b.Background == brush) b.Background = (Brush)b.GetValue(BrushProperty); };
+            top.BeginAnimation(DrawingGroup.OpacityProperty, fade);
+        }
+    }
+
     // ======================================================================
     // <oyster-menu> Tray right-click menus drawn like Windows 11's own taskbar menus (the volume icon's,
     // for one). The same class is in the toolkit, Sound Mixer and Leanback, so keep the copies identical.
@@ -2409,6 +2588,7 @@ namespace OysterToolkit
     {
         [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
         [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
+        [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
 
         // Set by an app that has its own "Motion" switch turned off.
         public static bool Motion = true;
@@ -2503,11 +2683,15 @@ namespace OysterToolkit
             public string Text2 = "";
             public TipForm()
             {
-                FormBorderStyle = WF.FormBorderStyle.None; ShowInTaskbar = false; StartPosition = WF.FormStartPosition.Manual; TopMost = true;
+                // Not TopMost = true: WinForms gives a TopMost form the focus each time it's shown, ShowWithoutActivation
+                // or not. That made the tooltip the active window, so the menu under it closed by itself (its owner had
+                // lost the focus) the moment the tooltip appeared. The tooltip is put on top in ShowTip instead.
+                FormBorderStyle = WF.FormBorderStyle.None; ShowInTaskbar = false; StartPosition = WF.FormStartPosition.Manual;
                 SetStyle(WF.ControlStyles.OptimizedDoubleBuffer | WF.ControlStyles.AllPaintingInWmPaint | WF.ControlStyles.UserPaint, true);
             }
             protected override bool ShowWithoutActivation { get { return true; } }
-            protected override WF.CreateParams CreateParams { get { var cp = base.CreateParams; cp.ExStyle |= 0x08000000 | 0x80 | 0x20; return cp; } }
+            // WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TRANSPARENT | WS_EX_TOPMOST
+            protected override WF.CreateParams CreateParams { get { var cp = base.CreateParams; cp.ExStyle |= 0x08000000 | 0x80 | 0x20 | 0x08; return cp; } }
             protected override void OnPaint(WF.PaintEventArgs e)
             {
                 var g = e.Graphics;
@@ -2553,6 +2737,12 @@ namespace OysterToolkit
             tipTimer.Start();
         }
 
+        // For the self-tests: whether a menu item's tooltip is on screen now.
+        public static string TipNote; // why the last tooltip didn't show, for the self-tests
+        public static bool TipShowing { get { return tipForm != null && tipForm.Visible; } }
+        // For the self-tests: what happens when the pointer comes to rest on an item.
+        public static void TestHover(WF.ToolStripItem it) { TipEnter(it, EventArgs.Empty); }
+
         static void HideTip()
         {
             if (tipTimer != null) tipTimer.Stop();
@@ -2563,7 +2753,11 @@ namespace OysterToolkit
         static void ShowTip()
         {
             var it = tipItem;
-            if (it == null || it.Owner == null || !it.Owner.Visible || !it.Selected) return;
+            if (it == null || it.Owner == null || !it.Owner.Visible || !it.Selected)
+            {
+                TipNote = it == null ? "no item" : it.Owner == null ? "no menu" : !it.Owner.Visible ? "menu hidden" : "item not selected";
+                return;
+            }
             try
             {
                 ReadLook();
@@ -2581,8 +2775,10 @@ namespace OysterToolkit
                 tipForm.SetBounds(x, y, size.Width, size.Height);
                 tipForm.Invalidate();
                 if (!tipForm.Visible) tipForm.Show();
+                // Above the menu (which is topmost too and may be newer), without taking the focus.
+                SetWindowPos(tipForm.Handle, new IntPtr(-1), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010); // HWND_TOPMOST; NOSIZE | NOMOVE | NOACTIVATE
             }
-            catch { }
+            catch (Exception ex) { TipNote = ex.GetType().Name + ": " + ex.Message; }
         }
 
         static bool Has(string face)
@@ -5025,7 +5221,7 @@ namespace OysterToolkit
     {
         public static readonly HashSet<string> NotApps = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
-            "OysterToolkit", "WindowsUnlockedToolkit", "ApplicationFrameHost", "TextInputHost", "ShellExperienceHost", "StartMenuExperienceHost",
+            "OysterToolkit", "ApplicationFrameHost", "TextInputHost", "ShellExperienceHost", "StartMenuExperienceHost",
             "SearchHost", "LockApp", "SystemSettings", "explorer", "AutoZoom", "LeanbackMode", "MediaTabJump", "MicMute", "StartupMinimizer", "FocusGuard", "SoundMixer", "WindowTabs", "GameMode"
         };
 
@@ -5091,6 +5287,47 @@ namespace OysterToolkit
         }
 
         Snap S { get { return shell.State; } }
+
+        // PauseInLeanback=true: AutoZoom changes no zoom while Leanback Mode has the PC in Leanback mode.
+        // The line lives with the other settings AutoZoom reads, so it works with or without the toolkit open.
+        public bool PauseInLeanback
+        {
+            get
+            {
+                foreach (var raw in other)
+                {
+                    string line = raw.Trim();
+                    int eq = line.IndexOf('=');
+                    if (eq > 0 && line.Substring(0, eq).Trim().Equals("PauseInLeanback", StringComparison.OrdinalIgnoreCase))
+                    {
+                        string v = line.Substring(eq + 1).Trim().ToLowerInvariant();
+                        return v == "1" || v == "true" || v == "on" || v == "yes";
+                    }
+                }
+                return false;
+            }
+            set
+            {
+                if (value == PauseInLeanback) return;
+                other.RemoveAll(delegate(string raw)
+                {
+                    string line = raw.Trim();
+                    int eq = line.IndexOf('=');
+                    return eq > 0 && line.Substring(0, eq).Trim().Equals("PauseInLeanback", StringComparison.OrdinalIgnoreCase);
+                });
+                other.Add("PauseInLeanback=" + (value ? "true" : "false"));
+                Log.Write("AutoZoom pause in Leanback mode turned " + (value ? "on" : "off"));
+                Changed();
+            }
+        }
+        public string PauseInLeanbackHint
+        {
+            get
+            {
+                if (PauseInLeanback && S != null && S.Tv) return "Paused right now: you're in Leanback mode. Zoom comes back when you switch to desktop mode.";
+                return "Leave apps as they are while you're in Leanback mode, which already makes everything bigger. Zoom comes back when you switch to desktop mode.";
+            }
+        }
 
         public void Load()
         {
@@ -5443,7 +5680,7 @@ namespace OysterToolkit
         // The toolkit's own startup entries aren't listed: they're managed on their own pages.
         static readonly HashSet<string> Ours = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
-            "OysterToolkit", "WindowsUnlockedToolkit", "MediaTabJump", "AutoZoom", "StartupMinimizer", "MicMute", "FocusGuard", "SoundMixer", "WindowTabs", "GameMode", "Leanback Mode.lnk", "AntiMicroX (controller mouse).lnk", "desktop.ini"
+            "OysterToolkit", "MediaTabJump", "AutoZoom", "StartupMinimizer", "MicMute", "FocusGuard", "SoundMixer", "WindowTabs", "GameMode", "Leanback Mode.lnk", "AntiMicroX (controller mouse).lnk", "desktop.ini"
         };
         static readonly string[][] Tiles =
         {
@@ -6470,7 +6707,7 @@ namespace OysterToolkit
 
     // ------------------------------------------------------------------ Profiles
     // A profile is a snapshot of which tools are on and of each tool's settings file, kept as a small text file:
-    //   %LOCALAPPDATA%\OysterToolkit\profiles\<name>.wutprofile
+    //   %LOCALAPPDATA%\OysterToolkit\profiles\<name>.oysterprofile
     //     Name=Couch   Color=#3B6CF6   Order=2   On.leanback=true   On.micmute=false ...
     //     [[leanback]]  then the lines of LeanbackMode\settings.ini as they were, and so on for each tool
     // Switching writes those files back (every tool reloads its settings file when it changes) and turns
@@ -6488,7 +6725,9 @@ namespace OysterToolkit
 
     static class Profiles
     {
-        public const string Ext = ".wutprofile";
+        public const string Ext = ".oysterprofile";
+        const string OldExt = ".wutprofile"; // profiles saved before tray 1.98; renamed on first look, still importable
+        public static string FileFilter { get { return "Oyster profile (*" + Ext + ")|*" + Ext + ";*" + OldExt; } }
         public static string Dir { get { return Path.Combine(P.Data, "profiles"); } }
         static string UndoFile { get { return Path.Combine(Dir, "before-switch.txt"); } }
 
@@ -6562,6 +6801,12 @@ namespace OysterToolkit
             if (Shell.Demo) return list;
             try
             {
+                if (Directory.Exists(Dir))
+                    foreach (var old in Directory.GetFiles(Dir, "*" + OldExt))
+                    {
+                        string f = Path.ChangeExtension(old, Ext);
+                        try { if (!File.Exists(f)) File.Move(old, f); } catch (Exception ex) { Log.Write("couldn't rename profile " + Path.GetFileName(old) + ": " + ex.Message); }
+                    }
                 if (Directory.Exists(Dir))
                     foreach (var f in Directory.GetFiles(Dir, "*" + Ext))
                     {
@@ -7091,7 +7336,7 @@ namespace OysterToolkit
             var dlg = new SaveFileDialog();
             dlg.Title = "Export " + row.Name;
             dlg.FileName = Profiles.SafeName(row.Name) + Profiles.Ext;
-            dlg.Filter = "Toolkit profile (*" + Profiles.Ext + ")|*" + Profiles.Ext;
+            dlg.Filter = "Oyster profile (*" + Profiles.Ext + ")|*" + Profiles.Ext;
             if (dlg.ShowDialog() != true) return;
             Say(Profiles.WriteTo(row.Data, dlg.FileName) ? "Exported " + row.Name + "." : "Couldn’t export " + row.Name + ".", false);
             RaiseAll();
@@ -7102,7 +7347,7 @@ namespace OysterToolkit
             if (Shell.Demo) return;
             var dlg = new OpenFileDialog();
             dlg.Title = "Import a profile";
-            dlg.Filter = "Toolkit profile (*" + Profiles.Ext + ")|*" + Profiles.Ext + "|All files (*.*)|*.*";
+            dlg.Filter = Profiles.FileFilter + "|All files (*.*)|*.*";
             if (dlg.ShowDialog() != true) return;
             var p = Profiles.Read(dlg.FileName);
             if (p == null) { Say("That file isn’t a toolkit profile.", false); RaiseAll(); return; }
@@ -8275,15 +8520,18 @@ namespace OysterToolkit
             }
         }
 
-        public Brush HeroBrush { get { return Theme.ForWhite(HeroBase, Theme.HeroContrast); } }
-        Brush HeroBase
+        // Each focus mode has its own picture behind the banner (FocusScenes); a break and a pause have theirs too.
+        // The same brush comes back while nothing changes, so the clock ticking doesn't restart the crossfade.
+        public Brush HeroBrush { get { return FocusScenes.For(SceneKey); } }
+        public string SceneKey
         {
             get
             {
-                if ((!On || !InMode) && !Active && !Shell.Demo) return Theme.Gradient(Theme.Parse("#5B6472", Colors.Gray), Theme.Parse("#2A2F3A", Colors.Black));
-                if (Paused) return Theme.Gradient(Theme.Parse("#6B7280", Colors.Gray), Theme.Parse("#374151", Colors.Black));
-                if (OnBreak) return Theme.Gradient(Theme.Parse("#14B8A6", Colors.Teal), Theme.Parse("#0F766E", Colors.Black));
-                return Theme.Gradient(Theme.Parse("#22A6E6", Colors.Blue), Theme.Parse("#2448C0", Colors.Black));
+                if (!Active) return (!On && !Shell.Demo) || !InMode ? "off" : CurrentModeId;
+                if (Paused) return "paused";
+                if (OnBreak) return "break";
+                var m = FindMode(session.Mode);
+                return m == null ? "work" : m.Id;
             }
         }
 
@@ -8393,6 +8641,7 @@ namespace OysterToolkit
         void InitLists()
         {
             ModeChips = new ObservableCollection<FgChip>();
+            CircleChips = new ObservableCollection<FgChip>();
             ModeTabs = new ObservableCollection<FgChip>();
             ListTiles = new ObservableCollection<FgListTile>();
             EditRows = new ObservableCollection<FgSite>();
@@ -8490,11 +8739,44 @@ namespace OysterToolkit
         }
 
         // What a click on the panel circle does: Off, then each mode in turn, then Off again.
+        // What a click on the circle does (CircleClick= in settings.ini): "toggle" (the default) goes between Off and
+        // one mode you pick (CircleMode=, the first mode until you pick one); "cycle" goes through every mode in turn.
+        public bool CircleToggle
+        {
+            get { return Ini.Get(values, "CircleClick", "toggle") != "cycle"; }
+            set { if (value) { Put("CircleClick", "toggle"); ListsChanged(false); } }
+        }
+        public bool CircleCycle
+        {
+            get { return !CircleToggle; }
+            set { if (value) { Put("CircleClick", "cycle"); ListsChanged(false); } }
+        }
+        public string CircleModeId
+        {
+            get
+            {
+                string id = Ini.Get(values, "CircleMode", "").ToLowerInvariant();
+                if (FindMode(id) != null) return id;
+                return modes.Count > 0 ? modes[0].Id : "off";
+            }
+        }
+        public string CircleHint
+        {
+            get
+            {
+                var m = FindMode(CircleModeId);
+                if (!CircleToggle || m == null) return "Each click goes to the next mode: Off, then each mode in turn, then Off again.";
+                return "A click turns " + m.Name + " mode on, and the next click turns it off. Right-click the circle for the other modes.";
+            }
+        }
+        public ObservableCollection<FgChip> CircleChips { get; private set; }
+
         public string NextModeId
         {
             get
             {
                 string cur = CurrentModeId;
+                if (CircleToggle) return cur == "off" ? CircleModeId : "off";
                 if (cur == "off") return modes.Count > 0 ? modes[0].Id : "off";
                 int i = modes.IndexOf(CurrentMode);
                 return i >= 0 && i + 1 < modes.Count ? modes[i + 1].Id : "off";
@@ -8607,6 +8889,17 @@ namespace OysterToolkit
                 c.Id = id; c.Name = m.Name; c.Sub = ListNames(m); c.IsCurrent = id == cur;
                 c.Pick = new Cmd(delegate { SetMode(id); });
                 ModeChips.Add(c);
+            }
+
+            CircleChips.Clear();
+            string pref = CircleModeId;
+            foreach (var m in modes)
+            {
+                var c = new FgChip();
+                string id = m.Id;
+                c.Id = id; c.Name = m.Name; c.IsCurrent = id == pref;
+                c.Pick = new Cmd(delegate { Put("CircleMode", id); ListsChanged(false); shell.RefreshTiles(); });
+                CircleChips.Add(c);
             }
 
             ModeTabs.Clear();
@@ -8938,6 +9231,31 @@ namespace OysterToolkit
 
         FgMode TimerMode { get { return modes.Count > 0 ? modes[0] : null; } }
 
+        // For the self-test pictures of each mode's banner: a mode by id (a made-up one is added for a custom mode).
+        public void SampleScene(string id, string name)
+        {
+            session = null;
+            clock.Stop();
+            if (id != "off" && FindMode(id) == null)
+            {
+                var m = new FgMode();
+                m.Id = id; m.Name = name;
+                m.Lists.AddRange(new[] { "social", "video" });
+                modes.Add(m);
+            }
+            values["Mode"] = id;
+            ListsChanged();
+            foreach (var n in ClockProps) Raise(n);
+        }
+
+        public void DropSampleMode(string id)
+        {
+            modes.RemoveAll(m => m.Id == id);
+            if (CurrentModeId == "off") values["Mode"] = "work";
+            ListsChanged();
+            foreach (var n in ClockProps) Raise(n);
+        }
+
         // For the self-test: in Work mode with no timer, editing the Social media list.
         public void SampleIdle()
         {
@@ -9073,7 +9391,7 @@ namespace OysterToolkit
 
     class TabsVm : Obs
     {
-        static readonly string[] Known = { "DragToGroup", "HoldShift", "DropDelayMs", "NextTab", "PrevTab", "TopTabs", "Theme", "Glass", "CompactTabs", "TabStyle", "TaskbarGroups", "BadgeSize", "NewTabButton" };
+        static readonly string[] Known = { "DragToGroup", "HoldShift", "DropDelayMs", "NextTab", "PrevTab", "TopTabs", "Theme", "Glass", "CompactTabs", "HideDelayMs", "TabStyle", "TaskbarGroups", "BadgeSize", "NewTabButton" };
         readonly Shell shell;
         readonly Debounce save;
         readonly List<string> other = new List<string>(); // comments, Exclude= lines and other settings, kept as they are
@@ -9331,6 +9649,13 @@ namespace OysterToolkit
             set { Put("CompactTabs", value ? "true" : "false"); }
         }
 
+        public double HideDelay
+        {
+            get { return Math.Max(0, Math.Min(2000, Ini.Num(values, "HideDelayMs", 700))); }
+            set { Put("HideDelayMs", ((int)(Math.Round(value / 100) * 100)).ToString(CultureInfo.InvariantCulture)); }
+        }
+        public string HideDelayText { get { return HideDelay < 1 ? "At once" : (HideDelay / 1000).ToString("0.0#", CultureInfo.CurrentCulture) + " s"; } }
+
         public double Glass
         {
             get { return Math.Max(0, Math.Min(100, Ini.Num(values, "Glass", 60))); }
@@ -9444,7 +9769,7 @@ namespace OysterToolkit
             "msedgewebview2", "WidgetService", "CrossDeviceService",
             "EasyAntiCheat", "EasyAntiCheat_EOS", "EasyAntiCheat_EOS_Setup", "BEService", "BEService_x64", "vgc", "vgtray", "vgk",
             "FACEIT", "FACEITService", "faceitclient", "EAAntiCheat.GameService", "EAAntiCheat.GameServiceLauncher", "PnkBstrA", "PnkBstrB",
-            "GameMode", "OysterToolkit", "WindowsUnlockedToolkit", "LeanbackMode", "MediaTabJump", "AutoZoom", "MicMute", "FocusGuard", "SoundMixer",
+            "GameMode", "OysterToolkit", "LeanbackMode", "MediaTabJump", "AutoZoom", "MicMute", "FocusGuard", "SoundMixer",
             "WindowTabs", "StartupMinimizer", "antimicrox"
         };
         static readonly string[] Calls = { "Discord", "Zoom", "Teams", "ms-teams", "Slack", "Skype", "3CXSoftphone", "3CXDesktopApp", "WhatsApp", "Signal", "Webex", "CiscoCollabHost" };
@@ -10368,7 +10693,7 @@ namespace OysterToolkit
     // Every few hours: download manifest.ini from the website (a few hundred bytes) and compare each
     // tool's version with %LOCALAPPDATA%\OysterToolkit\installed.ini (written by the installer).
     // When something you have is newer, and you've been away from the PC for 10 minutes, it downloads
-    // install.ps1 from the same site and runs it hidden with WUT_MODE=update. That reinstalls only the
+    // install.ps1 from the same site and runs it hidden with OYSTER_MODE=update. That reinstalls only the
     // tools that changed and keeps their settings. The installer writes update-status.ini when it's done.
     // Updating the tray app itself closes this copy; the installer starts the new one.
     static class Updater
@@ -10683,7 +11008,7 @@ namespace OysterToolkit
                     if (!string.IsNullOrEmpty(url) && Array.Exists(Sites, delegate(string w) { return url.StartsWith(w, StringComparison.OrdinalIgnoreCase); }))
                         try { text = Download(url + "?t=" + DateTime.UtcNow.Ticks); } catch { }
                     if (text == null) text = DownloadFromSite("install.ps1");
-                    if (text.IndexOf("##WUT-POWERSHELL-BELOW##", StringComparison.Ordinal) < 0) throw new Exception("the download wasn't the toolkit installer");
+                    if (text.IndexOf("##OYSTER-POWERSHELL-BELOW##", StringComparison.Ordinal) < 0) throw new Exception("the download wasn't the toolkit installer");
                     Directory.CreateDirectory(WorkDir);
                     File.WriteAllText(script, text, Encoding.ASCII);
                     string ps = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), @"WindowsPowerShell\v1.0\powershell.exe");
@@ -10693,8 +11018,8 @@ namespace OysterToolkit
                     psi.UseShellExecute = false;
                     psi.CreateNoWindow = true;
                     psi.WorkingDirectory = WorkDir;
-                    psi.EnvironmentVariables["WUT_MODE"] = mode;
-                    if (tools != null) psi.EnvironmentVariables["WUT_TOOLS"] = tools;
+                    psi.EnvironmentVariables["OYSTER_MODE"] = mode;
+                    if (tools != null) psi.EnvironmentVariables["OYSTER_TOOLS"] = tools;
                     proc = Process.Start(psi);
                 }
                 catch (Exception ex) { err = ex.Message; }
@@ -13662,6 +13987,7 @@ namespace OysterToolkit
             w.SourceInitialized += delegate { Theme.Dress(w); SetWindowIcons(w); };
             Ui.AnimatePages(w, vm);
             WireThanks(w);
+            HeroFade.Bind(w.FindName("FocusHero") as Border, "HeroBrush");
             // Sound Mixer's page: the microphone section folds open and closed.
             var micFold = w.FindName("MicFold") as FrameworkElement;
             var micChevron = w.FindName("MicChevron") as RotateTransform;
@@ -14393,6 +14719,31 @@ namespace OysterToolkit
             public override void WriteLine(string message) { Text.AppendLine(message); Count++; }
         }
 
+        // Focus Guard's page in each mode (and a mode you made), so the legibility check reads the banner text on
+        // every picture, and for previews of them.
+        static void SaveScenes(Shell shell, FrameworkElement main, string outDir, string prefix, StringBuilder report)
+        {
+            var f = shell.Vm.Focus;
+            foreach (var id in new[] { "off", "work", "study", "deep", "reading" })
+            {
+                f.SampleScene(id, "Reading");
+                Save(main, 1100, Path.Combine(outDir, prefix + "focus-scene-" + id + ".png"), report);
+            }
+            f.DropSampleMode("reading");
+            f.SampleIdle();
+            if (prefix.Length > 0) return;
+            // Every picture side by side, the break and pause ones and the extra ones for modes you make too.
+            var all = new StackPanel { Background = Brushes.White };
+            foreach (var name in FocusScenes.Names)
+            {
+                var card = new Border { Width = 760, Height = 190, CornerRadius = new CornerRadius(14), Margin = new Thickness(20, 20, 20, 0), Background = FocusScenes.For(name), Padding = new Thickness(26, 22, 26, 22) };
+                card.Child = new TextBlock { Text = name, Foreground = Brushes.White, FontSize = 30, FontWeight = FontWeights.SemiBold };
+                all.Children.Add(card);
+            }
+            all.Children.Add(new Border { Height = 20 });
+            Save(all, 800, Path.Combine(outDir, "focus-scenes-all.png"), report);
+        }
+
         static int CheckFocusModes(Shell shell, StringBuilder report)
         {
             var f = shell.Vm.Focus;
@@ -14401,8 +14752,19 @@ namespace OysterToolkit
             Action<bool, string> check = delegate(bool ok, string what) { report.AppendLine((ok ? "ok: " : "FAILED: ") + what); if (!ok) rc |= 1; };
             check(f.CurrentModeId == "work" && f.InMode && !f.Active, "Focus Guard sample is in Work mode with no timer");
             var order = new List<string>();
+            for (int i = 0; i < 4; i++) { f.NextMode(); order.Add(f.CurrentModeId); }
+            check(f.CircleToggle && string.Join(",", order.ToArray()) == "off,work,off,work", "by default the Focus Guard circle goes between Off and Work (" + string.Join(",", order.ToArray()) + ")");
+            f.CircleChips[2].Pick.Execute(null);
+            order.Clear();
+            for (int i = 0; i < 4; i++) { f.NextMode(); order.Add(f.CurrentModeId); }
+            check(string.Join(",", order.ToArray()) == "off,deep,off,deep", "with Deep focus picked, the circle goes between Off and Deep focus (" + string.Join(",", order.ToArray()) + ")");
+            f.CircleCycle = true;
+            f.SetMode("work");
+            order.Clear();
             for (int i = 0; i < 5; i++) { f.NextMode(); order.Add(f.CurrentModeId); }
-            check(string.Join(",", order.ToArray()) == "study,deep,off,work,study", "the Focus Guard circle goes through the modes and Off (" + string.Join(",", order.ToArray()) + ")");
+            check(string.Join(",", order.ToArray()) == "study,deep,off,work,study", "set to every mode in turn, the circle goes through the modes and Off (" + string.Join(",", order.ToArray()) + ")");
+            f.CircleToggle = true;
+            f.CircleChips[0].Pick.Execute(null);
             f.SetMode("work");
             FgListTile news = null;
             foreach (var t in f.ListTiles) if (t.Id == "news") news = t;
@@ -14416,6 +14778,17 @@ namespace OysterToolkit
             string menu = "";
             foreach (var t in shell.Fvm.Tiles) if (t.Id == "focusguard") menu = shell.TileMenuText(t);
             check(menu.Contains("Study") && menu.Contains("Focus mode off"), "the circle's right-click menu lists the modes: " + menu);
+            // Each mode has its own banner picture, and the same one comes back while nothing changes (or the
+            // clock ticking every second would restart the crossfade).
+            var seen = new HashSet<Brush>();
+            foreach (var id in new[] { "off", "work", "study", "deep" })
+            {
+                f.SetMode(id);
+                var one = f.HeroBrush;
+                check(one != null && ReferenceEquals(one, f.HeroBrush) && seen.Add(one), "the " + id + " banner has its own picture and keeps it");
+            }
+            check(!ReferenceEquals(FocusScenes.For("reading"), FocusScenes.For("work")) && ReferenceEquals(FocusScenes.For("reading"), FocusScenes.For("reading")), "a mode you make gets a picture of its own");
+            f.SampleIdle();
             return rc;
         }
 
@@ -14500,6 +14873,7 @@ namespace OysterToolkit
                 rc |= Defender.CheckSettling(report);
                 Defender.Sample();
                 Save(main, 1100, Path.Combine(outDir, "settings-focus-modes.png"), report);
+                SaveScenes(shell, main, outDir, "", report);
                 shell.Vm.Page = "about";
                 Save(WithThanks(shell.BuildMain()), 1100, Path.Combine(outDir, "settings-thanks.png"), report);
                 // No button, switch or circle keeps a focus ring, border or shade after a mouse press, hiding and
@@ -14586,6 +14960,7 @@ namespace OysterToolkit
                         shell.Vm.Page = page;
                         Save(mainDark, 1100, Path.Combine(outDir, tag + "-settings-" + page + ".png"), report);
                     }
+                    if (tag == "dark") { shell.Vm.Page = "focus"; SaveScenes(shell, mainDark, outDir, "dark-", report); }
                     shell.Vm.Page = "sound";
                     shell.Vm.Sound.MicOpen = true;
                     Save(mainDark, 1100, Path.Combine(outDir, tag + "-settings-sound-mic.png"), report);
@@ -15137,7 +15512,7 @@ static class OysterGlyphs
     static readonly System.Collections.Generic.Dictionary<string, object[]> Table = new System.Collections.Generic.Dictionary<string, object[]>
     {
             { "oyster", new object[] { new int[] { 0x86D9EA, 0x1FA2C4, 0x2459E0, 0xFFE2BD }, new string[] { "m|M2.4 10.8C2.2 6.4 6 2.6 11.2 2.1C15 1.7 18.4 2.8 19.6 4.4C19.9 4.9 19.7 5.5 19.1 5.7L3.6 11.6C3 11.8 2.4 11.4 2.4 10.8Z", "p|O 14.2 10.1 3.8", "d|M2 13.2C2 12.7 2.4 12.4 2.9 12.4H21.1C21.6 12.4 22 12.7 22 13.2C21.4 18 17.2 21 12 21C6.8 21 2.6 18 2 13.2Z" }, new float[][] { new float[] { 2f, 2.02f, 22f, 21f }, new float[] { 10.4f, 18f }, new float[] { 6.3f, 12.4f } } } },
-            { "leanback", new object[] { new int[] { 0xA9C2FF, 0x4F86FF, 0x3B3FD8, 0xA9C2FF }, new string[] { "m|M7 6.5H17C20.1 6.5 22.1 9.1 22.4 12.6L22.8 16.8C23 19.2 20.2 20.4 18.6 18.7L16.3 16.2H7.7L5.4 18.7C3.8 20.4 1 19.2 1.2 16.8L1.6 12.6C1.9 9.1 3.9 6.5 7 6.5Z", "l|M5.9 9.4H8.1V11.3H10V13.5H8.1V15.4H5.9V13.5H4V11.3H5.9Z", "d|O 16.4 10.6 1.5", "d|O 18.9 13.4 1.5" } } },
+            { "leanback", new object[] { new int[] { 0xA9C2FF, 0x4F86FF, 0x3B3FD8, 0xA9C2FF }, new string[] { "m|M7.4 5.2C9 5.2 10.2 5.8 12 5.8C13.8 5.8 15 5.2 16.6 5.2C19.4 5.2 21 6.8 21.8 9.8L23 15.6C23.5 18.2 22.2 19.6 20.6 19.6C19.4 19.6 18.6 19 17.8 17.8L16.6 16C16.2 15.4 15.6 15.2 14.8 15.2H9.2C8.4 15.2 7.8 15.4 7.4 16L6.2 17.8C5.4 19 4.6 19.6 3.4 19.6C1.8 19.6 0.5 18.2 1 15.6L2.2 9.8C3 6.8 4.6 5.2 7.4 5.2Z", "d|M12 5.8C13.8 5.8 15 5.2 16.6 5.2C19.4 5.2 21 6.8 21.8 9.8L23 15.6C23.5 18.2 22.2 19.6 20.6 19.6C19.4 19.6 18.6 19 17.8 17.8L16.6 16C16.2 15.4 15.6 15.2 14.8 15.2H12Z", "l|M6.05 8H7.95V9.55H9.5V11.45H7.95V13H6.05V11.45H4.5V9.55H6.05Z", "l|O 17 8.55 1.05", "l|O 15.05 10.5 1.05", "l|O 18.95 10.5 1.05", "l|O 17 12.45 1.05" } } },
             { "mediatabjump", new object[] { new int[] { 0xFFD0B8, 0xFF7A59, 0xE23B6E, 0xFFD0B8 }, new string[] { "d|M3.4 7L4.5 4.2C4.7 3.7 5.2 3.4 5.7 3.4H11.3C11.8 3.4 12.3 3.7 12.5 4.2L13.6 7Z", "m|M2 8.8C2 7.7 2.9 6.8 4 6.8H20C21.1 6.8 22 7.7 22 8.8V18.4C22 19.5 21.1 20.4 20 20.4H4C2.9 20.4 2 19.5 2 18.4Z", "l|M10 10.3C10 9.6 10.7 9.2 11.3 9.6L15.9 12.6C16.4 12.9 16.4 13.7 15.9 14L11.3 17C10.7 17.4 10 17 10 16.3Z" } } },
             { "autozoom", new object[] { new int[] { 0xFFE7A3, 0xFFB938, 0xE8710C, 0xFFE7A3 }, new string[] { "d|M15.2 13.4L21.6 19.8C22.4 20.6 22.4 21.8 21.6 22.6C20.8 23.4 19.6 23.4 18.8 22.6L12.4 16.2Z", "m|O 9.8 9.8 8.2", "l|O 9.8 9.8 5.6", "d|M8.8 6.8H10.8V8.8H12.8V10.8H10.8V12.8H8.8V10.8H6.8V8.8H8.8Z" } } },
             { "startupminimizer", new object[] { new int[] { 0xA6F0D0, 0x2FC98E, 0x0C8C7C, 0xA6F0D0 }, new string[] { "m|M2 5C2 3.9 2.9 3 4 3H20C21.1 3 22 3.9 22 5V14.6C22 15.7 21.1 16.6 20 16.6H4C2.9 16.6 2 15.7 2 14.6Z", "d|M2 5C2 3.9 2.9 3 4 3H20C21.1 3 22 3.9 22 5V6.8H2Z", "l|M8.4 9.4H15.6C16.3 9.4 16.7 10.2 16.2 10.7L12.6 14C12.3 14.3 11.7 14.3 11.4 14L7.8 10.7C7.3 10.2 7.7 9.4 8.4 9.4Z", "d|M5.5 18.6H18.5C19.3 18.6 19.9 19.2 19.9 20C19.9 20.8 19.3 21.4 18.5 21.4H5.5C4.7 21.4 4.1 20.8 4.1 20C4.1 19.2 4.7 18.6 5.5 18.6Z" } } },

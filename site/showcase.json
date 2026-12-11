@@ -1,5 +1,5 @@
 {
-  "_about": "Website copy, keyed by tool id. Keep it short: tagline (a few words), problem (one or two sentences, shown when a tool is opened), bullets (about 10 words each; **bold** works). Images live in site/assets/. Set mockup to false once the image is a real screenshot.",
+  "_about": "Website copy, keyed by tool id. Keep it short: tagline (a few words), problem (one or two sentences, shown when a tool is opened), bullets (about 10 words each; **bold** works). Images live in site/assets/. Set mockup to false once the image is a real screenshot. gallery: more pictures shown as thumbnails under the main one (made by scripts/site-shots.py). mergedInto: show this tool inside another tool's card (it still installs on its own). also: extra \"Install just this\" links on a card.",
   "tools": {
     "leanback": {
       "tagline": "Use your PC from the couch with a controller.",
@@ -21,24 +21,17 @@
       "image": "assets/leanback.png",
       "alt": "The Leanback Mode page in the toolkit, with the Leanback screen picked, and the controller's round quick menu on top with Sound selected",
       "mockup": false,
-      "accent": "#5b5bff"
+      "accent": "#5b5bff",
+      "gallery": [
+        {
+          "image": "assets/leanback-2.png",
+          "alt": "The controller quick menu: sound output, volume, keyboard, sleep and more around a clock"
+        }
+      ]
     },
     "mediatabjump": {
-      "tagline": "Jump to the tab that's playing.",
-      "problem": "Something's playing in one of thirty tabs. Click the player in the volume flyout and land right on it.",
-      "bullets": [
-        "Jumps to the exact tab, even in another window or screen",
-        "Edge, Chrome, Brave, Firefox, Opera and Vivaldi",
-        "A soft glow shows the card is clickable",
-        "**Media keys go to what's playing**, not some app in the background",
-        "Pauses when your headphones disconnect",
-        "Play, pause and skip work like always",
-        "No browser extension, nothing to sign in to"
-      ],
-      "image": "assets/mediatabjump.png",
-      "alt": "Media Tab Jump's switches on the Sound Mixer page, and Sound Mixer's now-playing card with its soft glow",
-      "mockup": false,
-      "accent": "#f2552c"
+      "mergedInto": "soundmixer",
+      "note": "Shown as part of Sound Mixer on the website and README; still installs as its own tool."
     },
     "autozoom": {
       "tagline": "A zoom level per app, for big and small windows.",
@@ -67,9 +60,15 @@
         "Never records what you type or where you browse"
       ],
       "image": "assets/focusguard.png",
-      "alt": "The Focus Guard page: a Pomodoro focus round with 17:42 left, and sites blocked 2 times so far",
+      "alt": "The Focus Guard page: the Work focus mode, with a button to start a Pomodoro",
       "accent": "#7b4dff",
-      "mockup": false
+      "mockup": false,
+      "gallery": [
+        {
+          "image": "assets/focusguard-2.png",
+          "alt": "A Focus Guard notice: Discord is blocked until 4:30 PM"
+        }
+      ]
     },
     "windowtabs": {
       "tagline": "Any windows, together as tabs.",
@@ -87,7 +86,13 @@
       "image": "assets/windowtabs.png",
       "alt": "The Window Tabs page: two groups of tabs open, and saved groups called Morning and Music and chat",
       "mockup": false,
-      "accent": "#6366f1"
+      "accent": "#6366f1",
+      "gallery": [
+        {
+          "image": "assets/windowtabs-2.png",
+          "alt": "A row of tabs above a window"
+        }
+      ]
     },
     "gamemode": {
       "tagline": "Free up your PC in one press.",
@@ -103,7 +108,13 @@
       "image": "assets/gamemode.png",
       "alt": "The Game Mode page: Gaming is on, 3 apps paused, 2 calmed and 2.1 GB freed",
       "mockup": false,
-      "accent": "#16a34a"
+      "accent": "#16a34a",
+      "gallery": [
+        {
+          "image": "assets/gamemode-2.png",
+          "alt": "The Game Mode pill: gaming on, 6 apps paused, 2.1 GB freed"
+        }
+      ]
     },
     "toolkit": {
       "tagline": "Every tool behind one tray icon.",
@@ -118,9 +129,23 @@
         "Pause everything for an hour, or just one tool"
       ],
       "image": "assets/privacy.png",
-      "alt": "The toolkit's Privacy and security page, with the tray panel of round switches beside it",
+      "alt": "The toolkit's Privacy and security page: which apps can use your contacts, calendar, radios and files",
       "mockup": false,
-      "accent": "#3b6cf6"
+      "accent": "#3b6cf6",
+      "gallery": [
+        {
+          "image": "assets/privacy-2.png",
+          "alt": "The tray panel, with profiles and a round switch for each tool"
+        },
+        {
+          "image": "assets/privacy-3.png",
+          "alt": "All tools, with a greeting and a card for each tool"
+        },
+        {
+          "image": "assets/privacy-4.png",
+          "alt": "Updates, with the version of each installed tool"
+        }
+      ]
     },
     "startupminimizer": {
       "tagline": "Sign in to a calm desktop.",
@@ -143,7 +168,9 @@
       "bullets": [
         "**A slider for every app**, with a live level so you see what's making noise",
         "**Send any app to other speakers or headphones**, or switch where all sound plays",
-        "**What's playing on top**, with play, pause and skip; click it to jump to its tab",
+        "**What's playing on top**, with play, pause and skip",
+        "**Jump to the tab that's playing**: click the player in Windows' volume flyout, even if the tab is in another window or on another screen (Edge, Chrome, Brave, Firefox, Opera and Vivaldi, no extension)",
+        "**Media keys go to what's playing**, and it pauses when your headphones disconnect",
         "**Lock your mic level** so apps can't turn it down, and see which one tried",
         "Slim sliders, or thick pills in each app's own colour, on frosted glass if you like",
         "Right-click an app you never touch to hide it from the list",
@@ -152,9 +179,26 @@
         "**One shortcut mutes your microphone** in every app, with a pill on screen while it's off, or hold to talk"
       ],
       "image": "assets/soundmixer.png",
-      "alt": "Sound Mixer three ways: standard sliders, App colours pill sliders, and dark glass, each with the now-playing card on top",
+      "alt": "Sound Mixer in dark mode three ways: slim sliders, coloured pills, and frosted glass",
       "mockup": false,
-      "accent": "#0e8fa3"
+      "accent": "#0e8fa3",
+      "gallery": [
+        {
+          "image": "assets/mediatabjump.png",
+          "alt": "Media Tab Jump's switches on the Sound Mixer page, with the now-playing card"
+        },
+        {
+          "image": "assets/soundmixer-2.png",
+          "alt": "Picking where sound plays, and the microphone options"
+        },
+        {
+          "image": "assets/soundmixer-3.png",
+          "alt": "The Sound Mixer page, with pinned speakers and headphones"
+        }
+      ],
+      "also": [
+        "mediatabjump"
+      ]
     }
   },
   "upcoming": []

@@ -49,6 +49,7 @@ within a second:
     PollMs=10               how often the window in front is checked, in ms
     KeyGapMs=0              pause between key presses; raise to 10-20 if a switch lands on the wrong size
     Log=true                write one line per zoom change to log.txt
+    PauseInLeanback=false   true: leave zoom alone while Leanback Mode is in Leanback mode
 
 Works with apps that zoom with Ctrl and +, Ctrl and -, and Ctrl and 0: Electron
 apps such as Claude, Discord, Microsoft Teams, Slack and VS Code; browsers; and
@@ -57,6 +58,15 @@ site (for example an installed web app).
 
 Each window is tracked on its own, so two windows of the same app (say, two
 accounts side by side) never throw each other's zoom off.
+
+
+LEANBACK MODE
+-------------
+Leanback Mode already makes everything bigger on the TV. If you'd rather
+AutoZoom left apps alone there, turn on "Pause in Leanback mode" on the
+AutoZoom page. While Leanback mode is on (and while it switches in or out),
+AutoZoom changes no zoom. Back in desktop mode, each app gets its levels
+again the next time you use it. It's off unless you turn it on.
 
 
 MORE THAN ONE SCREEN

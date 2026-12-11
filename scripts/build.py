@@ -35,7 +35,12 @@ ROOT = Path(__file__).resolve().parent.parent
 TOOLS = ROOT / "tools"
 DIST = ROOT / "dist"
 REPO_URL = "https://github.com/2wanderingcrows/oyster-toolkit"
-SITE_URL = "https://2wanderingcrows.github.io/oyster-toolkit"
+# The website's own address (links, the one-line install command).
+SITE_URL = "https://oystertoolkit.com"
+# The GitHub Pages address that installed apps have built in. GitHub redirects it to SITE_URL, and it keeps
+# working on its own if the domain ever lapses, so updates stay on it.
+PAGES_URL = "https://2wanderingcrows.github.io/oyster-toolkit"
+HERO_ALT = "The toolkit's settings window in dark mode on All tools, with a greeting banner and a card for each tool, next to the tray panel with profiles and a round switch for each tool"
 REQUIRED = ["id", "name", "version", "summary", "install", "uninstall"]
 
 
@@ -126,9 +131,9 @@ CMD_HEADER = (
     "title Oyster Toolkit\r\n"
     "rem Everything below the marker line is the PowerShell installer. This header\r\n"
     "rem reads this same file and runs that part. \"Bypass\" applies to this run only.\r\n"
-    "set \"WUT_SELF=%~f0\"\r\n"
+    "set \"OYSTER_SELF=%~f0\"\r\n"
     "powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "
-    "\"$t=[IO.File]::ReadAllText($env:WUT_SELF); $m='#'+'#WUT-POWERSHELL-BELOW#'+'#'; "
+    "\"$t=[IO.File]::ReadAllText($env:OYSTER_SELF); $m='#'+'#OYSTER-POWERSHELL-BELOW#'+'#'; "
     "Invoke-Expression $t.Substring($t.IndexOf($m))\"\r\n"
     "echo.\r\n"
     "pause\r\n"
@@ -150,7 +155,45 @@ def rich(text):
     return "".join(f"<b>{p}</b>" if i % 2 else p for i, p in enumerate(parts))
 
 
-def tool_card(t, show, index):
+def picture(src, alt, attrs, sizes, widths=(1200, 2400), cls=""):
+    """<picture> with the WebP copies from scripts/site-images.py and the PNG as a fallback."""
+    e = html.escape
+    path = ROOT / "site" / src
+    if not path.exists():
+        fail(f"{src} is missing")
+    stem = src[:-4]
+    stamp = path.with_suffix(".webp.src")
+    if not stamp.exists() or stamp.read_text().strip() != hashlib.sha256(path.read_bytes()).hexdigest()[:16] or \
+            not all((ROOT / "site" / f"{stem}-{w}.webp").exists() for w in (480, 1200, 2400)):
+        fail(f"{src} has no up-to-date WebP copies: run python scripts/site-images.py")
+    srcset = ", ".join(f"{e(stem)}-{w}.webp {w}w" for w in widths)
+    c = f" class=\"{cls}\"" if cls else ""
+    return (f"<picture{c}><source type=\"image/webp\" srcset=\"{srcset}\" sizes=\"{sizes}\">"
+            f"<img src=\"{e(src)}\" alt=\"{e(alt)}\" {attrs}></picture>")
+
+
+def gallery(show):
+    """The tool's main picture, and thumbnails that swap in its other pictures."""
+    shots = [{"image": show["image"], "alt": show.get("alt", "")}] + list(show.get("gallery", []))
+    big = "(max-width: 900px) 100vw, 820px"
+    slides = []
+    for i, s in enumerate(shots):
+        # The first one loads right after the hero; the rest load as they come near the screen.
+        load = "decoding=\"async\" fetchpriority=\"low\"" if i == 0 else "decoding=\"async\" loading=\"lazy\""
+        slides.append(picture(s["image"], s["alt"], f"width=\"1200\" height=\"640\" {load}", big,
+                              cls="slide on" if i == 0 else "slide"))
+    out = "      <figure class=\"gallery\">\n        <div class=\"stage\">" + "".join(slides) + "</div>\n"
+    if len(shots) > 1:
+        thumbs = "".join(
+            f"<button type=\"button\" class=\"thumb-btn{' on' if i == 0 else ''}\" aria-label=\"Show picture {i + 1}: {html.escape(s['alt'])}\""
+            f"{' aria-current=\"true\"' if i == 0 else ''}>"
+            + picture(s["image"], "", "width=\"240\" height=\"128\" loading=\"lazy\" decoding=\"async\"", "160px", widths=(480,))
+            + "</button>" for i, s in enumerate(shots))
+        out += f"        <div class=\"thumbs\">{thumbs}</div>\n"
+    return out + "      </figure>\n"
+
+
+def tool_card(t, show, index, names=None):
     e = html.escape
     show = show or {}
     src = f"{REPO_URL}/tree/main/tools/{t['id']}"
@@ -168,13 +211,13 @@ def tool_card(t, show, index):
     bullets = "\n".join(f"          <li>{rich(b)}</li>" for b in show.get("bullets", []))
     checks = f"        <ul class=\"checks\">\n{bullets}\n        </ul>\n" if bullets else ""
     admin = "Needs admin" if t.get("admin") else "No admin needed"
-    figure = ""
-    if image:
-        badge = "<span class=\"mock\">Illustration</span>" if show.get("mockup") else ""
-        figure = (f"      <figure class=\"shot\">{badge}<img src=\"{e(image)}\" alt=\"{e(show.get('alt', ''))}\""
-                  " loading=\"lazy\" width=\"1200\" height=\"640\"></figure>\n")
+    figure = gallery(show) if image else ""
+    also = "".join(
+        f"        <p class=\"also\">Includes <b>{e((names or {}).get(a, a))}</b>, which installs on its own: "
+        f"<a href=\"install-{e(a)}.cmd\" download>install just {e((names or {}).get(a, a))}</a>.</p>\n"
+        for a in show.get("also", []))
     return (
-        f"    <details class=\"tool\" id=\"{e(t['id'])}\"{style}>\n"
+        f"    <details class=\"tool\" id=\"{e(t['id'])}\"{style} open>\n"
         "      <summary>\n"
         f"        <span class=\"thumb\">{thumb}</span>\n"
         f"        <span class=\"title\"><b>{e(t['name'])}</b> <span class=\"ver\">v{e(t['version'])}</span>"
@@ -187,6 +230,7 @@ def tool_card(t, show, index):
         f"{checks}"
         f"        <div class=\"meta\"><a class=\"btn small\" href=\"install-{e(t['id'])}.cmd\" download>Install just this</a>"
         f"<span class=\"pill\">{admin}</span><a class=\"more\" href=\"{src}\">Details and source &rarr;</a></div>\n"
+        f"{also}"
         "      </div>\n"
         f"{figure}"
         "      </div>\n"
@@ -197,7 +241,10 @@ def tool_card(t, show, index):
 def build_site(tools, build):
     template = (ROOT / "site" / "index.template.html").read_text(encoding="utf-8")
     showcase, upcoming = load_showcase()
-    cards = "\n".join(tool_card(t, showcase.get(t["id"]), i) for i, t in enumerate(tools))
+    # A tool with "mergedInto" has no card of its own: it's a feature on another tool's card.
+    shown = [t for t in tools if not (showcase.get(t["id"]) or {}).get("mergedInto")]
+    names = {t["id"]: t["name"] for t in tools}
+    cards = "\n".join(tool_card(t, showcase.get(t["id"]), i, names) for i, t in enumerate(shown))
     soon = "\n".join(
         f"      <li><b>{html.escape(u['name'])}</b><span>{html.escape(u.get('note', ''))}</span></li>"
         for u in upcoming
@@ -206,10 +253,12 @@ def build_site(tools, build):
         template = re.sub(r"\s*<!--UPCOMING-->.*?<!--/UPCOMING-->", "", template, flags=re.S)
     return (template.replace("{{TOOLS}}", cards)
                     .replace("{{UPCOMING}}", soon)
-                    .replace("{{TOOL_COUNT}}", str(len(tools)))
+                    .replace("{{TOOL_COUNT}}", str(len(shown)))
                     .replace("{{BUILD}}", html.escape(build))
                     .replace("{{REPO_URL}}", REPO_URL)
-                    .replace("{{SITE_URL}}", SITE_URL))
+                    .replace("{{SITE_URL}}", SITE_URL)
+                    .replace("{{HERO_IMG}}", picture("assets/toolkit.png", HERO_ALT,
+                             "width=\"1200\" height=\"640\" fetchpriority=\"high\"", "(max-width: 1260px) 100vw, 1200px")))
 
 
 def build_manifest(tools, build):
@@ -222,7 +271,7 @@ def build_manifest(tools, build):
         "# Oyster Toolkit: the newest version of each tool.",
         "# The tray app downloads this to see if there are updates. Generated by scripts/build.py.",
         f"build={clean(build)}",
-        f"installer={SITE_URL}/install.ps1",
+        f"installer={PAGES_URL}/install.ps1",
         "tools=" + ",".join(t["id"] for t in tools),
     ]
     for t in tools:
@@ -322,7 +371,7 @@ def main():
     (DIST / "index.html").write_text(build_site(tools, build), encoding="utf-8")
     assets = ROOT / "site" / "assets"
     if assets.is_dir():
-        shutil.copytree(assets, DIST / "assets", dirs_exist_ok=True)
+        shutil.copytree(assets, DIST / "assets", dirs_exist_ok=True, ignore=shutil.ignore_patterns("*.webp.src"))
     print(f"Built {len(tools)} tool(s): {', '.join(t['name'] for t in tools)}")
     print(f"Build {build} -> {DIST}")
 

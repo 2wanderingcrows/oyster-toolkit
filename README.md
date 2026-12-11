@@ -2,13 +2,12 @@
 
 # Oyster Toolkit
 
+**Open up Windows with Oyster Toolkit.**
+
 Small, free tools that open up more of Windows and give you back a little time
 every day. Install the ones you want, skip the rest. The world is your oyster!
 
-Formerly Windows Unlocked Toolkit. Installed copies switch to the new name on
-their next update and keep your settings.
-
-**[Website](https://2wanderingcrows.github.io/oyster-toolkit/)** ·
+**[Website](https://oystertoolkit.com/)** ·
 **[Install](#install)** ·
 [Releases](https://github.com/2wanderingcrows/oyster-toolkit/releases)
 
@@ -36,23 +35,7 @@ Pick up a controller and Windows rearranges itself for the couch. Put it down an
 - Monitor and TV? Only the screen you pick gets bigger
 - Xbox, PlayStation, Switch Pro, 8BitDo and generic Bluetooth or 2.4 GHz pads
 
-[More about Leanback Mode](tools/leanback) · [Install just this](https://2wanderingcrows.github.io/oyster-toolkit/install-leanback.cmd)
-</details>
-
-<details>
-<summary><img src="site/assets/icons/mediatabjump.svg" width="20" height="20" alt=""> <b>Media Tab Jump</b>: click the player in the volume flyout to jump to the tab that is playing.</summary>
-
-Something's playing in one of thirty tabs. Click the player in the volume flyout and land right on it.
-
-- Jumps to the exact tab, even in another window or screen
-- Edge, Chrome, Brave, Firefox, Opera and Vivaldi
-- A soft glow shows the card is clickable
-- **Media keys go to what's playing**, not some app in the background
-- Pauses when your headphones disconnect
-- Play, pause and skip work like always
-- No browser extension, nothing to sign in to
-
-[More about Media Tab Jump](tools/mediatabjump) · [Install just this](https://2wanderingcrows.github.io/oyster-toolkit/install-mediatabjump.cmd)
+[More about Leanback Mode](tools/leanback) · [Install just this](https://oystertoolkit.com/install-leanback.cmd)
 </details>
 
 <details>
@@ -67,7 +50,7 @@ Set how zoomed in each app is when maximized and when not. AutoZoom switches as 
 - Ready-made levels for popular apps, or click any window to add it
 - Only presses the app's own zoom keys, never reads the screen
 
-[More about AutoZoom](tools/autozoom) · [Install just this](https://2wanderingcrows.github.io/oyster-toolkit/install-autozoom.cmd)
+[More about AutoZoom](tools/autozoom) · [Install just this](https://oystertoolkit.com/install-autozoom.cmd)
 </details>
 
 <details>
@@ -81,7 +64,7 @@ Sign in and a dozen apps throw their windows at you. Pick which ones open minimi
 - Works with web apps from Edge and Chrome, and apps that start themselves
 - Minimizes again if an app pops itself back up
 
-[More about Startup Minimizer](tools/startupminimizer) · [Install just this](https://2wanderingcrows.github.io/oyster-toolkit/install-startupminimizer.cmd)
+[More about Startup Minimizer](tools/startupminimizer) · [Install just this](https://oystertoolkit.com/install-startupminimizer.cmd)
 </details>
 
 <details>
@@ -95,7 +78,7 @@ One more video, one quick look at chat, and the afternoon is gone. Focus Guard k
 - Windows that open by themselves **wait behind yours** while you type
 - Never records what you type or where you browse
 
-[More about Focus Guard](tools/focusguard) · [Install just this](https://2wanderingcrows.github.io/oyster-toolkit/install-focusguard.cmd)
+[More about Focus Guard](tools/focusguard) · [Install just this](https://oystertoolkit.com/install-focusguard.cmd)
 </details>
 
 <details>
@@ -105,7 +88,9 @@ Music too loud, call too quiet, game on the wrong speakers. Set each app's volum
 
 - **A slider for every app**, with a live level so you see what's making noise
 - **Send any app to other speakers or headphones**, or switch where all sound plays
-- **What's playing on top**, with play, pause and skip; click it to jump to its tab
+- **What's playing on top**, with play, pause and skip
+- **Jump to the tab that's playing**: click the player in Windows' volume flyout, even if the tab is in another window or on another screen (Edge, Chrome, Brave, Firefox, Opera and Vivaldi, no extension)
+- **Media keys go to what's playing**, and it pauses when your headphones disconnect
 - **Lock your mic level** so apps can't turn it down, and see which one tried
 - Slim sliders, or thick pills in each app's own colour, on frosted glass if you like
 - Right-click an app you never touch to hide it from the list
@@ -113,7 +98,9 @@ Music too loud, call too quiet, game on the wrong speakers. Set each app's volum
 - Pin your headphones or TV to switch to them when they connect
 - **One shortcut mutes your microphone** in every app, with a pill on screen while it's off, or hold to talk
 
-[More about Sound Mixer](tools/soundmixer) · [Install just this](https://2wanderingcrows.github.io/oyster-toolkit/install-soundmixer.cmd)
+[More about Sound Mixer](tools/soundmixer) · [Install just this](https://oystertoolkit.com/install-soundmixer.cmd)
+
+The tab jump and media keys are Media Tab Jump, which installs on its own too: [more about it](tools/mediatabjump) · [install just Media Tab Jump](https://oystertoolkit.com/install-mediatabjump.cmd)
 </details>
 
 <details>
@@ -129,7 +116,7 @@ Chat, music and notes in three windows you keep hunting for. Drag them together 
 - Right-click the taskbar button to pick a tab, ungroup or save the group
 - **Save a group** and reopen it in one go, or keep its apps together whenever they open
 
-[More about Window Tabs](tools/windowtabs) · [Install just this](https://2wanderingcrows.github.io/oyster-toolkit/install-windowtabs.cmd)
+[More about Window Tabs](tools/windowtabs) · [Install just this](https://oystertoolkit.com/install-windowtabs.cmd)
 </details>
 
 <details>
@@ -144,7 +131,7 @@ Browsers, chat and sync apps sit on memory and CPU while you play. Press one sho
 - Windows, sound, anti-cheat and the app you're using are never touched
 - Switch to a paused app and it wakes up; if anything goes wrong, everything wakes
 
-[More about Game Mode](tools/gamemode) · [Install just this](https://2wanderingcrows.github.io/oyster-toolkit/install-gamemode.cmd)
+[More about Game Mode](tools/gamemode) · [Install just this](https://oystertoolkit.com/install-gamemode.cmd)
 </details>
 
 <details>
@@ -160,7 +147,7 @@ Every tool behind one tray icon, with quick switches and a settings page for eac
 - Light or dark, thirteen accent colours or your own, a tinted or see-through window
 - Pause everything for an hour, or just one tool
 
-[More about Tray app](tools/toolkit) · [Install just this](https://2wanderingcrows.github.io/oyster-toolkit/install-toolkit.cmd)
+[More about Tray app](tools/toolkit) · [Install just this](https://oystertoolkit.com/install-toolkit.cmd)
 </details>
 
 ## Install
@@ -168,7 +155,7 @@ Every tool behind one tray icon, with quick switches and a settings page for eac
 Recommended: open PowerShell, paste this and press Enter. You get a text menu to pick your tools. No admin rights needed.
 
 ```powershell
-irm https://2wanderingcrows.github.io/oyster-toolkit/install.ps1 | iex
+irm https://oystertoolkit.com/install.ps1 | iex
 ```
 
 Your tools arrive switched off, so nothing runs until you say so. Turn on the ones you
@@ -177,7 +164,7 @@ want from the tray app's **All tools** page.
 Want just one tool? Use the **Install just this** link under any tool above. It starts
 right away.
 
-Prefer a window? Download [`OysterToolkitSetup.exe`](https://2wanderingcrows.github.io/oyster-toolkit/OysterToolkitSetup.exe),
+Prefer a window? Download [`OysterToolkitSetup.exe`](https://oystertoolkit.com/OysterToolkitSetup.exe),
 pick your tools and press **Install**. It isn't code-signed yet, so Windows Defender
 or SmartScreen may flag it. If it does, choose **More info**, then **Run anyway**,
 or use the PowerShell command instead.
@@ -191,7 +178,7 @@ updates off.
 <details>
 <summary>Other ways to install</summary>
 
-Download [`OysterToolkit.cmd`](https://2wanderingcrows.github.io/oyster-toolkit/OysterToolkit.cmd).
+Download [`OysterToolkit.cmd`](https://oystertoolkit.com/OysterToolkit.cmd).
 Each tool's folder under [`tools/`](tools) also has its own `Install.cmd`.
 </details>
 

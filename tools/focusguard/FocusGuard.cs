@@ -309,7 +309,7 @@ namespace FocusGuard
         // and anything opened from them does too.
         public static readonly HashSet<string> ShellProcs = new HashSet<string>(StringComparer.OrdinalIgnoreCase) {
             "SearchHost", "SearchApp", "SearchUI", "StartMenuExperienceHost", "ShellExperienceHost", "ShellHost", "LockApp", "LogonUI",
-            "TextInputHost", "consent", "CredentialUIBroker", "ScreenClippingHost", "Taskmgr", "FocusGuard", "OysterToolkit", "WindowsUnlockedToolkit",
+            "TextInputHost", "consent", "CredentialUIBroker", "ScreenClippingHost", "Taskmgr", "FocusGuard", "OysterToolkit",
             "PowerToys.PowerLauncher", "PowerToys.PowerAccent", "Flow.Launcher", "Keypirinha", "Listary", "Wox", "Everything"
         };
         static readonly HashSet<string> ShellClasses = new HashSet<string>(StringComparer.Ordinal) {
@@ -1022,7 +1022,8 @@ namespace FocusGuard
         static void Tick()
         {
             Rules r = Current;
-            if (r == null) { if (bars.Count > 0) bars.Clear(); checkWindow = IntPtr.Zero; return; }
+            RestorePages(r);
+            if (r == null) { checkWindow = IntPtr.Zero; return; }
             int now = Environment.TickCount;
             if (r.Apps.Count > 0 && unchecked(now - lastSweep) >= 1000) { lastSweep = now; SweepApps(r); }
             if (r.Sites.Count > 0) CheckBrowser(r);
@@ -1099,15 +1100,18 @@ namespace FocusGuard
             if (!SiteMatch.Parse(value, out host, out path)) return;
             string hit = r.Sites.Match(host, path);
             if (hit == null) return;
-            Swap(fg, bar, vp, hit, proc, r);
+            Swap(fg, bar, vp, hit, proc, r, value);
         }
 
         // Puts the block page where the blocked one was: into the address bar, then Enter.
-        static void Swap(IntPtr fg, Bar bar, ValuePattern vp, string site, string proc, Rules r)
+        static void Swap(IntPtr fg, Bar bar, ValuePattern vp, string site, string proc, Rules r, string from)
         {
             acted[fg] = Environment.TickCount;
             if (acted.Count > 64) acted.Clear();
-            string url = Program.BlockPage(site, r);
+            // Noted before the page opens, so the page never reads an old list without its own site on it.
+            Program.NoteShown(site);
+            string url = Program.BlockPage(site, r, from);
+            lock (pages) { pages[fg] = Environment.TickCount; if (pages.Count > 64) pages.Clear(); }
             bool done = false;
             try
             {
@@ -1129,6 +1133,59 @@ namespace FocusGuard
             checkWindow = fg; checkSite = site; checkAt = Environment.TickCount;
             Program.Log("Blocked " + site + " in " + proc + ".");
             Told(site, site, "site");
+        }
+
+        // Browser windows that were sent to the block page. When you're looking at one and its site isn't blocked any
+        // more (you switched modes, a break started, the session ended), it goes back to the address you wanted.
+        // The page does this by itself too (it reads blocked-state.js); this covers browsers that don't let it.
+        static readonly Dictionary<IntPtr, int> pages = new Dictionary<IntPtr, int>();
+        static int lastRestore = Environment.TickCount - 60000;
+
+        static void RestorePages(Rules r)
+        {
+            int now = Environment.TickCount;
+            if (unchecked(now - lastRestore) < 700) return;
+            lastRestore = now;
+            IntPtr fg = Native.GetForegroundWindow();
+            lock (pages) { if (fg == IntPtr.Zero || !pages.ContainsKey(fg)) { if (r == null && pages.Count == 0 && bars.Count > 0) bars.Clear(); return; } }
+            if (!Native.IsWindow(fg)) { lock (pages) pages.Remove(fg); return; }
+            int at;
+            if (acted.TryGetValue(fg, out at) && unchecked(now - at) < 2500) return;
+            Bar bar = BarFor(fg);
+            if (bar == null) return;
+            ValuePattern vp;
+            string value;
+            try
+            {
+                if (bar.El.Current.HasKeyboardFocus) return;
+                object o;
+                if (!bar.El.TryGetCurrentPattern(ValuePattern.Pattern, out o)) return;
+                vp = (ValuePattern)o;
+                value = vp.Current.Value;
+            }
+            catch { bars.Remove(fg); return; }
+            string site, back;
+            if (!Program.ReadBlockPage(value, out site, out back)) { lock (pages) pages.Remove(fg); return; }
+            if (Program.StillBlocked(site, r) || back.Length == 0) return;
+            acted[fg] = now;
+            bool done = false;
+            try
+            {
+                bar.El.SetFocus();
+                vp.SetValue(back);
+                Thread.Sleep(60);
+                if (Native.GetForegroundWindow() == fg && bar.El.Current.HasKeyboardFocus) { Native.Keys(0x0D); done = true; }
+            }
+            catch { }
+            if (!done && Native.GetForegroundWindow() == fg)
+            {
+                Native.Keys(0x11, 0x4C);        // Ctrl+L
+                Thread.Sleep(120);
+                Native.Type(back);
+                Native.Keys(0x0D);
+            }
+            lock (pages) pages.Remove(fg);
+            Program.Log("Opened " + site + " again: it isn't blocked any more.");
         }
 
         // A browser window with no address bar (a site installed as an app): go by its title.
@@ -1466,7 +1523,28 @@ namespace FocusGuard
 <script>
   var q = {};
   location.hash.replace(/^#/, '').split('&').forEach(function (kv) { var i = kv.indexOf('='); if (i > 0) q[kv.slice(0, i)] = decodeURIComponent(kv.slice(i + 1)); });
+  // The address after url= is the rest of the hash, so it can hold & and # of its own.
+  var hu = location.hash.indexOf('&url=');
+  if (hu >= 0) { try { q.url = decodeURIComponent(location.hash.slice(hu + 5)); } catch (e) { q.url = ''; } }
   var site = (q.site || '').replace(/[^a-z0-9.\-\/_]/gi, '');
+  var back = /^https?:\/\//i.test(q.url || '') ? q.url : (site ? 'https://' + site : '');
+  var leaving = false;
+  function goBack() { if (leaving || !back) return; leaving = true; location.replace(back); }
+  // Focus Guard keeps blocked-state.js next to this page: the sites that are blocked right now. Once this one
+  // isn't (you switched modes, a break started, the session ended, Focus Guard closed), the page goes back to it.
+  window.fgState = function (st) {
+    if (!site || !st || !st.blocked) return;
+    for (var i = 0; i < st.blocked.length; i++) if (String(st.blocked[i]).toLowerCase() === site.toLowerCase()) return;
+    goBack();
+  };
+  function poll() {
+    if (leaving) return;
+    var s = document.createElement('script');
+    s.src = 'blocked-state.js?t=' + Date.now();
+    s.onload = s.onerror = function () { if (s.parentNode) s.parentNode.removeChild(s); setTimeout(poll, 1200); };
+    document.head.appendChild(s);
+  }
+  poll();
   var until = parseInt(q.until || '0', 10);
   var mode = (q.mode || '').slice(0, 40);
   if (site) { document.getElementById('title').textContent = site + ' can wait'; document.title = site + ' can wait'; }
@@ -1482,7 +1560,7 @@ namespace FocusGuard
       document.getElementById('left').textContent = '';
       document.getElementById('when').textContent = '';
       var b = document.getElementById('open');
-      if (site) { b.href = 'https://' + site; b.textContent = 'Open ' + site; b.style.display = 'inline-block'; }
+      if (site) { b.href = back; b.textContent = 'Open ' + site; b.style.display = 'inline-block'; }
       return;
     }
     var s = Math.ceil(ms / 1000), h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60);
@@ -1648,6 +1726,22 @@ namespace FocusGuard
         }
 
         // Opens example.com in the browser with a fresh profile, blocks it, and checks the block page took its place.
+        // Waits for the browser's address to show 'want', running the blocker each time when 'tick' is set.
+        static string WaitFor(IntPtr win, string want, int ms, bool tick)
+        {
+            string address = null;
+            var sw = Stopwatch.StartNew();
+            while (sw.ElapsedMilliseconds < ms)
+            {
+                Native.SetForegroundWindow(win);
+                if (tick) Blocker.TestTick();
+                Thread.Sleep(400);
+                address = Blocker.Address(win);
+                if (address != null && address.Contains(want) && (want == "blocked.html" || !address.Contains("blocked.html"))) break;
+            }
+            return address;
+        }
+
         static void Browser(string name, string exe, string proc, string folder)
         {
             string profile = Path.Combine(Path.GetTempPath(), "fg-test-" + proc + "-" + Environment.TickCount);
@@ -1691,6 +1785,26 @@ namespace FocusGuard
                 Check(name + ": swapped the blocked site for the block page", address != null && address.Contains("blocked.html"));
                 Thread.Sleep(1200);
                 Shot(win, Path.Combine(folder, "blocked-" + proc + ".png"));
+                Check(name + ": the block page keeps the address to go back to", address != null && address.Contains("url=") && address.Contains("example.com"));
+
+                // Switching to Off: the open block page reads blocked-state.js and goes back to the site by itself.
+                Program.WriteState(null);
+                address = WaitFor(win, "example.com", 10000, false);
+                report.AppendLine("      after the mode is switched off: " + (address ?? "(no address)"));
+                Check(name + ": the block page went back to the site once it was no longer blocked", address != null && !address.Contains("blocked.html") && address.Contains("example.com"));
+
+                // Blocked again, then unblocked with the page not told (as in a browser that won't let a page read
+                // files): Focus Guard puts the address back itself while you look at it.
+                Blocker.Current = r;
+                address = WaitFor(win, "blocked.html", 10000, true);
+                Check(name + ": blocked again", address != null && address.Contains("blocked.html"));
+                Program.WriteState(r);
+                Blocker.Current = null;
+                Thread.Sleep(2600);
+                address = WaitFor(win, "example.com", 10000, true);
+                report.AppendLine("      after Focus Guard put it back: " + (address ?? "(no address)"));
+                Check(name + ": Focus Guard sent the block page back to the site", address != null && !address.Contains("blocked.html") && address.Contains("example.com"));
+                Program.WriteState(null);
             }
             catch (Exception ex) { Check(name + ": no errors (" + ex.Message + ")", false); }
             finally
@@ -1793,6 +1907,7 @@ namespace FocusGuard
                 Reload();
                 Log("Started.");
                 WritePage();
+                LoadShown();
                 BringBackLock();
                 lastWall = DateTime.UtcNow; lastTick = Native.GetTickCount64();
                 evExit = new EventWaitHandle(false, EventResetMode.AutoReset, "Local\\FocusGuard_Exit");
@@ -1829,6 +1944,7 @@ namespace FocusGuard
                         }
                         Reload();
                         Tick();
+                        SyncState();
                     }
                     catch (Exception ex) { Log("Error: " + ex.Message); }
                 };
@@ -1837,6 +1953,8 @@ namespace FocusGuard
                 Native.MSG msg;
                 while (Native.GetMessage(out msg, IntPtr.Zero, 0, 0) > 0) { Native.TranslateMessage(ref msg); Native.DispatchMessage(ref msg); }
                 Native.UnhookWinEvent(fgHook);
+                Blocker.Current = null;
+                WriteState(null);       // open block pages go back to their sites
                 if (Input.ThreadId != 0) Native.PostThreadMessage(Input.ThreadId, Native.WM_QUIT, IntPtr.Zero, IntPtr.Zero);
                 Log("Stopped.");
             }
@@ -2186,12 +2304,133 @@ namespace FocusGuard
         }
 
         // The page a blocked site is swapped for. It reads the site and the time from the part after #.
-        public static string BlockPage(string site, Blocker.Rules r)
+        public static string BlockPage(string site, Blocker.Rules r, string from)
         {
             long until = r == null || r.UntilSwitch ? 0 : (long)(r.UntilUtc - new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc)).TotalMilliseconds;
             if (!File.Exists(pagePath)) WritePage();
             return new Uri(pagePath).AbsoluteUri + "#site=" + Uri.EscapeDataString(site) + "&until=" + until.ToString(CultureInfo.InvariantCulture)
-                + (r != null && r.ModeName.Length > 0 ? "&mode=" + Uri.EscapeDataString(r.ModeName) : "");
+                + (r != null && r.ModeName.Length > 0 ? "&mode=" + Uri.EscapeDataString(r.ModeName) : "")
+                + "&url=" + Uri.EscapeDataString(BackTo(from, site));
+        }
+
+        // Where the block page sends you once the site opens again: the address you went to (only a web address),
+        // or else the site's home page. The address stays last on the page's address, so it can hold # and &.
+        public static string BackTo(string from, string site)
+        {
+            string h, p;
+            string t = (from ?? "").Trim();
+            if (t.Length > 0 && t.Length < 2000 && SiteMatch.Parse(t, out h, out p))
+            {
+                string low = t.ToLowerInvariant();
+                return low.StartsWith("http://") || low.StartsWith("https://") ? t : "https://" + t;
+            }
+            return "https://" + site;
+        }
+
+        // The site and the address to go back to, from the address of a block page. False for any other address.
+        public static bool ReadBlockPage(string address, out string site, out string back)
+        {
+            site = ""; back = "";
+            if (string.IsNullOrEmpty(address) || pagePath == null) return false;
+            int hash = address.IndexOf('#');
+            if (hash < 0) return false;
+            string file = address.Substring(0, hash).Replace('\\', '/').ToLowerInvariant();
+            if (file.StartsWith("file:///")) file = file.Substring(8);
+            try { file = Uri.UnescapeDataString(file); } catch { }
+            if (!file.Equals(pagePath.Replace('\\', '/').ToLowerInvariant())) return false;
+            string rest = address.Substring(hash + 1);
+            int u = rest.IndexOf("&url=", StringComparison.Ordinal);
+            string head = u < 0 ? rest : rest.Substring(0, u);
+            foreach (string kv in head.Split('&'))
+            {
+                int eq = kv.IndexOf('=');
+                if (eq > 0 && kv.Substring(0, eq) == "site") { try { site = Uri.UnescapeDataString(kv.Substring(eq + 1)); } catch { } }
+            }
+            if (site.Length == 0) return false;
+            string url = "";
+            if (u >= 0) { try { url = Uri.UnescapeDataString(rest.Substring(u + 5)); } catch { url = ""; } }
+            back = BackTo(url, site);
+            return true;
+        }
+
+        // Whether a site shown on a block page is still blocked by these rules.
+        public static bool StillBlocked(string site, Blocker.Rules r)
+        {
+            if (r == null) return false;
+            string h, p;
+            if (!SiteMatch.Parse(site, out h, out p)) return false;
+            return r.Sites.Match(h, p) != null;
+        }
+
+        // ---- blocked-state.js, next to blocked.html: which of the sites block pages were shown for are blocked right
+        // now. Open block pages read it every second or two and go back to their site once it's no longer on it.
+        // Written when what's blocked changes, when a page is shown, and (empty) when Focus Guard closes.
+        static readonly object stateGate = new object();
+        static readonly List<string> shown = new List<string>();
+        static Blocker.Rules stateRules;
+        static bool stateDone, stateWarned;
+
+        public static void NoteShown(string site)
+        {
+            lock (stateGate)
+            {
+                shown.Remove(site);
+                shown.Add(site);
+                if (shown.Count > 100) shown.RemoveAt(0);
+                WriteState(Blocker.Current);
+            }
+        }
+
+        // The sites from blocks.txt, so pages left open from before a restart are looked after too.
+        static void LoadShown()
+        {
+            lock (stateGate)
+            {
+                try
+                {
+                    if (!File.Exists(blocksPath)) return;
+                    foreach (string line in File.ReadAllLines(blocksPath))
+                    {
+                        string[] f = line.Split('|');
+                        if (f.Length < 3 || f[1] != "site" || f[2].Length == 0) continue;
+                        shown.Remove(f[2]); shown.Add(f[2]);
+                    }
+                    if (shown.Count > 100) shown.RemoveRange(0, shown.Count - 100);
+                }
+                catch { }
+            }
+        }
+
+        static void SyncState()
+        {
+            var r = Blocker.Current;
+            lock (stateGate) { if (stateDone && r == stateRules) return; WriteState(r); }
+        }
+
+        public static void WriteState(Blocker.Rules r)
+        {
+            if (dir == null) return;
+            lock (stateGate)
+            {
+                var still = new List<string>();
+                foreach (string site in shown) if (StillBlocked(site, r)) still.Add("\"" + site.Replace("\\", "").Replace("\"", "") + "\"");
+                string js = "fgState({\"blocked\":[" + string.Join(",", still.ToArray()) + "]});\n";
+                try
+                {
+                    string path = Path.Combine(dir, "blocked-state.js"), tmp = path + ".tmp";
+                    File.WriteAllText(tmp, js, new UTF8Encoding(false));
+                    if (File.Exists(path)) File.Replace(tmp, path, null); else File.Move(tmp, path);
+                }
+                catch (Exception ex)
+                {
+                    // Tried again on the next tick (a browser may have been reading it just then).
+                    if (!stateWarned) { stateWarned = true; Log("Couldn't write blocked-state.js: " + ex.Message); }
+                    stateDone = false;
+                    return;
+                }
+                stateRules = r;
+                stateDone = true;
+            }
         }
 
         public static void WritePage()

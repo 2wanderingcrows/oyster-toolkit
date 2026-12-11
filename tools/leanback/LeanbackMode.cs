@@ -2803,6 +2803,7 @@ namespace LeanbackMode
     {
         [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
         [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
+        [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
 
         // Set by an app that has its own "Motion" switch turned off.
         public static bool Motion = true;
@@ -2897,11 +2898,15 @@ namespace LeanbackMode
             public string Text2 = "";
             public TipForm()
             {
-                FormBorderStyle = WF.FormBorderStyle.None; ShowInTaskbar = false; StartPosition = WF.FormStartPosition.Manual; TopMost = true;
+                // Not TopMost = true: WinForms gives a TopMost form the focus each time it's shown, ShowWithoutActivation
+                // or not. That made the tooltip the active window, so the menu under it closed by itself (its owner had
+                // lost the focus) the moment the tooltip appeared. The tooltip is put on top in ShowTip instead.
+                FormBorderStyle = WF.FormBorderStyle.None; ShowInTaskbar = false; StartPosition = WF.FormStartPosition.Manual;
                 SetStyle(WF.ControlStyles.OptimizedDoubleBuffer | WF.ControlStyles.AllPaintingInWmPaint | WF.ControlStyles.UserPaint, true);
             }
             protected override bool ShowWithoutActivation { get { return true; } }
-            protected override WF.CreateParams CreateParams { get { var cp = base.CreateParams; cp.ExStyle |= 0x08000000 | 0x80 | 0x20; return cp; } }
+            // WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TRANSPARENT | WS_EX_TOPMOST
+            protected override WF.CreateParams CreateParams { get { var cp = base.CreateParams; cp.ExStyle |= 0x08000000 | 0x80 | 0x20 | 0x08; return cp; } }
             protected override void OnPaint(WF.PaintEventArgs e)
             {
                 var g = e.Graphics;
@@ -2947,6 +2952,12 @@ namespace LeanbackMode
             tipTimer.Start();
         }
 
+        // For the self-tests: whether a menu item's tooltip is on screen now.
+        public static string TipNote; // why the last tooltip didn't show, for the self-tests
+        public static bool TipShowing { get { return tipForm != null && tipForm.Visible; } }
+        // For the self-tests: what happens when the pointer comes to rest on an item.
+        public static void TestHover(WF.ToolStripItem it) { TipEnter(it, EventArgs.Empty); }
+
         static void HideTip()
         {
             if (tipTimer != null) tipTimer.Stop();
@@ -2957,7 +2968,11 @@ namespace LeanbackMode
         static void ShowTip()
         {
             var it = tipItem;
-            if (it == null || it.Owner == null || !it.Owner.Visible || !it.Selected) return;
+            if (it == null || it.Owner == null || !it.Owner.Visible || !it.Selected)
+            {
+                TipNote = it == null ? "no item" : it.Owner == null ? "no menu" : !it.Owner.Visible ? "menu hidden" : "item not selected";
+                return;
+            }
             try
             {
                 ReadLook();
@@ -2975,8 +2990,10 @@ namespace LeanbackMode
                 tipForm.SetBounds(x, y, size.Width, size.Height);
                 tipForm.Invalidate();
                 if (!tipForm.Visible) tipForm.Show();
+                // Above the menu (which is topmost too and may be newer), without taking the focus.
+                SetWindowPos(tipForm.Handle, new IntPtr(-1), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010); // HWND_TOPMOST; NOSIZE | NOMOVE | NOACTIVATE
             }
-            catch { }
+            catch (Exception ex) { TipNote = ex.GetType().Name + ": " + ex.Message; }
         }
 
         static bool Has(string face)
@@ -4810,6 +4827,8 @@ namespace LeanbackMode
             }
 
             busy = true;
+            switchingTo = tv ? "TV" : "Desktop";
+            UpdateUi(); // status.ini says Switching= while Windows rescales every app, so AutoZoom can hold off
             try
             {
                 var t = new Transition(tv, reason, work, settings);
@@ -4820,6 +4839,7 @@ namespace LeanbackMode
             {
                 // If the overlay can't be shown for some reason, still switch.
                 busy = false;
+                switchingTo = null;
                 Log.Write("transition failed, switching directly: " + ex.Message);
                 Done(tv, work());
             }
@@ -4847,6 +4867,7 @@ namespace LeanbackMode
 
         void Done(bool tv, string err)
         {
+            switchingTo = null;
             bool entering = tv && !(appliedTv.HasValue && appliedTv.Value);
             appliedTv = tv;
             if (entering) { BringPointer(); OpenOnEnter(); }
@@ -4922,6 +4943,7 @@ namespace LeanbackMode
 
         // status.ini: what the toolkit app shows. Only rewritten when something changed.
         string lastStatus;
+        string switchingTo; // "TV" or "Desktop" while a switch is under way
         void WriteStatus(bool tv, string why)
         {
             string mouse = mousePausedByUs ? "paused" : MouseMapper.IsRunning() ? "on" : "off";
@@ -4932,7 +4954,8 @@ namespace LeanbackMode
                           "Mouse=" + mouse + (mousePausedByUs && pausedFor != null ? " (" + pausedFor + ")" : "") + Environment.NewLine +
                           "Hotkey=" + (hotkey != null && hotkey.Current != null ? hotkey.Current : "") + Environment.NewLine +
                           "Screen=" + settings.ScreenName + Environment.NewLine +
-                          "ScreenConnected=" + (activeDevice != null ? "true" : "false") + Environment.NewLine;
+                          "ScreenConnected=" + (activeDevice != null ? "true" : "false") + Environment.NewLine +
+                          "Switching=" + (switchingTo ?? "") + Environment.NewLine;
             if (text == lastStatus) return;
             lastStatus = text;
             try { File.WriteAllText(Path.Combine(Settings.Dir, "status.ini"), text); } catch { }
@@ -5024,7 +5047,7 @@ static class OysterGlyphs
     static readonly System.Collections.Generic.Dictionary<string, object[]> Table = new System.Collections.Generic.Dictionary<string, object[]>
     {
             { "oyster", new object[] { new int[] { 0x86D9EA, 0x1FA2C4, 0x2459E0, 0xFFE2BD }, new string[] { "m|M2.4 10.8C2.2 6.4 6 2.6 11.2 2.1C15 1.7 18.4 2.8 19.6 4.4C19.9 4.9 19.7 5.5 19.1 5.7L3.6 11.6C3 11.8 2.4 11.4 2.4 10.8Z", "p|O 14.2 10.1 3.8", "d|M2 13.2C2 12.7 2.4 12.4 2.9 12.4H21.1C21.6 12.4 22 12.7 22 13.2C21.4 18 17.2 21 12 21C6.8 21 2.6 18 2 13.2Z" }, new float[][] { new float[] { 2f, 2.02f, 22f, 21f }, new float[] { 10.4f, 18f }, new float[] { 6.3f, 12.4f } } } },
-            { "leanback", new object[] { new int[] { 0xA9C2FF, 0x4F86FF, 0x3B3FD8, 0xA9C2FF }, new string[] { "m|M7 6.5H17C20.1 6.5 22.1 9.1 22.4 12.6L22.8 16.8C23 19.2 20.2 20.4 18.6 18.7L16.3 16.2H7.7L5.4 18.7C3.8 20.4 1 19.2 1.2 16.8L1.6 12.6C1.9 9.1 3.9 6.5 7 6.5Z", "l|M5.9 9.4H8.1V11.3H10V13.5H8.1V15.4H5.9V13.5H4V11.3H5.9Z", "d|O 16.4 10.6 1.5", "d|O 18.9 13.4 1.5" } } },
+            { "leanback", new object[] { new int[] { 0xA9C2FF, 0x4F86FF, 0x3B3FD8, 0xA9C2FF }, new string[] { "m|M7.4 5.2C9 5.2 10.2 5.8 12 5.8C13.8 5.8 15 5.2 16.6 5.2C19.4 5.2 21 6.8 21.8 9.8L23 15.6C23.5 18.2 22.2 19.6 20.6 19.6C19.4 19.6 18.6 19 17.8 17.8L16.6 16C16.2 15.4 15.6 15.2 14.8 15.2H9.2C8.4 15.2 7.8 15.4 7.4 16L6.2 17.8C5.4 19 4.6 19.6 3.4 19.6C1.8 19.6 0.5 18.2 1 15.6L2.2 9.8C3 6.8 4.6 5.2 7.4 5.2Z", "d|M12 5.8C13.8 5.8 15 5.2 16.6 5.2C19.4 5.2 21 6.8 21.8 9.8L23 15.6C23.5 18.2 22.2 19.6 20.6 19.6C19.4 19.6 18.6 19 17.8 17.8L16.6 16C16.2 15.4 15.6 15.2 14.8 15.2H12Z", "l|M6.05 8H7.95V9.55H9.5V11.45H7.95V13H6.05V11.45H4.5V9.55H6.05Z", "l|O 17 8.55 1.05", "l|O 15.05 10.5 1.05", "l|O 18.95 10.5 1.05", "l|O 17 12.45 1.05" } } },
             { "mediatabjump", new object[] { new int[] { 0xFFD0B8, 0xFF7A59, 0xE23B6E, 0xFFD0B8 }, new string[] { "d|M3.4 7L4.5 4.2C4.7 3.7 5.2 3.4 5.7 3.4H11.3C11.8 3.4 12.3 3.7 12.5 4.2L13.6 7Z", "m|M2 8.8C2 7.7 2.9 6.8 4 6.8H20C21.1 6.8 22 7.7 22 8.8V18.4C22 19.5 21.1 20.4 20 20.4H4C2.9 20.4 2 19.5 2 18.4Z", "l|M10 10.3C10 9.6 10.7 9.2 11.3 9.6L15.9 12.6C16.4 12.9 16.4 13.7 15.9 14L11.3 17C10.7 17.4 10 17 10 16.3Z" } } },
             { "autozoom", new object[] { new int[] { 0xFFE7A3, 0xFFB938, 0xE8710C, 0xFFE7A3 }, new string[] { "d|M15.2 13.4L21.6 19.8C22.4 20.6 22.4 21.8 21.6 22.6C20.8 23.4 19.6 23.4 18.8 22.6L12.4 16.2Z", "m|O 9.8 9.8 8.2", "l|O 9.8 9.8 5.6", "d|M8.8 6.8H10.8V8.8H12.8V10.8H10.8V12.8H8.8V10.8H6.8V8.8H8.8Z" } } },
             { "startupminimizer", new object[] { new int[] { 0xA6F0D0, 0x2FC98E, 0x0C8C7C, 0xA6F0D0 }, new string[] { "m|M2 5C2 3.9 2.9 3 4 3H20C21.1 3 22 3.9 22 5V14.6C22 15.7 21.1 16.6 20 16.6H4C2.9 16.6 2 15.7 2 14.6Z", "d|M2 5C2 3.9 2.9 3 4 3H20C21.1 3 22 3.9 22 5V6.8H2Z", "l|M8.4 9.4H15.6C16.3 9.4 16.7 10.2 16.2 10.7L12.6 14C12.3 14.3 11.7 14.3 11.4 14L7.8 10.7C7.3 10.2 7.7 9.4 8.4 9.4Z", "d|M5.5 18.6H18.5C19.3 18.6 19.9 19.2 19.9 20C19.9 20.8 19.3 21.4 18.5 21.4H5.5C4.7 21.4 4.1 20.8 4.1 20C4.1 19.2 4.7 18.6 5.5 18.6Z" } } },

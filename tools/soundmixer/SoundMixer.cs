@@ -1538,6 +1538,8 @@ namespace SoundMixer
         public void AppsChanged() { Raise("NoApps"); Raise("AppsNote"); Raise("OutputSub"); Raise("DevicesTip"); }
 
         public double ListMax { get { return listMax; } set { listMax = value; Raise("ListMax"); } }
+        double panelMax = double.PositiveInfinity;
+        public double PanelMax { get { return panelMax; } set { panelMax = value; Raise("PanelMax"); } }
     }
 
     // ======================================================================
@@ -1753,6 +1755,9 @@ namespace SoundMixer
                 mediaWrap = w.FindName("MediaWrap") as FrameworkElement;
                 mediaCard = card;
                 heroBox = w.FindName("HeroBox") as FrameworkElement;
+                appScroll = w.FindName("AppScroll") as FrameworkElement;
+                panelBox = w.FindName("Panel") as FrameworkElement;
+                panelBody = w.FindName("PanelBody") as FrameworkElement;
                 if (card == null) return;
                 glow = new MediaGlow(card, (FrameworkElement)w.FindName("GlowHalo"), (Border)w.FindName("GlowBloom"), (Border)w.FindName("GlowCore"),
                                      (FrameworkElement)w.FindName("GlowRim"), (FrameworkElement)w.FindName("GlowSpec"), (FrameworkElement)w.FindName("MediaShade"));
@@ -1838,6 +1843,10 @@ namespace SoundMixer
             }
             w.PreviewKeyDown += delegate(object s, KeyEventArgs e) { if (e.Key == Key.Escape) { Hide(); e.Handled = true; } };
             w.SizeChanged += delegate { Place(); };
+            // The window keeps its size, so also fit again whenever the panel inside it grows or shrinks (a list or
+            // the microphone's options opening, the history under the mic slider).
+            var box = w.FindName("PanelBody") as FrameworkElement;
+            if (box != null) box.SizeChanged += delegate(object s, SizeChangedEventArgs e) { if (e.HeightChanged) Place(); };
             // Scroll over a slider to change it, a little at a time.
             w.AddHandler(UIElement.PreviewMouseWheelEvent, new MouseWheelEventHandler(delegate(object s, MouseWheelEventArgs e)
             {
@@ -2190,11 +2199,8 @@ namespace SoundMixer
             taskbarEdge = wa.Top > b.Top ? "top" : wa.Left > b.Left ? "left" : wa.Right < b.Right ? "right" : "bottom";
             Point tl = toDip.Transform(new Point(wa.Left, wa.Top));
             Point br = toDip.Transform(new Point(wa.Right, wa.Bottom));
-            // Room for the header, the volume row and the footer, and the media card above it all.
-            double media = !Vm.Media.Show ? 0 : mediaWrap != null && mediaWrap.ActualHeight > 0 ? mediaWrap.ActualHeight + 14 : 190;
+            Fit(br.Y - tl.Y);
             SpanHero();
-            double maxList = Math.Max(160, (br.Y - tl.Y) - 380 - media);
-            if (Math.Abs(Vm.ListMax - maxList) > 1) Vm.ListMax = maxList;
             // The window takes the whole height next to the taskbar and the card sits at its taskbar end, so
             // opening a list grows the card inside it; the window itself never resizes or moves, which is
             // what made the card flash. The clear part of the window lets clicks through.
@@ -2213,6 +2219,47 @@ namespace SoundMixer
             panel.Left = taskbarEdge == "left" ? tl.X : br.X - w;
             panel.Top = tl.Y;
         }
+
+        // Fits the panel into a screen this tall (in the window's units). The apps list gets what is left once
+        // everything else is laid out, measured rather than guessed: a short screen (Leanback's 175% scaling) with
+        // the microphone's history, its options or the output list open used to push the top of the panel off the
+        // screen. When even a short list doesn't fit, the media card folds away until there is room again.
+        // Returns how tall the panel will be.
+        public double Fit(double full)
+        {
+            const double MinList = 120, Slack = 4;
+            // Everything but the apps list and the media card. The panel's StackPanel measures its children with no
+            // height limit, so these are their whole heights, margins included, even when the window is too short.
+            // (The body sits in a scroll viewer, which measures it with no height limit as well.)
+            double rest = 380, frame = 30;
+            var border = panelBox as Border;
+            if (border != null) frame = border.Margin.Top + border.Margin.Bottom + border.BorderThickness.Top + border.BorderThickness.Bottom;
+            if (panelBody != null && appScroll != null && panelBody.DesiredSize.Height > 0)
+                rest = panelBody.DesiredSize.Height - appScroll.DesiredSize.Height + frame;
+            double media = MediaRoom();
+            double room = full - rest - Slack;
+            bool wants = Vm.Media.Wanted;
+            // A little give before it comes back, so it doesn't fold and unfold at the edge.
+            bool squeeze = wants && room - media < (Vm.Media.Squeezed ? MinList + 30 : MinList);
+            Vm.Media.Squeezed = squeeze;
+            double list = Math.Max(60, room - (Vm.Media.Show ? media : 0));
+            if (Math.Abs(Vm.ListMax - list) > 1) Vm.ListMax = list;
+            // The last resort, on a screen too short even for that: the whole panel scrolls.
+            double body = Math.Max(120, full - frame - (Vm.Media.Show ? media : 0));
+            if (Math.Abs(Vm.PanelMax - body) > 1) Vm.PanelMax = body;
+            return Math.Min(rest + Vm.ListMax - 2, body + frame) + (Vm.Media.Show ? media : 0);
+        }
+
+        // The media card's whole height with its margins, from the last time it showed fully open.
+        double MediaRoom()
+        {
+            if (mediaWrap != null && mediaCard != null && mediaWrap.Visibility == Visibility.Visible
+                && double.IsPositiveInfinity(mediaWrap.MaxHeight) && mediaCard.ActualHeight > 0)
+                mediaFull = mediaCard.ActualHeight + mediaWrap.Margin.Top + mediaWrap.Margin.Bottom;
+            return mediaFull;
+        }
+        double mediaFull = 178;
+        FrameworkElement appScroll, panelBox, panelBody;
 
         // The accent wash starts at the top of the media card when it shows, else at the top of the panel.
         void SpanHero()
@@ -4090,6 +4137,7 @@ namespace SoundMixer
     {
         [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
         [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
+        [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
 
         // Set by an app that has its own "Motion" switch turned off.
         public static bool Motion = true;
@@ -4200,11 +4248,15 @@ namespace SoundMixer
             public string Text2 = "";
             public TipForm()
             {
-                FormBorderStyle = WF.FormBorderStyle.None; ShowInTaskbar = false; StartPosition = WF.FormStartPosition.Manual; TopMost = true;
+                // Not TopMost = true: WinForms gives a TopMost form the focus each time it's shown, ShowWithoutActivation
+                // or not. That made the tooltip the active window, so the menu under it closed by itself (its owner had
+                // lost the focus) the moment the tooltip appeared. The tooltip is put on top in ShowTip instead.
+                FormBorderStyle = WF.FormBorderStyle.None; ShowInTaskbar = false; StartPosition = WF.FormStartPosition.Manual;
                 SetStyle(WF.ControlStyles.OptimizedDoubleBuffer | WF.ControlStyles.AllPaintingInWmPaint | WF.ControlStyles.UserPaint, true);
             }
             protected override bool ShowWithoutActivation { get { return true; } }
-            protected override WF.CreateParams CreateParams { get { var cp = base.CreateParams; cp.ExStyle |= 0x08000000 | 0x80 | 0x20; return cp; } }
+            // WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TRANSPARENT | WS_EX_TOPMOST
+            protected override WF.CreateParams CreateParams { get { var cp = base.CreateParams; cp.ExStyle |= 0x08000000 | 0x80 | 0x20 | 0x08; return cp; } }
             protected override void OnPaint(WF.PaintEventArgs e)
             {
                 var g = e.Graphics;
@@ -4250,6 +4302,12 @@ namespace SoundMixer
             tipTimer.Start();
         }
 
+        // For the self-tests: whether a menu item's tooltip is on screen now.
+        public static string TipNote; // why the last tooltip didn't show, for the self-tests
+        public static bool TipShowing { get { return tipForm != null && tipForm.Visible; } }
+        // For the self-tests: what happens when the pointer comes to rest on an item.
+        public static void TestHover(WF.ToolStripItem it) { TipEnter(it, EventArgs.Empty); }
+
         static void HideTip()
         {
             if (tipTimer != null) tipTimer.Stop();
@@ -4260,7 +4318,11 @@ namespace SoundMixer
         static void ShowTip()
         {
             var it = tipItem;
-            if (it == null || it.Owner == null || !it.Owner.Visible || !it.Selected) return;
+            if (it == null || it.Owner == null || !it.Owner.Visible || !it.Selected)
+            {
+                TipNote = it == null ? "no item" : it.Owner == null ? "no menu" : !it.Owner.Visible ? "menu hidden" : "item not selected";
+                return;
+            }
             try
             {
                 ReadLook();
@@ -4278,8 +4340,10 @@ namespace SoundMixer
                 tipForm.SetBounds(x, y, size.Width, size.Height);
                 tipForm.Invalidate();
                 if (!tipForm.Visible) tipForm.Show();
+                // Above the menu (which is topmost too and may be newer), without taking the focus.
+                SetWindowPos(tipForm.Handle, new IntPtr(-1), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010); // HWND_TOPMOST; NOSIZE | NOMOVE | NOACTIVATE
             }
-            catch { }
+            catch (Exception ex) { TipNote = ex.GetType().Name + ": " + ex.Message; }
         }
 
         static bool Has(string face)
@@ -5275,6 +5339,18 @@ namespace SoundMixer
             Rect r;
             try { r = tb.TransformToAncestor(root).TransformBounds(new Rect(0, 0, tb.ActualWidth, tb.ActualHeight)); }
             catch { return; }
+            // Only the part that shows: a row scrolled partly out of a list is cut off there, and what is drawn
+            // where its hidden part would be is not what's behind it. Text mostly out of view is not judged.
+            double fullHeight = r.Height;
+            for (var p = VisualTreeHelper.GetParent(tb) as UIElement; p != null && p != root; p = VisualTreeHelper.GetParent(p) as UIElement)
+            {
+                if (!(p is ScrollContentPresenter) && !p.ClipToBounds) continue;
+                Rect clip;
+                try { clip = p.TransformToAncestor(root).TransformBounds(new Rect(p.RenderSize)); }
+                catch { continue; }
+                r.Intersect(clip);
+                if (r.IsEmpty || r.Height < fullHeight * 0.6) return;
+            }
             r.Offset(origin);
             int x0 = Math.Max(0, (int)Math.Floor(r.Left * scale)), y0 = Math.Max(0, (int)Math.Floor(r.Top * scale));
             int x1 = Math.Min(w, (int)Math.Ceiling(r.Right * scale)), y1 = Math.Min(h, (int)Math.Ceiling(r.Bottom * scale));
@@ -5435,6 +5511,128 @@ namespace SoundMixer
             }
         }
 
+        [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
+        [DllImport("user32.dll")] static extern IntPtr GetActiveWindow();
+
+        // Like Pump, but leaves the message queue empty in between, so WinForms timers (the tooltip's delay,
+        // the menu's fade) tick as they do in the app. Pump keeps a message waiting all the time, and Windows
+        // only makes timer messages when nothing else is waiting.
+        static void Wait(Func<bool> done, int ms)
+        {
+            var sw = Stopwatch.StartNew();
+            if (done()) return;
+            var frame = new DispatcherFrame();
+            var t = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(15) };
+            t.Tick += delegate { if (done() || sw.ElapsedMilliseconds >= ms) { t.Stop(); frame.Continue = false; } };
+            t.Start();
+            Dispatcher.PushFrame(frame);
+        }
+
+        // A right-click menu opened from the mixer stays open while the pointer rests on an item and its tooltip
+        // shows, the tooltip stays too, and the mixer keeps the focus. (Up to 1.45 showing the tooltip took the
+        // focus, so WinForms' menu code saw another window become active, closed the menu, and the mixer hid.)
+        // Done with the taskbar in light and in dark mode; menu-tooltip-light.png / -dark.png show how it looks.
+        static bool MenuTipCheck(string outDir, StringBuilder report)
+        {
+            var fails = new List<string>();
+            const string themes = @"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
+            object before = null;
+            try { using (var k = Registry.CurrentUser.OpenSubKey(themes)) before = k == null ? null : k.GetValue("SystemUsesLightTheme"); } catch { }
+            try
+            {
+                foreach (bool dark in new[] { false, true })
+                {
+                    string mode = dark ? "dark" : "light";
+                    try { using (var k = Registry.CurrentUser.CreateSubKey(themes)) k.SetValue("SystemUsesLightTheme", dark ? 0 : 1, RegistryValueKind.DWord); } catch { }
+                    var w = new Window
+                    {
+                        Width = 360, Height = 260, Left = 40, Top = 40, WindowStartupLocation = WindowStartupLocation.Manual,
+                        ShowActivated = true, Title = "Sound Mixer menu test", Background = new SolidColorBrush(dark ? Color.FromRgb(0x20, 0x20, 0x20) : Color.FromRgb(0xF3, 0xF3, 0xF3))
+                    };
+                    WF.ContextMenuStrip m = null;
+                    try
+                    {
+                        w.Show();
+                        w.Activate();
+                        Wait(delegate { return w.IsActive; }, 3000);
+                        var hwnd = new WindowInteropHelper(w).Handle;
+                        if (!w.IsActive) { fails.Add(mode + ": the test window never became active"); continue; }
+                        m = new WF.ContextMenuStrip();
+                        var item = new WF.ToolStripMenuItem("Hide from mixer") { Tag = "", ToolTipText = "It keeps playing at its volume. Bring it back from this menu or the toolkit's Sound Mixer page." };
+                        m.Items.Add(item);
+                        m.Items.Add(new WF.ToolStripSeparator());
+                        m.Items.Add(new WF.ToolStripMenuItem("Show Steam") { Tag = "" });
+                        ModernMenuRenderer.Style(m, true);
+                        var log = new List<string>();
+                        var clock = Stopwatch.StartNew();
+                        m.Opened += delegate { log.Add("opened " + clock.ElapsedMilliseconds); };
+                        m.Closing += delegate(object s2, WF.ToolStripDropDownClosingEventArgs e2) { log.Add("closing " + e2.CloseReason + " " + clock.ElapsedMilliseconds); };
+                        m.Closed += delegate { log.Add("closed " + clock.ElapsedMilliseconds); };
+                        item.MouseEnter += delegate { log.Add("hover " + clock.ElapsedMilliseconds); };
+                        var at = w.PointToScreen(new Point(40, 90));
+                        SetCursorPos((int)at.X, (int)at.Y);
+                        Wait(delegate { return false; }, 150);
+                        ModernMenuRenderer.ShowAt(m, new SD.Point((int)at.X, (int)at.Y));
+                        Wait(delegate { return false; }, 400); // the opening fade
+                        var r = m.RectangleToScreen(item.Bounds);
+                        SetCursorPos(r.Left + r.Width / 2, r.Top + r.Height / 2);
+                        Wait(delegate { return item.Selected; }, 600);
+                        if (!item.Selected && m.Visible)
+                        {
+                            // The test machine doesn't always pass a moved pointer on as a hover: do what a hover does.
+                            report.AppendLine("menu tooltip " + mode + ": hover not seen, selecting the item directly");
+                            item.Select();
+                            ModernMenuRenderer.TestHover(item);
+                        }
+                        Wait(delegate { return ModernMenuRenderer.TipShowing || !m.Visible; }, 2500);
+                        if (!ModernMenuRenderer.TipShowing) fails.Add(mode + ": the tooltip never showed" + (m.Visible ? "" : " (the menu had closed)") + "; " + (ModernMenuRenderer.TipNote ?? "no note") + "; " + string.Join(", ", log.ToArray()));
+                        // Then rest there a while, as a person reading the tooltip would.
+                        Wait(delegate { return !m.Visible || !ModernMenuRenderer.TipShowing; }, 2500);
+                        if (!m.Visible) fails.Add(mode + ": the menu closed by itself while the pointer rested on an item; " + string.Join(", ", log.ToArray()));
+                        else if (!ModernMenuRenderer.TipShowing) fails.Add(mode + ": the tooltip went away while the pointer rested on its item");
+                        if (GetActiveWindow() != hwnd) fails.Add(mode + ": the mixer lost the focus to the menu or its tooltip");
+                        if (m.Visible)
+                        {
+                            try
+                            {
+                                var shot = SD.Rectangle.Union(r, m.Bounds);
+                                shot.Inflate(60, 60);
+                                using (var bmp = new SD.Bitmap(shot.Width, shot.Height))
+                                {
+                                    using (var g = SD.Graphics.FromImage(bmp)) g.CopyFromScreen(shot.Location, SD.Point.Empty, shot.Size);
+                                    bmp.Save(Path.Combine(outDir, "menu-tooltip-" + mode + ".png"), SD.Imaging.ImageFormat.Png);
+                                }
+                            }
+                            catch (Exception ex) { report.AppendLine("menu tooltip " + mode + ": no picture (" + ex.Message + ")"); }
+                        }
+                    }
+                    finally
+                    {
+                        if (m != null) { m.Close(); Wait(delegate { return !m.Visible; }, 1000); m.Dispose(); }
+                        SetCursorPos(1, 1);
+                        w.Close();
+                        Wait(delegate { return false; }, 100);
+                    }
+                }
+            }
+            catch (Exception ex) { fails.Add("crashed: " + ex.Message); }
+            finally
+            {
+                try
+                {
+                    using (var k = Registry.CurrentUser.CreateSubKey(themes))
+                    {
+                        if (before == null) k.DeleteValue("SystemUsesLightTheme", false);
+                        else k.SetValue("SystemUsesLightTheme", before, RegistryValueKind.DWord);
+                    }
+                }
+                catch { }
+            }
+            foreach (var f in fails) report.AppendLine("menu tooltip: " + f);
+            report.AppendLine("menu stays open under its tooltip " + (fails.Count == 0 ? "OK" : "FAILED"));
+            return fails.Count == 0;
+        }
+
         static bool ListenerCheck(Mixer mixer, string outDir, StringBuilder report)
         {
             var fails = new List<string>();
@@ -5584,8 +5782,16 @@ namespace SoundMixer
                 if (!FocusRing.SelfTest(live, "Sound Mixer", report, 40, null)) rc = 1;
                 live.Close();
 
+                // A right-click menu stays open under its tooltip (Hide from mixer closed by itself up to 1.45).
+                if (!MenuTipCheck(outDir, report)) rc = 1;
+
+                // Leanback's 175% scaling makes the screen short. Nothing may be cut off at the top, with the
+                // microphone's history and options and the output list open too, in light and dark.
+                if (!FitsShort(mixer, outDir, report, "light")) rc = 1;
+
                 // Dark. (A drawn panel only follows a theme change while it's in a window, so draw a new one too.)
                 Look.Apply(true, Color.FromRgb(0x7C, 0x5C, 0xFF));
+                if (!FitsShort(mixer, outDir, report, "dark")) rc = 1;
                 Save(root, W, Path.Combine(outDir, "mixer-dark.png"), report);
                 Save(Detach(mixer.BuildPanel()), W, Path.Combine(outDir, "mixer-dark-new.png"), report);
 
@@ -5948,6 +6154,58 @@ namespace SoundMixer
             rtb.Render(root);
             rtb.Freeze();
             return rtb;
+        }
+
+        // The panel on screens the height of a 1440p and a 1080p screen at 175%, less the taskbar (in 96-dpi units,
+        // as the app sees them), with the lists closed and with the output list or the microphone's options open.
+        static bool FitsShort(Mixer mixer, string outDir, StringBuilder report, string theme)
+        {
+            bool ok = true;
+            var vm = mixer.Vm;
+            var root = Detach(mixer.BuildPanel());
+            // Open: "" nothing, "out" the output list, "mic" the microphone's options (one list opens at a time).
+            var cases = new[]
+            {
+                new { Full = 1440 / 1.75 - 48, Open = "", Name = "1440p" },
+                new { Full = 1440 / 1.75 - 48, Open = "out", Name = "1440p-outputs" },
+                new { Full = 1440 / 1.75 - 48, Open = "mic", Name = "1440p-mic" },
+                new { Full = 1080 / 1.75 - 48, Open = "", Name = "1080p" },
+                new { Full = 1080 / 1.75 - 48, Open = "mic", Name = "1080p-mic" },
+            };
+            foreach (var c in cases)
+            {
+                vm.Media.Squeezed = false;
+                vm.Mic.ShowOptions = c.Open == "mic";
+                vm.ShowDevices = c.Open == "out";
+                double planned = 0;
+                for (int i = 0; i < 4; i++)
+                {
+                    Settle();
+                    root.Measure(new Size(W, double.PositiveInfinity));
+                    root.Arrange(new Rect(0, 0, W, root.DesiredSize.Height));
+                    root.UpdateLayout();
+                    planned = mixer.Fit(c.Full);
+                }
+                Settle();
+                root.Measure(new Size(W, double.PositiveInfinity));
+                root.Arrange(new Rect(0, 0, W, root.DesiredSize.Height));
+                root.UpdateLayout();
+                double h = root.DesiredSize.Height;
+                bool fits = h <= c.Full + 0.5;
+                report.AppendLine("short screen " + theme + " " + c.Name + ": screen " + c.Full.ToString("0") + ", panel " + h.ToString("0") +
+                                  " (planned " + planned.ToString("0") + "), list " + vm.ListMax.ToString("0") + ", media card " + (vm.Media.Show ? "shown" : vm.Media.Wanted ? "folded away" : "none") +
+                                  (fits ? "" : "  FAILED: the top would be cut off"));
+                if (!fits) ok = false;
+                // Room to spare should go to the media card: on the taller screen with the lists closed it stays.
+                if (c.Name == "1440p" && !vm.Media.Show) { report.AppendLine("short screen " + theme + " 1440p: FAILED: the media card folded away with room for it"); ok = false; }
+                Save(root, W, Path.Combine(outDir, "mixer-175-" + c.Name + (theme == "dark" ? "-dark" : "") + ".png"), report);
+            }
+            vm.Mic.ShowOptions = false;
+            vm.ShowDevices = false;
+            vm.Media.Squeezed = false;
+            vm.ListMax = 420;
+            vm.PanelMax = double.PositiveInfinity;
+            return ok;
         }
 
         static void Settle() { Dispatcher.CurrentDispatcher.Invoke(DispatcherPriority.ApplicationIdle, new Action(delegate { })); }
@@ -7812,7 +8070,11 @@ namespace SoundMixer
             }
         }
 
-        public bool Show { get { return enabled && alive && Current != null; } }
+        public bool Show { get { return Wanted && !squeezed; } }
+        // It would show, but the screen is too short for it and the apps (Mixer.Fit).
+        public bool Wanted { get { return enabled && alive && Current != null; } }
+        bool squeezed;
+        public bool Squeezed { get { return squeezed; } set { if (squeezed == value) return; squeezed = value; RaiseAll(); } }
         public bool Multiple { get { return items.Count > 1; } }
         public string Title { get { var c = Current; return c == null ? "" : c.Title; } }
         public string Artist { get { var c = Current; return c == null ? "" : c.Artist; } }
@@ -9201,7 +9463,7 @@ static class OysterGlyphs
     static readonly System.Collections.Generic.Dictionary<string, object[]> Table = new System.Collections.Generic.Dictionary<string, object[]>
     {
             { "oyster", new object[] { new int[] { 0x86D9EA, 0x1FA2C4, 0x2459E0, 0xFFE2BD }, new string[] { "m|M2.4 10.8C2.2 6.4 6 2.6 11.2 2.1C15 1.7 18.4 2.8 19.6 4.4C19.9 4.9 19.7 5.5 19.1 5.7L3.6 11.6C3 11.8 2.4 11.4 2.4 10.8Z", "p|O 14.2 10.1 3.8", "d|M2 13.2C2 12.7 2.4 12.4 2.9 12.4H21.1C21.6 12.4 22 12.7 22 13.2C21.4 18 17.2 21 12 21C6.8 21 2.6 18 2 13.2Z" }, new float[][] { new float[] { 2f, 2.02f, 22f, 21f }, new float[] { 10.4f, 18f }, new float[] { 6.3f, 12.4f } } } },
-            { "leanback", new object[] { new int[] { 0xA9C2FF, 0x4F86FF, 0x3B3FD8, 0xA9C2FF }, new string[] { "m|M7 6.5H17C20.1 6.5 22.1 9.1 22.4 12.6L22.8 16.8C23 19.2 20.2 20.4 18.6 18.7L16.3 16.2H7.7L5.4 18.7C3.8 20.4 1 19.2 1.2 16.8L1.6 12.6C1.9 9.1 3.9 6.5 7 6.5Z", "l|M5.9 9.4H8.1V11.3H10V13.5H8.1V15.4H5.9V13.5H4V11.3H5.9Z", "d|O 16.4 10.6 1.5", "d|O 18.9 13.4 1.5" } } },
+            { "leanback", new object[] { new int[] { 0xA9C2FF, 0x4F86FF, 0x3B3FD8, 0xA9C2FF }, new string[] { "m|M7.4 5.2C9 5.2 10.2 5.8 12 5.8C13.8 5.8 15 5.2 16.6 5.2C19.4 5.2 21 6.8 21.8 9.8L23 15.6C23.5 18.2 22.2 19.6 20.6 19.6C19.4 19.6 18.6 19 17.8 17.8L16.6 16C16.2 15.4 15.6 15.2 14.8 15.2H9.2C8.4 15.2 7.8 15.4 7.4 16L6.2 17.8C5.4 19 4.6 19.6 3.4 19.6C1.8 19.6 0.5 18.2 1 15.6L2.2 9.8C3 6.8 4.6 5.2 7.4 5.2Z", "d|M12 5.8C13.8 5.8 15 5.2 16.6 5.2C19.4 5.2 21 6.8 21.8 9.8L23 15.6C23.5 18.2 22.2 19.6 20.6 19.6C19.4 19.6 18.6 19 17.8 17.8L16.6 16C16.2 15.4 15.6 15.2 14.8 15.2H12Z", "l|M6.05 8H7.95V9.55H9.5V11.45H7.95V13H6.05V11.45H4.5V9.55H6.05Z", "l|O 17 8.55 1.05", "l|O 15.05 10.5 1.05", "l|O 18.95 10.5 1.05", "l|O 17 12.45 1.05" } } },
             { "mediatabjump", new object[] { new int[] { 0xFFD0B8, 0xFF7A59, 0xE23B6E, 0xFFD0B8 }, new string[] { "d|M3.4 7L4.5 4.2C4.7 3.7 5.2 3.4 5.7 3.4H11.3C11.8 3.4 12.3 3.7 12.5 4.2L13.6 7Z", "m|M2 8.8C2 7.7 2.9 6.8 4 6.8H20C21.1 6.8 22 7.7 22 8.8V18.4C22 19.5 21.1 20.4 20 20.4H4C2.9 20.4 2 19.5 2 18.4Z", "l|M10 10.3C10 9.6 10.7 9.2 11.3 9.6L15.9 12.6C16.4 12.9 16.4 13.7 15.9 14L11.3 17C10.7 17.4 10 17 10 16.3Z" } } },
             { "autozoom", new object[] { new int[] { 0xFFE7A3, 0xFFB938, 0xE8710C, 0xFFE7A3 }, new string[] { "d|M15.2 13.4L21.6 19.8C22.4 20.6 22.4 21.8 21.6 22.6C20.8 23.4 19.6 23.4 18.8 22.6L12.4 16.2Z", "m|O 9.8 9.8 8.2", "l|O 9.8 9.8 5.6", "d|M8.8 6.8H10.8V8.8H12.8V10.8H10.8V12.8H8.8V10.8H6.8V8.8H8.8Z" } } },
             { "startupminimizer", new object[] { new int[] { 0xA6F0D0, 0x2FC98E, 0x0C8C7C, 0xA6F0D0 }, new string[] { "m|M2 5C2 3.9 2.9 3 4 3H20C21.1 3 22 3.9 22 5V14.6C22 15.7 21.1 16.6 20 16.6H4C2.9 16.6 2 15.7 2 14.6Z", "d|M2 5C2 3.9 2.9 3 4 3H20C21.1 3 22 3.9 22 5V6.8H2Z", "l|M8.4 9.4H15.6C16.3 9.4 16.7 10.2 16.2 10.7L12.6 14C12.3 14.3 11.7 14.3 11.4 14L7.8 10.7C7.3 10.2 7.7 9.4 8.4 9.4Z", "d|M5.5 18.6H18.5C19.3 18.6 19.9 19.2 19.9 20C19.9 20.8 19.3 21.4 18.5 21.4H5.5C4.7 21.4 4.1 20.8 4.1 20C4.1 19.2 4.7 18.6 5.5 18.6Z" } } },

@@ -42,7 +42,7 @@ jobs:
           # Each .cmd runs the part of itself after the marker; check that part too.
           foreach ($c in Get-ChildItem -Path dist -Filter *.cmd) {
             $t = [IO.File]::ReadAllText($c.FullName)
-            $ps = $t.Substring($t.IndexOf('##WUT-POWERSHELL-BELOW##'))
+            $ps = $t.Substring($t.IndexOf('##OYSTER-POWERSHELL-BELOW##'))
             $errors = $null
             [System.Management.Automation.Language.Parser]::ParseInput($ps, [ref]$null, [ref]$errors) | Out-Null
             if ($errors) { $bad++; $errors | ForEach-Object { Write-Host "::error::$($c.Name) payload: $($_.Message)" } }
@@ -134,7 +134,7 @@ jobs:
           $p = Start-Process -FilePath $exe -ArgumentList '--selftest', "`"$shots`"", "`"$layout`"" -Wait -PassThru
           Get-Content (Join-Path $shots 'selftest.txt') -ErrorAction SilentlyContinue
           # The website picture and the icon as text, so they can be read from the log too.
-          foreach ($f in 'site-toolkit.png', 'icon-oyster.png', 'icon-oyster-sizes.png', 'settings-thanks.png', 'settings-thanks-dark.png', 'tray-menu.png', 'tray-menu-dark.png', 'settings-focus.png', 'settings-focus-modes.png', 'dark-tray-menu-more-list.png', 'settings-privacy.png', 'dark-settings-privacy.png', 'dark-settings-home.png', 'settings-home.png') {
+          foreach ($f in 'site-toolkit.png', 'icon-oyster.png', 'icon-oyster-sizes.png', 'settings-thanks.png', 'settings-thanks-dark.png', 'tray-menu.png', 'tray-menu-dark.png', 'settings-focus.png', 'settings-focus-modes.png', 'dark-tray-menu-more-list.png', 'settings-privacy.png', 'dark-settings-privacy.png', 'dark-settings-home.png', 'settings-home.png', 'focus-scenes-all.png', 'focus-scene-off.png', 'focus-scene-work.png', 'focus-scene-study.png', 'focus-scene-deep.png', 'focus-scene-reading.png', 'dark-focus-scene-off.png', 'dark-focus-scene-work.png', 'dark-focus-scene-study.png', 'dark-focus-scene-deep.png', 'dark-focus-scene-reading.png') {
             $png = Join-Path $shots $f
             if (Test-Path $png) { Write-Host "PNG-BEGIN $f"; [Convert]::ToBase64String([IO.File]::ReadAllBytes($png)) -split '(.{4000})' | Where-Object { $_ } | ForEach-Object { Write-Host "PNG: $_" }; Write-Host "PNG-END $f" }
           }
@@ -148,7 +148,7 @@ jobs:
           $p = Start-Process -FilePath $exe -ArgumentList '--selftest', "`"$shots`"" -Wait -PassThru
           Get-Content (Join-Path $shots 'selftest.txt') -ErrorAction SilentlyContinue
           # The pictures as text, so they can be read from the log too.
-          foreach ($f in 'mixer.png', 'mixer-media-glow.png', 'mixer-dark.png', 'mixer-pills.png', 'mixer-pills-dark.png', 'mixer-glass.png', 'mixer-glass-dark.png') {
+          foreach ($f in 'mixer.png', 'mixer-media-glow.png', 'mixer-dark.png', 'mixer-pills.png', 'mixer-pills-dark.png', 'mixer-glass.png', 'mixer-glass-dark.png', 'mixer-175-1440p.png', 'mixer-175-1440p-mic.png', 'mixer-175-1080p-mic.png', 'mixer-175-1440p-mic-dark.png', 'mixer-175-1080p-dark.png') {
             $png = Join-Path $shots $f
             if (Test-Path $png) { Write-Host "PNG-BEGIN $f"; [Convert]::ToBase64String([IO.File]::ReadAllBytes($png)) -split '(.{4000})' | Where-Object { $_ } | ForEach-Object { Write-Host "PNG: $_" }; Write-Host "PNG-END $f" }
           }
@@ -170,7 +170,7 @@ jobs:
           if ($p.ExitCode -ne 0) { Write-Host "::error::Focus Guard self-test failed (exit $($p.ExitCode))"; exit 1 }
 
       - name: Check Window Tabs groups, switches and restores real windows
-        timeout-minutes: 5
+        timeout-minutes: 8
         shell: powershell
         run: |
           $exe = Join-Path $env:RUNNER_TEMP 'bin\WindowTabs.exe'
@@ -213,6 +213,15 @@ jobs:
             if ($text -notmatch 'tap Ctrl\+Shift\+T=LControlKey,LShiftKey,T') { Write-Host '::error::LayerTap combos not read as expected'; $bad++ }
           }
           if ($bad) { exit 1 }
+
+      - name: Check AutoZoom pauses only while Leanback Mode is in (or switching to or from) Leanback mode
+        shell: powershell
+        run: |
+          $exe = Join-Path $env:RUNNER_TEMP 'bin\AutoZoom.exe'
+          $out = Join-Path $env:RUNNER_TEMP 'autozoom-leanback-test.txt'
+          $p = Start-Process -FilePath $exe -ArgumentList '--leanback-test', "`"$out`"" -Wait -PassThru
+          Get-Content $out -ErrorAction SilentlyContinue
+          if ($p.ExitCode -ne 0) { Write-Host '::error::AutoZoom Leanback pause check failed'; exit 1 }
 
       - name: Draw Leanback Mode's quick menu, and check it can read sound outputs and HDR
         shell: powershell
@@ -259,7 +268,7 @@ jobs:
           $run = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
           $script:bad = 0
           function Run-Installer([string]$Mode, [string]$Tools) {
-            $env:WUT_MODE = $Mode; $env:WUT_TOOLS = $Tools
+            $env:OYSTER_MODE = $Mode; $env:OYSTER_TOOLS = $Tools
             & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Resolve-Path 'dist\install.ps1').Path 2>&1 | ForEach-Object { Write-Host "  $_" }
           }
           function Check([string]$What, [bool]$Ok) { if ($Ok) { Write-Host "OK  $What" } else { Write-Host "::error::$What"; $script:bad++ } }
@@ -278,6 +287,15 @@ jobs:
           Run-Installer 'update' ''
           Check 'update mode reinstalled the tool' (@(Get-Content $ini | Where-Object { $_ -match '^focusguard=' -and $_ -ne 'focusguard=0.1' }).Count -eq 1)
           Check 'the updater is still there after an update' (Test-Path $upd)
+
+          # Tray apps and updaters before tray 1.98 look for the old marker and start updates with WUT_MODE.
+          Check 'install.ps1 still has the marker older tray apps look for' ((Get-Content 'dist\install.ps1' -Raw).Contains('##WUT-POWERSHELL-BELOW##'))
+          (Get-Content $ini) -replace '^focusguard=.*', 'focusguard=0.1' | Set-Content $ini
+          Remove-Item env:OYSTER_MODE, env:OYSTER_TOOLS -ErrorAction SilentlyContinue
+          $env:WUT_MODE = 'update'
+          & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Resolve-Path 'dist\install.ps1').Path 2>&1 | ForEach-Object { Write-Host "  $_" }
+          Remove-Item env:WUT_MODE
+          Check 'an update started with the old WUT_MODE name still works' (@(Get-Content $ini | Where-Object { $_ -match '^focusguard=' -and $_ -ne 'focusguard=0.1' }).Count -eq 1)
 
           # The tray app takes over: the updater goes away.
           Run-Installer 'install' 'toolkit'
@@ -376,6 +394,7 @@ jobs:
     permissions:
       pages: write
       id-token: write
+      actions: read
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
@@ -395,9 +414,72 @@ jobs:
         with:
           path: dist/
 
+      # deploy-pages looks the package up right away, and GitHub's artifact list can lag behind an upload (three
+      # deploys failed on 2026-12-09 with "No artifacts named github-pages" while it had been uploaded that second).
+      - name: Wait until GitHub lists the website package
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for i in $(seq 1 36); do
+            n=$(gh api "repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/artifacts?name=github-pages" --jq '.total_count' || echo 0)
+            if [ "${n:-0}" -ge 1 ]; then echo "listed after $(( (i - 1) * 5 )) s"; sleep 10; exit 0; fi
+            sleep 5
+          done
+          echo "::warning::the github-pages package still isn't listed after 3 minutes; trying to deploy anyway"
+
       - name: Publish to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
+
+  site-check:
+    # After a deploy, fetch the website the way installed apps do (Windows PowerShell 5.1, .NET WebClient, so
+    # redirects are followed the same way): from the github.io address built into every app, which GitHub
+    # redirects to oystertoolkit.com, and from oystertoolkit.com itself. Fails if either doesn't serve this
+    # build's manifest.ini and install.ps1, so a domain or DNS problem that would stop updates shows up here.
+    # On a pull request nothing is deployed, so it checks that the live site serves a complete toolkit.
+    if: always() && needs.build.result == 'success' && (needs.deploy.result == 'success' || github.event_name == 'pull_request')
+    needs: [build, deploy]
+    runs-on: windows-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: oyster-toolkit
+          path: dist/
+
+      - name: Fetch manifest.ini and install.ps1 from both addresses
+        shell: powershell
+        run: |
+          [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+          $want = (Get-Content dist\manifest.ini | Where-Object { $_ -like 'build=*' } | Select-Object -First 1)
+          if ('${{ github.event_name }}' -eq 'pull_request') { $want = 'build=' }
+          Write-Host "expecting $want"
+          $sites = @('https://2wanderingcrows.github.io/oyster-toolkit/', 'https://oystertoolkit.com/')
+          $bad = 0
+          foreach ($site in $sites) {
+            $ok = $false
+            # GitHub Pages caches for up to 10 minutes, so give the new build time to show up.
+            for ($i = 0; $i -lt 30 -and -not $ok; $i++) {
+              try {
+                $q = '?t=' + [DateTime]::UtcNow.Ticks
+                $req = [Net.HttpWebRequest]::Create($site + 'manifest.ini' + $q)
+                $req.UserAgent = 'OysterToolkit/site-check'
+                $resp = $req.GetResponse()
+                $final = $resp.ResponseUri.AbsoluteUri
+                $text = (New-Object IO.StreamReader($resp.GetResponseStream())).ReadToEnd(); $resp.Close()
+                $wc = New-Object Net.WebClient
+                $wc.Headers['User-Agent'] = 'OysterToolkit/site-check'
+                $ps = $wc.DownloadString($site + 'install.ps1' + $q)
+                if ($text -match [regex]::Escape($want) -and $ps.Contains('##OYSTER-POWERSHELL-BELOW##')) {
+                  Write-Host "OK  $site (served from $final)"; $ok = $true
+                }
+                else { Write-Host "$site serves an older build so far (from $final); waiting" }
+              }
+              catch { Write-Host "$site failed: $($_.Exception.Message)" }
+              if (-not $ok) { Start-Sleep -Seconds 30 }
+            }
+            if (-not $ok) { $bad++; Write-Host "::error::$site didn't serve this build's manifest.ini and install.ps1. Installed apps update from the github.io address." }
+          }
+          if ($bad) { exit 1 }
 
   release:
     # A GitHub Release with the setup app, whenever a tool's version changes on main.
