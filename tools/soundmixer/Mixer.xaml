@@ -920,7 +920,8 @@
               </Grid>
 
               <!-- Previous, the bar, next. While you drag the bar, the times show where the buttons were. -->
-              <Grid Grid.Row="2" Visibility="{Binding HasTimeline, Converter={StaticResource Vis}}">
+              <!-- A fixed height: the buttons give way to the times while you drag, and nothing above may move. -->
+              <Grid Grid.Row="2" Height="36" Visibility="{Binding HasTimeline, Converter={StaticResource Vis}}">
                 <Grid.ColumnDefinitions>
                   <ColumnDefinition Width="44"/>
                   <ColumnDefinition Width="*"/>

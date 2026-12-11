@@ -1,6 +1,7 @@
 # Sound Mixer changelog
 
 ## 1.49
+- Dragging the bar no longer nudges the card's contents: the times take the buttons' place on the same line.
 - Headsets that call their output plain speakers (such as Logitech's PRO X 2) get the headset icon everywhere outputs are listed: a device with both an output and a microphone counts as a headset.
 - Each slim side card has a small play/pause button at its foot, so every player can be paused or resumed without bringing it to the middle.
 - The tray icon's menu has Sound Mixer settings, which opens its page in the toolkit's settings. Windows' own page is now called Windows sound settings, in the menu and at the foot of the mixer.
