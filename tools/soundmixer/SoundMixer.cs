@@ -5048,7 +5048,8 @@ namespace SoundMixer
             var menu = new WF.ContextMenuStrip();
             menu.Items.Add(new WF.ToolStripMenuItem("Open Sound Mixer", null, delegate { owner.Show(); }) { Tag = "\uE767" });
             menu.Items.Add(new WF.ToolStripSeparator());
-            menu.Items.Add(new WF.ToolStripMenuItem("Sound settings", null, delegate { MixerVm.Open("ms-settings:sound", "mmsys.cpl"); }) { Tag = "\uE713" });
+            menu.Items.Add(new WF.ToolStripMenuItem("Sound Mixer settings", null, delegate { owner.OpenToolkit(); }) { Tag = "\uE713" });
+            menu.Items.Add(new WF.ToolStripMenuItem("Windows sound settings", null, delegate { MixerVm.Open("ms-settings:sound", "mmsys.cpl"); }) { Tag = "\uE7F5" });
             menu.Items.Add(new WF.ToolStripMenuItem("Windows volume mixer", null, delegate { MixerVm.Open("ms-settings:apps-volume", "sndvol.exe"); }) { Tag = "\uE8D6" });
             menu.Items.Add(new WF.ToolStripSeparator());
             menu.Items.Add(new WF.ToolStripMenuItem("Check for updates", null, delegate { OysterUpdates.Open(); }) { Tag = "\uE895" });
@@ -9100,8 +9101,8 @@ namespace SoundMixer
             base.OnPreviewMouseLeftButtonDown(e);
             if (!ready) return;
             var card = CardOf(e.OriginalSource);
-            // On a side card, its buttons don't count: the whole pill is one target.
-            bool control = OnControl(e.OriginalSource) && card != null && InternalChildren.IndexOf(card) == Index;
+            // A button gets its click (a side card's only one is its small play/pause; the rest of the pill is one target).
+            bool control = OnControl(e.OriginalSource) && card != null;
             if (control) return;
             pressed = true; dragging = false;
             pressedCard = card;

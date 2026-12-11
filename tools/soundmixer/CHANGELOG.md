@@ -1,6 +1,8 @@
 # Sound Mixer changelog
 
 ## 1.49
+- Each slim side card has a small play/pause button at its foot, so every player can be paused or resumed without bringing it to the middle.
+- The tray icon's menu has Sound Mixer settings, which opens its page in the toolkit's settings. Windows' own page is now called Windows sound settings, in the menu and at the foot of the mixer.
 - Play and pause on the card work for web apps like YouTube Music while their window is in the background.
 - The slim side cards are wider with fully rounded corners, and the full card is a little narrower, closer to the Pixel's proportions.
 - While a web app like YouTube Music plays through a browser's slider, a small i beside the browser's name explains how to give the web app a slider of its own.
