@@ -8267,6 +8267,11 @@ namespace SoundMixer
         public ICommand Pick { get; private set; }
         public ICommand Outputs { get; private set; }
 
+        double open = 1, full = 300;
+        // Set by the carousel: 1 while this is the full card, 0 once it's a side card; and its full width.
+        public double Open { get { return open; } set { if (Math.Abs(open - value) < 0.001) return; open = value; Raise("Open"); } }
+        public double Full { get { return full; } set { if (Math.Abs(full - value) < 0.5) return; full = value; Raise("Full"); } }
+
         public bool IsActive { get { return active; } set { if (active == value) return; active = value; Raise("IsActive"); Raise("Tip"); } }
         public string Title { get { return item.Title; } }
         public string Artist { get { return item.Artist; } }
@@ -8713,6 +8718,8 @@ namespace SoundMixer
                 double[] g;
                 double full = Widths(width, k, out g)[k];
                 if (Math.Abs(GetFull(child) - full) > 0.5) SetFull(child, full);
+                var cv = VmOf(child);
+                if (cv != null) cv.Full = full;
                 child.Measure(new Size(full, double.PositiveInfinity));
                 h = Math.Max(h, child.DesiredSize.Height);
             }
@@ -8739,6 +8746,8 @@ namespace SoundMixer
                 // What's on the card shows only once it's nearly full size, and goes first when it shrinks.
                 double open = Math.Max(0, Math.Min(1, 1 - d * 2.2));
                 if (Math.Abs(GetOpen(child) - open) > 0.001) SetOpen(child, open);
+                var cv = VmOf(child);
+                if (cv != null) cv.Open = open;
                 double shown = w[k] < 0.5 ? 0 : 1;
                 if (child.Opacity != shown) child.Opacity = shown;
                 if (k == mid) active = r;
@@ -8747,6 +8756,14 @@ namespace SoundMixer
             var h = ActiveMoved;
             if (h != null && !active.IsEmpty) h(active);
             return size;
+        }
+
+        // The card's own data: what's on it reads its size and openness from there (XAML in a template can't name
+        // the carousel's attached properties).
+        static CardVm VmOf(UIElement child)
+        {
+            var fe = child as FrameworkElement;
+            return fe == null ? null : fe.DataContext as CardVm;
         }
 
         // ---- swiping

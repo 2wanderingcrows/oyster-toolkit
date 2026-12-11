@@ -800,11 +800,11 @@
           </Border>
           <!-- Without a picture, a side card takes its app's colour so it can be told apart. -->
           <Border CornerRadius="15" Background="{Binding Tint}" Visibility="{Binding NoThumb, Converter={StaticResource Vis}}"
-                  Opacity="{Binding (sm:Carousel.Open), RelativeSource={RelativeSource Self}, Converter={StaticResource Calc}, ConverterParameter=fade:0.5}"/>
+                  Opacity="{Binding Open, Converter={StaticResource Calc}, ConverterParameter=fade:0.5}"/>
 
           <Grid Style="{StaticResource CardInk}" HorizontalAlignment="Left" ClipToBounds="True"
-                Width="{Binding (sm:Carousel.Full), RelativeSource={RelativeSource Self}, Converter={StaticResource Calc}, ConverterParameter=minus:2}"
-                Opacity="{Binding (sm:Carousel.Open), RelativeSource={RelativeSource Self}}" IsHitTestVisible="{Binding IsActive}">
+                Width="{Binding Full, Converter={StaticResource Calc}, ConverterParameter=minus:2}"
+                Opacity="{Binding Open}" IsHitTestVisible="{Binding IsActive}">
             <Grid Margin="16,14,14,10">
               <Grid.RowDefinitions>
                 <RowDefinition Height="Auto"/>
