@@ -10627,6 +10627,15 @@ namespace SoundMixer
         static string Go(MediaItem item)
         {
             var timer = Stopwatch.StartNew();
+            // A player with a window of its own app id (a web app in its own window, a Store app) goes straight to
+            // that window. Matching by the song's title only works while it plays (paused, the window just says
+            // "YouTube Music"), and then the browser's main window came forward instead.
+            if (!string.IsNullOrEmpty(item.Id))
+            {
+                foreach (var w in AllWindows())
+                    if (string.Equals(Shortcut.WindowAumid(w), item.Id, StringComparison.OrdinalIgnoreCase))
+                        return "brought the player's own window forward: " + (BringToFront(w) ?? "Windows refused") + ".";
+            }
             string process = (item.Process ?? "").ToLowerInvariant();
             bool browser = Browsers.Contains(process);
             if (!browser)

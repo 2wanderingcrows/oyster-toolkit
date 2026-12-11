@@ -1,6 +1,7 @@
 # Sound Mixer changelog
 
 ## 1.49
+- Clicking the card of a web app in its own window (like YouTube Music) opens that window even while it's paused, instead of the browser's main window.
 - Right-click a card or side card and choose Remove from lineup to take that player out of the carousel. It comes back the next time it starts playing.
 - A long title wraps onto as many lines as it needs instead of losing its end.
 - Dragging the bar no longer nudges the card's contents: the times take the buttons' place on the same line.
