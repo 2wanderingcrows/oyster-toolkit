@@ -1036,7 +1036,9 @@ namespace FocusGuard
                                         string cmd = c == null ? null : c.GetValue("") as string;
                                         if (string.IsNullOrEmpty(cmd)) continue;
                                         cmd = cmd.Trim();
-                                        string exe = cmd.StartsWith("\"") ? cmd.Substring(1, Math.Max(0, cmd.IndexOf('"', 1) - 1)) : cmd.Split(' ')[0];
+                                        int dotExe = cmd.IndexOf(".exe", StringComparison.OrdinalIgnoreCase);
+                                        string exe = cmd.StartsWith("\"") ? cmd.Substring(1, Math.Max(0, cmd.IndexOf('"', 1) - 1))
+                                            : dotExe > 0 ? cmd.Substring(0, dotExe + 4) : cmd.Split(' ')[0];
                                         string proc = Path.GetFileNameWithoutExtension(exe);
                                         if (proc.Length > 0 && !proc.Equals("iexplore", StringComparison.OrdinalIgnoreCase)) found.Add(proc);
                                     }
@@ -1129,11 +1131,12 @@ namespace FocusGuard
             int now = Environment.TickCount, at;
 
             // Straight after swapping a page: if the address still shows the blocked site, send the window down instead.
+            if (checkWindow != IntPtr.Zero && unchecked(now - checkAt) > 6000) checkWindow = IntPtr.Zero;   // long past: the page has moved on
             if (checkWindow == fg && unchecked(now - checkAt) > 1500)
             {
                 string again = Address(fg);
                 string h2, p2;
-                if (again != null && SiteMatch.Parse(again, out h2, out p2) && SiteMatch.Matches(checkSite, h2, p2))
+                if (again != null && SiteMatch.Parse(again, out h2, out p2) && SiteMatch.Matches(checkSite, h2, p2) && r.Sites.Match(h2, p2) != null)
                 {
                     Program.Log("Couldn't swap the page for " + checkSite + " in " + proc + ": sent the window to the taskbar.");
                     Native.ShowWindowAsync(fg, 6);
@@ -1314,15 +1317,19 @@ namespace FocusGuard
                 try { type = e.Current.ControlType; name = e.Current.Name ?? ""; }
                 catch { continue; }
                 if (type == ControlType.Document) continue;
-                if (type == ControlType.Edit)
+                if (type == ControlType.Edit || type == ControlType.ComboBox)
                 {
+                    // Chromium's address bar is a text box; Firefox's is a combo box (a text box with a list of suggestions).
                     object o;
-                    if (!e.TryGetCurrentPattern(ValuePattern.Pattern, out o)) continue;
                     string n = name.ToLowerInvariant();
-                    if (n.Contains("addres") || n.Contains("adres") || n.Contains("adress") || n.Contains("url") || n.Contains("direcci")
-                        || n.Contains("indirizzo") || n.Contains("endere") || n.Contains("location")) return e;
-                    if (first == null) first = e;
-                    continue;
+                    bool named = n.Contains("addres") || n.Contains("adres") || n.Contains("adress") || n.Contains("url") || n.Contains("direcci")
+                        || n.Contains("indirizzo") || n.Contains("endere") || n.Contains("location") || n.Contains("adresse");
+                    if (e.TryGetCurrentPattern(ValuePattern.Pattern, out o))
+                    {
+                        if (named) return e;
+                        if (type == ControlType.Edit) { if (first == null) first = e; continue; }
+                    }
+                    if (type == ControlType.Edit) continue;
                 }
                 try
                 {
@@ -1354,8 +1361,9 @@ namespace FocusGuard
         [StructLayout(LayoutKind.Sequential)]
         struct ConnList { public int Size; public IntPtr Connection; public int Count; public int Error; public IntPtr Options; }
 
-        [DllImport("wininet.dll", SetLastError = true)] static extern bool InternetSetOption(IntPtr h, int option, IntPtr buffer, int length);
-        [DllImport("wininet.dll", SetLastError = true)] static extern bool InternetQueryOption(IntPtr h, int option, IntPtr buffer, ref int length);
+        // The W versions: the setup script's address is read and written as Unicode text.
+        [DllImport("wininet.dll", SetLastError = true, EntryPoint = "InternetSetOptionW")] static extern bool InternetSetOption(IntPtr h, int option, IntPtr buffer, int length);
+        [DllImport("wininet.dll", SetLastError = true, EntryPoint = "InternetQueryOptionW")] static extern bool InternetQueryOption(IntPtr h, int option, IntPtr buffer, ref int length);
         [DllImport("kernel32.dll")] static extern IntPtr GlobalFree(IntPtr h);
 
         // The 64 characters fingerprints are written with, in the order JavaScript and C# both sort them.
@@ -1699,7 +1707,8 @@ function FindProxyForURL(url, host) { return FocusGuardFind(url, host); }
                 if (!int.TryParse(portText, out p)) return;
                 using (var up = new TcpClient())
                 {
-                    up.Connect(host, p);
+                    try { up.Connect(host, p); }
+                    catch { Send(s, "HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"); return; }
                     Send(s, "HTTP/1.1 200 Connection established\r\n\r\n");
                     Pipe(s, up.GetStream(), rest);
                 }
@@ -1726,7 +1735,8 @@ function FindProxyForURL(url, host) { return FocusGuardFind(url, host); }
                 sb.Append("Connection: close\r\n\r\n");
                 using (var up = new TcpClient())
                 {
-                    up.Connect(u.Host, u.Port);
+                    try { up.Connect(u.Host, u.Port); }
+                    catch { Send(s, "HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"); return; }
                     var us = up.GetStream();
                     byte[] h = Encoding.ASCII.GetBytes(sb.ToString());
                     us.Write(h, 0, h.Length);
@@ -2311,9 +2321,19 @@ function FindProxyForURL(url, host) { return FocusGuardFind(url, host); }
                 var s = c.GetStream();
                 byte[] b = Encoding.ASCII.GetBytes(request);
                 s.Write(b, 0, b.Length);
+                var ms = new MemoryStream();
                 var buf = new byte[4096];
-                int got = s.Read(buf, 0, buf.Length);
-                return got <= 0 ? "" : Encoding.ASCII.GetString(buf, 0, got);
+                try
+                {
+                    int got;
+                    while ((got = s.Read(buf, 0, buf.Length)) > 0)
+                    {
+                        ms.Write(buf, 0, got);
+                        if (request.StartsWith("CONNECT") && ms.Length > 0) break;    // a tunnel stays open: the answer is enough
+                    }
+                }
+                catch (IOException) { }
+                return Encoding.UTF8.GetString(ms.ToArray());
             }
         }
 
@@ -2340,7 +2360,7 @@ function FindProxyForURL(url, host) { return FocusGuardFind(url, host); }
             Check("but not at any other address", Status(Http("GET /focusguard-0.pac HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")).Contains("404"));
             Check("refuses a blocked secure site", Status(Http("CONNECT www.example.com:443 HTTP/1.1\r\nHost: www.example.com:443\r\n\r\n")).Contains("403"));
             Check("refuses a blocked plain site with a short page", Http("GET http://example.com/ HTTP/1.1\r\nHost: example.com\r\n\r\n").Contains("can wait"));
-            Check("connects a site that isn't blocked", Status(Http("CONNECT keep.example.com:443 HTTP/1.1\r\nHost: keep.example.com:443\r\n\r\n")).Contains("200"));
+            Check("connects a site that isn't blocked", Status(Http("CONNECT example.org:443 HTTP/1.1\r\nHost: example.org:443\r\n\r\n")).Contains("200"));
 
             // Windows' own proxy engine (WinHTTP, through .NET) reading the setup script.
             try
@@ -2551,7 +2571,7 @@ function FindProxyForURL(url, host) { return FocusGuardFind(url, host); }
                 }
                 report.AppendLine("      " + name + " shows: " + (address ?? "(no address bar found)"));
                 Check(name + ": found the address bar", address != null && address.Contains("example.com"));
-                if (address == null || !address.Contains("example.com")) return;
+                if (address == null || !address.Contains("example.com")) { if (win != IntPtr.Zero) Dump(win); return; }
                 FocusPage(win);
 
                 var r = new Blocker.Rules();
@@ -2603,6 +2623,31 @@ function FindProxyForURL(url, host) { return FocusGuardFind(url, host); }
             if (p != null) p.Dispose();
             Thread.Sleep(1200);
             try { Directory.Delete(profile, true); } catch { }
+        }
+
+        // What the browser shows Windows' accessibility interface, to see why no address bar was found.
+        static void Dump(IntPtr win)
+        {
+            try
+            {
+                var walker = TreeWalker.ControlViewWalker;
+                var queue = new Queue<KeyValuePair<AutomationElement, int>>();
+                queue.Enqueue(new KeyValuePair<AutomationElement, int>(AutomationElement.FromHandle(win), 0));
+                int seen = 0;
+                while (queue.Count > 0 && seen < 120)
+                {
+                    var kv = queue.Dequeue();
+                    seen++;
+                    string type = "?", name = "";
+                    object o;
+                    bool value = false;
+                    try { type = kv.Key.Current.ControlType.ProgrammaticName; name = kv.Key.Current.Name ?? ""; value = kv.Key.TryGetCurrentPattern(ValuePattern.Pattern, out o); } catch { }
+                    report.AppendLine("        " + new string(' ', kv.Value * 2) + type + " '" + (name.Length > 60 ? name.Substring(0, 60) : name) + "'" + (value ? " [value]" : ""));
+                    if (type == "ControlType.Document" || kv.Value > 7) continue;
+                    try { for (var c = walker.GetFirstChild(kv.Key); c != null; c = walker.GetNextSibling(c)) queue.Enqueue(new KeyValuePair<AutomationElement, int>(c, kv.Value + 1)); } catch { }
+                }
+            }
+            catch (Exception ex) { report.AppendLine("        (couldn't look: " + ex.Message + ")"); }
         }
 
         static IntPtr FindWindow(string proc)

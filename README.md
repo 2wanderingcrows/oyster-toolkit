@@ -74,6 +74,7 @@ One more video, one quick look at chat, and the afternoon is gone. Focus Guard k
 
 - **Focus modes**: click the tray circle for Work, Study or Deep focus, and distractions stay blocked until you switch
 - **Ready-made block lists**: social media, news, video, gaming, shopping, gambling and adult content, or your own
+- Works in **every browser**, private and incognito windows included
 - A built-in **Pomodoro timer**, and **locked** sessions that can't be stopped early
 - Windows that open by themselves **wait behind yours** while you type
 - Never records what you type or where you browse
