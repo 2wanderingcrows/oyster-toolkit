@@ -1879,15 +1879,39 @@ namespace SoundMixer
             }
         }
 
+        // Several outputs are often all called "Speakers" (a USB headset, the motherboard, a screen); those go by
+        // their hardware ("PRO X 2 LIGHTSPEED") so they can be told apart, as the mixer's output list does.
+        string OutLabel(DeviceVm d)
+        {
+            if (d == null) return "";
+            bool shared = Vm.Devices.Count(x => string.Equals(x.Name, d.Name, StringComparison.OrdinalIgnoreCase)) > 1;
+            if (!shared || string.IsNullOrEmpty(d.Detail) || d.Detail == d.Name) return d.Name;
+            bool detailShared = Vm.Devices.Count(x => x != d && string.Equals(x.Name, d.Name, StringComparison.OrdinalIgnoreCase) &&
+                                                     string.Equals(x.Detail, d.Detail, StringComparison.OrdinalIgnoreCase)) > 0;
+            return detailShared ? d.Name + " (" + d.Detail + ")" : d.Detail;
+        }
+
+        // Where a player's sound really goes: the output its app's playing session is on, else the app's chosen
+        // output, else Windows' default.
+        DeviceVm PlaysOn(AppVm app)
+        {
+            if (app != null && app.Sessions != null)
+            {
+                var live = app.Sessions.Where(s => s.Active).Select(s => s.DeviceId).Distinct().ToList();
+                if (live.Count == 1) { var d = Vm.Devices.FirstOrDefault(x => x.Id == live[0]); if (d != null) return d; }
+            }
+            string id = app != null ? app.RouteId : "";
+            return id.Length > 0 ? Vm.Devices.FirstOrDefault(d => d.Id == id) : Vm.Devices.FirstOrDefault(d => d.IsDefault);
+        }
+
         void LabelOutput(CardVm card)
         {
             if (card == null) return;
-            var app = AppFor(card.Item);
-            string id = app != null ? app.RouteId : "";
-            var dev = id.Length > 0 ? Vm.Devices.FirstOrDefault(d => d.Id == id) : Vm.Devices.FirstOrDefault(d => d.IsDefault);
+            var dev = PlaysOn(AppFor(card.Item));
             if (dev == null || dev.Id.Length == 0) { card.SetOutput("", "\uE7F5", ""); return; }
             string who = card.AppName.Length > 0 ? card.AppName : "It";
-            card.SetOutput(dev.Name, KindGlyph(dev.Kind), who + " plays on " + dev.Name + ". Change");
+            string name = OutLabel(dev);
+            card.SetOutput(name, KindGlyph(dev.Kind), who + " plays on " + name + ". Change");
         }
 
         public void LabelOutputs() { foreach (var c in Vm.Media.Cards) LabelOutput(c); }
@@ -1906,22 +1930,25 @@ namespace SoundMixer
             if (perApp)
             {
                 string cur = app.RouteId;
-                var item = new WF.ToolStripMenuItem("Default" + (def != null ? " (" + def.Name + ")" : ""), null, delegate { Route(app, ""); LabelOutputs(); })
+                var item = new WF.ToolStripMenuItem("Default" + (def != null ? " (" + OutLabel(def) + ")" : ""), null, delegate { Route(app, ""); LabelOutputs(); })
                     { Tag = "\uE7F5", Checked = cur.Length == 0, ToolTipText = app.Name + " follows Windows' default output." };
                 m.Items.Add(item);
                 foreach (var d in Vm.Devices.ToList())
                 {
                     string id = d.Id;
-                    m.Items.Add(new WF.ToolStripMenuItem(d.Name, null, delegate { Route(app, id); LabelOutputs(); }) { Tag = KindGlyph(d.Kind), Checked = cur == id });
+                    m.Items.Add(new WF.ToolStripMenuItem(OutLabel(d), null, delegate { Route(app, id); LabelOutputs(); })
+                        { Tag = KindGlyph(d.Kind), Checked = cur == id, ToolTipText = OutLabel(d) != d.Name ? d.Name + " on " + d.Detail : "" });
                 }
             }
             else
             {
+                var on = PlaysOn(app);
                 foreach (var d in Vm.Devices.ToList())
                 {
                     string id = d.Id;
-                    m.Items.Add(new WF.ToolStripMenuItem(d.Name, null, delegate { UseOutput(id); LabelOutputs(); })
-                        { Tag = KindGlyph(d.Kind), Checked = d.IsDefault, ToolTipText = "Everything plays on " + d.Name + "." });
+                    string label = OutLabel(d);
+                    m.Items.Add(new WF.ToolStripMenuItem(label, null, delegate { UseOutput(id); LabelOutputs(); })
+                        { Tag = KindGlyph(d.Kind), Checked = on != null ? d == on : d.IsDefault, ToolTipText = "Everything plays on " + (label != d.Name ? d.Name + " (" + d.Detail + ")" : d.Name) + "." });
                 }
             }
             if (m.Items.Count > 0) m.Items.Add(new WF.ToolStripSeparator());
