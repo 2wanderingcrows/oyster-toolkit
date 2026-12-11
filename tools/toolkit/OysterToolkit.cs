@@ -1080,7 +1080,8 @@ namespace OysterToolkit
         public static void Stop()
         {
             if (Locked) { Log.Write("Focus Guard stays on: a locked focus session is running"); return; }
-            Procs.StopTool("FocusGuard", P.FgExe, 3000, 3000, true, null);
+            // Ended rather than closed: it puts Windows' proxy settings back itself (--netoff), as it would on closing.
+            Procs.StopTool("FocusGuard", P.FgExe, 3000, 3000, true, delegate { Procs.RunAndWait(P.FgExe, "--netoff", 3000); });
         }
         public static bool Locked
         {

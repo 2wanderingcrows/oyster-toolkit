@@ -1,5 +1,8 @@
 # Toolkit tray app changelog
 
+## 2.03
+- If Focus Guard has to be ended rather than closed when you turn it off, Windows' proxy settings are still put back as they were.
+
 ## 2.02
 - Each focus mode on the Focus Guard page has its own banner: Work is a clear morning blue with soft ribbons, Study a warm lamplight orange, Deep focus a starry night, and Off a calm slate. Breaks get a fresh teal, and modes you make get one of four extra looks. Switching modes fades softly from one to the next.
 - New "Panel circle" setting on the Focus Guard page. By default a click on the circle now turns one mode on and the next click turns it off; pick which mode, or choose "Every mode in turn" to keep the old way of stepping through every mode.
