@@ -28,6 +28,8 @@ if (Test-Path -LiteralPath $session) {
 
 if (Test-Path -LiteralPath $exe) { Start-Process -FilePath $exe -ArgumentList '--exit' -WindowStyle Hidden -ErrorAction SilentlyContinue; Start-Sleep -Milliseconds 1500 }
 Get-Process -Name $AppName -ErrorAction SilentlyContinue | Stop-Process -Force
+# Windows' proxy settings go back as they were, in case Focus Guard was ended before it could do that itself.
+if (Test-Path -LiteralPath $exe) { Start-Process -FilePath $exe -ArgumentList '--netoff' -WindowStyle Hidden -Wait -ErrorAction SilentlyContinue }
 Remove-ItemProperty -Path $runKey -Name $AppName -ErrorAction SilentlyContinue
 Remove-Item -LiteralPath $parked -Force -ErrorAction SilentlyContinue
 Start-Sleep -Milliseconds 300

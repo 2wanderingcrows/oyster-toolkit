@@ -2,8 +2,8 @@
 // ---------------------------------------------------------------------------
 // Helps you keep your attention on your work, in three ways:
 //
-// 1. Focus sessions. While one runs, the websites and apps you picked are blocked: a blocked site in Chrome, Edge,
-//    Firefox, Brave, Opera or Vivaldi is swapped for a calm "this can wait" page, and a blocked app's windows are
+// 1. Focus sessions. While one runs, the websites and apps you picked are blocked, in every browser and in private
+//    windows too: a blocked site is swapped for a calm "this can wait" page, and a blocked app's windows are
 //    sent to the taskbar. A session can be locked, so it can't be stopped early, its block list can't be shortened
 //    and Focus Guard can't be turned off until it ends (it comes back after a restart too).
 // 2. A Pomodoro timer. Work and break periods take turns (25 and 5 minutes to start with); blocking is on while you
@@ -33,11 +33,15 @@
 //   <local time>|site or app|<site or process name>
 //
 // Options:  --exit             close the running copy (installer, uninstaller, toolkit); a locked session ignores it
-//           --selftest <dir>   check the timer, the site matching and blocking in a real browser, then exit
+//           --netoff           put Windows' proxy settings back if Focus Guard was ended without doing it (uninstaller)
+//           --selftest <dir>   check the timer, the site matching and blocking in real browsers, then exit
 //
 // It doesn't record what you type: it only notes when a key was pressed and whether it was a shortcut. To block
 // sites it reads the address bar of the browser window in front, through Windows' accessibility interface (UI
-// Automation), and never keeps or sends it. It never goes online.
+// Automation), and never keeps or sends it. So that blocking works in every browser and in private windows too,
+// while sites are blocked it also sets Windows' proxy setup script to a tiny script it serves on this PC only
+// (see NetBlock): browsers ask it which sites to refuse, and everything else goes straight to the internet.
+// EveryBrowser=false in settings.ini turns that part off. It never goes online itself.
 // Built on your PC with the C# compiler that ships with Windows (.NET Framework 4.x, C# 5).
 // ---------------------------------------------------------------------------
 
@@ -46,6 +50,8 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
+using System.Net;
+using System.Net.Sockets;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
@@ -245,7 +251,7 @@ namespace FocusGuard
     class Settings
     {
         public int TypingMs = 2000;
-        public bool Flash = true, Log = true, GuardTyping = true, Sound = true;
+        public bool Flash = true, Log = true, GuardTyping = true, Sound = true, EveryBrowser = true;
         public string Mode = "off";      // the focus mode you're in, when no timed session runs: off, or a mode's id
         public List<string> Sites = new List<string>();
         public HashSet<string> Apps = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -290,6 +296,7 @@ namespace FocusGuard
                     else if (key == "sound") s.Sound = !IsFalse(value);
                     else if (key == "flash") s.Flash = !IsFalse(value);
                     else if (key == "log") s.Log = !IsFalse(value);
+                    else if (key == "everybrowser") s.EveryBrowser = !IsFalse(value);
                 }
             }
             catch (Exception ex) { Program.Log("Couldn't read settings.ini: " + ex.Message); }
@@ -769,6 +776,8 @@ namespace FocusGuard
         }
 
         public void AddAll(IEnumerable<string> entries) { foreach (string e in entries) Add(e); }
+        public IEnumerable<KeyValuePair<string, bool>> HostEntries { get { return hosts; } }   // whole sites: true blocks, false keeps open
+        public List<string> PathAllows { get { return pathAllows; } }
 
         // The entry that blocks this address, or null.
         public string Match(string host, string path)
@@ -989,8 +998,58 @@ namespace FocusGuard
 
         public static readonly HashSet<string> Browsers = new HashSet<string>(StringComparer.OrdinalIgnoreCase) {
             "chrome", "msedge", "firefox", "brave", "opera", "opera_gx", "vivaldi", "chromium", "thorium", "librewolf",
-            "waterfox", "floorp", "zen", "arc", "yandex", "iridium", "whale"
+            "waterfox", "floorp", "zen", "arc", "yandex", "iridium", "whale", "duckduckgo", "comet", "mercury", "palemoon",
+            "basilisk", "seamonkey", "mullvadbrowser", "maxthon", "slimjet", "epic", "iron", "cent", "sidekick", "wavebox",
+            "AvastBrowser", "AVGBrowser", "CCleanerBrowser", "NortonBrowser", "ladybird", "msedge_beta", "chrome_beta"
         };
+        // Plus every browser Windows knows is installed (the ones you can pick as the default), whatever it's called.
+        static HashSet<string> installed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        static int installedAt = Environment.TickCount - 3600000;
+
+        public static bool IsBrowser(string proc)
+        {
+            if (proc.Length == 0 || Never.Contains(proc)) return false;
+            if (Browsers.Contains(proc)) return true;
+            if (unchecked(Environment.TickCount - installedAt) > 600000) { installedAt = Environment.TickCount; installed = InstalledBrowsers(); }
+            return installed.Contains(proc);
+        }
+
+        public static HashSet<string> InstalledBrowsers()
+        {
+            var found = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var roots = new[] { Registry.CurrentUser, Registry.LocalMachine };
+            foreach (var root in roots)
+            {
+                foreach (string at in new[] { @"SOFTWARE\Clients\StartMenuInternet", @"SOFTWARE\WOW6432Node\Clients\StartMenuInternet" })
+                {
+                    try
+                    {
+                        using (var k = root.OpenSubKey(at))
+                        {
+                            if (k == null) continue;
+                            foreach (string name in k.GetSubKeyNames())
+                            {
+                                try
+                                {
+                                    using (var c = k.OpenSubKey(name + @"\shell\open\command"))
+                                    {
+                                        string cmd = c == null ? null : c.GetValue("") as string;
+                                        if (string.IsNullOrEmpty(cmd)) continue;
+                                        cmd = cmd.Trim();
+                                        string exe = cmd.StartsWith("\"") ? cmd.Substring(1, Math.Max(0, cmd.IndexOf('"', 1) - 1)) : cmd.Split(' ')[0];
+                                        string proc = Path.GetFileNameWithoutExtension(exe);
+                                        if (proc.Length > 0 && !proc.Equals("iexplore", StringComparison.OrdinalIgnoreCase)) found.Add(proc);
+                                    }
+                                }
+                                catch { }
+                            }
+                        }
+                    }
+                    catch { }
+                }
+            }
+            return found;
+        }
         // Never blocked, even if someone adds them: Windows itself and the toolkit.
         static readonly HashSet<string> Never = new HashSet<string>(StringComparer.OrdinalIgnoreCase) {
             "explorer", "dwm", "FocusGuard", "OysterToolkit", "SystemSettings", "Taskmgr", "LockApp", "LogonUI", "ShellExperienceHost",
@@ -1066,7 +1125,7 @@ namespace FocusGuard
             uint pid;
             Native.GetWindowThreadProcessId(fg, out pid);
             string proc = Program.ProcName(pid);
-            if (!Browsers.Contains(proc)) return;
+            if (!IsBrowser(proc)) return;
             int now = Environment.TickCount, at;
 
             // Straight after swapping a page: if the address still shows the blocked site, send the window down instead.
@@ -1272,6 +1331,487 @@ namespace FocusGuard
                 catch { }
             }
             return first;
+        }
+    }
+
+    // Blocking in every browser, private and incognito windows included: while sites are blocked, Windows' proxy setup
+    // script (the "Use setup script" setting, which Chrome, Edge, Brave, Opera, Vivaldi, Arc, Firefox and most apps
+    // follow) points at a tiny script Focus Guard serves on this PC only (127.0.0.1). The script sends every site
+    // straight to the internet as usual, except the blocked ones, which it sends to Focus Guard, and Focus Guard
+    // refuses them. Normal browsing never passes through Focus Guard. The script holds the blocked sites as short
+    // fingerprints (36 bits, 6 characters each), so even the big lists fit Chrome's 1 MB limit for it. The rare site
+    // that shares a fingerprint with a blocked one is sent to Focus Guard too, which checks it exactly and lets it through.
+    // If Focus Guard isn't running, the script can't be read and browsers simply go straight to the internet.
+    // Your own proxy settings, if you have any, are left alone (then only the address bar check blocks sites).
+    static class NetBlock
+    {
+        const int OptPerConnection = 75, OptSettingsChanged = 39, OptRefresh = 37;
+        const int ConnFlags = 1, ConnProxyServer = 2, ConnAutoConfigUrl = 4;
+        const int TypeDirect = 1, TypeProxy = 2, TypeAutoUrl = 4, TypeAutoDetect = 8;
+        const string Marker = "/focusguard-";
+        const string Key = @"Software\OysterToolkit\FocusGuard";
+
+        [StructLayout(LayoutKind.Sequential)]
+        struct ConnList { public int Size; public IntPtr Connection; public int Count; public int Error; public IntPtr Options; }
+
+        [DllImport("wininet.dll", SetLastError = true)] static extern bool InternetSetOption(IntPtr h, int option, IntPtr buffer, int length);
+        [DllImport("wininet.dll", SetLastError = true)] static extern bool InternetQueryOption(IntPtr h, int option, IntPtr buffer, ref int length);
+        [DllImport("kernel32.dll")] static extern IntPtr GlobalFree(IntPtr h);
+
+        // The 64 characters fingerprints are written with, in the order JavaScript and C# both sort them.
+        public const int MaxScript = 1000000;
+        public const string Digits = "-.0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
+
+        public class Net
+        {
+            public readonly Dictionary<string, bool> Hosts = new Dictionary<string, bool>(StringComparer.Ordinal);   // true: blocked; false: kept open
+            public string Pac = "";
+            public int Count;
+            // Blocked here, by the same rule as the script: the most specific site wins.
+            public bool Blocks(string host)
+            {
+                string h = (host ?? "").ToLowerInvariant().Trim('.');
+                if (h.StartsWith("www.")) h = h.Substring(4);
+                while (h.Length > 0)
+                {
+                    bool b;
+                    if (Hosts.TryGetValue(h, out b)) return b;
+                    int dot = h.IndexOf('.');
+                    if (dot < 0) return false;
+                    h = h.Substring(dot + 1);
+                }
+                return false;
+            }
+        }
+
+        static TcpListener listener;
+        static int port;
+        static string token;
+        static volatile Net net;                 // what the script blocks now (null: nothing)
+        static Blocker.Rules netFor;             // the rules it was made from
+        static string netKey;                    // and their lists
+        static bool active;                      // our script is Windows' setup script right now
+        static int version, lastCheck = Environment.TickCount - 600000;
+        static bool warnedForeign, warnedFail;
+        public static bool Disabled;             // settings.ini NetBlock=false
+
+        // 36-bit fingerprint of a site, as 6 characters. The setup script works it out the same way (see Build).
+        public static string Print(string host)
+        {
+            uint a = 2166136261, b = 0x6C62272E;
+            foreach (char c in host)
+            {
+                a = unchecked((a ^ c) * 16777619u);
+                b = unchecked((b ^ c) * 16777619u);
+            }
+            var sb = new StringBuilder(6);
+            uint x = a & 0x3FFFF, y = b & 0x3FFFF;
+            for (int i = 2; i >= 0; i--) sb.Append(Digits[(int)((x >> (6 * i)) & 63)]);
+            for (int i = 2; i >= 0; i--) sb.Append(Digits[(int)((y >> (6 * i)) & 63)]);
+            return sb.ToString();
+        }
+
+        // The setup script for these rules: only whole sites (a page like reddit.com/r/all, or a site with a page
+        // kept open under it, stays with the address bar check). Plain JavaScript that every proxy engine runs.
+        public static Net Build(Blocker.Rules r)
+        {
+            var n = new Net();
+            if (r == null) return n;
+            var allowPaths = r.Sites.PathAllows;
+            foreach (var kv in r.Sites.HostEntries)
+            {
+                if (kv.Value)
+                {
+                    bool pageOpen = false;
+                    foreach (string p in allowPaths)
+                    {
+                        string ph = p.Substring(0, p.IndexOf('/'));
+                        if (ph == kv.Key || ph.EndsWith("." + kv.Key, StringComparison.Ordinal)) { pageOpen = true; break; }
+                    }
+                    if (pageOpen) continue;
+                }
+                n.Hosts[kv.Key] = kv.Value;
+            }
+            var blocks = new List<string>(); var opens = new List<string>();
+            foreach (var kv in n.Hosts) { (kv.Value ? blocks : opens).Add(Print(kv.Key)); if (kv.Value) n.Count++; }
+            blocks.Sort(StringComparer.Ordinal); opens.Sort(StringComparer.Ordinal);
+            // Past Chrome's 1 MB limit the whole script would be ignored: the sites that don't fit are left to the address bar.
+            int room = (MaxScript - 4096) / 6 - opens.Count;
+            if (blocks.Count > room)
+            {
+                Program.Log("Too many sites for the every-browser check (" + blocks.Count + "): the first " + room + " are in it, the address bar check covers the rest.");
+                var kept = new HashSet<string>(blocks.GetRange(0, room), StringComparer.Ordinal);
+                blocks.RemoveRange(room, blocks.Count - room);
+                var drop = new List<string>();
+                foreach (var kv in n.Hosts) if (kv.Value && !kept.Contains(Print(kv.Key))) drop.Add(kv.Key);
+                foreach (string d in drop) n.Hosts.Remove(d);
+                n.Count = blocks.Count;
+            }
+            var sb = new StringBuilder(blocks.Count * 6 + opens.Count * 6 + 4096);
+            sb.Append("// Focus Guard (Oyster Toolkit): sends blocked sites to Focus Guard on this PC, everything else straight to the internet.\n");
+            sb.Append("var FocusGuardFind = (function () {\n");
+            sb.Append("var B = \"").Append(string.Join("", blocks.ToArray())).Append("\";\n");
+            sb.Append("var O = \"").Append(string.Join("", opens.ToArray())).Append("\";\n");
+            sb.Append("var D = \"" + Digits + "\";\n");
+            sb.Append(@"function mul(a, b) { var al = a & 65535, ah = a >>> 16; return ((al * b) + (((ah * b) & 65535) * 65536)) % 4294967296; }
+function enc(x) { var s = ''; for (var i = 2; i >= 0; i--) s += D.charAt(Math.floor(x / Math.pow(64, i)) % 64); return s; }
+function print(h) {
+  var a = 2166136261, b = 1818371886;
+  for (var i = 0; i < h.length; i++) { var c = h.charCodeAt(i); a = mul((a ^ c) >>> 0, 16777619); b = mul((b ^ c) >>> 0, 16777619); }
+  return enc(a % 262144) + enc(b % 262144);
+}
+function has(S, p) {
+  var lo = 0, hi = S.length / 6 - 1;
+  while (lo <= hi) { var mid = Math.floor((lo + hi) / 2), v = S.substr(mid * 6, 6); if (v == p) return true; if (v < p) lo = mid + 1; else hi = mid - 1; }
+  return false;
+}
+return function (url, host) {
+  var h = String(host).toLowerCase();
+  while (h.charAt(h.length - 1) == '.') h = h.substring(0, h.length - 1);
+  if (h.indexOf('.') < 0 || /^[0-9.]+$/.test(h) || h.indexOf(':') >= 0) return 'DIRECT';
+  if (h.substring(0, 4) == 'www.') h = h.substring(4);
+  while (h.length > 0) {
+    var p = print(h);
+    if (has(O, p)) return 'DIRECT';
+    if (has(B, p)) return 'PROXY 127.0.0.1:" + port + @"';
+    var dot = h.indexOf('.');
+    if (dot < 0) break;
+    h = h.substring(dot + 1);
+  }
+  return 'DIRECT';
+};
+})();
+function FindProxyForURL(url, host) { return FocusGuardFind(url, host); }
+");
+            n.Pac = sb.ToString();
+            return n;
+        }
+
+        // ---- called every half second from the main thread
+
+        public static void Update(Blocker.Rules r)
+        {
+            bool want = !Disabled && r != null && r.Sites.Count > 0;
+            if (want && listener == null && !Listen()) want = false;
+            if (!want) { netFor = null; netKey = null; }
+            else if (r != netFor && r.Key.Length > 0 && r.Key == netKey) netFor = r;     // the same lists, only a new end time
+            else if (r != netFor)
+            {
+                netFor = r; netKey = r.Key;
+                var n = Build(r);
+                if (n.Hosts.Count > 0)
+                {
+                    net = n;
+                    version++;
+                    Apply();       // a new address makes browsers read the new script straight away
+                    return;
+                }
+                want = false;      // only pages are blocked: the address bar check does it
+            }
+            if (want && net == null) want = false;
+            if (!want)
+            {
+                if (active || net != null) { net = null; Remove(); }
+                return;
+            }
+            // Put it back if something took it away (the script's address changes only when the rules do).
+            int now = Environment.TickCount;
+            if (unchecked(now - lastCheck) < 3000) return;
+            lastCheck = now;
+            string url; int flags;
+            if (!Read(out flags, out url)) return;
+            if (url == Url() && (flags & TypeAutoUrl) != 0) return;
+            Apply();
+        }
+
+        static string Url() { return "http://127.0.0.1:" + port + Marker + token + ".pac?v=" + version; }
+
+        static bool Listen()
+        {
+            if (token == null)
+            {
+                var bytes = new byte[12];
+                using (var rng = System.Security.Cryptography.RandomNumberGenerator.Create()) rng.GetBytes(bytes);
+                token = BitConverter.ToString(bytes).Replace("-", "").ToLowerInvariant();
+            }
+            for (int p = 47390; p < 47400; p++)
+            {
+                try
+                {
+                    var l = new TcpListener(IPAddress.Loopback, p);
+                    l.ExclusiveAddressUse = true;
+                    l.Start(64);
+                    listener = l; port = p;
+                    var t = new Thread(AcceptLoop);
+                    t.IsBackground = true;
+                    t.Start();
+                    return true;
+                }
+                catch { }
+            }
+            if (!warnedFail) { warnedFail = true; Program.Log("Couldn't open a port for blocking in every browser: only the address bar check blocks sites."); }
+            return false;
+        }
+
+        // Makes our script Windows' setup script. Your settings from before are kept, to put back afterwards.
+        static void Apply()
+        {
+            string url; int flags;
+            if (net == null || !Read(out flags, out url)) return;
+            bool ours = url != null && url.Contains(Marker);
+            if (!ours && ((flags & TypeProxy) != 0 || ((flags & TypeAutoUrl) != 0 && !string.IsNullOrEmpty(url))))
+            {
+                if (!warnedForeign) { warnedForeign = true; Program.Log("This PC has its own proxy settings, so they're left alone: sites are blocked through the address bar only."); }
+                return;
+            }
+            if (!ours) SaveBefore(flags);
+            // Automatic detection goes before a setup script in most browsers, so it's off while ours is on.
+            int set = TypeDirect | TypeAutoUrl;
+            if (Write(set, Url()))
+            {
+                if (!active) Program.Log("Blocking in every browser and private window (" + net.Count + " sites).");
+                active = true;
+            }
+        }
+
+        // Puts back the settings from before ours. Also run at start, in case Focus Guard was ended without tidying up.
+        public static void Remove()
+        {
+            string url; int flags;
+            active = false;
+            if (!Read(out flags, out url)) return;
+            if (url == null || !url.Contains(Marker)) return;
+            int before = TypeDirect;
+            try
+            {
+                using (var k = Registry.CurrentUser.OpenSubKey(Key))
+                {
+                    object v = k == null ? null : k.GetValue("ProxyFlagsBefore");
+                    if (v is int) before = (int)v;
+                }
+            }
+            catch { }
+            before = (before & ~TypeAutoUrl & ~TypeProxy) | TypeDirect;
+            if (Write(before, "")) Program.Log("Browsers go straight to the internet again.");
+            try { using (var k = Registry.CurrentUser.OpenSubKey(Key, true)) if (k != null) k.DeleteValue("ProxyFlagsBefore", false); } catch { }
+        }
+
+        static void SaveBefore(int flags)
+        {
+            try { using (var k = Registry.CurrentUser.CreateSubKey(Key)) k.SetValue("ProxyFlagsBefore", flags, RegistryValueKind.DWord); } catch { }
+        }
+
+        public static string TestUrl { get { return Url(); } }
+        public static int Port { get { return port; } }
+        public static bool TestRead(out int flags, out string url) { return Read(out flags, out url); }
+        public static Net Current { get { return net; } }
+
+        // ---- Windows' proxy settings, through the same interface as its Settings page
+
+        static int OptSize { get { return IntPtr.Size == 8 ? 16 : 12; } }
+
+        static bool Read(out int flags, out string url)
+        {
+            flags = TypeDirect; url = null;
+            int os = OptSize, vo = IntPtr.Size == 8 ? 8 : 4;
+            IntPtr opts = Marshal.AllocHGlobal(os * 2), list = IntPtr.Zero;
+            try
+            {
+                for (int i = 0; i < os * 2; i++) Marshal.WriteByte(opts, i, 0);
+                Marshal.WriteInt32(opts, 0, ConnFlags);
+                Marshal.WriteInt32(opts, os, ConnAutoConfigUrl);
+                var cl = new ConnList { Size = Marshal.SizeOf(typeof(ConnList)), Count = 2, Options = opts };
+                int size = cl.Size;
+                list = Marshal.AllocHGlobal(size);
+                Marshal.StructureToPtr(cl, list, false);
+                if (!InternetQueryOption(IntPtr.Zero, OptPerConnection, list, ref size)) return false;
+                flags = Marshal.ReadInt32(opts, vo);
+                IntPtr s = Marshal.ReadIntPtr(opts, os + vo);
+                if (s != IntPtr.Zero) { url = Marshal.PtrToStringUni(s); GlobalFree(s); }
+                return true;
+            }
+            catch { return false; }
+            finally { Marshal.FreeHGlobal(opts); if (list != IntPtr.Zero) Marshal.FreeHGlobal(list); }
+        }
+
+        static bool Write(int flags, string url)
+        {
+            int os = OptSize, vo = IntPtr.Size == 8 ? 8 : 4;
+            IntPtr opts = Marshal.AllocHGlobal(os * 2), list = IntPtr.Zero, s = Marshal.StringToHGlobalUni(url ?? "");
+            try
+            {
+                for (int i = 0; i < os * 2; i++) Marshal.WriteByte(opts, i, 0);
+                Marshal.WriteInt32(opts, 0, ConnFlags);
+                Marshal.WriteInt32(opts, vo, flags);
+                Marshal.WriteInt32(opts, os, ConnAutoConfigUrl);
+                Marshal.WriteIntPtr(opts, os + vo, s);
+                var cl = new ConnList { Size = Marshal.SizeOf(typeof(ConnList)), Count = 2, Options = opts };
+                list = Marshal.AllocHGlobal(cl.Size);
+                Marshal.StructureToPtr(cl, list, false);
+                bool ok = InternetSetOption(IntPtr.Zero, OptPerConnection, list, cl.Size);
+                InternetSetOption(IntPtr.Zero, OptSettingsChanged, IntPtr.Zero, 0);
+                InternetSetOption(IntPtr.Zero, OptRefresh, IntPtr.Zero, 0);
+                if (!ok) Program.Log("Couldn't change the proxy setup script (error " + Marshal.GetLastWin32Error() + ").");
+                return ok;
+            }
+            catch (Exception ex) { Program.Log("Couldn't change the proxy setup script: " + ex.Message); return false; }
+            finally { Marshal.FreeHGlobal(opts); Marshal.FreeHGlobal(s); if (list != IntPtr.Zero) Marshal.FreeHGlobal(list); }
+        }
+
+        // ---- the little server on 127.0.0.1: the script, and the refusals
+
+        static void AcceptLoop()
+        {
+            while (true)
+            {
+                TcpClient c;
+                try { c = listener.AcceptTcpClient(); }
+                catch { return; }
+                ThreadPool.QueueUserWorkItem(delegate { try { Serve(c); } catch { } finally { try { c.Close(); } catch { } } });
+            }
+        }
+
+        static readonly Dictionary<string, int> refused = new Dictionary<string, int>(StringComparer.Ordinal);
+        public static int Refusals;              // for the self-test
+
+        static void Serve(TcpClient c)
+        {
+            c.ReceiveTimeout = 20000; c.SendTimeout = 20000; c.NoDelay = true;
+            var s = c.GetStream();
+            byte[] rest;
+            string head = ReadHead(s, out rest);
+            if (head == null) return;
+            string[] lines = head.Split(new[] { "\r\n" }, StringSplitOptions.None);
+            string[] first = lines[0].Split(' ');
+            if (first.Length < 3) return;
+            string method = first[0].ToUpperInvariant(), target = first[1];
+            Net n = net;
+
+            if (method == "CONNECT")
+            {
+                string host = target, portText = "443";
+                int colon = target.LastIndexOf(':');
+                if (colon > 0 && target.IndexOf(']') < colon) { host = target.Substring(0, colon); portText = target.Substring(colon + 1); }
+                host = host.Trim('[', ']');
+                if (n != null && n.Blocks(host)) { Refuse(s, host); return; }
+                // Not blocked (any more): a browser still using the old script. Connect it through.
+                int p;
+                if (!int.TryParse(portText, out p)) return;
+                using (var up = new TcpClient())
+                {
+                    up.Connect(host, p);
+                    Send(s, "HTTP/1.1 200 Connection established\r\n\r\n");
+                    Pipe(s, up.GetStream(), rest);
+                }
+                return;
+            }
+
+            if (target.StartsWith("http://", StringComparison.OrdinalIgnoreCase))
+            {
+                Uri u;
+                if (!Uri.TryCreate(target, UriKind.Absolute, out u)) return;
+                var r = Blocker.Current;
+                if ((n != null && n.Blocks(u.Host)) || (r != null && r.Sites.Match(SiteHost(u.Host), u.AbsolutePath) != null)) { Refuse(s, u.Host); return; }
+                // A plain web page that isn't blocked any more: fetch it as the browser asked, then close.
+                var sb = new StringBuilder();
+                sb.Append(method).Append(' ').Append(u.PathAndQuery).Append(' ').Append(first[2]).Append("\r\n");
+                for (int i = 1; i < lines.Length; i++)
+                {
+                    string l = lines[i];
+                    if (l.Length == 0) continue;
+                    string low = l.ToLowerInvariant();
+                    if (low.StartsWith("proxy-connection:") || low.StartsWith("connection:") || low.StartsWith("proxy-authorization:")) continue;
+                    sb.Append(l).Append("\r\n");
+                }
+                sb.Append("Connection: close\r\n\r\n");
+                using (var up = new TcpClient())
+                {
+                    up.Connect(u.Host, u.Port);
+                    var us = up.GetStream();
+                    byte[] h = Encoding.ASCII.GetBytes(sb.ToString());
+                    us.Write(h, 0, h.Length);
+                    Pipe(s, us, rest);
+                }
+                return;
+            }
+
+            // Asked of Focus Guard itself: only the script, and only at its secret address.
+            string path = target;
+            int q = path.IndexOf('?');
+            if (q >= 0) path = path.Substring(0, q);
+            if (method == "GET" && token != null && path == Marker + token + ".pac" && n != null)
+            {
+                byte[] body = Encoding.UTF8.GetBytes(n.Pac);
+                Send(s, "HTTP/1.1 200 OK\r\nContent-Type: application/x-ns-proxy-autoconfig\r\nCache-Control: no-store\r\nContent-Length: " + body.Length + "\r\nConnection: close\r\n\r\n");
+                s.Write(body, 0, body.Length);
+                return;
+            }
+            Send(s, "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+        }
+
+        static string SiteHost(string host)
+        {
+            string h = host.ToLowerInvariant().Trim('.');
+            return h.StartsWith("www.") ? h.Substring(4) : h;
+        }
+
+        // A blocked site: a refusal the browser shows as a connection error (secure sites), or a short page (plain ones).
+        // The address bar check then swaps the tab for the full block page where it can.
+        static void Refuse(Stream s, string host)
+        {
+            string h = SiteHost(host);
+            Interlocked.Increment(ref Refusals);
+            lock (refused)
+            {
+                int now = Environment.TickCount, last;
+                if (!refused.TryGetValue(h, out last) || unchecked(now - last) > 60000)
+                {
+                    if (refused.Count > 200) refused.Clear();
+                    refused[h] = now;
+                    Program.Log("Blocked " + h + " (every-browser check).");
+                }
+            }
+            string html = "<!DOCTYPE html><html><head><meta charset='utf-8'><meta name='color-scheme' content='light dark'><title>" + h + " can wait</title>"
+                + "<style>body{font-family:'Segoe UI Variable Text','Segoe UI',system-ui,sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;margin:0;background:Canvas;color:CanvasText}"
+                + "div{text-align:center;max-width:420px}h1{font-size:26px;font-weight:600;margin:0 0 8px}p{opacity:.75;margin:0}</style></head>"
+                + "<body><div><h1>" + h + " can wait</h1><p>Focus Guard is blocking it right now.</p></div></body></html>";
+            byte[] body = Encoding.UTF8.GetBytes(html);
+            Send(s, "HTTP/1.1 403 Forbidden\r\nContent-Type: text/html; charset=utf-8\r\nCache-Control: no-store\r\nContent-Length: " + body.Length + "\r\nConnection: close\r\n\r\n");
+            s.Write(body, 0, body.Length);
+        }
+
+        static void Send(Stream s, string text) { byte[] b = Encoding.ASCII.GetBytes(text); s.Write(b, 0, b.Length); }
+
+        static string ReadHead(Stream s, out byte[] rest)
+        {
+            rest = new byte[0];
+            var buf = new byte[16384];
+            int got = 0;
+            while (got < buf.Length)
+            {
+                int n = s.Read(buf, got, buf.Length - got);
+                if (n <= 0) return null;
+                got += n;
+                for (int i = Math.Max(0, got - n - 3); i + 3 < got; i++)
+                {
+                    if (buf[i] == 13 && buf[i + 1] == 10 && buf[i + 2] == 13 && buf[i + 3] == 10)
+                    {
+                        rest = new byte[got - i - 4];
+                        Array.Copy(buf, i + 4, rest, 0, rest.Length);
+                        return Encoding.ASCII.GetString(buf, 0, i);
+                    }
+                }
+            }
+            return null;
+        }
+
+        // Copies both ways until either side closes.
+        static void Pipe(Stream browser, Stream site, byte[] early)
+        {
+            if (early.Length > 0) site.Write(early, 0, early.Length);
+            var a = browser.CopyToAsync(site);
+            var b = site.CopyToAsync(browser);
+            System.Threading.Tasks.Task.WaitAny(a, b);
         }
     }
 
@@ -1598,17 +2138,32 @@ namespace FocusGuard
                 Timer();
                 Sites();
                 Lists(folder);
+                NetLogic(folder);
                 Pictures(folder);
-                foreach (var b in new[] {
-                    new[] { "Edge", @"%ProgramFiles(x86)%\Microsoft\Edge\Application\msedge.exe", "msedge" },
-                    new[] { "Chrome", @"%ProgramFiles%\Google\Chrome\Application\chrome.exe", "chrome" } })
+                if (Environment.GetEnvironmentVariable("FG_SELFTEST_NO_BROWSERS") == "1") { report.AppendLine("SKIP  browsers (FG_SELFTEST_NO_BROWSERS)"); }
+                else
                 {
-                    string exe = Environment.ExpandEnvironmentVariables(b[1]);
-                    if (!File.Exists(exe)) { report.AppendLine("SKIP  " + b[0] + " isn't installed"); continue; }
-                    Browser(b[0], exe, b[2], folder);
+                    var found = new List<string[]>();
+                    foreach (var b in new[] {
+                        new[] { "Edge", @"%ProgramFiles(x86)%\Microsoft\Edge\Application\msedge.exe", "msedge" },
+                        new[] { "Chrome", @"%ProgramFiles%\Google\Chrome\Application\chrome.exe", "chrome" },
+                        new[] { "Firefox", @"%ProgramFiles%\Mozilla Firefox\firefox.exe", "firefox" } })
+                    {
+                        string exe = Environment.ExpandEnvironmentVariables(b[1]);
+                        if (!File.Exists(exe)) { report.AppendLine("SKIP  " + b[0] + " isn't installed"); continue; }
+                        found.Add(new[] { b[0], exe, b[2] });
+                        report.AppendLine("      " + b[0] + " counts as a browser: " + Blocker.IsBrowser(b[2]));
+                    }
+                    report.AppendLine("      browsers Windows lists as installed: " + string.Join(", ", new List<string>(Blocker.InstalledBrowsers()).ToArray()));
+                    // The address bar check, in normal and private windows.
+                    foreach (var b in found) { Browser(b[0], b[1], b[2], folder, false); Browser(b[0], b[1], b[2], folder, true); }
+                    // Blocking in every browser: Windows' proxy setup script.
+                    NetSystem(folder);
+                    foreach (var b in found) NetBrowser(b[0], b[1], b[2], folder);
                 }
             }
             catch (Exception ex) { Check("no errors (" + ex + ")", false); }
+            finally { Blocker.Current = null; try { NetBlock.Update(null); NetBlock.Remove(); } catch { } }
             File.WriteAllText(Path.Combine(folder, "selftest.txt"), report.ToString());
             return failed == 0 ? 0 : 1;
         }
@@ -1714,6 +2269,214 @@ namespace FocusGuard
             Blocker.Current = null;
         }
 
+        // ---- blocking in every browser: the setup script and the little server
+
+        static Blocker.Rules NetRules(params string[] sites)
+        {
+            var r = new Blocker.Rules();
+            r.Sites.AddAll(sites);
+            r.UntilUtc = DateTime.UtcNow.AddMinutes(30);
+            return r;
+        }
+
+        static void NetLogic(string folder)
+        {
+            Check("fingerprints don't change", NetBlock.Print("example.com") == NetBlock.Print("example.com") && NetBlock.Print("example.com").Length == 6
+                && NetBlock.Print("example.com") != NetBlock.Print("example.org"));
+            var n = NetBlock.Build(NetRules("example.com", "!keep.example.com", "youtube.com", "!youtube.com/kids", "reddit.com/r/all", "www.ads.test"));
+            Check("whole sites go in the script", n.Blocks("example.com") && n.Blocks("www.example.com") && n.Blocks("a.b.example.com") && n.Blocks("ads.test"));
+            Check("a ! site stays open in it", !n.Blocks("keep.example.com") && !n.Blocks("x.keep.example.com"));
+            Check("pages, and sites with a page kept open, are left to the address bar", !n.Blocks("reddit.com") && !n.Blocks("youtube.com"));
+            Check("other sites aren't in it", !n.Blocks("example.org") && !n.Blocks("notexample.com") && !n.Blocks("com"));
+            Check("the script is plain JavaScript with FindProxyForURL", n.Pac.Contains("function FindProxyForURL(url, host)") && n.Pac.IndexOf("=>") < 0 && n.Pac.IndexOf("let ") < 0);
+            var big = new Blocker.Rules();
+            for (int i = 0; i < 150000; i++) big.Sites.Add("site" + i + ".example");
+            var sw = Stopwatch.StartNew();
+            var bn = NetBlock.Build(big);
+            Check("150,000 sites: a script under 1 MB, made in under 1.5 s (" + bn.Pac.Length / 1024 + " KB, " + sw.ElapsedMilliseconds + " ms)",
+                bn.Pac.Length < NetBlock.MaxScript && sw.ElapsedMilliseconds < 1500 && bn.Count == 150000 && bn.Blocks("site149999.example"));
+            for (int i = 150000; i < 200000; i++) big.Sites.Add("site" + i + ".example");
+            bn = NetBlock.Build(big);
+            Check("200,000 sites: the ones that fit, still under 1 MB (" + bn.Count + ")", bn.Pac.Length < NetBlock.MaxScript && bn.Count > 150000 && bn.Count < 200000);
+            File.WriteAllText(Path.Combine(folder, "big.pac"), NetBlock.Build(NetRules("example.com")).Pac);
+            File.WriteAllText(Path.Combine(folder, "test.pac"), n.Pac);
+            Check("empty rules make no script", NetBlock.Build(null).Hosts.Count == 0 && NetBlock.Build(NetRules("reddit.com/r/all")).Hosts.Count == 0);
+        }
+
+        static string Http(string request)
+        {
+            using (var c = new System.Net.Sockets.TcpClient("127.0.0.1", NetBlock.Port))
+            {
+                c.ReceiveTimeout = 10000;
+                var s = c.GetStream();
+                byte[] b = Encoding.ASCII.GetBytes(request);
+                s.Write(b, 0, b.Length);
+                var buf = new byte[4096];
+                int got = s.Read(buf, 0, buf.Length);
+                return got <= 0 ? "" : Encoding.ASCII.GetString(buf, 0, got);
+            }
+        }
+
+        static string Status(string response) { int e = response.IndexOf('\r'); return e < 0 ? response : response.Substring(0, e); }
+
+        // Windows' proxy settings, the script as Windows' own engines run it, and quick switching.
+        static void NetSystem(string folder)
+        {
+            int flags0; string url0;
+            Check("reads Windows' proxy settings", NetBlock.TestRead(out flags0, out url0));
+            report.AppendLine("      proxy settings before: flags " + flags0 + ", script " + (string.IsNullOrEmpty(url0) ? "(none)" : url0));
+            var r = NetRules("example.com", "!keep.example.com");
+            Blocker.Current = r;
+            NetBlock.Update(r);
+            int flags; string url;
+            NetBlock.TestRead(out flags, out url);
+            report.AppendLine("      while blocking: flags " + flags + ", script " + url);
+            Check("our script is Windows' setup script while sites are blocked", url != null && url == NetBlock.TestUrl && (flags & 4) != 0 && (flags & 8) == 0);
+
+            // The script, from the server, only at its secret address.
+            string path = NetBlock.TestUrl.Substring(NetBlock.TestUrl.IndexOf('/', 8));
+            string got = Http("GET " + path + " HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n");
+            Check("serves the script (" + Status(got) + ")", got.StartsWith("HTTP/1.1 200") && got.Contains("x-ns-proxy-autoconfig"));
+            Check("but not at any other address", Status(Http("GET /focusguard-0.pac HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")).Contains("404"));
+            Check("refuses a blocked secure site", Status(Http("CONNECT www.example.com:443 HTTP/1.1\r\nHost: www.example.com:443\r\n\r\n")).Contains("403"));
+            Check("refuses a blocked plain site with a short page", Http("GET http://example.com/ HTTP/1.1\r\nHost: example.com\r\n\r\n").Contains("can wait"));
+            Check("connects a site that isn't blocked", Status(Http("CONNECT keep.example.com:443 HTTP/1.1\r\nHost: keep.example.com:443\r\n\r\n")).Contains("200"));
+
+            // Windows' own proxy engine (WinHTTP, through .NET) reading the setup script.
+            try
+            {
+                Thread.Sleep(500);
+                var sys = WebRequest.GetSystemWebProxy();
+                Uri pb = sys.GetProxy(new Uri("https://www.example.com/")), po = sys.GetProxy(new Uri("https://example.org/"));
+                report.AppendLine("      Windows sends example.com to " + pb + " and example.org to " + po);
+                Check("Windows' proxy engine sends a blocked site to Focus Guard", pb.Host == "127.0.0.1" && pb.Port == NetBlock.Port);
+                Check("and other sites straight to the internet", po.Host == "example.org");
+            }
+            catch (Exception ex) { Check("Windows' proxy engine (" + ex.Message + ")", false); }
+
+            // The oldest JavaScript engine there is (Windows Script Host's JScript, as old proxy engines use).
+            try
+            {
+                string harness = Path.Combine(folder, "pac-test.js");
+                File.WriteAllText(harness, "var t = new ActiveXObject('Scripting.FileSystemObject').OpenTextFile(WScript.Arguments(0), 1).ReadAll();\n"
+                    + "eval(t);\nvar h = WScript.Arguments(1).split(',');\nvar out = [];\n"
+                    + "for (var i = 0; i < h.length; i++) out.push(h[i] + '=' + FindProxyForURL('https://' + h[i] + '/', h[i]));\nWScript.Echo(out.join(';'));\n");
+                var psi = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "cscript.exe"),
+                    "//nologo //E:jscript \"" + harness + "\" \"" + Path.Combine(folder, "test.pac") + "\" example.com,www.example.com,keep.example.com,ads.test,example.org,reddit.com,10.0.0.1,intranet");
+                psi.UseShellExecute = false; psi.RedirectStandardOutput = true; psi.CreateNoWindow = true;
+                string o;
+                using (var pr = Process.Start(psi)) { o = pr.StandardOutput.ReadToEnd().Trim(); pr.WaitForExit(15000); }
+                report.AppendLine("      JScript: " + o);
+                string pfx = "PROXY 127.0.0.1:";
+                Check("JScript runs the script the same way", o.Contains("example.com=" + pfx) && o.Contains("www.example.com=" + pfx) && o.Contains("ads.test=" + pfx)
+                    && o.Contains("keep.example.com=DIRECT") && o.Contains("example.org=DIRECT") && o.Contains("reddit.com=DIRECT")
+                    && o.Contains("10.0.0.1=DIRECT") && o.Contains("intranet=DIRECT"));
+            }
+            catch (Exception ex) { Check("JScript (" + ex.Message + ")", false); }
+
+            // Switching modes as fast as you can click: the settings always end up matching the last switch.
+            var r2 = NetRules("example.net");
+            var sw = Stopwatch.StartNew();
+            for (int i = 0; i < 30; i++)
+            {
+                var pick = i % 3 == 0 ? null : i % 3 == 1 ? r : r2;
+                Blocker.Current = pick;
+                NetBlock.Update(pick);
+            }
+            NetBlock.TestRead(out flags, out url);
+            Check("30 quick switches end on the last one (" + sw.ElapsedMilliseconds + " ms)", url == NetBlock.TestUrl && NetBlock.Current != null
+                && NetBlock.Current.Blocks("example.net") && !NetBlock.Current.Blocks("example.com"));
+            Check("the server follows at once", Status(Http("CONNECT example.net:443 HTTP/1.1\r\n\r\n")).Contains("403")
+                && Status(Http("CONNECT example.com:443 HTTP/1.1\r\n\r\n")).Contains("200"));
+            Blocker.Current = null;
+            NetBlock.Update(null);
+            NetBlock.TestRead(out flags, out url);
+            report.AppendLine("      after: flags " + flags + ", script " + (string.IsNullOrEmpty(url) ? "(none)" : url));
+            Check("Off puts Windows' proxy settings back as they were", flags == flags0 && (url ?? "") == (url0 ?? ""));
+
+            // Something takes the script away while sites are blocked: it comes back.
+            Blocker.Current = r;
+            NetBlock.Update(r);
+            NetBlock.Remove();
+            Thread.Sleep(3100);
+            NetBlock.Update(r);
+            NetBlock.TestRead(out flags, out url);
+            Check("puts the script back if it's taken away", url == NetBlock.TestUrl);
+            Blocker.Current = null;
+            NetBlock.Update(null);
+        }
+
+        static string Title(IntPtr win)
+        {
+            var t = new StringBuilder(512);
+            Native.GetWindowText(win, t, t.Capacity);
+            return t.ToString();
+        }
+
+        // In a private window, with the address bar check left out: the site opens, is blocked once the mode
+        // starts (just reloading the tab), and opens again once it ends.
+        static void NetBrowser(string name, string exe, string proc, string folder)
+        {
+            name += (proc == "msedge" ? " InPrivate" : proc == "chrome" ? " incognito" : " private window");
+            string profile = Path.Combine(Path.GetTempPath(), "fg-net-" + proc + "-" + Environment.TickCount);
+            Process p = null;
+            DateTime since = DateTime.Now.AddSeconds(-1);
+            try
+            {
+                p = Launch(exe, proc, profile, true, "https://example.com/");
+                IntPtr win = IntPtr.Zero;
+                var sw = Stopwatch.StartNew();
+                while (sw.ElapsedMilliseconds < 30000)
+                {
+                    Thread.Sleep(500);
+                    win = FindWindow(proc);
+                    if (win != IntPtr.Zero && Title(win).Contains("Example Domain")) break;
+                }
+                report.AppendLine("      " + name + " shows: " + (win == IntPtr.Zero ? "(no window)" : Title(win)));
+                Check(name + ": opens the site before blocking", win != IntPtr.Zero && Title(win).Contains("Example Domain"));
+                if (win == IntPtr.Zero) return;
+
+                var r = NetRules("example.com");
+                Blocker.Current = r;           // the address bar check doesn't run here: no ticks
+                NetBlock.Update(r);
+                int before = NetBlock.Refusals;
+                bool blocked = Reload(win, false, 15000);
+                Thread.Sleep(1500);
+                Shot(win, Path.Combine(folder, "net-" + proc + ".png"));
+                report.AppendLine("      after reloading while blocked: " + Title(win) + " (" + (NetBlock.Refusals - before) + " refused)");
+                Check(name + ": blocked by the every-browser check", blocked && NetBlock.Refusals > before);
+
+                Blocker.Current = null;
+                NetBlock.Update(null);
+                bool open = Reload(win, true, 15000);
+                report.AppendLine("      after the mode is switched off: " + Title(win));
+                Check(name + ": opens again once it's no longer blocked", open);
+            }
+            catch (Exception ex) { Check(name + ": no errors (" + ex.Message + ")", false); }
+            finally { Blocker.Current = null; NetBlock.Update(null); Close(proc, since, p, profile); }
+        }
+
+        // Reloads the tab (F5) until the page has loaded (or hasn't, when 'loaded' is false), or the time is up.
+        static bool Reload(IntPtr win, bool loaded, int ms)
+        {
+            var sw = Stopwatch.StartNew();
+            int last = -10000;
+            while (sw.ElapsedMilliseconds < ms)
+            {
+                if (sw.ElapsedMilliseconds - last > 4000)
+                {
+                    last = (int)sw.ElapsedMilliseconds;
+                    Native.SetForegroundWindow(win);
+                    FocusPage(win);
+                    Native.Keys(0x74);   // F5
+                }
+                Thread.Sleep(700);
+                bool shows = Title(win).Contains("Example Domain");
+                if (shows == loaded && sw.ElapsedMilliseconds - last > 2500) return true;
+            }
+            return false;
+        }
+
         static Blocker.Rules StandingNow() { Blocker.Current = Program.TestStanding(); return Blocker.Current; }
 
         static void Pictures(string folder)
@@ -1742,14 +2505,38 @@ namespace FocusGuard
             return address;
         }
 
-        static void Browser(string name, string exe, string proc, string folder)
+        // Starts a browser with a fresh profile, in a private window if asked.
+        static Process Launch(string exe, string proc, string profile, bool priv, string url)
         {
+            if (proc == "firefox")
+            {
+                Directory.CreateDirectory(profile);
+                File.WriteAllText(Path.Combine(profile, "user.js"), string.Join("\n", new[] {
+                    "user_pref(\"browser.shell.checkDefaultBrowser\", false);",
+                    "user_pref(\"browser.aboutwelcome.enabled\", false);",
+                    "user_pref(\"datareporting.policy.dataSubmissionEnabled\", false);",
+                    "user_pref(\"datareporting.policy.dataSubmissionPolicyBypassNotification\", true);",
+                    "user_pref(\"toolkit.telemetry.reportingpolicy.firstRun\", false);",
+                    "user_pref(\"browser.startup.homepage_override.mstone\", \"ignore\");",
+                    "user_pref(\"trailhead.firstrun.didSeeAboutWelcome\", true);",
+                    "user_pref(\"browser.tabs.warnOnClose\", false);",
+                    "user_pref(\"browser.warnOnQuit\", false);",
+                    "user_pref(\"app.update.enabled\", false);" }) + "\n");
+                return Process.Start(exe, "-profile \"" + profile + "\" -no-remote -new-instance " + (priv ? "-private-window " : "") + url);
+            }
+            return Process.Start(exe, "--user-data-dir=\"" + profile + "\" --no-first-run --no-default-browser-check --disable-sync "
+                + (priv ? (proc == "msedge" ? "--inprivate " : "--incognito ") : "") + "--new-window " + url);
+        }
+
+        static void Browser(string name, string exe, string proc, string folder, bool priv)
+        {
+            if (priv) name += (proc == "msedge" ? " InPrivate" : proc == "chrome" ? " incognito" : " private window");
             string profile = Path.Combine(Path.GetTempPath(), "fg-test-" + proc + "-" + Environment.TickCount);
             Process p = null;
             DateTime since = DateTime.Now.AddSeconds(-1);
             try
             {
-                p = Process.Start(exe, "--user-data-dir=\"" + profile + "\" --no-first-run --no-default-browser-check --disable-sync --new-window https://example.com/");
+                p = Launch(exe, proc, profile, priv, "https://example.com/");
                 IntPtr win = IntPtr.Zero;
                 string address = null;
                 var sw = Stopwatch.StartNew();
@@ -1784,7 +2571,7 @@ namespace FocusGuard
                 report.AppendLine("      then: " + (address ?? "(no address)"));
                 Check(name + ": swapped the blocked site for the block page", address != null && address.Contains("blocked.html"));
                 Thread.Sleep(1200);
-                Shot(win, Path.Combine(folder, "blocked-" + proc + ".png"));
+                Shot(win, Path.Combine(folder, "blocked-" + proc + (priv ? "-private" : "") + ".png"));
                 Check(name + ": the block page keeps the address to go back to", address != null && address.Contains("url=") && address.Contains("example.com"));
 
                 // Switching to Off: the open block page reads blocked-state.js and goes back to the site by itself.
@@ -1807,13 +2594,15 @@ namespace FocusGuard
                 Program.WriteState(null);
             }
             catch (Exception ex) { Check(name + ": no errors (" + ex.Message + ")", false); }
-            finally
-            {
-                foreach (var q in Process.GetProcessesByName(proc)) { try { if (q.StartTime >= since) q.Kill(); } catch { } q.Dispose(); }
-                if (p != null) p.Dispose();
-                Thread.Sleep(800);
-                try { Directory.Delete(profile, true); } catch { }
-            }
+            finally { Close(proc, since, p, profile); }
+        }
+
+        static void Close(string proc, DateTime since, Process p, string profile)
+        {
+            foreach (var q in Process.GetProcessesByName(proc)) { try { if (q.StartTime >= since) q.Kill(); } catch { } q.Dispose(); }
+            if (p != null) p.Dispose();
+            Thread.Sleep(1200);
+            try { Directory.Delete(profile, true); } catch { }
         }
 
         static IntPtr FindWindow(string proc)
@@ -1827,7 +2616,7 @@ namespace FocusGuard
                 if (!Program.ProcName(pid).Equals(proc, StringComparison.OrdinalIgnoreCase)) return true;
                 var cls = new StringBuilder(64);
                 Native.GetClassName(h, cls, cls.Capacity);
-                if (cls.ToString() != "Chrome_WidgetWin_1") return true;
+                if (cls.ToString() != "Chrome_WidgetWin_1" && cls.ToString() != "MozillaWindowClass") return true;
                 var t = new StringBuilder(256);
                 Native.GetWindowText(h, t, t.Capacity);
                 if (t.Length == 0) return true;
@@ -1893,6 +2682,17 @@ namespace FocusGuard
                 try { EventWaitHandle h; if (EventWaitHandle.TryOpenExisting("Local\\FocusGuard_Exit", out h)) { h.Set(); h.Dispose(); } } catch { }
                 return 0;
             }
+            if (first == "--netoff")
+            {
+                // The uninstaller: puts Windows' proxy settings back as they were, if Focus Guard was ended without doing it.
+                bool running = false;
+                using (var m = new Mutex(false, "Local\\FocusGuard"))
+                {
+                    try { running = !m.WaitOne(0); } catch (AbandonedMutexException) { running = false; }
+                }
+                if (!running) NetBlock.Remove();
+                return 0;
+            }
             // Crisp notices on every screen, whatever its scaling (Windows 10 1703 and later; older ones: system scaling).
             try { if (!Native.SetProcessDpiAwarenessContext(new IntPtr(-4))) Native.SetProcessDPIAware(); } catch { try { Native.SetProcessDPIAware(); } catch { } }
             if (first == "--selftest") return SelfTest.Run(args.Length > 1 ? args[1] : Path.Combine(Path.GetTempPath(), "FocusGuardTest"));
@@ -1906,6 +2706,7 @@ namespace FocusGuard
             {
                 Reload();
                 Log("Started.");
+                NetBlock.Remove();      // left over if Focus Guard was ended without tidying up
                 WritePage();
                 LoadShown();
                 BringBackLock();
@@ -1945,6 +2746,8 @@ namespace FocusGuard
                         Reload();
                         Tick();
                         SyncState();
+                        NetBlock.Disabled = !Guard.Cfg.EveryBrowser && locked == null;
+                        NetBlock.Update(Blocker.Current);
                     }
                     catch (Exception ex) { Log("Error: " + ex.Message); }
                 };
@@ -1954,6 +2757,7 @@ namespace FocusGuard
                 while (Native.GetMessage(out msg, IntPtr.Zero, 0, 0) > 0) { Native.TranslateMessage(ref msg); Native.DispatchMessage(ref msg); }
                 Native.UnhookWinEvent(fgHook);
                 Blocker.Current = null;
+                NetBlock.Remove();
                 WriteState(null);       // open block pages go back to their sites
                 if (Input.ThreadId != 0) Native.PostThreadMessage(Input.ThreadId, Native.WM_QUIT, IntPtr.Zero, IntPtr.Zero);
                 Log("Stopped.");

@@ -151,8 +151,8 @@ jobs:
             if (Test-Path $png) { Write-Host "PNG-BEGIN $f"; [Convert]::ToBase64String([IO.File]::ReadAllBytes($png)) -split '(.{4000})' | Where-Object { $_ } | ForEach-Object { Write-Host "PNG: $_" }; Write-Host "PNG-END $f" }
           }
           if ($p.ExitCode -ne 0) { Write-Host "::error::Sound Mixer self-test failed (exit $($p.ExitCode))"; exit 1 }
-      - name: Check Focus Guard's timer and site matching, and that it blocks a site in Edge and Chrome
-        timeout-minutes: 5
+      - name: Check Focus Guard's timer and site matching, and that it blocks sites in Edge, Chrome and Firefox, private windows too
+        timeout-minutes: 15
         shell: powershell
         run: |
           $exe = Join-Path $env:RUNNER_TEMP 'bin\FocusGuard.exe'
@@ -161,7 +161,7 @@ jobs:
           Get-Content (Join-Path $dir 'selftest.txt') -ErrorAction SilentlyContinue
           Write-Host '--- log ---'
           Get-Content (Join-Path $dir 'log.txt') -ErrorAction SilentlyContinue
-          foreach ($f in @('notice.png', 'notice-dark.png', 'blocked-msedge.png', 'blocked-chrome.png')) {
+          foreach ($f in @('notice.png', 'notice-dark.png', 'blocked-msedge.png', 'blocked-chrome.png', 'blocked-firefox.png', 'blocked-msedge-private.png', 'blocked-chrome-private.png', 'blocked-firefox-private.png', 'net-msedge.png', 'net-chrome.png', 'net-firefox.png')) {
             $png = Join-Path $dir $f
             if (Test-Path $png) { Write-Host "PNG-BEGIN $f"; [Convert]::ToBase64String([IO.File]::ReadAllBytes($png)) -split '(.{4000})' | Where-Object { $_ } | ForEach-Object { Write-Host "PNG: $_" }; Write-Host "PNG-END $f" }
           }
