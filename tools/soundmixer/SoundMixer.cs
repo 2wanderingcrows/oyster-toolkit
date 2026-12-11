@@ -1786,7 +1786,6 @@ namespace SoundMixer
                 list.LayoutUpdated += hook;
                 if (demo) return;
                 bool inside = false;
-                Func<object, bool> onButton = src => { var d = src as DependencyObject; return FindParent<ButtonBase>(d) != null || FindParent<Squiggle>(d) != null; };
                 // The glow lights the card in the middle only, not the side cards.
                 mediaList.MouseMove += delegate(object s, MouseEventArgs e)
                 {
@@ -1794,7 +1793,8 @@ namespace SoundMixer
                     bool over = at.X >= 0 && at.Y >= 0 && at.X <= card.ActualWidth && at.Y <= card.ActualHeight;
                     if (over && !inside) { inside = true; glow.Enter(); }
                     else if (!over && inside) { inside = false; glow.Leave(); }
-                    if (over) glow.Move(e, onButton(e.OriginalSource));
+                    // The glow stays on over the card's buttons too, as long as the pointer is on the card.
+                    if (over) glow.Move(e, false);
                 };
                 mediaList.MouseLeave += delegate { if (inside) { inside = false; glow.Leave(); } };
                 // A touchpad's sideways swipe (and a mouse's tilt wheel) comes as WM_MOUSEHWHEEL, which WPF doesn't pass on.

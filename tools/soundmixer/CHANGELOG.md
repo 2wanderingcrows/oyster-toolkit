@@ -5,7 +5,9 @@
 - Several players at once become a carousel: the one you're controlling is the full card, and the others wait as slim cards on each side. Click one, drag the card sideways, swipe with two fingers on a touchpad, or scroll the mouse wheel over it to switch. The cards glide between sizes on a soft spring.
 - A bar under the title shows how far along the song or video is. It ripples gently while playing and goes flat when paused. Drag it to jump to another spot, where the player allows it (Spotify, YouTube and most browsers do). While you drag, the times show at each end.
 - The app's icon sits at the top left of the card, and a button at the top right shows where it's playing. Click it to move that app to other speakers or headphones, or choose Cast to a device to open Windows' Cast panel for a TV or speaker.
-- The play button is a circle while paused and a rounded square while playing, and it eases between the two.
+- The play button is a capsule while paused and squares off while playing, and it eases between the two.
+- The glow around the card stays on while the pointer is anywhere on it, buttons included.
+- Small pictures, like the video stills browsers send, are softened instead of looking blocky.
 
 ## 1.46
 - Right-click an app in the mixer and rest the pointer on Hide from mixer: the menu and its tooltip now stay open until you pick something or click away, like Windows' own menus. Before, the menu closed by itself as soon as the tooltip appeared.

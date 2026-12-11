@@ -79,8 +79,8 @@ one, swipe the card sideways (drag it, or swipe with two fingers on a
 touchpad), or scroll the mouse wheel over it to bring another to the middle.
 The cards follow what's playing: start a song somewhere else and its card comes
 to the middle. Click the card itself to go straight to the browser tab or window
-that's playing. A soft glow lights up around it while your pointer is on it (it
-stays off over the buttons).
+that's playing. A soft glow lights up around it while your pointer is anywhere on
+it, buttons included.
 
 Below that is every app that's using sound. A green dot means it's playing
 right now. For each app:
