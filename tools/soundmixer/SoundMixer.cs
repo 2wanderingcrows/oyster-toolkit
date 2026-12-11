@@ -1753,7 +1753,11 @@ namespace SoundMixer
         // Reading Windows' media controls happens on a thread of its own; the mixer only gets finished lists.
         void StartMedia()
         {
-            Vm.Media.Send = delegate(MediaItem item, string what) { NowPlaying.Command(item.Id, what); };
+            Vm.Media.Send = delegate(MediaItem item, string what)
+            {
+                NowPlaying.Command(item.Id, what);
+                if (what == "toggle" && item.Playing) ListenAfterPlay(item.Id);   // the card has already flipped to Playing
+            };
             Vm.Media.Changed = LabelOutput;
             Vm.Media.OpenOutputs = ShowCardOutputs;
             Vm.Media.Enabled = cfg.MediaCard && NowPlaying.Built;
@@ -1929,6 +1933,34 @@ namespace SoundMixer
         // ---- the output button on a card (Android's output switcher, top right)
 
         // The mixer row a player belongs to, to move just that app to other speakers (null: none to move).
+        // After a play press, listens to the player's own audio. A web page Edge or Chrome let go quiet in the
+        // background (YouTube Music after a long pause, minimized) can report Playing to Windows and still put out
+        // no sound until its window is shown. Silence the whole time from 1.5 to 3.1 s after the press, while
+        // Windows still says it's playing, means just that: its window comes forward to wake it, and it's asked to
+        // play again. A quiet moment in a song rarely lasts that long right at a resume, and every step is logged.
+        void ListenAfterPlay(string id)
+        {
+            int samples = 0;
+            float loudest = 0;
+            var t = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1500) };
+            t.Tick += delegate
+            {
+                t.Interval = TimeSpan.FromMilliseconds(200);
+                var card = Vm.Media.Cards.FirstOrDefault(c => c.Id == id);
+                if (card == null || !card.Item.Playing) { t.Stop(); return; }   // paused again, or gone: the play check handles "said yes, stayed paused"
+                var app = AppFor(card.Item);
+                var meters = app == null ? new List<IAudioMeterInformation>() : app.Sessions.Where(x => x.Meter != null).Select(x => x.Meter).ToList();
+                if (meters.Count == 0) { t.Stop(); Program.Log("Media card: play: " + id + " has no sound session to listen to yet."); return; }
+                foreach (var m in meters) loudest = Math.Max(loudest, Audio.Peak(m));
+                if (loudest > 0.0005f) { t.Stop(); return; }
+                if (++samples < 9) return;
+                t.Stop();
+                Program.Log("Media card: play: " + id + " says it's playing but no sound is coming out; waking its window.");
+                NowPlaying.Command(id, "wake");
+            };
+            t.Start();
+        }
+
         AppVm AppFor(MediaItem i)
         {
             if (i == null) return null;
@@ -10068,6 +10100,28 @@ namespace SoundMixer
                         if (!done) done = Wait(s.TryTogglePlayPauseAsync(), 1500);
                         if (!done) Program.Log("A player didn't take " + (playing ? "pause" : "play") + ": " + c.Key);
                         else if (!playing) CheckPlayed(s, c.Key);
+                        break;
+                    }
+                    if (c.Value == "wake")
+                    {
+                        var known0 = lastList;
+                        MediaItem woke = known0 == null ? null : known0.FirstOrDefault(i => i.Id == c.Key);
+                        var ses = s;
+                        var w = new Thread(delegate()
+                        {
+                            try
+                            {
+                                string jumped = woke != null ? TabJump.GoNow(woke) : "player not in the list.";
+                                Thread.Sleep(800);
+                                bool again = Wait(ses.TryPlayAsync(), 1500);
+                                Program.Log("Media card: play: woke " + c.Key + " (" + jumped + ") and asked it to play again (" + (again ? "accepted" : "refused") + ").");
+                            }
+                            catch (Exception ex) { try { Program.Log("Media card: wake failed (" + ex.Message + ")."); } catch { } }
+                        });
+                        w.IsBackground = true;
+                        w.Name = "Sound Mixer wake player";
+                        w.SetApartmentState(ApartmentState.MTA);
+                        w.Start();
                         break;
                     }
                     if (c.Value.StartsWith("seek:", StringComparison.Ordinal))
