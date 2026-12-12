@@ -964,7 +964,7 @@ namespace SoundMixer
             return volume < 50 ? Speaker1 : Speaker2;
         }
 
-        static readonly string[] Tints = { "#3B6CF6", "#16A37B", "#D98E04", "#E5487A", "#7C5CFF", "#0E8FA3", "#F2643D", "#4B5563" };
+        static readonly string[] Tints = { "#3B6CF6", "#16A37B", "#B87503", "#E5487A", "#7C5CFF", "#0E8FA3", "#F2643D", "#4B5563" };
         public static Brush Tint(string key)
         {
             int h = 0;
@@ -11598,6 +11598,7 @@ namespace SoundMixer
             var stack = new Stack<IUIAutomationElement>();
             stack.Push(ua.ElementFromHandle(window));
             int looked = 0;
+            var buttons = new List<string>();
             var t = Stopwatch.StartNew();
             while (stack.Count > 0 && looked < 12000 && t.ElapsedMilliseconds < 2500)
             {
@@ -11619,6 +11620,7 @@ namespace SoundMixer
                         if (type == TButton || type == TCheckBox || type == THyperlink)
                         {
                             string name = (kid.GetCachedPropertyValue(NameProperty) as string ?? "").Trim().ToLowerInvariant();
+                            if (buttons.Count < 12) buttons.Add(name);
                             bool isLike = NameIs(name, r.Like, r.Prefix) || NameIs(name, r.Liked, r.Prefix) || NameIs(name, r.LockedWhenOn, false);
                             bool isDislike = !isLike && (NameIs(name, r.Dislike, r.Prefix) || NameIs(name, r.Disliked, r.Prefix));
                             if (isLike || isDislike)
@@ -11642,7 +11644,9 @@ namespace SoundMixer
                 }
                 for (int i = later.Count - 1; i >= 0; i--) stack.Push(later[i]);
             }
+            LastWalk = looked + " elements in " + t.ElapsedMilliseconds + " ms; buttons: " + string.Join(", ", buttons.ToArray());
         }
+        internal static string LastWalk = "";
 
         static readonly object likeLock = new object();
         static IUIAutomation likeAutomation;
@@ -11733,27 +11737,34 @@ namespace SoundMixer
                 }
                 if (win == IntPtr.Zero) return "FAILED: test window not found";
                 Thread.Sleep(1200);
-                ShowWindow(win, 6); // minimize
-                Thread.Sleep(800);
                 var item = new MediaItem { Process = process, Id = Shortcut.WindowAumid(win), Title = "Like Sample Song", AppName = "Browser" };
-                LikeInfo before = null, after = null; string said = "";
+                Func<LikeInfo, string> d = i => i == null ? "nothing" : i.Service + " " + i.Kind + (i.CanLike ? " like" : "") + (i.CanDislike ? " dislike" : "") + (i.Liked ? " LIKED" : "") + (i.Disliked ? " DISLIKED" : "");
+                // Open on screen: read, press Like, read again. Then minimized: press Dislike, read again.
+                LikeInfo before = null, after = null, minBefore = null, minAfter = null; string said = "", said2 = "", walk1 = "", walk2 = "";
                 var t = new Thread(delegate()
                 {
                     try
                     {
                         // The browser builds its page tree for UI Automation on the first look: give it a moment.
                         for (int i = 0; i < 10 && before == null; i++) { before = ReadLikes(item); if (before == null) Thread.Sleep(400); }
+                        walk1 = LastWalk;
                         said = PressLike(item, false);
                         for (int i = 0; i < 10 && (after == null || !after.Liked); i++) { Thread.Sleep(300); after = ReadLikes(item); }
+                        ShowWindow(win, 6); // minimize
+                        Thread.Sleep(1500);
+                        minBefore = ReadLikes(item);
+                        said2 = PressLike(item, true);
+                        for (int i = 0; i < 10 && (minAfter == null || !minAfter.Disliked); i++) { Thread.Sleep(300); minAfter = ReadLikes(item); }
+                        walk2 = LastWalk;
                     }
                     catch (Exception ex) { said = "error " + ex.Message; }
                 });
                 t.SetApartmentState(ApartmentState.MTA);
                 t.Start();
-                t.Join(30000);
-                Func<LikeInfo, string> d = i => i == null ? "nothing" : i.Service + " " + i.Kind + (i.CanLike ? " like" : "") + (i.CanDislike ? " dislike" : "") + (i.Liked ? " LIKED" : "") + (i.Disliked ? " DISLIKED" : "");
+                t.Join(45000);
                 bool ok = before != null && before.Service == "YouTube Music" && before.CanLike && before.CanDislike && !before.Liked && after != null && after.Liked && !after.Disliked;
-                sb.Append((ok ? "ok" : "FAILED") + " (before: " + d(before) + "; " + said + " after: " + d(after) + ")");
+                bool okMin = minBefore != null && minBefore.Liked && minAfter != null && minAfter.Disliked && !minAfter.Liked;
+                sb.Append((ok && okMin ? "ok" : "FAILED") + " (on screen: " + d(before) + "; " + said + " then " + d(after) + " [" + walk1 + "]; minimized: " + d(minBefore) + "; " + said2 + " then " + d(minAfter) + " [" + walk2 + "])");
             }
             catch (Exception ex) { sb.Append("FAILED: " + ex.Message); }
             finally
