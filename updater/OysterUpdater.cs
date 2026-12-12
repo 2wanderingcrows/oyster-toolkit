@@ -174,6 +174,36 @@ namespace OysterUpdater
                     }
                 }
 
+                // The click that hands the press on to another app (a browser's like button, Windows' own mixer): the
+                // window loses the front and gets it back without hiding. Windows then gives the keyboard focus back to
+                // whatever the window remembers, so a press must leave nothing remembered (Sound Mixer 1.54's like button).
+                var other = new System.Windows.Window { Width = 160, Height = 90, Left = 8, Top = screen.Bottom - 140, ShowInTaskbar = false,
+                    WindowStyle = System.Windows.WindowStyle.ToolWindow, Topmost = true, ShowActivated = true, Title = "away" };
+                other.Show();
+                other.Activate();
+                Pump(300);
+                bool away = !w.IsActive;
+                Back(w);
+                Pump(400);
+                var back = System.Windows.Input.Keyboard.FocusedElement as System.Windows.DependencyObject;
+                if (back != null && back != w && PointerOnly(back))
+                {
+                    ok = false;
+                    report.AppendLine("FAILED: " + name + ": " + Describe(back) + " got the keyboard focus (and its ring) back when the window came to the front again");
+                }
+                for (int i = 0; i < all.Count; i++)
+                {
+                    var b = all[i];
+                    if (b.IsVisible && b.IsKeyboardFocusWithin && b != back)
+                    {
+                        ok = false;
+                        report.AppendLine("FAILED: " + name + ": " + Describe(b) + " has the keyboard focus after the window came to the front again");
+                    }
+                }
+                if (!away) report.AppendLine("focus ring " + name + ": note: the other window didn't take the front, so coming back wasn't tested");
+                other.Close();
+                Pump(100);
+
                 // The click that opens another app or hides the panel, then opening it again.
                 w.Hide();
                 Pump(150);
@@ -321,6 +351,17 @@ namespace OysterUpdater
                     keybd_event(0x12, 0, 2, UIntPtr.Zero);
                     SetForegroundWindow(h);
                 }
+                w.Activate();
+            }
+            catch { }
+        }
+
+        // Back to the front from another window of this app (no key tap: that would count as keyboard use).
+        static void Back(System.Windows.Window w)
+        {
+            try
+            {
+                SetForegroundWindow(new System.Windows.Interop.WindowInteropHelper(w).Handle);
                 w.Activate();
             }
             catch { }
