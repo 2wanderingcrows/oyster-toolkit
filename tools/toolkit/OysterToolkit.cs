@@ -9761,7 +9761,7 @@ namespace OysterToolkit
         }
         public bool HoldShift
         {
-            get { return Ini.Bool(values, "HoldShift", false); }
+            get { return Ini.Bool(values, "HoldShift", true); }
             set { Put("HoldShift", value ? "true" : "false"); }
         }
         public double DropDelay
