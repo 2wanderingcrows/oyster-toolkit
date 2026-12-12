@@ -1,5 +1,8 @@
 # Window Tabs changelog
 
+## 1.30
+- Tab right-click menus wear the same background as the other tools' menus: the toolkit's accent colour washed in from the top. Hover and separator shades sit lightly on top of it.
+
 ## 1.29
 - Making tabs now needs Shift held by default: hold Shift while you drag a window onto another window's title bar (or a group's tabs). Without Shift, windows move like they always do, so you never make tabs by accident.
 - This update turns Shift on once for everyone, since older versions never recorded whether it was picked on purpose. If you'd rather group without Shift, turn off "Only while holding Shift" on the Window Tabs page in the toolkit, and it stays off from then on.

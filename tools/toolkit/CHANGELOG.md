@@ -1,5 +1,10 @@
 # Toolkit tray app changelog
 
+## 2.08
+- Menu text is crisper and lighter on every row. Rows with an icon (most of the tray menu) were drawn in plain grey smoothing, which made the letters blocky and heavy; they now use Windows' own ClearType text, like the rows without icons always did.
+- Right-click and drop-down menus wear the same background as the tray panel and Sound Mixer: your accent colour washed in from the top, fading into the panel colour. They follow the toolkit's light or dark mode and accent (before, they were Windows' plain grey and followed the taskbar's mode). Menus stay solid, and their text is checked for readability with every accent in light and dark.
+- The drop-down menus on the settings pages (choosing an app or a controller button action, for example) now look like the tray menus: rounded corners, roomy rows and the same background, in light and dark.
+
 ## 2.07
 - Window Tabs' "Only while holding Shift" switch is on by default now, and its description says what it does.
 
