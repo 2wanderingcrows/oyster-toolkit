@@ -15,7 +15,7 @@ One icon in the system tray for the whole toolkit.
   AutoZoom, Pause AutoZoom or Focus Guard for a while, Game Mode's modes). Tools you haven't installed,
   and ones you removed from the panel, fold into one "more" circle: click it for the list, with an
   Install (or Add) button for each. At the bottom are
-  **Turn off all** and **Pause 1 hour**. Once you've saved profiles, they're at the top: click one to
+  **Turn off all**, **Pause 1 hour** and a **?** button for Help. Once you've saved profiles, they're at the top: click one to
   switch to it. Quit is in the right-click menu.
 - **Open settings** for a page per tool:
   - **Leanback Mode:** when to use Leanback mode, which screen gets bigger (with
@@ -54,6 +54,8 @@ One icon in the system tray for the whole toolkit.
   - **Appearance:** light or dark, an accent colour (one of thirteen, your Windows accent, or any colour by its hex code), how much the accent tints the background, a see-through window on Windows 11, and the tray icon's style.
   - **Updates and about:** check for updates, **Update automatically** (on by default),
     start with Windows, the website, source code and logs.
+  - **Help:** answers to common questions, grouped by tool, each with a button that takes you
+    there. The **?** button at the bottom right of the tray panel opens it.
 
 It shows settings for the tools you have installed. The others have an **Install**
 button on their tile and at the top of their page, which adds just that tool.

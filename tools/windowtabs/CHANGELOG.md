@@ -1,5 +1,9 @@
 # Window Tabs changelog
 
+## 1.31
+- Compact tabs are on by default: a group's tabs tuck into a small bar on the window's top edge and slide down when you point at it. This update turns it on once for everyone; turn off "Compact tabs" on the Window Tabs page in the toolkit to keep the full row above each window, and it stays off from then on.
+- If the installer is started from inside an app's sandbox (like the Claude desktop app), it now runs itself again outside it, so the install lands where Windows can see it.
+
 ## 1.30
 - Tab right-click menus wear the same background as the other tools' menus: the toolkit's accent colour washed in from the top. Hover and separator shades sit lightly on top of it.
 
