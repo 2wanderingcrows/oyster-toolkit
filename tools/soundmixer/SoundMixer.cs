@@ -1345,6 +1345,9 @@ namespace SoundMixer
         {
             cfg = s;
             Raise("ShortcutText"); Raise("ShortcutChip"); Raise("Hold"); Raise("Press"); Raise("Pill"); Raise("Sound"); Raise("TrayIcon"); Raise("OptionsTip");
+            // The history switch shows or hides the list under the slider at once.
+            if (logOn != s.MicLog) { logOn = s.MicLog; Raise("HasChanges"); }
+            Raise("History");
         }
 
         string Combo { get { return (cfg.MicHotkey ?? "").Trim(); } }
@@ -1356,6 +1359,8 @@ namespace SoundMixer
         public bool Pill { get { return cfg.MicPill; } set { Save("MicIndicator", value ? "true" : "false"); } }
         public bool Sound { get { return cfg.MicSound; } set { Save("MicSound", value ? "true" : "false"); } }
         public bool TrayIcon { get { return cfg.MicTray; } set { Save("MicTrayIcon", value ? "true" : "false"); } }
+        // The list of recent level changes under the slider (MicLog). Off: hidden, and nothing new is kept.
+        public bool History { get { return cfg.MicLog; } set { Save("MicLog", value ? "true" : "false"); } }
 
         void Save(string key, string value)
         {

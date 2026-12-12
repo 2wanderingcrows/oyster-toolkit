@@ -1197,6 +1197,10 @@
                 <CheckBox DockPanel.Dock="Right" Style="{StaticResource Toggle}" IsChecked="{Binding TrayIcon, Mode=TwoWay}" AutomationProperties.Name="Microphone icon in the tray"/>
                 <TextBlock Text="Microphone icon in the tray" FontSize="12.5" VerticalAlignment="Center"/>
               </DockPanel>
+              <DockPanel Margin="0,5">
+                <CheckBox DockPanel.Dock="Right" Style="{StaticResource Toggle}" IsChecked="{Binding History, Mode=TwoWay}" AutomationProperties.Name="Level change history under the slider"/>
+                <TextBlock Text="Level change history" FontSize="12.5" VerticalAlignment="Center"/>
+              </DockPanel>
               <Button Style="{StaticResource Flat}" Padding="0,5,4,3" HorizontalAlignment="Left" Command="{Binding MoreSettings}" AutomationProperties.Name="Change the shortcut and more in settings">
                 <TextBlock Text="Change the shortcut and more" FontSize="12" Foreground="{DynamicResource AccentText}"/>
               </Button>

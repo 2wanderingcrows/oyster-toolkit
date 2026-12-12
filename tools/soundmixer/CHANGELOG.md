@@ -8,6 +8,7 @@
 - Small pictures (browsers send about 150 px, and only about 84 px tall for videos) are enlarged with a sharper filter, so the card and side cards look cleaner. Detail the picture doesn't have can't be added.
 - Each app's output label is now an icon of the device it plays on (headset, speakers, screen) instead of the word "Default". The "Default" row in the output menu shows the default device's own icon too.
 - Web apps with their own slider no longer say "(own slider)" in the card's tooltip.
+- A "Level change history" switch in the microphone options shows or hides the list of recent level changes under the microphone slider.
 
 ## 1.53
 - Right-click menu text is crisper and lighter: rows with an icon now use Windows' own ClearType text instead of plain grey smoothing.
