@@ -20,7 +20,10 @@
 // Build (no SDK needed, uses the C# compiler that ships with Windows):
 //   C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe /nologo /target:winexe /optimize+
 //     /r:System.Windows.Forms.dll /r:System.Drawing.dll /out:..\LeanbackMode.exe LeanbackMode.cs
+//   (Install.ps1 builds it twice: first plain to draw the icon with --make-icon, then with /win32icon so
+//   the Start menu, Windows search and Task Manager show the controller instead of a blank program icon.)
 // Management options (used by uninstall.ps1):
+//   --make-icon <file.ico>  write the app icon (the controller from the toolkit's icon set), then exit
 //   --exit     ask the running copy to close (it switches back to desktop mode first), wait for it, then exit
 //   --reset    set display scaling and pointer size back to NormalScale / NormalPointerSize right away
 // Test options:
@@ -59,6 +62,11 @@ namespace LeanbackMode
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
 
+            if (args.Length >= 2 && args[0] == "--make-icon")
+            {
+                OysterGlyphs.WriteIco(args[1], delegate(int size) { return OysterGlyphs.Draw("leanback", size, null, false); });
+                return;
+            }
             if (args.Length >= 1 && args[0] == "--exit")
             {
                 EventWaitHandle ev;
