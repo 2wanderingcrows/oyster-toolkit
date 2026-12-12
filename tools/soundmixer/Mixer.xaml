@@ -591,9 +591,10 @@
 
           <DockPanel Grid.Column="1" Grid.ColumnSpan="2" Margin="6,4,0,0" LastChildFill="True">
             <Button DockPanel.Dock="Right" Style="{StaticResource Pill}" Command="{Binding ToggleRoutes}" Visibility="{Binding CanRoute, Converter={StaticResource Vis}}"
-                    ToolTip="Choose where this app plays" AutomationProperties.Name="{Binding RouteTip}">
+                    AutomationProperties.Name="{Binding RouteTip}">
               <StackPanel Orientation="Horizontal">
-                <TextBlock Text="{Binding RouteText}" FontSize="11.5" Foreground="{Binding RouteInk}" MaxWidth="120" TextWrapping="Wrap" VerticalAlignment="Center"/>
+                <Path Width="14" Height="14" Stretch="Uniform" Stroke="{Binding RouteInk}" StrokeThickness="1.6" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                      Data="{Binding RouteGlyph}" VerticalAlignment="Center"/>
                 <Path Width="8" Height="8" Margin="5,1,0,0" Stretch="Uniform" Stroke="{DynamicResource Mut}" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Data="M 6,9 L 12,15 L 18,9" VerticalAlignment="Center"/>
               </StackPanel>
             </Button>
@@ -680,27 +681,33 @@
       <Setter Property="VerticalAlignment" Value="Center"/>
     </Style>
 
-    <!-- Play or pause: a big button on the right, a capsule while paused that squares off while playing,
-         as on Android 16 and later. White on a picture; the theme's ink without one. -->
+    <!-- Play or pause: a solid round button inside a see-through halo, so most of the picture shows through (Max's
+         pick, 2026-12-12). On a picture: a white button in a frosted white ring. Without one: the theme's ink in a
+         ring of the theme's soft fill. The ring is the hit area too, 56 px. -->
     <Style x:Key="PlayBtn" TargetType="Button">
       <Setter Property="Foreground" Value="{DynamicResource Bg}"/>
       <Setter Property="Background" Value="{DynamicResource Ink}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource Soft}"/>
       <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
-      <Setter Property="Width" Value="64"/>
-      <Setter Property="Height" Value="44"/>
+      <Setter Property="Width" Value="56"/>
+      <Setter Property="Height" Value="56"/>
       <Setter Property="RenderTransformOrigin" Value="0.5,0.5"/>
       <Setter Property="RenderTransform"><Setter.Value><ScaleTransform/></Setter.Value></Setter>
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="Button">
             <Grid>
-              <Border x:Name="Bg" Background="{TemplateBinding Background}" sm:Morph.Radius="22"/>
-              <Border x:Name="Shade" Background="{TemplateBinding Foreground}" CornerRadius="{Binding CornerRadius, ElementName=Bg}" Opacity="0"/>
-              <Border x:Name="Ring" BorderThickness="2" BorderBrush="Transparent" Margin="-3" CornerRadius="25"/>
+              <Border x:Name="Halo" CornerRadius="28" Background="{TemplateBinding BorderBrush}"/>
+              <Border x:Name="HaloEdge" CornerRadius="28" BorderThickness="1" BorderBrush="Transparent"/>
+              <Grid Width="40" Height="40">
+                <Border x:Name="Bg" CornerRadius="20" Background="{TemplateBinding Background}"/>
+                <Border x:Name="Shade" CornerRadius="20" Background="{TemplateBinding Foreground}" Opacity="0"/>
+              </Grid>
+              <Border x:Name="Ring" BorderThickness="2" BorderBrush="Transparent" Margin="-3" CornerRadius="31"/>
               <ContentPresenter x:Name="Glyph" HorizontalAlignment="Center" VerticalAlignment="Center"/>
             </Grid>
             <ControlTemplate.Triggers>
-              <DataTrigger Binding="{Binding Playing}" Value="True"><Setter TargetName="Bg" Property="sm:Morph.Radius" Value="14"/><Setter TargetName="Ring" Property="CornerRadius" Value="17"/></DataTrigger>
+              <DataTrigger Binding="{Binding HasThumb}" Value="True"><Setter TargetName="HaloEdge" Property="BorderBrush" Value="#59FFFFFF"/></DataTrigger>
               <Trigger Property="IsMouseOver" Value="True">
                 <Trigger.EnterActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="Shade" Storyboard.TargetProperty="Opacity" To="0.1" Duration="0:0:0.15"/></Storyboard></BeginStoryboard></Trigger.EnterActions>
                 <Trigger.ExitActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="Shade" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.2"/></Storyboard></BeginStoryboard></Trigger.ExitActions>
@@ -725,6 +732,7 @@
         <DataTrigger Binding="{Binding HasThumb}" Value="True">
           <Setter Property="Background" Value="#FFFFFF"/>
           <Setter Property="Foreground" Value="#1C1C1C"/>
+          <Setter Property="BorderBrush" Value="#38FFFFFF"/>
         </DataTrigger>
       </Style.Triggers>
     </Style>
@@ -828,6 +836,17 @@
             </Border.Style>
           </Border>
 
+          <!-- A slim side card shows its app's icon at the top, level with the full card's, so you can tell whose it is. -->
+          <Grid Width="20" Height="20" VerticalAlignment="Top" HorizontalAlignment="Center" Margin="0,14,0,0" IsHitTestVisible="False"
+                Opacity="{Binding Open, Converter={StaticResource Calc}, ConverterParameter=below:0.4}">
+            <Border CornerRadius="5" Background="{Binding Tint}" Visibility="{Binding NoIcon, Converter={StaticResource Vis}}">
+              <TextBlock Text="{Binding Initial}" Foreground="#FFFFFF" FontWeight="SemiBold" FontSize="11" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
+            <Image Source="{Binding Icon}" RenderOptions.BitmapScalingMode="HighQuality" Visibility="{Binding HasIcon, Converter={StaticResource Vis}}">
+              <Image.Effect><DropShadowEffect BlurRadius="6" ShadowDepth="0" Opacity="0.45" Color="#000000"/></Image.Effect>
+            </Image>
+          </Grid>
+
           <!-- A slim side card keeps a small play/pause at its foot, so every player can be paused from here. Its centre
                lines up with the full card's previous / bar / next row (36 px tall, 10 px above the card's foot). -->
           <Button VerticalAlignment="Bottom" HorizontalAlignment="Center" Margin="0,0,0,15" Width="26" Height="26"
@@ -880,9 +899,39 @@
               <DockPanel>
                 <!-- Just the output's icon (headset, speaker, screen); its name is in the tooltip. A 30 px circle
                      nudged out 3 px so its middle mirrors the 20 px app icon's middle on the left. -->
-                <Button DockPanel.Dock="Right" Style="{StaticResource ChipBtn}" Command="{Binding Outputs}" ToolTip="{Binding OutputTip}" Margin="0,-5,-3,-5"
+                <Button DockPanel.Dock="Right" Style="{StaticResource ChipBtn}" Command="{Binding Outputs}" Margin="0,-5,-3,-5"
                         AutomationProperties.Name="{Binding OutputTip}" Visibility="{Binding HasOutput, Converter={StaticResource Vis}}">
                   <TextBlock Style="{StaticResource CardIcon}" FontSize="15" Text="{Binding OutputGlyph}"/>
+                </Button>
+                <!-- Like and dislike, where the player has them (read from its own buttons): filled once chosen. -->
+                <Button DockPanel.Dock="Right" Style="{StaticResource ChipBtn}" Command="{Binding Like}" Margin="0,-5,6,-5"
+                        IsEnabled="{Binding LikeEnabled}"
+                        AutomationProperties.Name="{Binding LikeTip}" Visibility="{Binding HasLike, Converter={StaticResource Vis}}">
+                  <Path Width="15" Height="15" Stretch="Uniform" StrokeThickness="1.6" StrokeLineJoin="Round" Data="{Binding LikeGlyph}"
+                        Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}">
+                    <Path.Style>
+                      <Style TargetType="Path">
+                        <Setter Property="Fill" Value="Transparent"/>
+                        <Style.Triggers>
+                          <DataTrigger Binding="{Binding Liked}" Value="True"><Setter Property="Fill" Value="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/></DataTrigger>
+                        </Style.Triggers>
+                      </Style>
+                    </Path.Style>
+                  </Path>
+                </Button>
+                <Button DockPanel.Dock="Right" Style="{StaticResource ChipBtn}" Command="{Binding Dislike}" Margin="0,-5,6,-5"
+                        AutomationProperties.Name="{Binding DislikeTip}" Visibility="{Binding HasDislike, Converter={StaticResource Vis}}">
+                  <Path Width="15" Height="15" Stretch="Uniform" StrokeThickness="1.6" StrokeLineJoin="Round" Data="{Binding DislikeGlyph}"
+                        Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}">
+                    <Path.Style>
+                      <Style TargetType="Path">
+                        <Setter Property="Fill" Value="Transparent"/>
+                        <Style.Triggers>
+                          <DataTrigger Binding="{Binding Disliked}" Value="True"><Setter Property="Fill" Value="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/></DataTrigger>
+                        </Style.Triggers>
+                      </Style>
+                    </Path.Style>
+                  </Path>
                 </Button>
                 <Grid Width="20" Height="20" HorizontalAlignment="Left" VerticalAlignment="Center">
                   <Border CornerRadius="5" Background="{Binding Tint}" Visibility="{Binding NoIcon, Converter={StaticResource Vis}}">
@@ -915,7 +964,7 @@
                     </Button>
                   </StackPanel>
                   <Button Style="{StaticResource PlayBtn}" Command="{Binding Toggle}" IsEnabled="{Binding CanToggle}" ToolTip="{Binding PlayTip}" AutomationProperties.Name="{Binding PlayTip}">
-                    <TextBlock Style="{StaticResource CardIcon}" FontSize="20" Text="{Binding PlayGlyph}"/>
+                    <TextBlock Style="{StaticResource CardIcon}" FontSize="17" Text="{Binding PlayGlyph}"/>
                   </Button>
                 </StackPanel>
               </Grid>
@@ -1147,6 +1196,10 @@
               <DockPanel Margin="0,5">
                 <CheckBox DockPanel.Dock="Right" Style="{StaticResource Toggle}" IsChecked="{Binding TrayIcon, Mode=TwoWay}" AutomationProperties.Name="Microphone icon in the tray"/>
                 <TextBlock Text="Microphone icon in the tray" FontSize="12.5" VerticalAlignment="Center"/>
+              </DockPanel>
+              <DockPanel Margin="0,5">
+                <CheckBox DockPanel.Dock="Right" Style="{StaticResource Toggle}" IsChecked="{Binding History, Mode=TwoWay}" AutomationProperties.Name="Level change history under the slider"/>
+                <TextBlock Text="Level change history" FontSize="12.5" VerticalAlignment="Center"/>
               </DockPanel>
               <Button Style="{StaticResource Flat}" Padding="0,5,4,3" HorizontalAlignment="Left" Command="{Binding MoreSettings}" AutomationProperties.Name="Change the shortcut and more in settings">
                 <TextBlock Text="Change the shortcut and more" FontSize="12" Foreground="{DynamicResource AccentText}"/>

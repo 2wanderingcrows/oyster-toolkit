@@ -69,8 +69,10 @@ switch everything to it.
 
 When something is playing, media cards sit above the mixer, in the style of
 the media player on Android phones. The song or video's picture fills the card,
-with the app's icon at the top left, the title and artist, a big play or pause
-button, and previous and next. The bar under the title shows how far along it
+with the app's icon at the top left, the title and artist, a round play or pause
+button, and previous and next. Where the player has them (Spotify, YouTube Music,
+YouTube, Pandora, Deezer, TIDAL, SoundCloud), like and dislike buttons sit at the
+top right and show whether you've already liked the song. The bar under the title shows how far along it
 is; drag it to jump to another spot (when the player allows it, as Spotify and
 YouTube do). The button at the top right shows where it's playing: click it to
 send that app to other speakers or headphones, or to cast to a TV or speaker.
@@ -89,8 +91,10 @@ right now. For each app:
 - Drag its slider, or scroll on it, to set its volume. The brighter part of
   the slider moves with the sound, so you can see which app is making noise.
 - Click its icon to mute or unmute it.
-- Click the small "Default" label to send it to another output, for example
-  music to your headphones and a game to the speakers.
+- Click the small output icon (a headset, speakers or a screen: the kind of
+  device the app plays on) to send it to another output, for example music to
+  your headphones and a game to the speakers. Grey means it follows Windows'
+  default; in colour, you picked one for it.
 
 Shortcuts (work anywhere):
 
@@ -222,7 +226,13 @@ WHAT IT DOES (AND DOESN'T DO)
   mixer never waits on it, and if a player stops answering only the card
   hides. When you click the card it reads your browser's tab titles with UI
   Automation (the Windows feature screen readers use) to find the tab that's
-  playing. No browser extension, and nothing is sent anywhere. The card needs
+  playing. No browser extension, and nothing is sent anywhere.
+- Like and dislike work the same way: while the mixer is open, the card reads
+  the player's own like buttons with UI Automation and presses them for you,
+  without bringing the window forward. Nothing goes online from Sound Mixer;
+  the like is the app's own. A player in a browser tab that's behind another
+  tab can't be read, so its card shows no like buttons until that tab is in
+  front. The card needs
   Windows 10 (October 2018 update) or newer; on older PCs it doesn't show.
 - The microphone switch only turns microphones off and on in Windows. It never
   records or listens. The level on the microphone's slider is read only while
