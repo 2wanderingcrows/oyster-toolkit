@@ -2199,7 +2199,14 @@ namespace SoundMixer
             w.DataContext = Vm;
             WireMedia(w);
             if (demo) return w;
-            w.Deactivated += delegate { if (!rowMenuUp) Hide(); };
+            w.Deactivated += delegate
+            {
+                if (rowMenuUp) return;
+                // Pressing a player's like button can pull its window forward for a moment (the browser focuses the
+                // button it clicks); the press puts the mixer back in front, so it stays open.
+                if ((DateTime.UtcNow - Likes.LastPress).TotalSeconds < 2) return;
+                Hide();
+            };
             // Right-click an app (or press the menu key on it) for Hide from mixer.
             var appList = w.FindName("AppList") as UIElement;
             if (appList != null)
@@ -11209,6 +11216,7 @@ namespace SoundMixer
         static readonly TimeSpan Fresh = TimeSpan.FromSeconds(6);
 
         static string KeyOf(MediaItem i) { return i.Title + "|" + i.Artist; }
+        public static DateTime LastPress = DateTime.MinValue;
 
         // On the media thread: fill in what's known, and ask for a fresh look if it's due.
         public static void Apply(MediaItem item, bool open)
@@ -11274,6 +11282,7 @@ namespace SoundMixer
         public static void Press(MediaItem item, bool dislike)
         {
             var copy = new MediaItem { Id = item.Id, Title = item.Title, Artist = item.Artist, Process = item.Process, AppName = item.AppName };
+            LastPress = DateTime.UtcNow;
             lock (gate)
             {
                 Entry e;
@@ -11286,7 +11295,7 @@ namespace SoundMixer
             }
             var t = new Thread(delegate()
             {
-                try { Program.Log("Media card: " + (dislike ? "dislike" : "like") + ": " + TabJump.PressLike(copy, dislike)); }
+                try { LastPress = DateTime.UtcNow; Program.Log("Media card: " + (dislike ? "dislike" : "like") + ": " + TabJump.PressLike(copy, dislike)); LastPress = DateTime.UtcNow; }
                 catch (Exception ex) { try { Program.Log("Media card: like failed (" + ex.Message + ")."); } catch { } }
             });
             t.IsBackground = true;
@@ -11779,6 +11788,28 @@ namespace SoundMixer
                 var b = dislike ? dis : like;
                 if (b == null) return "the " + r.Service + " " + (dislike ? "dislike" : "like") + " button wasn't found.";
                 if (!dislike && NameIs(b.Name, r.LockedWhenOn, false)) return "already in liked songs; " + r.Service + " removes it only from its own window.";
+                IntPtr front = GetForegroundWindow();
+                try { return PressFound(b, r) + KeepFront(front); }
+                catch (Exception ex) { return "the button didn't work (" + ex.Message + ")." + KeepFront(front); }
+            }
+        }
+
+        // A browser may bring its window forward when its button is pressed; put back whatever was in front (the
+        // mixer), so the mixer stays open.
+        static string KeepFront(IntPtr front)
+        {
+            if (front == IntPtr.Zero) return "";
+            for (int i = 0; i < 6; i++)
+            {
+                Thread.Sleep(50);
+                if (GetForegroundWindow() != front) return " It pulled its window forward; the mixer was put back in front (" + (BringToFront(front) ?? "Windows refused") + ").";
+            }
+            return "";
+        }
+
+        static string PressFound(Found b, LikeRule r)
+        {
+            {
                 var inv = b.Element.GetCurrentPattern(InvokePattern) as IUIAutomationInvokePattern;
                 if (inv != null) { inv.Invoke(); return "pressed " + r.Service + "'s \"" + b.Name + "\" button."; }
                 var tog = b.Element.GetCurrentPattern(TogglePattern) as IUIAutomationTogglePattern;

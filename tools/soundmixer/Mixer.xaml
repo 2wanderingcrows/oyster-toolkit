@@ -591,7 +591,7 @@
 
           <DockPanel Grid.Column="1" Grid.ColumnSpan="2" Margin="6,4,0,0" LastChildFill="True">
             <Button DockPanel.Dock="Right" Style="{StaticResource Pill}" Command="{Binding ToggleRoutes}" Visibility="{Binding CanRoute, Converter={StaticResource Vis}}"
-                    ToolTip="{Binding RouteTip}" AutomationProperties.Name="{Binding RouteTip}">
+                    AutomationProperties.Name="{Binding RouteTip}">
               <StackPanel Orientation="Horizontal">
                 <Path Width="14" Height="14" Stretch="Uniform" Stroke="{Binding RouteInk}" StrokeThickness="1.6" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
                       Data="{Binding RouteGlyph}" VerticalAlignment="Center"/>
@@ -899,13 +899,13 @@
               <DockPanel>
                 <!-- Just the output's icon (headset, speaker, screen); its name is in the tooltip. A 30 px circle
                      nudged out 3 px so its middle mirrors the 20 px app icon's middle on the left. -->
-                <Button DockPanel.Dock="Right" Style="{StaticResource ChipBtn}" Command="{Binding Outputs}" ToolTip="{Binding OutputTip}" Margin="0,-5,-3,-5"
+                <Button DockPanel.Dock="Right" Style="{StaticResource ChipBtn}" Command="{Binding Outputs}" Margin="0,-5,-3,-5"
                         AutomationProperties.Name="{Binding OutputTip}" Visibility="{Binding HasOutput, Converter={StaticResource Vis}}">
                   <TextBlock Style="{StaticResource CardIcon}" FontSize="15" Text="{Binding OutputGlyph}"/>
                 </Button>
                 <!-- Like and dislike, where the player has them (read from its own buttons): filled once chosen. -->
-                <Button DockPanel.Dock="Right" Style="{StaticResource ChipBtn}" Command="{Binding Like}" ToolTip="{Binding LikeTip}" Margin="0,-5,6,-5"
-                        IsEnabled="{Binding LikeEnabled}" ToolTipService.ShowOnDisabled="True"
+                <Button DockPanel.Dock="Right" Style="{StaticResource ChipBtn}" Command="{Binding Like}" Margin="0,-5,6,-5"
+                        IsEnabled="{Binding LikeEnabled}"
                         AutomationProperties.Name="{Binding LikeTip}" Visibility="{Binding HasLike, Converter={StaticResource Vis}}">
                   <Path Width="15" Height="15" Stretch="Uniform" StrokeThickness="1.6" StrokeLineJoin="Round" Data="{Binding LikeGlyph}"
                         Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}">
@@ -919,7 +919,7 @@
                     </Path.Style>
                   </Path>
                 </Button>
-                <Button DockPanel.Dock="Right" Style="{StaticResource ChipBtn}" Command="{Binding Dislike}" ToolTip="{Binding DislikeTip}" Margin="0,-5,6,-5"
+                <Button DockPanel.Dock="Right" Style="{StaticResource ChipBtn}" Command="{Binding Dislike}" Margin="0,-5,6,-5"
                         AutomationProperties.Name="{Binding DislikeTip}" Visibility="{Binding HasDislike, Converter={StaticResource Vis}}">
                   <Path Width="15" Height="15" Stretch="Uniform" StrokeThickness="1.6" StrokeLineJoin="Round" Data="{Binding DislikeGlyph}"
                         Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}">

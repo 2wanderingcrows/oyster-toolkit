@@ -9,6 +9,8 @@
 - Each app's output label is now an icon of the device it plays on (headset, speakers, screen) instead of the word "Default". The "Default" row in the output menu shows the default device's own icon too.
 - Web apps with their own slider no longer say "(own slider)" in the card's tooltip.
 - The microphone's own tray icon is no longer forced next to the clock. It stays under the ^ arrow unless you drag it out; if Sound Mixer had pinned it, it goes back under the arrow once. The speaker icon still stays by the clock.
+- Pressing like or dislike keeps Sound Mixer open, even when the player's window pulls itself forward.
+- The like, dislike and output buttons on the card, and the output icon above each app's slider, no longer show tooltips.
 - A "Level change history" switch in the microphone options shows or hides the list of recent level changes under the microphone slider.
 
 ## 1.53
