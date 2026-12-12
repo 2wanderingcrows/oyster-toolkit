@@ -3233,12 +3233,20 @@ namespace LeanbackMode
             return p;
         }
 
+        // The glyph is drawn smoothed, and the setting is put back afterwards: TextRenderer takes its font quality from
+        // the Graphics it draws on, so a row's words drawn after its glyph came out in plain grey smoothing instead of
+        // ClearType (blocky, heavier letters on every row with an icon; rows without one, like a submenu's, were crisp).
         static void Glyph(SD.Graphics g, string glyph, SD.Font font, SD.Color c, SD.RectangleF r)
         {
+            var was = g.TextRenderingHint;
             g.TextRenderingHint = SD.Text.TextRenderingHint.AntiAliasGridFit;
-            using (var b = new SD.SolidBrush(c))
-            using (var sf = new SD.StringFormat(SD.StringFormat.GenericTypographic) { Alignment = SD.StringAlignment.Center, LineAlignment = SD.StringAlignment.Center })
-                g.DrawString(glyph, font, b, r, sf);
+            try
+            {
+                using (var b = new SD.SolidBrush(c))
+                using (var sf = new SD.StringFormat(SD.StringFormat.GenericTypographic) { Alignment = SD.StringAlignment.Center, LineAlignment = SD.StringAlignment.Center })
+                    g.DrawString(glyph, font, b, r, sf);
+            }
+            finally { g.TextRenderingHint = was; }
         }
 
         protected override void OnRenderToolStripBackground(WF.ToolStripRenderEventArgs e)
@@ -3294,6 +3302,8 @@ namespace LeanbackMode
             if (it is WF.ToolStripSeparator) return;
             int left = TextLeft(it.Owner);
             var r = new SD.Rectangle(left, 0, it.Width - left - Px(12), it.Height - Px(1));
+            // Windows' own text smoothing (ClearType where it's on), like Windows' menus, on every row.
+            e.Graphics.TextRenderingHint = SD.Text.TextRenderingHint.SystemDefault;
             WF.TextRenderer.DrawText(e.Graphics, it.Text ?? "", it.Font, r, it.Enabled ? Fg : Dim,
                 WF.TextFormatFlags.Left | WF.TextFormatFlags.VerticalCenter | WF.TextFormatFlags.SingleLine | WF.TextFormatFlags.NoPadding | WF.TextFormatFlags.HidePrefix);
         }

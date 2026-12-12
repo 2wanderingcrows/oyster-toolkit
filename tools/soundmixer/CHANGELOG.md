@@ -1,6 +1,7 @@
 # Sound Mixer changelog
 
 ## 1.53
+- Right-click menu text is crisper and lighter: rows with an icon now use Windows' own ClearType text instead of plain grey smoothing.
 - Changing the volume from outside the mixer (a mouse wheel, volume keys, another app) moves the mixer's output slider straight away, notch by notch. Before, the slider only caught up once a second, so it trailed behind the wheel.
 - The background gradient now starts at the top of the mixer panel (the output name and sliders), now that the media cards show their own artwork. Before, it started up behind the media card and reached the panel already half faded.
 - Right-click menus wear the same background as the panel: your accent colour washed in from the top. They follow the toolkit's light or dark mode instead of the taskbar's.

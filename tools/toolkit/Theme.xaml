@@ -45,6 +45,8 @@
     <Setter Property="HasDropShadow" Value="True"/>
     <Setter Property="FontFamily" Value="{StaticResource UiFont}"/>
     <Setter Property="FontSize" Value="14"/>
+    <!-- Letters snapped to the pixel grid, like Windows' own menu text, so they stay sharp. -->
+    <Setter Property="TextOptions.TextFormattingMode" Value="Display"/>
     <Setter Property="Foreground" Value="{DynamicResource MenuInk}"/>
     <Setter Property="Background" Value="{DynamicResource MenuWash}"/>
     <Setter Property="BorderBrush" Value="{DynamicResource MenuEdge}"/>
