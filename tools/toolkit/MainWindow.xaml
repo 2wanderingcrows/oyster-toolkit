@@ -2410,7 +2410,7 @@
               <Border Style="{StaticResource Row}" Visibility="{Binding DragToGroup, Converter={StaticResource Vis}}">
                 <DockPanel>
                   <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" IsChecked="{Binding HoldShift, Mode=TwoWay}" AutomationProperties.Name="Only while holding Shift"/>
-                  <StackPanel Margin="0,0,12,0"><TextBlock Text="Only while holding Shift" Style="{StaticResource Label}"/><TextBlock Text="For when you move windows around a lot and don't want tabs by accident." Style="{StaticResource Hint}" TextWrapping="Wrap"/></StackPanel>
+                  <StackPanel Margin="0,0,12,0"><TextBlock Text="Only while holding Shift" Style="{StaticResource Label}"/><TextBlock Text="Windows only become tabs while you hold Shift as you drag, so moving them around never makes tabs by accident." Style="{StaticResource Hint}" TextWrapping="Wrap"/></StackPanel>
                 </DockPanel>
               </Border>
               <Border Style="{StaticResource Row}" Visibility="{Binding DragToGroup, Converter={StaticResource Vis}}">

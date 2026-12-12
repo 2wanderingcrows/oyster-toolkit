@@ -1,8 +1,8 @@
 {
   "id": "windowtabs",
   "name": "Window Tabs",
-  "version": "1.27",
-  "summary": "Drag one window onto another to make browser-style tabs, and save groups of apps to reopen together. Beta.",
+  "version": "1.29",
+  "summary": "Hold Shift and drag one window onto another to make browser-style tabs, and save groups of apps to reopen together. Beta.",
   "install": "Install.ps1",
   "uninstall": "Uninstall.ps1",
   "detect": "%LOCALAPPDATA%\\WindowTabs\\WindowTabs.exe",
