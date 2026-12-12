@@ -37,6 +37,7 @@
 //   SliderStyle=Standard          Standard, or AppColors: thick pill sliders, each app in its icon's colour
 //   GlassPanel=false              a frosted glass background with soft pools of colour behind the rows
 //   HiddenApps=                   apps left out of the list (right-click an app, Hide from mixer): key>name>path, joined with |
+//   HiddenOutputs=                outputs left out of every list (right-click an output, Hide this output): id>name>, joined with |
 //   PreferredOutputs=             pinned outputs, best first (device ids joined with |)
 //   MicHotkey=Ctrl+Alt+M          mute or unmute every microphone (empty = no shortcut)
 //   MicMode=Toggle|HoldToTalk     press to mute and unmute, or stay muted except while you hold the shortcut
@@ -408,6 +409,10 @@ namespace SoundMixer
         // Apps hidden from the list: each is { key, name, path }. Their volume isn't touched.
         public List<string[]> HiddenApps = new List<string[]>();
         public HashSet<string> HiddenKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        // Outputs left out of every list (Steam's virtual speakers, say): each is { id, name, "" }. Windows' default
+        // output always shows.
+        public List<string[]> HiddenOutputs = new List<string[]>();
+        public HashSet<string> HiddenOutputIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         public static string PathOf { get { return Path.Combine(Program.Dir, "settings.ini"); } }
 
@@ -457,6 +462,8 @@ namespace SoundMixer
             s.SplitWebApps = Ini.Bool(d, "SplitWebApps", false);
             s.HiddenApps = ParseHidden(Ini.Get(d, "HiddenApps", ""));
             foreach (var h in s.HiddenApps) s.HiddenKeys.Add(h[0]);
+            s.HiddenOutputs = ParseHidden(Ini.Get(d, "HiddenOutputs", ""));
+            foreach (var h in s.HiddenOutputs) s.HiddenOutputIds.Add(h[0]);
             return s;
         }
 
@@ -2209,6 +2216,23 @@ namespace SoundMixer
                 if ((DateTime.UtcNow - Likes.LastPress).TotalSeconds < 2) return;
                 Hide();
             };
+            // Right-click an output, in the outputs list or under an app's pill, for Hide this output.
+            w.PreviewMouseRightButtonUp += delegate(object s, MouseButtonEventArgs e)
+            {
+                // Only a row of a list of outputs (not the master volume card, which shows the default output too).
+                FrameworkElement outRow = null;
+                for (var up = e.OriginalSource as DependencyObject; up != null && up != w; up = up is Visual ? VisualTreeHelper.GetParent(up) : null)
+                    if (up is ContentPresenter && ItemsControl.ItemsControlFromItemContainer(up) != null) { outRow = (FrameworkElement)up; break; }
+                if (outRow == null) return;
+                var outRoute = outRow.DataContext as RouteVm;
+                var outDev = outRow.DataContext as DeviceVm;
+                string outId = outRoute != null ? outRoute.Id : outDev != null ? outDev.Id : null;
+                if (string.IsNullOrEmpty(outId)) return;   // not an output (or the "Default" row under a pill)
+                var outVm = Vm.Devices.FirstOrDefault(x => x.Id == outId);
+                if (outVm == null) return;
+                e.Handled = true;
+                ShowOutputMenu(outVm, WF.Cursor.Position);
+            };
             // Right-click an app (or press the menu key on it) for Hide from mixer.
             var appList = w.FindName("AppList") as UIElement;
             if (appList != null)
@@ -2317,6 +2341,67 @@ namespace SoundMixer
             rowMenu = m;
             rowMenuUp = true;
             ModernMenuRenderer.ShowAt(m, at);
+        }
+
+        void ShowOutputMenu(DeviceVm d, SD.Point at)
+        {
+            if (rowMenu != null && !rowMenu.Visible) { rowMenu.Dispose(); rowMenu = null; }
+            if (rowMenu != null) return;
+            var m = new WF.ContextMenuStrip();
+            string id = d.Id, name = OutLabel(d);
+            if (d.IsDefault)
+                m.Items.Add(new WF.ToolStripMenuItem("Hide this output", null, (EventHandler)null)
+                    { Tag = "\uED1A", Enabled = false, ToolTipText = "It's Windows' default output. Pick another one first to hide it." });
+            else
+                m.Items.Add(new WF.ToolStripMenuItem("Hide this output", null, delegate { HideOutput(id, name); })
+                    { Tag = "\uED1A", ToolTipText = name + " leaves every list in Sound Mixer. Apps already playing on it keep playing there." });
+            if (cfg.HiddenOutputs.Count > 0)
+            {
+                m.Items.Add(new WF.ToolStripSeparator());
+                foreach (var h in cfg.HiddenOutputs.Take(8))
+                {
+                    string hid = h[0];
+                    m.Items.Add(new WF.ToolStripMenuItem("Show " + h[1], null, delegate { ShowHiddenOutput(hid); }) { Tag = "\uE890" });
+                }
+            }
+            ModernMenuRenderer.Style(m, true);
+            bool picked = false;
+            m.ItemClicked += delegate { picked = true; };
+            m.Closed += delegate
+            {
+                panel.Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(delegate
+                {
+                    rowMenuUp = false;
+                    if (rowMenu == m) rowMenu = null;
+                    if (panel.IsVisible && !panel.IsActive)
+                    {
+                        if (picked) panel.Activate();
+                        else Hide();
+                    }
+                }));
+            };
+            rowMenu = m;
+            rowMenuUp = true;
+            ModernMenuRenderer.ShowAt(m, at);
+        }
+
+        public void HideOutput(string id, string name)
+        {
+            var list = new List<string[]>(cfg.HiddenOutputs);
+            list.RemoveAll(h => string.Equals(h[0], id, StringComparison.OrdinalIgnoreCase));
+            list.Add(new[] { id, name, "" });
+            Program.Log("Hid the output " + name + " (" + id + ").");
+            SaveSettings(new Dictionary<string, string> { { "HiddenOutputs", Settings.JoinHidden(list) } });
+            if (panel != null && panel.IsVisible) Refresh(true);
+        }
+
+        public void ShowHiddenOutput(string id)
+        {
+            var list = new List<string[]>(cfg.HiddenOutputs);
+            if (list.RemoveAll(h => string.Equals(h[0], id, StringComparison.OrdinalIgnoreCase)) == 0) return;
+            Program.Log("Showing the output " + id + " again.");
+            SaveSettings(new Dictionary<string, string> { { "HiddenOutputs", Settings.JoinHidden(list) } });
+            if (panel != null && panel.IsVisible) Refresh(true);
         }
 
         // ---- web apps with a slider of their own
@@ -2846,8 +2931,13 @@ namespace SoundMixer
             WriteStatus(outputs);
         }
 
+        // Hidden outputs stay out of every list; Windows' default output always shows, so the header can name it.
+        bool OutputHidden(DeviceInfo d) { return !d.IsDefault && cfg.HiddenOutputIds.Contains(d.Id); }
+
         void ShowOutputs(List<DeviceInfo> outputs)
         {
+            foreach (var d in outputs.Where(OutputHidden)) { Audio.Release(d.Endpoint); Audio.Release(d.Meter); d.Endpoint = null; d.Meter = null; }
+            outputs = outputs.Where(d => !OutputHidden(d)).ToList();
             var old = Vm.Devices.ToList();
             bool same = old.Count == outputs.Count;
             for (int i = 0; same && i < outputs.Count; i++) same = old[i].Id == outputs[i].Id;
@@ -3178,9 +3268,10 @@ namespace SoundMixer
             sb.AppendLine("Volume=" + Math.Round(MasterVolume * 100).ToString(CultureInfo.InvariantCulture));
             sb.AppendLine("Muted=" + (masterMuted ? "true" : "false"));
             sb.AppendLine("PerAppOutput=" + (Routing.Available ? "true" : "false"));
-            sb.AppendLine("Outputs=" + outputs.Count);
-            for (int i = 0; i < outputs.Count; i++)
-                sb.AppendLine("Output" + (i + 1) + "=" + outputs[i].Id + "|" + outputs[i].Name.Replace("|", "/") + "|" + outputs[i].Kind + (outputs[i].IsDefault ? "|default" : ""));
+            var listed = outputs.Where(d => !OutputHidden(d)).ToList();
+            sb.AppendLine("Outputs=" + listed.Count);
+            for (int i = 0; i < listed.Count; i++)
+                sb.AppendLine("Output" + (i + 1) + "=" + listed[i].Id + "|" + listed[i].Name.Replace("|", "/") + "|" + listed[i].Kind + (listed[i].IsDefault ? "|default" : ""));
             sb.AppendLine("IconProblem=" + SystemIcon.Problem);
             sb.AppendLine("CanReplaceIcon=" + (SystemIcon.Supported ? "true" : "false"));
             sb.AppendLine("TakenHotkeys=" + (keys == null ? "" : string.Join(",", keys.Taken.ToArray())));
@@ -6554,6 +6645,15 @@ namespace SoundMixer
                 // The carousel: three players, the one in the middle full width with a pill on each side; a swipe
                 // (a tilt of the wheel here) moves to the next; dragging the bar seeks.
                 if (!CarouselCheck(mixer, root, outDir, report)) rc = 1;
+
+                // Hidden outputs: device ids (braces, dots, #) survive the settings line.
+                {
+                    string oid = "{0.0.0.00000000}.{a1b2c3d4-0000-4000-8000-000000000001}";
+                    var back = Settings.ParseHidden(Settings.JoinHidden(new List<string[]> { new[] { oid, "Speakers (Steam Streaming Speakers)", "" } }));
+                    bool hidOk = back.Count == 1 && back[0][0] == oid && back[0][1] == "Speakers (Steam Streaming Speakers)";
+                    report.AppendLine(hidOk ? "hidden outputs: saved and read back, OK" : "FAILED: hidden outputs: a device id didn't survive settings.ini");
+                    if (!hidOk) rc = 1;
+                }
 
                 // Play, pause, play, pause in quick succession: only the last press may still act. A play check from an
                 // earlier press waking the player's window would close the mixer (Max, 1.54).

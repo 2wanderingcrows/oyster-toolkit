@@ -11458,7 +11458,9 @@ namespace OysterToolkit
                 .Q("How do I take a player out of the media cards?",
                    "Right-click its card and choose Remove from lineup. It stays out until it really starts playing again.")
                 .Q("How do I hide an app from the mixer?",
-                   "Right-click the app and choose Hide from mixer. It keeps playing at the volume it has. To bring it back, right-click any app and choose Show with its name."));
+                   "Right-click the app and choose Hide from mixer. It keeps playing at the volume it has. To bring it back, right-click any app and choose Show with its name.")
+                .Q("How do I hide an output I never use?",
+                   "Right-click it in Sound Mixer's outputs list, or in the list under an app's output pill, and choose Hide this output. It leaves every list in Sound Mixer. To bring it back, right-click any output and choose Show with its name. Windows' default output always shows."));
 
             Groups.Add(new HelpGroup("Window Tabs", "windowtabs")
                 .Q("Windows don't turn into tabs when I drag them",
