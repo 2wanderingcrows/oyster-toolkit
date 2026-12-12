@@ -11600,54 +11600,58 @@ namespace SoundMixer
             req.AddProperty(AriaProperty);
             req.AddProperty(ToggleStateProperty);
             req.put_TreeScope(1 | 2);
+            // True page order (depth first, each element looked at when it is reached): a browser leaves plain
+            // containers out of the tree, so buttons in an unnamed <div> sit higher up than ones in a list, and looking
+            // at all of an element's children before going deeper would put them out of order.
             var stack = new Stack<IUIAutomationElement>();
-            stack.Push(ua.ElementFromHandle(window));
+            stack.Push(null);
+            var root = ua.ElementFromHandle(window);
             int looked = 0;
             var buttons = new List<string>();
             var t = Stopwatch.StartNew();
+            bool first = true;
             while (stack.Count > 0 && looked < 12000 && t.ElapsedMilliseconds < 2500)
             {
                 var el = stack.Pop();
-                IUIAutomationElementArray kids;
-                try { kids = el.BuildUpdatedCache(req).GetCachedChildren(); } catch { continue; }
-                if (kids == null) continue;
-                int count = 0;
-                try { count = kids.get_Length(); } catch { }
-                var later = new List<IUIAutomationElement>();
-                for (int i = 0; i < count; i++)
+                if (!first)
                 {
-                    looked++;
                     try
                     {
-                        var kid = kids.GetElement(i);
-                        object ty = kid.GetCachedPropertyValue(ControlTypeProperty);
+                        object ty = el.GetCachedPropertyValue(ControlTypeProperty);
                         int type = ty is int ? (int)ty : 0;
                         if (type == TButton || type == TCheckBox || type == THyperlink)
                         {
-                            string name = (kid.GetCachedPropertyValue(NameProperty) as string ?? "").Trim().ToLowerInvariant();
-                            if (buttons.Count < 12) buttons.Add(name);
+                            string name = (el.GetCachedPropertyValue(NameProperty) as string ?? "").Trim().ToLowerInvariant();
+                            object st = el.GetCachedPropertyValue(ToggleStateProperty);
+                            string aria = (el.GetCachedPropertyValue(AriaProperty) as string ?? "").ToLowerInvariant();
+                            bool on = (st is int && (int)st == 1) || aria.Contains("pressed=true") || aria.Contains("checked=true");
+                            if (buttons.Count < 16) buttons.Add(name + (on ? "*" : ""));
                             bool isLike = NameIs(name, r.Like, r.Prefix) || NameIs(name, r.Liked, r.Prefix) || NameIs(name, r.LockedWhenOn, false);
                             bool isDislike = !isLike && (NameIs(name, r.Dislike, r.Prefix) || NameIs(name, r.Disliked, r.Prefix));
                             if (isLike || isDislike)
                             {
-                                object en = kid.GetCachedPropertyValue(EnabledProperty);
+                                object en = el.GetCachedPropertyValue(EnabledProperty);
                                 if (en is bool && !(bool)en) continue;
-                                object st = kid.GetCachedPropertyValue(ToggleStateProperty);
-                                string aria = (kid.GetCachedPropertyValue(AriaProperty) as string ?? "").ToLowerInvariant();
-                                bool on = (st is int && (int)st == 1) || aria.Contains("pressed=true") || aria.Contains("checked=true");
                                 // "Add to playlist" only says liked when it's switched on (Spotify, once a song is saved).
                                 if (NameIs(name, r.LockedWhenOn, false) && !on) continue;
-                                var f = new Found { Element = kid, Name = name, On = on, Dislike = isDislike };
+                                var f = new Found { Element = el, Name = name, On = on, Dislike = isDislike };
                                 if (isDislike) dislike = f; else like = f;
                             }
                             continue;
                         }
                         if (type == TText || type == TImage || type == TEdit || type == TSlider || type == TScrollBar || type == TProgressBar) continue;
-                        later.Add(kid);
                     }
-                    catch { }
+                    catch { continue; }
                 }
-                for (int i = later.Count - 1; i >= 0; i--) stack.Push(later[i]);
+                IUIAutomationElementArray kids;
+                try { kids = (first ? root : el).BuildUpdatedCache(req).GetCachedChildren(); } catch { first = false; continue; }
+                first = false;
+                if (kids == null) continue;
+                int count = 0;
+                try { count = kids.get_Length(); } catch { }
+                looked += count;
+                for (int i = count - 1; i >= 0; i--)
+                    try { stack.Push(kids.GetElement(i)); } catch { }
             }
             LastWalk = looked + " elements in " + t.ElapsedMilliseconds + " ms; buttons: " + string.Join(", ", buttons.ToArray());
         }
