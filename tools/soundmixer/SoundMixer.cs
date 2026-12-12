@@ -11776,7 +11776,7 @@ namespace SoundMixer
                 var item = new MediaItem { Process = process, Id = Shortcut.WindowAumid(win), Title = "Like Sample Song", AppName = "Browser" };
                 Func<LikeInfo, string> d = i => i == null ? "nothing" : i.Service + " " + i.Kind + (i.CanLike ? " like" : "") + (i.CanDislike ? " dislike" : "") + (i.Liked ? " LIKED" : "") + (i.Disliked ? " DISLIKED" : "");
                 // Open on screen: read, press Like, read again. Then minimized: press Dislike, read again.
-                LikeInfo before = null, after = null, minBefore = null, minAfter = null; string said = "", said2 = "", walk1 = "", walk2 = "";
+                LikeInfo before = null, after = null, minBefore = null, minAfter = null, restored = null; string said = "", said2 = "", walk1 = "", walk2 = "";
                 var t = new Thread(delegate()
                 {
                     try
@@ -11792,6 +11792,10 @@ namespace SoundMixer
                         said2 = PressLike(item, true);
                         for (int i = 0; i < 10 && (minAfter == null || !minAfter.Disliked); i++) { Thread.Sleep(300); minAfter = ReadLikes(item); }
                         walk2 = LastWalk;
+                        // Did the press land? A minimized browser may not update what it shows UI Automation until
+                        // it's back on screen, so look again once it is.
+                        ShowWindow(win, 9);
+                        for (int i = 0; i < 10 && (restored == null || !restored.Disliked); i++) { Thread.Sleep(300); restored = ReadLikes(item); }
                     }
                     catch (Exception ex) { said = "error " + ex.Message; }
                 });
@@ -11799,8 +11803,9 @@ namespace SoundMixer
                 t.Start();
                 t.Join(45000);
                 bool ok = before != null && before.Service == "YouTube Music" && before.CanLike && before.CanDislike && !before.Liked && after != null && after.Liked && !after.Disliked;
-                bool okMin = minBefore != null && minBefore.Liked && minAfter != null && minAfter.Disliked && !minAfter.Liked;
-                sb.Append((ok && okMin ? "ok" : "FAILED") + " (on screen: " + d(before) + "; " + said + " then " + d(after) + " [" + walk1 + "]; minimized: " + d(minBefore) + "; " + said2 + " then " + d(minAfter) + " [" + walk2 + "])");
+                // The test page doesn't clear Like when Dislike is pressed (YouTube Music does), so only Dislike is checked.
+                bool okMin = minBefore != null && minBefore.Liked && restored != null && restored.Disliked;
+                sb.Append((ok && okMin ? "ok" : "FAILED") + " (on screen: " + d(before) + "; " + said + " then " + d(after) + " [" + walk1 + "]; minimized: " + d(minBefore) + "; " + said2 + " then " + d(minAfter) + " while minimized, " + d(restored) + " back on screen [" + walk2 + "])");
             }
             catch (Exception ex) { sb.Append("FAILED: " + ex.Message); }
             finally
