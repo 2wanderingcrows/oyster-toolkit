@@ -335,6 +335,20 @@ namespace SoundMixer
                             object v = k.GetValue("IsPromoted");
                             int cur = 0;
                             try { if (v != null) cur = Convert.ToInt32(v, CultureInfo.InvariantCulture); } catch { }
+                            // The microphone's own icon ("Microphone on/off") stays where you put it: under the ^ arrow
+                            // unless you drag it out. Before 1.54 it was pinned along with the speaker, so it is put
+                            // back under the arrow once.
+                            string tip = k.GetValue("InitialTooltip") as string ?? "";
+                            if (tip.StartsWith("Microphone", StringComparison.OrdinalIgnoreCase))
+                            {
+                                if (cur == 1 && !MicUnpinnedOnce())
+                                {
+                                    k.SetValue("IsPromoted", 0, RegistryValueKind.DWord);
+                                    if (log != null) log("Put the microphone tray icon back under the ^ arrow (once; drag it out to keep it by the clock).");
+                                    n++;
+                                }
+                                continue;
+                            }
                             if (cur == 1) continue;
                             k.SetValue("IsPromoted", 1, RegistryValueKind.DWord);
                             n++;
@@ -343,6 +357,19 @@ namespace SoundMixer
             }
             catch (Exception ex) { if (log != null) log("Couldn't keep the tray icon next to the clock: " + ex.Message); }
             return n;
+        }
+
+        // Remembers that the microphone icon was put back under the arrow, so it's done only once.
+        static bool MicUnpinnedOnce()
+        {
+            try
+            {
+                string f = Path.Combine(Program.Dir ?? "", "mic-icon-unpinned.txt");
+                if (File.Exists(f)) return true;
+                File.WriteAllText(f, "The microphone tray icon was moved back under the ^ arrow once (Sound Mixer 1.54).");
+            }
+            catch { }
+            return false;
         }
 
         static int Build()
