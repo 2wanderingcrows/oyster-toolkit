@@ -1,5 +1,10 @@
 # Window Tabs changelog
 
+## 1.29
+- Making tabs now needs Shift held by default: hold Shift while you drag a window onto another window's title bar (or a group's tabs). Without Shift, windows move like they always do, so you never make tabs by accident.
+- This update turns Shift on once for everyone, since older versions never recorded whether it was picked on purpose. If you'd rather group without Shift, turn off "Only while holding Shift" on the Window Tabs page in the toolkit, and it stays off from then on.
+- The first time Window Tabs runs, a small card in the corner of the screen explains holding Shift. It shows once, waits until no full-screen app is in front, and never takes the keyboard away from what you're doing. "Settings" opens the Window Tabs page in the toolkit.
+
 ## 1.27
 - Clicking a tab no longer makes the tabs flicker. The tab you click lights up straight away and stays lit, instead of going back for a moment while the app gets ready to show.
 - On snapped, compact and full-screen groups, the tab bar no longer disappears for a split second when you switch tabs. The window coming to the front used to cover it until Window Tabs put the bar back on top. Now the bar stays on top for the whole switch.

@@ -16,7 +16,7 @@
 // Files next to this program (%LOCALAPPDATA%\WindowTabs):
 //   settings.ini   the toolkit tray app edits it; you can too; changes apply within a second
 //     DragToGroup=true        drop a window on another window's title bar to make tabs
-//     HoldShift=false         only group while Shift is held during the drop
+//     HoldShift=true          only group while Shift is held during the drop (the default since 1.28)
 //     DropDelayMs=0           how long a window has to hover over a title bar before it can be dropped
 //     NextTab=Win+Alt+PageDown   PrevTab=Win+Alt+PageUp   shortcuts for the group in front
 //     TopTabs=Hover|Always    for windows touching the top of the screen (maximized): tabs show
@@ -615,7 +615,7 @@ namespace WindowTabs
 
     class Settings
     {
-        public bool DragToGroup = true, HoldShift = false;
+        public bool DragToGroup = true, HoldShift = true;
         public int DropDelayMs = 0, MaxTabWidth = 220;
         public int Glass = 60; // 0 = solid row, 100 = the most see-through glass
         public bool TaskbarGroups = true; // one taskbar button per group, with a tab count and a menu
@@ -643,7 +643,7 @@ namespace WindowTabs
                 switch (k)
                 {
                     case "dragtogroup": s.DragToGroup = Bool(v, true); break;
-                    case "holdshift": s.HoldShift = Bool(v, false); break;
+                    case "holdshift": s.HoldShift = Bool(v, true); break;
                     case "dropdelayms": { int dd = Math.Max(0, Math.Min(3000, Int(v, 0))); s.DropDelayMs = dd == 350 ? 0 : dd; break; } // 350 was the old default
                     case "compacttabs": s.Compact = Bool(v, false); break;
                     case "hidedelayms": s.HideDelayMs = Math.Max(0, Math.Min(3000, Int(v, 700))); break;
@@ -3474,6 +3474,368 @@ namespace WindowTabs
         {
             if (disposing) { fade.Stop(); fade.Dispose(); if (shown != null) shown.Dispose(); shown = null; }
             base.Dispose(disposing);
+        }
+    }
+
+    // ======================================================================
+    // The one-time "Hold Shift to make tabs" card
+    // ======================================================================
+
+    // A calm card in the bottom corner, like a Windows 11 notification, shown the first time Window Tabs runs:
+    // grouping needs Shift held while you drag. Shown once (shift-tip.txt marks it seen), never steals focus.
+    class ShiftTip : Form
+    {
+        public const string Title = "Hold Shift to make tabs";
+        public const string Body = "To put two windows together as tabs, hold Shift while you drag one onto the other's title bar. Without Shift, windows move like they always do.";
+        public const string Key = "Shift";
+
+        readonly Settings s;
+        readonly string settingsExe; // the toolkit, to open its Window Tabs page; null when it isn't installed
+        double sc = 1;
+        bool dark;
+        Rectangle work;
+        Bitmap shown;
+        Point at;
+        int shadow;
+        Rectangle card, closeBox, gotIt, settings;
+        string hover = "", pressed = "";
+        double alpha; int dir; DateTime last;
+        readonly System.Windows.Forms.Timer fade;
+        public Action Closed2;
+        public Bitmap Picture { get { return shown; } } // self-test
+
+        public ShiftTip(Settings s, string settingsExe)
+        {
+            this.s = s;
+            this.settingsExe = settingsExe;
+            FormBorderStyle = FormBorderStyle.None;
+            ShowInTaskbar = false;
+            StartPosition = FormStartPosition.Manual;
+            Text = "Window Tabs: hold Shift to make tabs";
+            Bounds = new Rectangle(-32000, -32000, 10, 10);
+            CreateHandle();
+            fade = new System.Windows.Forms.Timer();
+            fade.Interval = 15;
+            fade.Tick += delegate { Step(); };
+        }
+
+        protected override CreateParams CreateParams
+        {
+            get
+            {
+                var cp = base.CreateParams;
+                cp.ExStyle |= N.WS_EX_LAYERED | N.WS_EX_TOOLWINDOW | N.WS_EX_NOACTIVATE | N.WS_EX_TOPMOST;
+                return cp;
+            }
+        }
+
+        protected override bool ShowWithoutActivation { get { return true; } }
+
+        // Draws the card for a theme and scale, placed in the bottom-right corner of 'work' (screen pixels).
+        public void Layout(bool dark, double scale, Rectangle work)
+        {
+            this.dark = dark; sc = scale; this.work = work;
+            Render();
+        }
+
+        int P(double v) { return (int)Math.Round(v * sc); }
+
+        static double Lum(Color c)
+        {
+            Func<int, double> ch = delegate(int v) { double x = v / 255.0; return x <= 0.03928 ? x / 12.92 : Math.Pow((x + 0.055) / 1.055, 2.4); };
+            return 0.2126 * ch(c.R) + 0.7152 * ch(c.G) + 0.0722 * ch(c.B);
+        }
+        public static double Contrast(Color a, Color b) { double x = Lum(a), y = Lum(b); return (Math.Max(x, y) + 0.05) / (Math.Min(x, y) + 0.05); }
+        static Color Mix(Color a, Color b, double t)
+        {
+            return Color.FromArgb(255, (int)Math.Round(a.R + (b.R - a.R) * t), (int)Math.Round(a.G + (b.G - a.G) * t), (int)Math.Round(a.B + (b.B - a.B) * t));
+        }
+
+        // Like Windows' accent buttons: a lighter accent with dark text in dark mode, a deeper one with white text in light mode.
+        public static void AccentButton(Color accent, bool dark, out Color fill, out Color text)
+        {
+            fill = dark ? Mix(accent, Color.White, 0.42) : Mix(accent, Color.Black, 0.12);
+            Color black = Color.FromArgb(255, 0, 0, 0), white = Color.White;
+            text = Contrast(fill, black) >= Contrast(fill, white) ? black : white;
+            // Keep the label easy to read whatever the accent is.
+            for (int i = 0; i < 6 && Contrast(fill, text) < 4.5; i++) fill = text == white ? Mix(fill, Color.Black, 0.15) : Mix(fill, Color.White, 0.15);
+        }
+
+        public static Color CardBack(bool dark) { return dark ? Color.FromArgb(255, 44, 44, 44) : Color.FromArgb(255, 249, 249, 249); }
+        public static Color TitleText(bool dark) { return dark ? Color.White : Color.FromArgb(255, 27, 27, 27); }
+        public static Color BodyText(bool dark) { return dark ? Color.FromArgb(255, 207, 207, 207) : Color.FromArgb(255, 92, 92, 92); }
+
+        void Render()
+        {
+            int w = P(368), pad = P(20), gap = P(8), btnH = P(32), keyH = P(28);
+            shadow = P(18);
+            using (var titleF = new Font("Segoe UI Semibold", P(15), FontStyle.Regular, GraphicsUnit.Pixel))
+            using (var bodyF = new Font("Segoe UI", P(13), FontStyle.Regular, GraphicsUnit.Pixel))
+            using (var keyF = new Font("Segoe UI Semibold", P(12), FontStyle.Regular, GraphicsUnit.Pixel))
+            using (var btnF = new Font("Segoe UI", P(13), FontStyle.Regular, GraphicsUnit.Pixel))
+            using (var sf = new StringFormat())
+            {
+                sf.Trimming = StringTrimming.Word; // wraps between words, never ends in dots
+                Size keySz, bodySz;
+                using (var tmp = new Bitmap(1, 1)) using (var g0 = Graphics.FromImage(tmp))
+                {
+                    g0.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+                    keySz = Size.Ceiling(g0.MeasureString(Key, keyF));
+                    bodySz = Size.Ceiling(g0.MeasureString(Body, bodyF, w - 2 * pad, sf));
+                }
+                int keyW = keySz.Width + P(22);
+                int titleTop = pad, bodyTop = titleTop + keyH + P(12), btnTop = bodyTop + bodySz.Height + P(18);
+                int h = btnTop + btnH + pad;
+                card = new Rectangle(shadow, shadow, w, h);
+                closeBox = new Rectangle(card.Right - P(8) - P(32), card.Top + P(8), P(32), P(32));
+                bool two = settingsExe != null;
+                int bw = two ? (w - 2 * pad - gap) / 2 : w - 2 * pad;
+                settings = two ? new Rectangle(card.Left + pad, card.Top + btnTop, bw, btnH) : Rectangle.Empty;
+                gotIt = new Rectangle(card.Right - pad - bw, card.Top + btnTop, bw, btnH);
+
+                var bmp = new Bitmap(w + 2 * shadow, h + 2 * shadow, PixelFormat.Format32bppArgb);
+                using (var g = Graphics.FromImage(bmp))
+                {
+                    g.SmoothingMode = SmoothingMode.AntiAlias;
+                    g.PixelOffsetMode = PixelOffsetMode.None;
+                    g.Clear(Color.Transparent);
+                    // soft shadow, like Windows' flyouts
+                    for (int i = 1; i <= 6; i++)
+                    {
+                        var sr = new RectangleF(card.X, card.Y, card.Width, card.Height);
+                        sr.Inflate(i * shadow / 7f, i * shadow / 8f); sr.Offset(0, shadow / 5f);
+                        using (var p = Look.Round(sr, P(8) + i * 2)) using (var b = new SolidBrush(Color.FromArgb(dark ? 13 : 7, 0, 0, 0))) g.FillPath(b, p);
+                    }
+                    var cr = new RectangleF(card.X + 0.5f, card.Y + 0.5f, card.Width - 1, card.Height - 1);
+                    using (var p = Look.Round(cr, P(8)))
+                    {
+                        using (var b = new SolidBrush(CardBack(dark))) g.FillPath(b, p);
+                        using (var pen = new Pen(dark ? Color.FromArgb(255, 69, 69, 69) : Color.FromArgb(255, 224, 224, 224), 1f)) g.DrawPath(pen, p);
+                    }
+
+                    // the Shift key, drawn like a keycap
+                    var kr = new RectangleF(card.Left + pad + 0.5f, card.Top + titleTop + 0.5f, keyW - 1, keyH - 1 - P(2));
+                    using (var p = Look.Round(new RectangleF(kr.X, kr.Y + P(2), kr.Width, kr.Height), P(6)))
+                    using (var b = new SolidBrush(dark ? Color.FromArgb(255, 24, 24, 24) : Color.FromArgb(255, 200, 200, 204))) g.FillPath(b, p);
+                    using (var p = Look.Round(kr, P(6)))
+                    {
+                        using (var b = new SolidBrush(dark ? Color.FromArgb(255, 64, 64, 64) : Color.White)) g.FillPath(b, p);
+                        using (var pen = new Pen(dark ? Color.FromArgb(255, 88, 88, 88) : Color.FromArgb(255, 212, 212, 216), 1f)) g.DrawPath(pen, p);
+                    }
+                    g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit; // the card is opaque, so text gets ClearType like Windows' own
+                    using (var c = new StringFormat()) using (var b = new SolidBrush(TitleText(dark)))
+                    {
+                        c.Alignment = StringAlignment.Center; c.LineAlignment = StringAlignment.Center;
+                        g.DrawString(Key, keyF, b, new RectangleF(kr.X, kr.Y, kr.Width, kr.Height), c);
+                    }
+
+                    // title, on the keycap's line
+                    using (var c = new StringFormat()) using (var b = new SolidBrush(TitleText(dark)))
+                    {
+                        c.LineAlignment = StringAlignment.Center; c.FormatFlags = StringFormatFlags.NoWrap;
+                        g.DrawString(Title, titleF, b, new RectangleF(card.Left + pad + keyW + P(10), card.Top + titleTop, closeBox.Left - (card.Left + pad + keyW + P(10)), keyH), c);
+                    }
+
+                    using (var b = new SolidBrush(BodyText(dark)))
+                        g.DrawString(Body, bodyF, b, new RectangleF(card.Left + pad, card.Top + bodyTop, w - 2 * pad, bodySz.Height + P(4)), sf);
+
+                    // close: a light shade on hover, no hand pointer
+                    if (hover == "close" || pressed == "close")
+                        using (var p = Look.Round(closeBox, P(4))) using (var b = new SolidBrush(dark ? Color.FromArgb(pressed == "close" ? 14 : 24, 255, 255, 255) : Color.FromArgb(pressed == "close" ? 14 : 24, 0, 0, 0))) g.FillPath(b, p);
+                    float cx = closeBox.Left + closeBox.Width / 2f, cy = closeBox.Top + closeBox.Height / 2f, d = P(5);
+                    using (var pen = new Pen(BodyText(dark), Math.Max(1f, (float)sc)))
+                    {
+                        g.DrawLine(pen, cx - d, cy - d, cx + d, cy + d);
+                        g.DrawLine(pen, cx - d, cy + d, cx + d, cy - d);
+                    }
+
+                    if (two) Button(g, settings, "Settings", false, btnF);
+                    Button(g, gotIt, "Got it", true, btnF);
+                }
+                if (shown != null) shown.Dispose();
+                shown = bmp;
+                at = new Point(work.Right - bmp.Width + shadow - P(12), work.Bottom - bmp.Height + shadow - P(12));
+            }
+        }
+
+        void Button(Graphics g, Rectangle r, string text, bool accent, Font f)
+        {
+            string id = accent ? "gotit" : "settings";
+            Color fill, fore, edge;
+            if (accent)
+            {
+                AccentButton(Look.Accent(s, null), dark, out fill, out fore);
+                edge = fill;
+                if (hover == id) fill = Mix(fill, CardBack(dark), 0.12);
+                if (pressed == id) fill = Mix(fill, CardBack(dark), 0.24);
+            }
+            else
+            {
+                fill = dark ? Color.FromArgb(255, 55, 55, 55) : Color.White;
+                edge = dark ? Color.FromArgb(255, 72, 72, 72) : Color.FromArgb(255, 220, 220, 224);
+                fore = TitleText(dark);
+                if (hover == id) fill = dark ? Color.FromArgb(255, 61, 61, 61) : Color.FromArgb(255, 246, 246, 246);
+                if (pressed == id) fill = dark ? Color.FromArgb(255, 50, 50, 50) : Color.FromArgb(255, 240, 240, 240);
+            }
+            var rr = new RectangleF(r.X + 0.5f, r.Y + 0.5f, r.Width - 1, r.Height - 1);
+            using (var p = Look.Round(rr, P(4)))
+            {
+                using (var b = new SolidBrush(fill)) g.FillPath(b, p);
+                using (var pen = new Pen(edge, 1f)) g.DrawPath(pen, p);
+            }
+            using (var c = new StringFormat()) using (var b = new SolidBrush(fore))
+            {
+                c.Alignment = StringAlignment.Center; c.LineAlignment = StringAlignment.Center;
+                g.DrawString(text, f, b, new RectangleF(r.X, r.Y, r.Width, r.Height), c);
+            }
+        }
+
+        public void Pop()
+        {
+            alpha = Fx.On ? 0 : 1; dir = 1; last = DateTime.UtcNow;
+            Present();
+            N.SetWindowPos(Handle, N.HWND_TOPMOST, 0, 0, 0, 0, N.SWP_NOMOVE | N.SWP_NOSIZE | N.SWP_NOACTIVATE | N.SWP_SHOWWINDOW);
+            if (alpha < 1) fade.Start();
+        }
+
+        public void Dismiss()
+        {
+            if (dir < 0) return;
+            dir = -1; last = DateTime.UtcNow;
+            if (!Fx.On) { alpha = 0; Done(); return; }
+            fade.Start();
+        }
+
+        void Done()
+        {
+            fade.Stop();
+            N.ShowWindow(Handle, N.SW_HIDE);
+            if (Closed2 != null) { var a = Closed2; Closed2 = null; a(); }
+        }
+
+        void Step()
+        {
+            var now = DateTime.UtcNow;
+            double ms = Math.Max(1, (now - last).TotalMilliseconds);
+            last = now;
+            alpha += dir > 0 ? ms / 220 : -ms / 160;
+            if (alpha >= 1) { alpha = 1; fade.Stop(); }
+            if (alpha <= 0) { alpha = 0; Done(); return; }
+            Present();
+        }
+
+        void Present()
+        {
+            if (shown == null) return;
+            double e = Fx.Ease(alpha);
+            // eases in with a small rise, like Windows' notifications
+            Look.Present(Handle, shown, new Point(at.X, at.Y + (int)Math.Round((1 - e) * P(10))), (byte)Math.Round(255 * e));
+        }
+
+        string Hit(Point p)
+        {
+            if (closeBox.Contains(p)) return "close";
+            if (gotIt.Contains(p)) return "gotit";
+            if (settings.Contains(p)) return "settings";
+            return "";
+        }
+
+        void Redraw() { Render(); if (dir > 0) Present(); }
+
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            base.OnMouseMove(e);
+            string h = Hit(e.Location);
+            if (h != hover) { hover = h; Redraw(); }
+        }
+
+        protected override void OnMouseLeave(EventArgs e)
+        {
+            base.OnMouseLeave(e);
+            if (hover != "" || pressed != "") { hover = ""; pressed = ""; Redraw(); }
+        }
+
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            base.OnMouseDown(e);
+            if (e.Button != MouseButtons.Left) return;
+            pressed = Hit(e.Location);
+            if (pressed != "") Redraw();
+        }
+
+        protected override void OnMouseUp(MouseEventArgs e)
+        {
+            base.OnMouseUp(e);
+            string p = pressed, h = Hit(e.Location);
+            pressed = "";
+            if (p == "" || p != h) { Redraw(); return; }
+            if (p == "settings")
+            {
+                try { Process.Start(new ProcessStartInfo(settingsExe, "--settings --page windowtabs") { UseShellExecute = false }); }
+                catch (Exception ex) { Program.Log("Couldn't open the toolkit: " + ex.Message); }
+            }
+            Dismiss();
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing) { fade.Stop(); fade.Dispose(); if (shown != null) shown.Dispose(); shown = null; }
+            base.Dispose(disposing);
+        }
+
+        // ------------------------------------------------------------------ when to show it
+
+        public static string MarkPath(string dir) { return Path.Combine(dir, "shift-tip.txt"); }
+
+        // Called once at start. Waits a few seconds so it doesn't land on top of sign-in, and while a
+        // full-screen app (a game, a video) is in front, then shows the card once.
+        public static void Schedule(Manager m)
+        {
+            string mark = MarkPath(m.Dir);
+            if (File.Exists(mark)) return;
+            var t = new System.Windows.Forms.Timer();
+            t.Interval = 4000;
+            int tries = 0;
+            t.Tick += delegate
+            {
+                tries++;
+                if (File.Exists(mark)) { t.Stop(); t.Dispose(); return; }
+                if (!m.S.DragToGroup || !m.S.HoldShift) { t.Stop(); t.Dispose(); Files.WriteAll(mark, "seen " + DateTime.Now.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) + Environment.NewLine); return; } // nothing to explain
+                if (FullScreenInFront() && tries < 900) return; // look again in a few seconds (gives up waiting after an hour)
+                t.Stop(); t.Dispose();
+                Files.WriteAll(mark, "shown " + DateTime.Now.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture) + Environment.NewLine);
+                try { Show(m); } catch (Exception ex) { Program.Log("Shift card: " + ex.Message); }
+            };
+            t.Start();
+        }
+
+        static void Show(Manager m)
+        {
+            string exe = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), @"OysterToolkit\OysterToolkit.exe");
+            var tip = new ShiftTip(m.S, File.Exists(exe) ? exe : null);
+            double scale = 1;
+            Rectangle wa = Screen.PrimaryScreen.WorkingArea;
+            try
+            {
+                IntPtr tray = N.FindWindow("Shell_TrayWnd", null);
+                if (tray != IntPtr.Zero) { uint d = N.GetDpiForWindow(tray); if (d > 0) scale = d / 96.0; wa = W.Monitor(tray).rcWork.ToRect(); }
+            }
+            catch { }
+            tip.Layout(Look.Dark(m.S), scale, wa);
+            tip.Closed2 = delegate { tip.BeginInvoke((MethodInvoker)delegate { tip.Close(); tip.Dispose(); }); };
+            tip.Pop();
+            Program.Log("Showed the hold-Shift card.");
+        }
+
+        static bool FullScreenInFront()
+        {
+            IntPtr fg = N.GetForegroundWindow();
+            if (fg == IntPtr.Zero) return false;
+            string cls = W.ClassOf(fg);
+            if (cls == "Progman" || cls == "WorkerW" || cls == "Shell_TrayWnd") return false;
+            var mon = W.Monitor(fg).rcMonitor.ToRect();
+            var b = W.Bounds(fg);
+            return b.Left <= mon.Left && b.Top <= mon.Top && b.Right >= mon.Right && b.Bottom >= mon.Bottom;
         }
     }
 
@@ -7070,6 +7432,8 @@ namespace WindowTabs
             Manager m = null;
             try { Directory.CreateDirectory(dir); } catch { }
             foreach (var f in new[] { "settings.ini", "groups.ini", "state.ini", "status.ini" }) try { File.Delete(Path.Combine(dir, f)); } catch { }
+            // Most drags below test plain dropping; the Shift ones turn HoldShift on for themselves.
+            try { File.WriteAllText(Path.Combine(dir, "settings.ini"), "HoldShift=false\r\n"); } catch { }
             Program.SetLog(Path.Combine(dir, "log.txt"));
             // The test windows run from a copy with another name: Window Tabs never tabs its own program.
             string exe = Path.Combine(dir, "WTTestApp.exe");
@@ -7512,6 +7876,42 @@ namespace WindowTabs
                     }
                     catch (Exception ex) { Check(false, "drawing the tab row: " + ex.Message); }
                 }
+
+                // The one-time "Hold Shift" card, dark above light, with readable text and buttons in both.
+                try
+                {
+                    var far = new Rectangle(-30000, -30000, 4000, 4000);
+                    using (var dk = new ShiftTip(m.S, "OysterToolkit.exe"))
+                    using (var lt = new ShiftTip(m.S, "OysterToolkit.exe"))
+                    {
+                        dk.Layout(true, 1.0, far); lt.Layout(false, 1.0, far);
+                        using (var sheet = new Bitmap(Math.Max(dk.Picture.Width, lt.Picture.Width), dk.Picture.Height + lt.Picture.Height))
+                        {
+                            using (var gs = Graphics.FromImage(sheet))
+                            {
+                                gs.Clear(Color.FromArgb(32, 32, 36));
+                                using (var lb = new SolidBrush(Color.FromArgb(238, 238, 242))) gs.FillRectangle(lb, 0, dk.Picture.Height, sheet.Width, lt.Picture.Height);
+                                gs.DrawImage(dk.Picture, 0, 0); gs.DrawImage(lt.Picture, 0, dk.Picture.Height);
+                            }
+                            sheet.Save(Path.Combine(dir, "shift-tip.png"), ImageFormat.Png);
+                        }
+                    }
+                    bool readable = true;
+                    foreach (bool dark in new[] { true, false })
+                    {
+                        Color back = ShiftTip.CardBack(dark), fill, fore;
+                        if (ShiftTip.Contrast(ShiftTip.TitleText(dark), back) < 7 || ShiftTip.Contrast(ShiftTip.BodyText(dark), back) < 4.5) readable = false;
+                        foreach (var sw in Look.Swatches)
+                        {
+                            Color a; Look.TryParse(sw[1], out a);
+                            ShiftTip.AccentButton(a, dark, out fill, out fore);
+                            if (ShiftTip.Contrast(fill, fore) < 4.5) { readable = false; Program.Log("test: Got it on " + sw[0] + (dark ? " (dark)" : " (light)") + " is hard to read"); }
+                        }
+                    }
+                    Check(readable, "the hold-Shift card's text is easy to read in light and dark, on every accent");
+                    Check(new Settings().HoldShift, "grouping needs Shift by default");
+                }
+                catch (Exception ex) { Check(false, "drawing the hold-Shift card: " + ex.Message); }
 
                 // Saved groups.
                 if (m.Groups.Count == 1)
@@ -8406,6 +8806,7 @@ namespace WindowTabs
             {
                 manager = new Manager(dir);
                 manager.Start(true);
+                ShiftTip.Schedule(manager);
                 Application.Run();
             }
             catch (Exception ex)
