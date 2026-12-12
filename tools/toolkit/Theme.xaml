@@ -64,7 +64,8 @@
       </Setter.Value>
     </Setter>
     <Style.Resources>
-      <Style TargetType="Separator">
+      <!-- A menu looks its separators up by MenuItem.SeparatorStyleKey, not by type. -->
+      <Style x:Key="{x:Static MenuItem.SeparatorStyleKey}" TargetType="Separator">
         <Setter Property="OverridesDefaultStyle" Value="True"/>
         <Setter Property="Template">
           <Setter.Value>
