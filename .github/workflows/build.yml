@@ -132,7 +132,7 @@ jobs:
           $p = Start-Process -FilePath $exe -ArgumentList '--selftest', "`"$shots`"", "`"$layout`"" -Wait -PassThru
           Get-Content (Join-Path $shots 'selftest.txt') -ErrorAction SilentlyContinue
           # The website picture and the icon as text, so they can be read from the log too.
-          foreach ($f in 'settings-menu.png', 'dark-settings-menu.png', 'dark-amber-settings-menu.png', 'site-toolkit.png', 'icon-oyster.png', 'icon-oyster-sizes.png', 'settings-thanks.png', 'settings-thanks-dark.png', 'tray-menu.png', 'tray-menu-dark.png', 'settings-focus.png', 'settings-focus-modes.png', 'dark-tray-menu-more-list.png', 'settings-privacy.png', 'dark-settings-privacy.png', 'dark-settings-home.png', 'settings-home.png', 'focus-scenes-all.png', 'focus-scene-off.png', 'focus-scene-work.png', 'focus-scene-study.png', 'focus-scene-deep.png', 'focus-scene-reading.png', 'dark-focus-scene-off.png', 'dark-focus-scene-work.png', 'dark-focus-scene-study.png', 'dark-focus-scene-deep.png', 'dark-focus-scene-reading.png') {
+          foreach ($f in 'settings-menu.png', 'dark-settings-menu.png', 'dark-amber-settings-menu.png', 'site-toolkit.png', 'icon-oyster.png', 'icon-oyster-sizes.png', 'settings-thanks.png', 'settings-thanks-dark.png', 'settings-help.png', 'dark-settings-help.png', 'tray-menu.png', 'tray-menu-dark.png', 'settings-focus.png', 'settings-focus-modes.png', 'dark-tray-menu-more-list.png', 'settings-privacy.png', 'dark-settings-privacy.png', 'dark-settings-home.png', 'settings-home.png', 'focus-scenes-all.png', 'focus-scene-off.png', 'focus-scene-work.png', 'focus-scene-study.png', 'focus-scene-deep.png', 'focus-scene-reading.png', 'dark-focus-scene-off.png', 'dark-focus-scene-work.png', 'dark-focus-scene-study.png', 'dark-focus-scene-deep.png', 'dark-focus-scene-reading.png') {
             $png = Join-Path $shots $f
             if (Test-Path $png) { Write-Host "PNG-BEGIN $f"; [Convert]::ToBase64String([IO.File]::ReadAllBytes($png)) -split '(.{4000})' | Where-Object { $_ } | ForEach-Object { Write-Host "PNG: $_" }; Write-Host "PNG-END $f" }
           }
@@ -234,6 +234,26 @@ jobs:
           $p = Start-Process -FilePath $exe -ArgumentList '--list-audio', "`"$out`"" -Wait -PassThru
           if (-not (Test-Path $out)) { Write-Host "::error::--list-audio wrote nothing (exit $($p.ExitCode))"; exit 1 }
           Get-Content $out
+
+      - name: Build Leanback Mode with its own icon (as its installer does), so the Start menu doesn't show a blank one
+        shell: powershell
+        run: |
+          $exe = Join-Path $env:RUNNER_TEMP 'bin\LeanbackMode.exe'
+          $ico = Join-Path $env:RUNNER_TEMP 'leanback.ico'
+          $p = Start-Process -FilePath $exe -ArgumentList '--make-icon', "`"$ico`"" -Wait -PassThru
+          if (-not (Test-Path $ico)) { Write-Host "::error::--make-icon wrote no icon (exit $($p.ExitCode))"; exit 1 }
+          $b = [IO.File]::ReadAllBytes($ico)
+          if ($b.Length -lt 2000 -or [BitConverter]::ToInt16($b, 4) -lt 10) { Write-Host "::error::leanback.ico looks wrong ($($b.Length) bytes)"; exit 1 }
+          $fw = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319'
+          $withIcon = Join-Path $env:RUNNER_TEMP 'LeanbackMode-icon.exe'
+          $log = & (Join-Path $fw 'csc.exe') /nologo /target:winexe /optimize+ /r:System.Windows.Forms.dll /r:System.Drawing.dll "/win32icon:$ico" "/out:$withIcon" (Resolve-Path 'tools\leanback\LeanbackMode.cs').Path 2>&1
+          if ($LASTEXITCODE -ne 0) { $log; Write-Host '::error::Leanback Mode did not build with its icon'; exit 1 }
+          Add-Type -AssemblyName System.Drawing
+          $a = [Drawing.Icon]::ExtractAssociatedIcon($withIcon).ToBitmap(); $z = [Drawing.Icon]::ExtractAssociatedIcon($exe).ToBitmap()
+          $same = $true
+          for ($y = 0; $y -lt $a.Height -and $same; $y += 2) { for ($x = 0; $x -lt $a.Width; $x += 2) { if ($a.GetPixel($x, $y) -ne $z.GetPixel($x, $y)) { $same = $false; break } } }
+          if ($same) { Write-Host '::error::LeanbackMode.exe still has the blank program icon'; exit 1 }
+          Write-Host "icon: $($b.Length) bytes, $([BitConverter]::ToInt16($b, 4)) sizes, built into the exe"
 
       - name: Compile the standalone updater and draw its window
         shell: powershell

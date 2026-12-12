@@ -1,5 +1,9 @@
 # Toolkit tray app changelog
 
+## 2.09
+- A new Help page in settings, below Updates and about, answers the things that most often catch people out, grouped by tool: holding Shift to make window tabs and where compact tabs tuck away, changing Focus Guard's blocked sites and making modes, why the proxy setting changes, locked sessions, web app sliders and the microphone lock, pairing a controller and its buttons, a screen that stays zoomed in, a missing window, profiles, updates and older versions, uninstalling, Defender false alarms and reporting a bug. Click a question to open it; many answers have a button that takes you straight there.
+- The tray panel has a small Help button at the right end of its bottom row that opens the Help page.
+
 ## 2.08
 - Menu text is crisper and lighter on every row. Rows with an icon (most of the tray menu) were drawn in plain grey smoothing, which made the letters blocky and heavy; they now use Windows' own ClearType text, like the rows without icons always did.
 - Right-click and drop-down menus wear the same background as the tray panel and Sound Mixer: your accent colour washed in from the top, fading into the panel colour. They follow the toolkit's light or dark mode and accent (before, they were Windows' plain grey and followed the taskbar's mode). Menus stay solid, and their text is checked for readability with every accent in light and dark.

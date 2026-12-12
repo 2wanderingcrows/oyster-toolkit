@@ -114,6 +114,7 @@ namespace FocusGuard
         [DllImport("user32.dll")] public static extern int GetWindowLong(IntPtr hwnd, int index);
         [DllImport("user32.dll")] public static extern bool ShowWindowAsync(IntPtr hwnd, int cmd);
         [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowText(IntPtr hwnd, StringBuilder text, int max);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowTextLength(IntPtr hwnd);
         [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hwnd, out RECT rect);
         [DllImport("user32.dll", SetLastError = true)] public static extern uint SendInput(uint count, INPUT[] inputs, int size);
         [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
@@ -122,6 +123,30 @@ namespace FocusGuard
         [DllImport("user32.dll")] public static extern IntPtr MonitorFromWindow(IntPtr hwnd, uint flags);
         [DllImport("shcore.dll")] public static extern int GetDpiForMonitor(IntPtr monitor, int type, out uint x, out uint y);
         [DllImport("dwmapi.dll")] public static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
+        [DllImport("dwmapi.dll")] public static extern int DwmGetWindowAttribute(IntPtr hwnd, int attr, out int value, int size);
+        [DllImport("user32.dll")] public static extern bool GetMonitorInfo(IntPtr monitor, ref MONITORINFO info);
+        [StructLayout(LayoutKind.Sequential)] public struct MONITORINFO { public int cbSize; public RECT rcMonitor, rcWork; public uint dwFlags; }
+
+        // Keys Focus Guard presses itself carry this mark, so the typing guard doesn't take them for your typing.
+        public static readonly IntPtr OwnKeys = new IntPtr(0x46470001);
+
+        // On another virtual desktop (or hidden by an app): not on screen even though Windows calls it visible.
+        public static bool Cloaked(IntPtr hwnd)
+        {
+            int v;
+            try { return DwmGetWindowAttribute(hwnd, 14, out v, 4) == 0 && v != 0; } catch { return false; }   // DWMWA_CLOAKED
+        }
+
+        // Covers its whole screen (a game, a full-screen video, a presentation).
+        public static bool FullScreen(IntPtr hwnd)
+        {
+            RECT rc;
+            if (hwnd == IntPtr.Zero || !GetWindowRect(hwnd, out rc)) return false;
+            var mi = new MONITORINFO();
+            mi.cbSize = Marshal.SizeOf(typeof(MONITORINFO));
+            if (!GetMonitorInfo(MonitorFromWindow(hwnd, 2), ref mi)) return false;
+            return rc.Left <= mi.rcMonitor.Left && rc.Top <= mi.rcMonitor.Top && rc.Right >= mi.rcMonitor.Right && rc.Bottom >= mi.rcMonitor.Bottom;
+        }
         [DllImport("kernel32.dll")] public static extern ulong GetTickCount64();
 
         [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
@@ -151,7 +176,7 @@ namespace FocusGuard
         {
             var i = new INPUT();
             i.type = 1;
-            i.u.ki.wVk = vk; i.u.ki.wScan = scan; i.u.ki.dwFlags = flags;
+            i.u.ki.wVk = vk; i.u.ki.wScan = scan; i.u.ki.dwFlags = flags; i.u.ki.extra = OwnKeys;
             return i;
         }
 
@@ -197,8 +222,9 @@ namespace FocusGuard
                 {
                     int m = wParam.ToInt32();
                     bool down = m == 0x100 || m == 0x104, up = m == 0x101 || m == 0x105;
-                    uint vk = (uint)Marshal.ReadInt32(lParam);
-                    if (down) Key(vk); else if (up) KeyUp(vk);
+                    var k = (Native.KBDLLHOOKSTRUCT)Marshal.PtrToStructure(lParam, typeof(Native.KBDLLHOOKSTRUCT));
+                    if (k.extra == Native.OwnKeys) return Native.CallNextHookEx(kbHook, code, wParam, lParam);   // Focus Guard's own
+                    if (down) Key(k.vkCode); else if (up) KeyUp(k.vkCode);
                 }
                 catch { }
             }
@@ -319,7 +345,7 @@ namespace FocusGuard
             "TextInputHost", "consent", "CredentialUIBroker", "ScreenClippingHost", "Taskmgr", "FocusGuard", "OysterToolkit",
             "PowerToys.PowerLauncher", "PowerToys.PowerAccent", "Flow.Launcher", "Keypirinha", "Listary", "Wox", "Everything"
         };
-        static readonly HashSet<string> ShellClasses = new HashSet<string>(StringComparer.Ordinal) {
+        public static readonly HashSet<string> ShellClasses = new HashSet<string>(StringComparer.Ordinal) {
             "Shell_TrayWnd", "Shell_SecondaryTrayWnd", "MultitaskingViewFrame", "XamlExplorerHostIslandWindow", "TaskSwitcherWnd",
             "ForegroundStaging", "Progman", "WorkerW", "#32768", "NotifyIconOverflowWindow", "TopLevelWindowForOverflowXamlIsland"
         };
@@ -456,7 +482,7 @@ namespace FocusGuard
             if (first) Program.Held(proc, AppName(pid, proc), why);
         }
 
-        static bool BringBack(IntPtr target)
+        public static bool BringBack(IntPtr target)
         {
             IntPtr fg = Native.GetForegroundWindow();
             uint dummy;
@@ -508,7 +534,7 @@ namespace FocusGuard
             finally { Native.CloseHandle(h); }
         }
 
-        static string ClassOf(IntPtr hwnd)
+        public static string ClassOf(IntPtr hwnd)
         {
             var sb = new StringBuilder(128);
             Native.GetClassName(hwnd, sb, sb.Capacity);
@@ -1133,7 +1159,82 @@ namespace FocusGuard
             if (r == null) { checkWindow = IntPtr.Zero; return; }
             int now = Environment.TickCount;
             if (r.Apps.Count > 0 && unchecked(now - lastSweep) >= 1000) { lastSweep = now; SweepApps(r); }
-            if (r.Sites.Count > 0) CheckBrowser(r);
+            if (r.Sites.Count > 0) { CheckBrowser(r); CheckOthers(r); }
+        }
+
+        // A blocked site that was already open when blocking started (a video playing, say) would carry on until you
+        // clicked into its window, because the address bar check looks at the window you're using. So every browser
+        // window on screen is looked at too, straight away when blocking starts and every second and a half after.
+        // One showing a blocked site is brought forward for a moment and swapped for the block page, as above, and
+        // then the window you were in gets the focus back. Never while you're typing, never over a full-screen game or
+        // video, never on another virtual desktop; minimized windows are swapped when you open them.
+        static Rules othersFor;
+        static int lastOthers = Environment.TickCount - 60000;
+        static readonly Dictionary<IntPtr, int> otherTries = new Dictionary<IntPtr, int>();
+        public static int Fronted;     // windows brought forward to be swapped (for the self-test)
+
+        static void CheckOthers(Rules r)
+        {
+            int now = Environment.TickCount;
+            if (checkWindow != IntPtr.Zero) return;                                         // a swap is still being checked
+            bool fresh = !ReferenceEquals(r, othersFor);
+            if (!fresh && unchecked(now - lastOthers) < 1500) return;
+            if (fresh) { othersFor = r; otherTries.Clear(); }
+            lastOthers = now;
+            if (unchecked(now - Input.LastTyped) < Math.Max(2500, Guard.Cfg.TypingMs + 500)) return;   // you're typing: not now
+            IntPtr fg = Native.GetForegroundWindow();
+            uint fgPid = 0;
+            if (fg != IntPtr.Zero) Native.GetWindowThreadProcessId(fg, out fgPid);
+            if (fg != IntPtr.Zero && Native.FullScreen(fg) && !Guard.ShellClasses.Contains(Guard.ClassOf(fg)) && !IsBrowser(Program.ProcName(fgPid))) return;
+            var wins = new List<KeyValuePair<IntPtr, string>>();
+            Native.EnumWindows(delegate(IntPtr h, IntPtr l)
+            {
+                if (h == fg || !Native.IsWindowVisible(h) || Native.IsIconic(h) || Native.GetWindow(h, 4) != IntPtr.Zero) return true;  // GW_OWNER
+                if ((Native.GetWindowLong(h, -20) & 0x80) != 0) return true;                                                           // a tool window
+                uint pid;
+                Native.GetWindowThreadProcessId(h, out pid);
+                string proc = Program.ProcName(pid);
+                if (!IsBrowser(proc) || Native.Cloaked(h) || Native.GetWindowTextLength(h) == 0) return true;
+                wins.Add(new KeyValuePair<IntPtr, string>(h, proc));
+                return true;
+            }, IntPtr.Zero);
+            if (otherTries.Count > 64) otherTries.Clear();
+            foreach (var kv in wins)
+            {
+                IntPtr h = kv.Key;
+                int tries, at;
+                otherTries.TryGetValue(h, out tries);
+                if (tries >= 2) continue;                                                   // it didn't take twice: it's swapped when you open it
+                if (acted.TryGetValue(h, out at) && unchecked(now - at) < 2500) continue;
+                string value = Address(h), host, path;
+                if (value == null || !SiteMatch.Parse(value, out host, out path) || r.Sites.Match(host, path) == null) continue;
+                otherTries[h] = tries + 1;
+                Front(h, kv.Value, r, fg);
+                return;                                                                     // one at a time; the next one in a moment
+            }
+        }
+
+        static void Front(IntPtr win, string proc, Rules r, IntPtr was)
+        {
+            if (!Guard.BringBack(win)) { Program.Log("Couldn't bring " + proc + " forward to swap a blocked site it shows."); return; }
+            Interlocked.Increment(ref Fronted);
+            Thread.Sleep(120);
+            CheckBrowser(r);
+            // Once the block page shows, back to the window you were in. Until then this one stays in front, so the
+            // usual second try (or sending it to the taskbar) happens as it would in the window you're using.
+            bool shows = false;
+            var sw = Stopwatch.StartNew();
+            string site, back;
+            while (sw.ElapsedMilliseconds < 2500 && Native.GetForegroundWindow() == win)
+            {
+                Thread.Sleep(150);
+                if (Program.ReadBlockPage(Address(win), out site, out back)) { shows = true; break; }
+            }
+            if (!shows || Native.GetForegroundWindow() != win) return;
+            checkWindow = IntPtr.Zero;
+            if (was == IntPtr.Zero || !Native.IsWindow(was) || !Native.IsWindowVisible(was) || Native.IsIconic(was)) return;
+            if (Guard.ShellClasses.Contains(Guard.ClassOf(was))) return;                    // the taskbar or the desktop: stay on the block page
+            Guard.BringBack(was);
         }
 
         // Sends every window of a blocked app to the taskbar.
@@ -2215,6 +2316,8 @@ function FindProxyForURL(url, host) { return FocusGuardFind(url, host); }
                     report.AppendLine("      browsers Windows lists as installed: " + string.Join(", ", new List<string>(Blocker.InstalledBrowsers()).ToArray()));
                     // The address bar check, in normal and private windows.
                     foreach (var b in found) { Browser(b[0], b[1], b[2], folder, false); Browser(b[0], b[1], b[2], folder, true); }
+                    // A site already open in a window behind another app, when blocking starts.
+                    foreach (var b in found) Behind(b[0], b[1], b[2], folder);
                     // Blocking in every browser: Windows' proxy setup script.
                     NetSystem(folder);
                     foreach (var b in found) NetBrowser(b[0], b[1], b[2], folder);
@@ -2502,7 +2605,7 @@ function FindProxyForURL(url, host) { return FocusGuardFind(url, host); }
                 }
                 report.AppendLine("      " + name + " shows: " + (win == IntPtr.Zero ? "(no window)" : Title(win)));
                 Check(name + ": opens the site before blocking", win != IntPtr.Zero && Title(win).Contains("Example Domain"));
-                if (win == IntPtr.Zero) return;
+                if (win == IntPtr.Zero || !Title(win).Contains("Example Domain")) { Clues(proc, profile); return; }
 
                 var r = NetRules("example.com");
                 Blocker.Current = r;           // the address bar check doesn't run here: no ticks
@@ -2592,7 +2695,7 @@ function FindProxyForURL(url, host) { return FocusGuardFind(url, host); }
                     "user_pref(\"app.update.enabled\", false);" }) + "\n");
                 return Process.Start(exe, "-profile \"" + profile + "\" -no-remote -new-instance " + (priv ? "-private-window " : "") + url);
             }
-            return Process.Start(exe, "--user-data-dir=\"" + profile + "\" --no-first-run --no-default-browser-check --disable-sync "
+            return Process.Start(exe, "--user-data-dir=\"" + profile + "\" --no-first-run --no-default-browser-check --disable-sync --enable-logging --v=1 "
                 + (priv ? (proc == "msedge" ? "--inprivate " : "--incognito ") : "") + "--new-window " + url);
         }
 
@@ -2620,7 +2723,7 @@ function FindProxyForURL(url, host) { return FocusGuardFind(url, host); }
                 }
                 report.AppendLine("      " + name + " shows: " + (address ?? "(no address bar found)"));
                 Check(name + ": found the address bar", address != null && address.Contains("example.com"));
-                if (address == null || !address.Contains("example.com")) { if (win != IntPtr.Zero) Dump(win); return; }
+                if (address == null || !address.Contains("example.com")) { if (win != IntPtr.Zero) Dump(win); Clues(proc, profile); return; }
                 FocusPage(win);
 
                 var r = new Blocker.Rules();
@@ -2671,6 +2774,152 @@ function FindProxyForURL(url, host) { return FocusGuardFind(url, host); }
             }
             catch (Exception ex) { Check(name + ": no errors (" + ex.Message + ")", false); }
             finally { Close(proc, since, p, profile); }
+        }
+
+        // The site is open in a browser window that isn't the one in use (another app is in front), as when a video
+        // plays in a window behind and you pick a mode in the tray. It must be swapped at once, without clicking
+        // into the window, and the app you were in gets the focus back. Then off and straight back on, twice.
+        static void Behind(string name, string exe, string proc, string folder)
+        {
+            int minimizedBefore = Blocker.Minimized, frontedBefore = Blocker.Fronted;
+            string profile = Path.Combine(Path.GetTempPath(), "fg-behind-" + proc + "-" + Environment.TickCount);
+            Process p = null, other = null;
+            DateTime since = DateTime.Now.AddSeconds(-1);
+            name += " behind another app";
+            try
+            {
+                p = Launch(exe, proc, profile, false, "https://example.com/");
+                IntPtr win = IntPtr.Zero;
+                string address = null;
+                var sw = Stopwatch.StartNew();
+                while (sw.ElapsedMilliseconds < 30000)
+                {
+                    Thread.Sleep(500);
+                    win = FindWindow(proc);
+                    if (win == IntPtr.Zero) continue;
+                    Native.SetForegroundWindow(win);
+                    address = Blocker.Address(win);
+                    if (address != null && address.Contains("example.com")) break;
+                }
+                Check(name + ": opens the site", address != null && address.Contains("example.com"));
+                if (address == null || !address.Contains("example.com")) { Clues(proc, profile); return; }
+                FocusPage(win);
+
+                // Another app in front, not covering the browser fully (as on a real desktop).
+                other = Process.Start(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "notepad.exe"));
+                IntPtr pad = IntPtr.Zero;
+                sw.Restart();
+                while (pad == IntPtr.Zero && sw.ElapsedMilliseconds < 10000) { Thread.Sleep(300); pad = FindAny("notepad"); }
+                if (pad != IntPtr.Zero) Guard.BringBack(pad);
+                Thread.Sleep(500);
+                IntPtr front = Native.GetForegroundWindow();
+                report.AppendLine("      in front before blocking: " + (front == pad && pad != IntPtr.Zero ? "Notepad" : front == win ? "the browser" : "something else"));
+                Check(name + ": another app is in front to start with", front != win && front != IntPtr.Zero);
+
+                var r = new Blocker.Rules();
+                r.Sites.Add("example.com");
+                Blocker.Current = r;
+                sw.Restart();
+                long took = -1;
+                while (sw.ElapsedMilliseconds < 8000)
+                {
+                    Blocker.TestTick();         // no clicking into the browser, no SetForegroundWindow here
+                    address = Blocker.Address(win);
+                    string s1, b1;
+                    if (Program.ReadBlockPage(address, out s1, out b1)) { took = sw.ElapsedMilliseconds; break; }
+                    Thread.Sleep(300);
+                }
+                report.AppendLine("      " + name + ": block page after " + (took < 0 ? "(never)" : took + " ms") + ", now in front: "
+                    + (Native.GetForegroundWindow() == front ? "the app from before" : Native.GetForegroundWindow() == win ? "the browser" : "something else"));
+                Check(name + ": swapped at once without clicking into it", took >= 0 && took < 4000);
+                Check(name + ": the app you were in has the focus again", Native.GetForegroundWindow() == front);
+                Check(name + ": brought forward once", Blocker.Fronted == frontedBefore + 1);
+                Shot(win, Path.Combine(folder, "behind-" + proc + ".png"));
+
+                // Quick off and on again, twice: never stuck, never sent to the taskbar, blocked at the end.
+                for (int round = 0; round < 2; round++)
+                {
+                    Program.WriteState(null);
+                    Blocker.Current = null;
+                    for (int i = 0; i < 2; i++) { Blocker.TestTick(); Thread.Sleep(250); }
+                    var again = new Blocker.Rules();
+                    again.Sites.Add("example.com");
+                    Program.WriteState(again);
+                    Blocker.Current = again;
+                    for (int i = 0; i < 20; i++) { Blocker.TestTick(); Thread.Sleep(300); }
+                }
+                address = Blocker.Address(win);
+                string s2, b2;
+                report.AppendLine("      after quick off and on: " + (address ?? "(no address)") + "; minimized " + (Blocker.Minimized - minimizedBefore));
+                Check(name + ": blocked after quick off and on", Program.ReadBlockPage(address, out s2, out b2));
+                Check(name + ": never sent to the taskbar", Blocker.Minimized == minimizedBefore && !Native.IsIconic(win));
+
+                // Off for good: the page goes back to the site by itself, even though the window is behind.
+                Program.WriteState(null);
+                Blocker.Current = null;
+                sw.Restart();
+                while (sw.ElapsedMilliseconds < 10000)
+                {
+                    Blocker.TestTick();
+                    Thread.Sleep(400);
+                    address = Blocker.Address(win);
+                    if (address != null && address.Contains("example.com") && !address.Contains("blocked.html")) break;
+                }
+                Check(name + ": back on the site once the mode is off", address != null && address.Contains("example.com") && !address.Contains("blocked.html"));
+            }
+            catch (Exception ex) { Check(name + ": no errors (" + ex.Message + ")", false); }
+            finally
+            {
+                Blocker.Current = null;
+                Program.WriteState(null);
+                if (other != null) { try { other.Kill(); } catch { } other.Dispose(); }
+                foreach (var q in Process.GetProcessesByName("notepad")) { try { if (q.StartTime >= since) q.Kill(); } catch { } q.Dispose(); }
+                Close(proc, since, p, profile);
+            }
+        }
+
+        // When a browser never showed its window: what its processes were doing, and the end of its own log
+        // (chrome_debug.log in the profile, from --enable-logging), so the cause can be read in the report.
+        static void Clues(string proc, string profile)
+        {
+            try
+            {
+                foreach (var p in Process.GetProcessesByName(proc))
+                {
+                    try
+                    {
+                        int waiting = 0, other = 0;
+                        foreach (ProcessThread th in p.Threads) { if (th.ThreadState == System.Diagnostics.ThreadState.Wait) waiting++; else other++; }
+                        report.AppendLine("        pid " + p.Id + " started " + p.StartTime.ToString("HH:mm:ss.fff") + ", cpu " + Math.Round(p.TotalProcessorTime.TotalMilliseconds)
+                            + " ms, threads " + other + " running/" + waiting + " waiting, main window '" + p.MainWindowTitle + "', responding " + p.Responding);
+                    }
+                    catch (Exception ex) { report.AppendLine("        pid " + p.Id + ": " + ex.Message); }
+                    p.Dispose();
+                }
+                string log = Path.Combine(profile, "chrome_debug.log");
+                if (!File.Exists(log)) { report.AppendLine("        no chrome_debug.log"); return; }
+                string[] lines;
+                using (var fs = new FileStream(log, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                using (var rd = new StreamReader(fs)) lines = rd.ReadToEnd().Split('\n');
+                report.AppendLine("        chrome_debug.log, " + lines.Length + " lines; the last ones:");
+                for (int i = Math.Max(0, lines.Length - 40); i < lines.Length; i++) if (lines[i].Trim().Length > 0) report.AppendLine("          " + lines[i].TrimEnd());
+            }
+            catch (Exception ex) { report.AppendLine("        (couldn't look: " + ex.Message + ")"); }
+        }
+
+        static IntPtr FindAny(string proc)
+        {
+            IntPtr found = IntPtr.Zero;
+            Native.EnumWindows(delegate(IntPtr h, IntPtr l)
+            {
+                if (!Native.IsWindowVisible(h) || Native.GetWindow(h, 4) != IntPtr.Zero || Native.GetWindowTextLength(h) == 0) return true;
+                uint pid;
+                Native.GetWindowThreadProcessId(h, out pid);
+                if (!Program.ProcName(pid).Equals(proc, StringComparison.OrdinalIgnoreCase)) return true;
+                found = h;
+                return false;
+            }, IntPtr.Zero);
+            return found;
         }
 
         static void Close(string proc, DateTime since, Process p, string profile)

@@ -142,11 +142,14 @@ WHAT IT DOES (AND DOESN'T DO)
   key was a shortcut. It never records which keys you press or what you type.
 - It watches which window is in front, and the name of the app it belongs to.
 - While a mode or a timer is blocking sites, it reads the address bar of the browser
-  window in front (through Windows' accessibility interface, the same one
-  screen readers use) to see whether it's a blocked site. It doesn't keep
+  windows on screen (through Windows' accessibility interface, the same one
+  screen readers use) to see whether one shows a blocked site. It doesn't keep
   addresses or send them anywhere.
 - To swap a blocked site, it types the address of its own page
-  (blocked.html, in its folder) into that browser's address bar.
+  (blocked.html, in its folder) into that browser's address bar. If the site
+  is open in a window behind the one you're using (a video playing when a mode
+  starts, say), that window comes forward for a moment to be swapped, and then
+  the app you were in gets the focus back.
 - How blocking works in every browser: while sites are blocked, Focus Guard
   sets Windows' proxy setup script (Settings > Network & internet > Proxy >
   Use setup script) to a small script it serves on this PC only. Browsers ask
