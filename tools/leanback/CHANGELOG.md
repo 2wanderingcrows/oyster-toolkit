@@ -1,5 +1,8 @@
 # Leanback Mode changelog
 
+## 1.26
+- Leanback Mode now shows its controller icon in the Start menu, Windows search and Task Manager, instead of a blank program icon.
+
 ## 1.25
 - Right-click menu text is crisper and lighter: rows with an icon now use Windows' own ClearType text instead of plain grey smoothing.
 - The tray icon's right-click menu wears the same background as the other tools' menus and panels: the toolkit's accent colour washed in from the top, in the toolkit's light or dark mode.
