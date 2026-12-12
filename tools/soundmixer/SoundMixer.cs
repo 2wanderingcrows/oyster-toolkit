@@ -567,7 +567,10 @@ namespace SoundMixer
             for (int i = 0; i < keys.Length; i++) r[keys[i]] = Brush(Parse(dark ? darkc[i] : light[i], Colors.Magenta));
             // Muted and accent-coloured text read on every surface they sit on (the soft grey of chips, cards, the
             // panel, and the glass look's tinted panel), in both themes and with any accent.
-            Color[] surfaces = { Parse(dark ? darkc[0] : light[0], Colors.White), Parse(dark ? darkc[1] : light[1], Colors.White), Parse(dark ? darkc[6] : light[6], Colors.White) };
+            // The last is the header under its accent wash at full strength, as the glass look shows it over its own
+            // pools of colour (the wash now always starts at the panel's top, so the header text sits on its deepest part).
+            Color[] surfaces = { Parse(dark ? darkc[0] : light[0], Colors.White), Parse(dark ? darkc[1] : light[1], Colors.White), Parse(dark ? darkc[6] : light[6], Colors.White),
+                                 Mix(accent, Parse(dark ? darkc[0] : light[0], Colors.White), dark ? 0.70 : 0.75) };
             Func<Color, Color> legible = delegate(Color c) { foreach (var bgc in surfaces) c = Readable(c, bgc, 5.0); return c; };
             r["Mut"] = Brush(legible(((SolidColorBrush)r["Mut"]).Color));
             r["Ink2"] = Brush(legible(((SolidColorBrush)r["Ink2"]).Color));
