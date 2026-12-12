@@ -7880,35 +7880,35 @@ namespace WindowTabs
                 // The one-time "Hold Shift" card, dark above light, with readable text and buttons in both.
                 try
                 {
-                    var far = new Rectangle(-30000, -30000, 4000, 4000);
-                    using (var dk = new ShiftTip(m.S, "OysterToolkit.exe"))
-                    using (var lt = new ShiftTip(m.S, "OysterToolkit.exe"))
+                    var stFar = new Rectangle(-30000, -30000, 4000, 4000);
+                    using (var stDk = new ShiftTip(m.S, "OysterToolkit.exe"))
+                    using (var stLt = new ShiftTip(m.S, "OysterToolkit.exe"))
                     {
-                        dk.Layout(true, 1.0, far); lt.Layout(false, 1.0, far);
-                        using (var sheet = new Bitmap(Math.Max(dk.Picture.Width, lt.Picture.Width), dk.Picture.Height + lt.Picture.Height))
+                        stDk.Layout(true, 1.0, stFar); stLt.Layout(false, 1.0, stFar);
+                        using (var stSheet = new Bitmap(Math.Max(stDk.Picture.Width, stLt.Picture.Width), stDk.Picture.Height + stLt.Picture.Height))
                         {
-                            using (var gs = Graphics.FromImage(sheet))
+                            using (var stG = Graphics.FromImage(stSheet))
                             {
-                                gs.Clear(Color.FromArgb(32, 32, 36));
-                                using (var lb = new SolidBrush(Color.FromArgb(238, 238, 242))) gs.FillRectangle(lb, 0, dk.Picture.Height, sheet.Width, lt.Picture.Height);
-                                gs.DrawImage(dk.Picture, 0, 0); gs.DrawImage(lt.Picture, 0, dk.Picture.Height);
+                                stG.Clear(Color.FromArgb(32, 32, 36));
+                                using (var stLb = new SolidBrush(Color.FromArgb(238, 238, 242))) stG.FillRectangle(stLb, 0, stDk.Picture.Height, stSheet.Width, stLt.Picture.Height);
+                                stG.DrawImage(stDk.Picture, 0, 0); stG.DrawImage(stLt.Picture, 0, stDk.Picture.Height);
                             }
-                            sheet.Save(Path.Combine(dir, "shift-tip.png"), ImageFormat.Png);
+                            stSheet.Save(Path.Combine(dir, "shift-tip.png"), ImageFormat.Png);
                         }
                     }
-                    bool readable = true;
-                    foreach (bool dark in new[] { true, false })
+                    bool stOk = true;
+                    foreach (bool stDark in new[] { true, false })
                     {
-                        Color back = ShiftTip.CardBack(dark), fill, fore;
-                        if (ShiftTip.Contrast(ShiftTip.TitleText(dark), back) < 7 || ShiftTip.Contrast(ShiftTip.BodyText(dark), back) < 4.5) readable = false;
-                        foreach (var sw in Look.Swatches)
+                        Color stBack = ShiftTip.CardBack(stDark), stFill, stFore;
+                        if (ShiftTip.Contrast(ShiftTip.TitleText(stDark), stBack) < 7 || ShiftTip.Contrast(ShiftTip.BodyText(stDark), stBack) < 4.5) stOk = false;
+                        foreach (var stSw in Look.Swatches)
                         {
-                            Color a; Look.TryParse(sw[1], out a);
-                            ShiftTip.AccentButton(a, dark, out fill, out fore);
-                            if (ShiftTip.Contrast(fill, fore) < 4.5) { readable = false; Program.Log("test: Got it on " + sw[0] + (dark ? " (dark)" : " (light)") + " is hard to read"); }
+                            Color stAc; Look.TryParse(stSw[1], out stAc);
+                            ShiftTip.AccentButton(stAc, stDark, out stFill, out stFore);
+                            if (ShiftTip.Contrast(stFill, stFore) < 4.5) { stOk = false; Program.Log("test: Got it on " + stSw[0] + (stDark ? " (dark)" : " (light)") + " is hard to read"); }
                         }
                     }
-                    Check(readable, "the hold-Shift card's text is easy to read in light and dark, on every accent");
+                    Check(stOk, "the hold-Shift card's text is easy to read in light and dark, on every accent");
                     Check(new Settings().HoldShift, "grouping needs Shift by default");
                 }
                 catch (Exception ex) { Check(false, "drawing the hold-Shift card: " + ex.Message); }
