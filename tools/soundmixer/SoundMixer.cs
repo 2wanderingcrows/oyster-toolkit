@@ -11197,7 +11197,10 @@ namespace SoundMixer
     // open (TabJump.ReadLikes), at most once every few seconds per player and again when the song changes.
     static class Likes
     {
-        class Entry { public string Key = ""; public DateTime At = DateTime.MinValue; public TabJump.LikeInfo Info; }
+        // Held: what a press on the card set, kept until a read agrees. A minimized browser takes the press but
+        // doesn't update what UI Automation sees until it's back on screen (checked in the self-test), so a read in
+        // the meantime would flip the card back. Kept for the same song, for up to two minutes.
+        class Entry { public string Key = ""; public DateTime At = DateTime.MinValue; public TabJump.LikeInfo Info; public bool HeldLike, HeldDislike; public DateTime HeldUntil = DateTime.MinValue; }
         static readonly Dictionary<string, Entry> cache = new Dictionary<string, Entry>();
         static readonly Queue<MediaItem> queue = new Queue<MediaItem>();
         static readonly HashSet<string> queued = new HashSet<string>();
@@ -11253,6 +11256,11 @@ namespace SoundMixer
                     Entry e;
                     if (!cache.TryGetValue(item.Id, out e)) cache[item.Id] = e = new Entry();
                     bool firstTime = e.Info == null && info != null;
+                    if (DateTime.UtcNow < e.HeldUntil && e.Key == KeyOf(item) && info != null)
+                    {
+                        if (info.Liked == e.HeldLike && info.Disliked == e.HeldDislike) e.HeldUntil = DateTime.MinValue;
+                        else { info.Liked = e.HeldLike; info.Disliked = e.HeldDislike; }
+                    }
                     e.Key = KeyOf(item); e.At = DateTime.UtcNow; e.Info = info;
                     queued.Remove(item.Id);
                     if (cache.Count > 50) cache.Clear();
@@ -11272,6 +11280,7 @@ namespace SoundMixer
                 if (cache.TryGetValue(item.Id, out e) && e.Info != null)
                 {
                     e.Info.Liked = item.Liked; e.Info.Disliked = item.Disliked;
+                    e.HeldLike = item.Liked; e.HeldDislike = item.Disliked; e.HeldUntil = DateTime.UtcNow.AddMinutes(2);
                     e.At = DateTime.UtcNow - Fresh + TimeSpan.FromSeconds(1.5);
                 }
             }
