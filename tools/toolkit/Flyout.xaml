@@ -77,7 +77,7 @@
 
       <!-- Header -->
       <DockPanel Margin="16,12,10,8">
-        <Button DockPanel.Dock="Right" Command="{Binding OpenSettings}" Width="36" Height="36" ToolTip="Settings" AutomationProperties.Name="Open settings" Focusable="True">
+        <Button DockPanel.Dock="Right" Command="{Binding OpenSettings}" Width="36" Height="36" AutomationProperties.Name="Open settings" Focusable="True">
           <Button.Template>
             <ControlTemplate TargetType="Button">
               <Border x:Name="Bg" CornerRadius="8" Background="Transparent">
@@ -91,7 +91,7 @@
             </ControlTemplate>
           </Button.Template>
         </Button>
-        <Button DockPanel.Dock="Right" Command="{Binding OpenKofi}" Width="36" Height="36" ToolTip="If you're feeling generous :)" AutomationProperties.Name="Support on Ko-fi" Focusable="True">
+        <Button DockPanel.Dock="Right" Command="{Binding OpenKofi}" Width="36" Height="36" AutomationProperties.Name="Support on Ko-fi" Focusable="True">
           <Button.Template>
             <ControlTemplate TargetType="Button">
               <Border x:Name="Bg" CornerRadius="8" Background="Transparent">

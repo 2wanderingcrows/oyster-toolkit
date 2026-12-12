@@ -284,8 +284,6 @@
     <Setter Property="FontSize" Value="12.5"/>
     <Setter Property="FontWeight" Value="SemiBold"/>
     <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
-    <Setter Property="ToolTip" Value="If you're feeling generous :)"/>
-    <Setter Property="ToolTipService.ShowDuration" Value="12000"/>
     <Setter Property="AutomationProperties.Name" Value="Support on Ko-fi"/>
     <Setter Property="Template">
       <Setter.Value>

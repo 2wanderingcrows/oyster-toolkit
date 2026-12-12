@@ -1,6 +1,7 @@
 # Toolkit tray app changelog
 
 ## 2.10
+- No tooltips on the Ko-fi and settings buttons.
 - A button you click no longer keeps a ring or border around it afterwards, even when the click opens another app and you come back. Buttons in the settings, the tray panel, the setup app and the updater show the focus ring only when you move to them with the keyboard (Tab or the arrow keys).
 - Help has a new Sound Mixer answer: how to hide an output you never use.
 
