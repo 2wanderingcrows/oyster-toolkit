@@ -302,9 +302,32 @@
             </ItemsControl.ItemTemplate>
           </ItemsControl>
 
-          <!-- Footer: two chips. Open settings is the gear; Quit is in the right-click menu. -->
+          <!-- Footer: two chips, and Help at the far end. Open settings is the gear; Quit is in the right-click menu. -->
           <Border BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0" Padding="10,9,10,11">
-            <StackPanel Orientation="Horizontal">
+            <DockPanel LastChildFill="False">
+              <Button DockPanel.Dock="Right" Style="{StaticResource Chip}" Command="{Binding OpenHelp}" Width="34" ToolTip="Help" AutomationProperties.Name="Help">
+                <Button.Template>
+                  <ControlTemplate TargetType="Button">
+                    <Grid Width="34" Height="34">
+                      <Border CornerRadius="17" Background="{DynamicResource Soft}"/>
+                      <Border x:Name="Hover" CornerRadius="17" Background="{DynamicResource Ink}" Opacity="0"/>
+                      <Border x:Name="Ring" CornerRadius="19" BorderBrush="{DynamicResource Ink}" BorderThickness="2" Margin="-3" Opacity="0"/>
+                      <Canvas Width="24" Height="24" HorizontalAlignment="Center" VerticalAlignment="Center" RenderTransformOrigin="0.5,0.5">
+                        <Canvas.RenderTransform><ScaleTransform ScaleX="0.75" ScaleY="0.75"/></Canvas.RenderTransform>
+                        <Path Data="M 8.6,9.2 A 3.4,3.4 0 1 1 13.9,12 C 12.8,12.7 12,13.4 12,14.8" Stroke="{DynamicResource Ink2}" StrokeThickness="2.4" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
+                        <Ellipse Canvas.Left="10.5" Canvas.Top="17.3" Width="3" Height="3" Fill="{DynamicResource Ink2}"/>
+                      </Canvas>
+                    </Grid>
+                    <ControlTemplate.Triggers>
+                      <Trigger Property="IsMouseOver" Value="True">
+                        <Trigger.EnterActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="Hover" Storyboard.TargetProperty="Opacity" To="0.07" Duration="0:0:0.15"/></Storyboard></BeginStoryboard></Trigger.EnterActions>
+                        <Trigger.ExitActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="Hover" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.2"/></Storyboard></BeginStoryboard></Trigger.ExitActions>
+                      </Trigger>
+                      <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Ring" Property="Opacity" Value="0.9"/></Trigger>
+                    </ControlTemplate.Triggers>
+                  </ControlTemplate>
+                </Button.Template>
+              </Button>
               <Button Style="{StaticResource Chip}" Command="{Binding AllOffCommand}" Tag="{Binding AllOff}" AutomationProperties.Name="{Binding AllOffText}">
                 <StackPanel Orientation="Horizontal">
                   <Border Width="22" Height="22" CornerRadius="11" Background="#E5484D">
@@ -322,7 +345,7 @@
                   <TextBlock Text="{Binding PauseShort}" Margin="5,0,0,0" VerticalAlignment="Center"/>
                 </StackPanel>
               </Button>
-            </StackPanel>
+            </DockPanel>
           </Border>
         </StackPanel>
 

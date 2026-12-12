@@ -158,6 +158,12 @@
               <TextBlock Text="Updates and about" Margin="12,0,0,0" VerticalAlignment="Center"/>
             </StackPanel>
           </RadioButton>
+          <RadioButton Style="{StaticResource Nav}" GroupName="Nav" IsChecked="{Binding IsHelp, Mode=TwoWay}" AutomationProperties.Name="Help">
+            <StackPanel Orientation="Horizontal">
+              <Image Style="{StaticResource NavIcon}" Source="{DynamicResource Icon.help}"/>
+              <TextBlock Text="Help" Margin="12,0,0,0" VerticalAlignment="Center"/>
+            </StackPanel>
+          </RadioButton>
         </StackPanel>
         </ScrollViewer>
       </DockPanel>
@@ -2985,6 +2991,90 @@
                 </WrapPanel>
               </Border>
             </StackPanel>
+          </Border>
+        </StackPanel>
+        </Border>
+
+        <!-- Help: questions grouped by tool, each folded like a Windows 11 Settings expander until it's clicked. -->
+        <Border Visibility="{Binding IsHelp, Converter={StaticResource Vis}}">
+        <StackPanel DataContext="{Binding Help}">
+          <DockPanel>
+            <Image DockPanel.Dock="Left" Style="{StaticResource BigIcon}" Source="{DynamicResource Icon.help}" Margin="0,0,14,0"/>
+            <TextBlock Text="Help" Style="{StaticResource H1}" VerticalAlignment="Center"/>
+          </DockPanel>
+          <TextBlock Text="Answers to the things that most often catch people out. Click a question to open it." Style="{StaticResource Lede}" Margin="0,6,0,8"/>
+          <ItemsControl ItemsSource="{Binding Groups}" Focusable="False">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate>
+                <StackPanel Margin="0,0,0,10">
+                  <StackPanel Orientation="Horizontal" Margin="2,16,0,8">
+                    <Image Source="{Binding Icon}" Width="20" Height="20" VerticalAlignment="Center" RenderOptions.BitmapScalingMode="HighQuality"/>
+                    <TextBlock Text="{Binding Title}" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource Ink}" Margin="9,0,0,0" VerticalAlignment="Center"/>
+                  </StackPanel>
+                  <ItemsControl ItemsSource="{Binding Items}" Focusable="False">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate>
+                        <Border x:Name="Box" Background="{DynamicResource BgCard}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="10" Margin="0,0,0,4">
+                          <StackPanel>
+                            <Button Command="{Binding Toggle}" FocusVisualStyle="{x:Null}" AutomationProperties.Name="{Binding Name}">
+                              <Button.Template>
+                                <ControlTemplate TargetType="Button">
+                                  <Border x:Name="Head" CornerRadius="9" Background="Transparent" Padding="16,13,14,13">
+                                    <ContentPresenter/>
+                                  </Border>
+                                  <ControlTemplate.Triggers>
+                                    <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Head" Property="Background" Value="{DynamicResource Soft}"/></Trigger>
+                                    <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Head" Property="Background" Value="{DynamicResource Soft}"/></Trigger>
+                                    <DataTrigger Binding="{Binding Open}" Value="True"><Setter TargetName="Head" Property="CornerRadius" Value="9,9,0,0"/></DataTrigger>
+                                  </ControlTemplate.Triggers>
+                                </ControlTemplate>
+                              </Button.Template>
+                              <DockPanel>
+                                <Path DockPanel.Dock="Right" Width="12" Height="12" Stretch="Uniform" Data="M 6,9 L 12,15 L 18,9" Stroke="{DynamicResource Mut}" StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" VerticalAlignment="Center" Margin="12,0,0,0" RenderTransformOrigin="0.5,0.5">
+                                  <Path.RenderTransform><RotateTransform x:Name="Chevron" Angle="0"/></Path.RenderTransform>
+                                </Path>
+                                <TextBlock Text="{Binding Question}" Style="{StaticResource Label}" VerticalAlignment="Center"/>
+                              </DockPanel>
+                            </Button>
+                            <Border x:Name="Body" BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0" Padding="16,12,16,15" Visibility="Collapsed" Opacity="0">
+                              <StackPanel>
+                                <TextBlock Text="{Binding Answer}" FontSize="13" LineHeight="20" Foreground="{DynamicResource Ink2}" TextWrapping="Wrap"/>
+                                <Button Style="{StaticResource Secondary}" Content="{Binding ActionText}" Command="{Binding Action}" HorizontalAlignment="Left" Margin="0,12,0,0" Visibility="{Binding HasAction, Converter={StaticResource Vis}}"/>
+                              </StackPanel>
+                            </Border>
+                          </StackPanel>
+                        </Border>
+                        <DataTemplate.Triggers>
+                          <DataTrigger Binding="{Binding Open}" Value="True">
+                            <Setter TargetName="Body" Property="Visibility" Value="Visible"/>
+                            <DataTrigger.EnterActions><BeginStoryboard><Storyboard>
+                              <DoubleAnimation Storyboard.TargetName="Body" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.22"><DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction></DoubleAnimation>
+                              <DoubleAnimation Storyboard.TargetName="Chevron" Storyboard.TargetProperty="Angle" To="180" Duration="0:0:0.2"><DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction></DoubleAnimation>
+                            </Storyboard></BeginStoryboard></DataTrigger.EnterActions>
+                            <DataTrigger.ExitActions><BeginStoryboard><Storyboard>
+                              <DoubleAnimation Storyboard.TargetName="Body" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0"/>
+                              <DoubleAnimation Storyboard.TargetName="Chevron" Storyboard.TargetProperty="Angle" To="0" Duration="0:0:0.2"><DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction></DoubleAnimation>
+                            </Storyboard></BeginStoryboard></DataTrigger.ExitActions>
+                          </DataTrigger>
+                        </DataTemplate.Triggers>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </StackPanel>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <Border Style="{StaticResource Card}" Margin="0,22,0,0" Padding="18,16">
+            <DockPanel>
+              <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,0,0">
+                <Button Style="{StaticResource Secondary}" Content="Open logs folder" Command="{Binding OpenLogs}" Margin="0,0,10,0"/>
+                <Button Style="{StaticResource Primary}" Content="Report a problem" Command="{Binding OpenIssues}"/>
+              </StackPanel>
+              <StackPanel VerticalAlignment="Center">
+                <TextBlock Text="Still stuck?" Style="{StaticResource CardTitle}"/>
+                <TextBlock Text="Tell us on GitHub what happened, with the last few lines of the tool's log." Style="{StaticResource Hint}"/>
+              </StackPanel>
+            </DockPanel>
           </Border>
         </StackPanel>
         </Border>

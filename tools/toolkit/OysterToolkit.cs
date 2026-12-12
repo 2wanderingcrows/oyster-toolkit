@@ -68,7 +68,7 @@ namespace OysterToolkit
 
     static class Program
     {
-        public const string Version = "2.05";
+        public const string Version = "2.09";
         public const string Site = "https://2wanderingcrows.github.io/oyster-toolkit/";
         public const string Repo = "https://github.com/2wanderingcrows/oyster-toolkit";
         public const string Kofi = "https://ko-fi.com/wanderingcrow";
@@ -3984,7 +3984,7 @@ namespace OysterToolkit
     static class TonalIcons
     {
         public static readonly string[] Ids = { "alltools", "leanback", "mediatabjump", "autozoom", "startupminimizer", "focusguard",
-            "soundmixer", "windowtabs", "gamemode", "profiles", "appearance", "about", "mic", "micon", "micoff", "mouse", "glow", "oyster",
+            "soundmixer", "windowtabs", "gamemode", "profiles", "appearance", "about", "help", "mic", "micon", "micoff", "mouse", "glow", "oyster",
             "privacy", "location", "locationoff", "camera", "cameraoff", "defender", "defenderoff" };
 
         static readonly Dictionary<string, string> byGlyph = new Dictionary<string, string>
@@ -11288,6 +11288,123 @@ namespace OysterToolkit
         }
     }
 
+    // ------------------------------------------------------------------ Help page
+
+    // One question on the Help page: folded until it's clicked, with an optional button under the answer.
+    class HelpItem : Obs
+    {
+        bool open;
+        public string Question { get; set; }
+        public string Answer { get; set; }
+        public string ActionText { get; set; }
+        public ICommand Action { get; set; }
+        public bool HasAction { get { return Action != null && !string.IsNullOrEmpty(ActionText); } }
+        public bool Open { get { return open; } set { if (Set(ref open, value)) Raise("Name"); } }
+        public string Name { get { return Question + (open ? ", open" : ""); } }
+        public ICommand Toggle { get { return new Cmd(delegate { Open = !Open; }); } }
+    }
+
+    // The questions for one tool (or the toolkit itself), under its icon and name.
+    class HelpGroup : Obs
+    {
+        public string Title { get; set; }
+        public string IconId { get; set; }
+        public ImageSource Icon { get { return TonalIcons.ForId(IconId); } }
+        public List<HelpItem> Items { get; private set; }
+        public HelpGroup(string title, string iconId) { Title = title; IconId = iconId; Items = new List<HelpItem>(); }
+        public HelpGroup Q(string question, string answer) { return Q(question, answer, null, null); }
+        public HelpGroup Q(string question, string answer, string actionText, Action action)
+        {
+            Items.Add(new HelpItem { Question = question, Answer = answer, ActionText = actionText, Action = action == null ? null : new Cmd(action) });
+            return this;
+        }
+    }
+
+    // Answers to what most often trips people up, grouped by tool. Plain text only: no ellipses (the build checks).
+    class HelpVm : Obs
+    {
+        public List<HelpGroup> Groups { get; private set; }
+        public ICommand OpenIssues { get { return new Cmd(delegate { Procs.Open(Program.Repo + "/issues"); }); } }
+        public ICommand OpenLogs { get { return new Cmd(delegate { Directory.CreateDirectory(P.Data); Procs.Open(P.Data); }); } }
+
+        public HelpVm(MainVm vm)
+        {
+            Groups = new List<HelpGroup>();
+            Action<string> go = delegate(string page) { vm.Page = page; };
+
+            Groups.Add(new HelpGroup("Leanback Mode", "leanback")
+                .Q("How do I pair my controller?",
+                   "Pair it with Windows first. Put the controller in pairing mode (on most pads, hold its pairing or Share button until the light flashes fast), then open Settings > Bluetooth & devices > Add device > Bluetooth. A USB cable or the controller's own wireless dongle works too. Any controller Windows sees as a game controller works, and turning it on switches to Leanback mode by itself.",
+                   "Open Bluetooth settings", delegate { Procs.Open("ms-settings:bluetooth"); })
+                .Q("What does each button do?",
+                   "The left stick moves the pointer, A clicks, X right-clicks and B presses Enter. Hold Y for a fast pointer. The right stick scrolls up and down and switches browser tabs left and right. LB and RB go back and forward, and Start opens the Start menu. Hold LT for volume and window switching. You can change every button on the Leanback Mode page, under Buttons.",
+                   "Open Leanback Mode", delegate { go("lean"); })
+                .Q("The screen is still zoomed in",
+                   "Press Ctrl+Alt+T, or click the Leanback circle in the tray panel, to go back to desktop mode. That puts your desktop scaling back. If everything still looks too big, open Settings > System > Display and set Scale back to your usual size.",
+                   "Open display settings", delegate { Procs.Open("ms-settings:display"); })
+                .Q("Leanback mode stays on after I turn the controller off",
+                   "If the controller was left alone for 5 minutes and fell asleep, Leanback mode stays on on purpose, so a nap mid-movie doesn't shrink the screen. Press Ctrl+Alt+T to go back to the desktop, or turn off \"Stay in Leanback mode when the controller falls asleep\" on the Leanback Mode page.")
+                .Q("The Home button opens the Xbox Game Bar",
+                   "Press Win+G, open the Game Bar's settings and untick \"Open Game Bar using this button on a controller\". Then you can give the Home button an action of your own on the Leanback Mode page."));
+
+            Groups.Add(new HelpGroup("Focus Guard", "focusguard")
+                .Q("How do I change which sites get blocked?",
+                   "On the Focus Guard page, under Focus modes, pick a mode and tick the block lists it uses. Press Edit on a list to find a site, add one or take one off. Add a path, like reddit.com/r/all, to block just that part of a site. Put back as it came undoes your changes to a ready-made list.",
+                   "Open Focus Guard", delegate { go("focus"); })
+                .Q("How do I make a mode of my own?",
+                   "Under Focus modes, press New mode, give it a name, tick the lists it blocks and add any apps it should keep closed. It joins Work, Study and Deep focus in the banner at the top, and in the menu you get by right-clicking the Focus Guard circle.",
+                   "Open Focus Guard", delegate { go("focus"); })
+                .Q("Why does my proxy setting change while sites are blocked?",
+                   "To block sites in every browser and private window, Focus Guard points Windows' proxy setup script at a small script on this PC. Browsers ask it where each site goes: blocked sites are refused, and everything else goes straight to the internet as usual. When blocking stops, or Focus Guard closes, your proxy settings go back as they were. If you already use a proxy of your own, Focus Guard leaves it alone.")
+                .Q("I can't stop a locked session",
+                   "That's what the lock is for. A locked session can't be stopped, paused or shortened, nothing can be unblocked, and Focus Guard can't be turned off or removed until it ends, even after a restart. A lock never lasts more than 12 hours, so it ends by itself when the time you picked runs out."));
+
+            Groups.Add(new HelpGroup("Sound Mixer", "soundmixer")
+                .Q("How do I give a web app its own slider?",
+                   "Chrome, Edge and Brave play every tab through one stream, so Windows gives them one volume. Right-click the browser's row while the web app is playing and choose to give it its own slider. It then opens in a window of its own, with its own sign-in. To split every installed web app at once, turn on Split all installed web apps under Advanced on the Sound Mixer page.",
+                   "Open Sound Mixer", delegate { go("sound"); })
+                .Q("My microphone keeps going back to the same level",
+                   "The padlock at the end of the microphone's slider is on. While it's locked, Sound Mixer glides the level back whenever an app or Windows changes it. Drag the slider yourself and that becomes the level it keeps, or click the padlock to unlock it. The Sound Mixer page shows which app changed it and when.")
+                .Q("How do I take a player out of the media cards?",
+                   "Right-click its card and choose Remove from lineup. It stays out until it really starts playing again.")
+                .Q("How do I hide an app from the mixer?",
+                   "Right-click the app and choose Hide from mixer. It keeps playing at the volume it has. To bring it back, right-click any app and choose Show with its name."));
+
+            Groups.Add(new HelpGroup("Window Tabs", "windowtabs")
+                .Q("Windows don't turn into tabs when I drag them",
+                   "Hold Shift while you drag a window by its title bar onto another window's title bar, and let go when it lights up. Shift is needed by default, so moving windows around never makes tabs by accident. To group without Shift, turn off Only while holding Shift on the Window Tabs page. Windows that run as administrator, and small dialog boxes, can't be tabs.",
+                   "Open Window Tabs", delegate { go("tabs"); })
+                .Q("A window disappeared",
+                   "Tabs you aren't looking at are hidden, not closed. Ungroup all brings every hidden window back. You'll also find it on the Window Tabs page and when you right-click the Window Tabs circle. Window Tabs shows every hidden window by itself whenever it stops or updates, too.",
+                   "Ungroup all windows", delegate { vm.WinTabs.UngroupAll.Execute(null); }));
+
+            Groups.Add(new HelpGroup("Oyster Toolkit", "oyster")
+                .Q("How do I turn everything off quickly?",
+                   "Click the tray icon and press Turn off all. Every tool stops, and they stay off after a restart until you press it again. Pause 1 hour stops them for an hour and then turns them back on by itself. If the tray icon is gone, open Oyster Toolkit from the Start menu.")
+                .Q("Where are my settings and logs?",
+                   "Each tool keeps its settings and a small log.txt in its own folder in %LOCALAPPDATA% (paste that into File Explorer's address bar): LeanbackMode, FocusGuard, SoundMixer, WindowTabs, AutoZoom and so on. The toolkit's own settings, profiles, log and update log are in the OysterToolkit folder, which the button opens.",
+                   "Open logs folder", delegate { Directory.CreateDirectory(P.Data); Procs.Open(P.Data); })
+                .Q("What are profiles?",
+                   "A profile remembers which tools are on and how Leanback Mode, AutoZoom, Focus Guard, Sound Mixer and Window Tabs are set up, so you can switch between, say, Desk, Couch and Work in one click. Save one on the Profiles page, then pick it from the tray panel. Undo on the Profiles page puts back what you had just before.",
+                   "Open Profiles", delegate { go("profiles"); })
+                .Q("How do updates work? Can I go back to an older version?",
+                   "Updates install themselves while you're away from the PC and keep your settings. Turn off Update automatically under Updates and about to only update when you choose. To go back to an older version, turn automatic updates off first, then download the setup app from an older release on GitHub and install the tools again. Your settings stay.",
+                   "See older versions", delegate { Procs.Open(Program.Repo + "/releases"); })
+                .Q("How do I uninstall the toolkit?",
+                   "Open Settings > Apps > Installed apps, find Oyster Toolkit and choose Uninstall. You can pick which tools to remove, and anything a tool changed, like display scaling, is put back. If Oyster Toolkit isn't listed there, download the setup app from the website and choose Remove tools.",
+                   "Open Installed apps", delegate { Procs.Open("ms-settings:appsfeatures"); })
+                .Q("Windows Defender says the toolkit is a threat",
+                   "The toolkit isn't code-signed yet and is built on your PC, so Defender or SmartScreen sometimes mistakes it for something else. It's a false positive: all of its code is public on GitHub. To get it back, open Windows Security > Virus & threat protection > Protection history, pick the Oyster Toolkit item and choose Restore, then open Oyster Toolkit from the Start menu. Reporting it to Microsoft as a false positive helps everyone.",
+                   "Open Windows Security", delegate { Procs.Open("windowsdefender://threat"); })
+                .Q("How do I report a bug?",
+                   "Open an issue on GitHub. Say what you did, what you expected and what happened instead, and paste the last few lines of the tool's log.txt. Your version number is at the top of Updates and about.",
+                   "Report a problem", delegate { Procs.Open(Program.Repo + "/issues"); }));
+        }
+
+        // Every icon follows the light or dark theme.
+        public void Refresh() { foreach (var g in Groups) g.RaiseAll(); }
+    }
+
     // ------------------------------------------------------------------ Updates and about page
 
     class AboutVm : Obs
@@ -11741,6 +11858,7 @@ namespace OysterToolkit
         public GameVm Game { get; private set; }
         public LookVm Look { get; private set; }
         public AboutVm About { get; private set; }
+        public HelpVm Help { get; private set; }
         public ProfilesVm Profiles { get; private set; }
         public PrivacyVm PrivacyPage { get; private set; }
         public ObservableCollection<ToolCard> Tools { get; private set; }
@@ -11765,6 +11883,7 @@ namespace OysterToolkit
             Game = new GameVm(shell);
             Look = new LookVm(shell);
             About = new AboutVm();
+            Help = new HelpVm(this);
             PrivacyPage = new PrivacyVm(shell);
             Tools = new ObservableCollection<ToolCard>();
 
@@ -11913,6 +12032,7 @@ namespace OysterToolkit
         public bool IsProfiles { get { return page == "profiles"; } set { if (value) Page = "profiles"; } }
         public bool IsLook { get { return page == "look"; } set { if (value) Page = "look"; } }
         public bool IsAbout { get { return page == "about"; } set { if (value) Page = "about"; } }
+        public bool IsHelp { get { return page == "help"; } set { if (value) Page = "help"; } }
         public string VersionText { get { return "Version " + Program.Version; } }
         // ---- the banner at the top of All tools
 
@@ -11983,6 +12103,7 @@ namespace OysterToolkit
             Sound.MtjChanged();
             Game.StatusChanged();
             PrivacyPage.Refresh();
+            Help.Refresh();
             RaiseAll();
         }
     }
@@ -12480,6 +12601,7 @@ namespace OysterToolkit
         public string AllOffText { get { return shell.IsAllOff ? "Turn everything back on" : "Turn off all tools"; } }
         public string AllOffHint { get { return shell.IsAllOff ? "All tools are off, even after a restart" : "Stops every tool until you turn them on"; } }
         public ICommand OpenSettings { get; private set; }
+        public ICommand OpenHelp { get; private set; }
         public ICommand Quit { get; private set; }
 
         public FlyoutVm(Shell shell)
@@ -12489,6 +12611,7 @@ namespace OysterToolkit
             Pause = new Cmd(delegate { if (Shell.Paused) shell.Resume(); else shell.PauseAll(); });
             AllOffCommand = new Cmd(shell.ToggleAllOff);
             OpenSettings = new Cmd(delegate { shell.ShowSettings(null); });
+            OpenHelp = new Cmd(delegate { shell.ShowSettings("help"); });
             Quit = new Cmd(shell.Quit);
             Tiles = new ObservableCollection<Tile>();
 
@@ -15013,8 +15136,10 @@ namespace OysterToolkit
                 shell.Vm.Refresh();
                 report.AppendLine("controller layout " + (layoutPath != null && File.Exists(layoutPath) ? "loaded: " + shell.Vm.Lean.ActionLabel("A") + " on A" : "not given"));
 
+                // Every answer on the Help page is open in its picture, so the legibility check reads them all.
+                foreach (var g in shell.Vm.Help.Groups) foreach (var q in g.Items) q.Open = true;
                 var main = Detach(shell.BuildMain());
-                foreach (var page in new[] { "home", "lean", "mtj", "az", "sm", "focus", "sound", "tabs", "game", "privacy", "profiles", "look", "about" })
+                foreach (var page in new[] { "home", "lean", "mtj", "az", "sm", "focus", "sound", "tabs", "game", "privacy", "profiles", "look", "about", "help" })
                 {
                     shell.Vm.Page = page;
                     Save(main, 1100, Path.Combine(outDir, "settings-" + page + ".png"), report);
@@ -15049,7 +15174,7 @@ namespace OysterToolkit
                 liveFly.WindowStartupLocation = WindowStartupLocation.Manual; liveFly.Left = 16; liveFly.Top = 16;
                 if (!FocusRing.SelfTest(liveFly, "tray panel", report, 40, delegate(System.Windows.Controls.Primitives.ButtonBase btn) { return btn.DataContext is Tile; })) rc |= 1;
                 liveFly.Close();
-                foreach (var page in new[] { "home", "sound" })
+                foreach (var page in new[] { "home", "sound", "help" })
                 {
                     shell.Vm.Page = page;
                     var liveMain = shell.BuildMain();
@@ -15123,7 +15248,7 @@ namespace OysterToolkit
                     Theme.Mode = "Dark"; Theme.AccentKey = accent; Theme.Apply();
                     string tag = accent == "#3B6CF6" ? "dark" : "dark-amber";
                     var mainDark = Detach(shell.BuildMain());
-                    foreach (var page in new[] { "home", "lean", "mtj", "az", "sm", "focus", "sound", "tabs", "game", "privacy", "profiles", "look", "about" })
+                    foreach (var page in new[] { "home", "lean", "mtj", "az", "sm", "focus", "sound", "tabs", "game", "privacy", "profiles", "look", "about", "help" })
                     {
                         shell.Vm.Page = page;
                         Save(mainDark, 1100, Path.Combine(outDir, tag + "-settings-" + page + ".png"), report);
@@ -15730,6 +15855,7 @@ static class OysterGlyphs
             { "profiles", new object[] { new int[] { 0xD8C4FF, 0xB07CFF, 0x7342E0, 0xD8C4FF }, new string[] { "d|M3.2 15.6L12 20.4L20.8 15.6L17.6 13.8L12 16.9L6.4 13.8Z", "m|M3.2 11.6L12 16.4L20.8 11.6L17.6 9.8L12 12.9L6.4 9.8Z", "l|M12 3L20.8 7.8L12 12.6L3.2 7.8Z" } } },
             { "appearance", new object[] { new int[] { 0xFFD0EA, 0xFF7AC6, 0xD63A9A, 0xFFD0EA }, new string[] { "m|M12 2.5C6.5 2.5 2.5 6.6 2.5 11.8C2.5 17.3 6.8 21.5 12 21.5C13.4 21.5 14.2 20.6 14.2 19.5C14.2 18.2 13.1 17.8 13.1 16.6C13.1 15.6 13.9 14.9 15 14.9H16.8C19.6 14.9 21.5 12.9 21.5 10.3C21.5 5.8 17.3 2.5 12 2.5Z", "w|O 7.4 11.2 1.6", "d|O 10.2 6.9 1.6", "l|O 15.2 7 1.6" } } },
             { "about", new object[] { new int[] { 0xDCE1EA, 0x98A2B5, 0x5D6679, 0xDCE1EA }, new string[] { "m|O 12 12 9.5", "w|O 12 7.6 1.4", "w|M12 10.2H12C12.663 10.2 13.2 10.737 13.2 11.4V16.6C13.2 17.263 12.663 17.8 12 17.8H12C11.337 17.8 10.8 17.263 10.8 16.6V11.4C10.8 10.737 11.337 10.2 12 10.2Z" } } },
+            { "help", new object[] { new int[] { 0xC4E4FF, 0x4BA3F2, 0x1F66C9, 0xC4E4FF }, new string[] { "m|O 12 12 9.5", "w|P 9.1 9.5 9.5 8.2 10.5 7.2 12 6.9 13.5 7.2 14.6 8.2 14.9 9.5 14.4 10.8 13.2 11.7 12.3 12.5 12 13.6 12 14.2 2.3", "w|O 12 17.4 1.4" } } },
             { "mic", new object[] { new int[] { 0xFFC4CA, 0xFF5E6C, 0xC9264F, 0xFFC4CA }, new string[] { "d|M5 10.6H7C7 13.9 9.2 16.2 12 16.2C14.8 16.2 17 13.9 17 10.6H19C19 14.6 16.3 17.6 13 18.1V20H16C16.6 20 17 20.4 17 21C17 21.6 16.6 22 16 22H8C7.4 22 7 21.6 7 21C7 20.4 7.4 20 8 20H11V18.1C7.7 17.6 5 14.6 5 10.6Z", "m|M12 2H12C13.988 2 15.6 3.612 15.6 5.6V10.4C15.6 12.388 13.988 14 12 14H12C10.012 14 8.4 12.388 8.4 10.4V5.6C8.4 3.612 10.012 2 12 2Z", "l|M11.1 4.2H11.1C11.597 4.2 12 4.603 12 5.1V8.3C12 8.797 11.597 9.2 11.1 9.2H11.1C10.603 9.2 10.2 8.797 10.2 8.3V5.1C10.2 4.603 10.603 4.2 11.1 4.2Z" } } },
             { "micon", new object[] { new int[] { 0xB6F2C4, 0x34C759, 0x1E8E3E, 0xB6F2C4 }, new string[] { "d|M5 10.6H7C7 13.9 9.2 16.2 12 16.2C14.8 16.2 17 13.9 17 10.6H19C19 14.6 16.3 17.6 13 18.1V20H16C16.6 20 17 20.4 17 21C17 21.6 16.6 22 16 22H8C7.4 22 7 21.6 7 21C7 20.4 7.4 20 8 20H11V18.1C7.7 17.6 5 14.6 5 10.6Z", "m|M12 2H12C13.988 2 15.6 3.612 15.6 5.6V10.4C15.6 12.388 13.988 14 12 14H12C10.012 14 8.4 12.388 8.4 10.4V5.6C8.4 3.612 10.012 2 12 2Z", "l|M11.1 4.2H11.1C11.597 4.2 12 4.603 12 5.1V8.3C12 8.797 11.597 9.2 11.1 9.2H11.1C10.603 9.2 10.2 8.797 10.2 8.3V5.1C10.2 4.603 10.603 4.2 11.1 4.2Z" } } },
             { "micoff", new object[] { new int[] { 0xFFC4CA, 0xFF5E6C, 0xC9264F, 0xFFC4CA }, new string[] { "d|M5 10.6H7C7 13.9 9.2 16.2 12 16.2C14.8 16.2 17 13.9 17 10.6H19C19 14.6 16.3 17.6 13 18.1V20H16C16.6 20 17 20.4 17 21C17 21.6 16.6 22 16 22H8C7.4 22 7 21.6 7 21C7 20.4 7.4 20 8 20H11V18.1C7.7 17.6 5 14.6 5 10.6Z", "m|M12 2H12C13.988 2 15.6 3.612 15.6 5.6V10.4C15.6 12.388 13.988 14 12 14H12C10.012 14 8.4 12.388 8.4 10.4V5.6C8.4 3.612 10.012 2 12 2Z", "l|M11.1 4.2H11.1C11.597 4.2 12 4.603 12 5.1V8.3C12 8.797 11.597 9.2 11.1 9.2H11.1C10.603 9.2 10.2 8.797 10.2 8.3V5.1C10.2 4.603 10.603 4.2 11.1 4.2Z", "w|P 3.8 3.4 20.2 20.6 4.8", "d|P 3.8 3.4 20.2 20.6 2.4" } } },
