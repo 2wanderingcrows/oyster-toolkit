@@ -9,10 +9,18 @@ jobs:
     timeout-minutes: 40
     strategy:
       fail-fast: false
-      matrix: { n: [1, 2, 3] }
+      matrix: { hang: [none, form, form-topmost] }
     steps:
       - shell: powershell
         run: |
+          if ('${{ matrix.hang }}' -ne 'none') {
+            # A window whose thread never answers messages, as a self-test's window is while its thread sleeps.
+            $top = if ('${{ matrix.hang }}' -eq 'form-topmost') { '$f.TopMost = $true;' } else { '' }
+            $code = "Add-Type -AssemblyName System.Windows.Forms; `$f = New-Object System.Windows.Forms.Form; `$f.Text = 'hung'; $($top.Replace('$','`$')) `$f.Show(); [System.Windows.Forms.Application]::DoEvents(); Start-Sleep -Seconds 3000"
+            Start-Process powershell -ArgumentList '-NoProfile', '-Command', $code
+            Start-Sleep -Seconds 5
+            Get-Process powershell | Where-Object { $_.MainWindowTitle -eq 'hung' } | ForEach-Object { "hung window up: pid $($_.Id), responding $($_.Responding)" }
+          }
           $exe = "$env:ProgramFiles\Google\Chrome\Application\chrome.exe"
           (Get-Item $exe).VersionInfo.ProductVersion
           $fails = 0
