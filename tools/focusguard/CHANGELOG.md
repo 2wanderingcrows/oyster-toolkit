@@ -1,5 +1,10 @@
 # Focus Guard changelog
 
+## 2.4
+- A blocked site that's already open when a mode starts is now blocked straight away, even in a browser window you're not using right then. Before, a video kept playing until you clicked into its window (pausing it, say), and only then did the block page appear.
+- Focus Guard brings such a window forward for a moment, swaps the page for the block page, and gives the focus back to the app you were in. It waits while you're typing, never jumps in front of a full-screen game or video, and leaves windows on other virtual desktops alone. A minimized window is swapped as soon as you open it.
+- Keys Focus Guard presses itself no longer count as your typing for the typing guard.
+
 ## 2.3
 - Blocking now works in every browser and in every private or incognito window: Chrome, Edge, Firefox, Brave, Opera, Vivaldi, Arc and the rest, and any browser Windows lists as installed. While a mode or timer blocks sites, Focus Guard sets Windows' proxy setup script to a tiny one it serves on your PC only, so browsers refuse blocked sites themselves. Everything else still goes straight to the internet, and your settings go back as they were when blocking stops.
 - Where it can, the tab is still swapped for the calm block page. In a browser it can't do that in, the blocked site just won't load.
