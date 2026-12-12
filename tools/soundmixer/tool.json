@@ -1,7 +1,7 @@
 {
   "id": "soundmixer",
   "name": "Sound Mixer",
-  "version": "1.52",
+  "version": "1.53",
   "summary": "A volume mixer in the tray: set each app's volume, send apps to other speakers or headphones, see and control what is playing, and mute your mic in every app with one shortcut.",
   "install": "Install.ps1",
   "uninstall": "Uninstall.ps1",

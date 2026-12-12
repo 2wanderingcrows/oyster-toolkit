@@ -1,5 +1,8 @@
 # Window Tabs changelog
 
+## 1.28
+- Tab right-click menus wear the same background as the other tools' menus: the toolkit's accent colour washed in from the top. Hover and separator shades sit lightly on top of it.
+
 ## 1.27
 - Clicking a tab no longer makes the tabs flicker. The tab you click lights up straight away and stays lit, instead of going back for a moment while the app gets ready to show.
 - On snapped, compact and full-screen groups, the tab bar no longer disappears for a split second when you switch tabs. The window coming to the front used to cover it until Window Tabs put the bar back on top. Now the bar stays on top for the whole switch.

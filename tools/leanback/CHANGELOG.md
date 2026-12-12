@@ -1,5 +1,8 @@
 # Leanback Mode changelog
 
+## 1.25
+- The tray icon's right-click menu wears the same background as the other tools' menus and panels: the toolkit's accent colour washed in from the top, in the toolkit's light or dark mode.
+
 ## 1.24
 - New controller icon in the tray: rounder grips, a d-pad and four buttons, in two shades of blue.
 

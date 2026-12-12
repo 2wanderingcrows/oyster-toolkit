@@ -583,10 +583,13 @@ namespace SoundMixer
             r["Accent"] = Brush(accent);
             r["AccentSoft"] = Brush(Mix(accent, bg, dark ? 0.55 : 0.62));
             r["AccentInk"] = Brush(Luma(accent) > 0.62 ? Color.FromRgb(0x1B, 0x1B, 0x21) : Colors.White);
-            // A wash of the accent behind the output, fading into the panel. With the media card showing, the wash
-            // starts at the top of the card instead and runs down through both, so the two read as one.
+            // A wash of the accent behind the output, fading into the panel. It always starts at the top of the mixer
+            // panel: the media cards show their own artwork now, so the wash no longer runs down through them.
             // The toolkit's tray panel draws the same wash (Theme.FlyoutWash in OysterToolkit.cs): keep the numbers in step.
             heroTop = Mix(accent, bg, dark ? 0.80 : 0.88);
+            // Right-click menus wear the same wash (ModernMenuRenderer.Wash), following this app's mode and accent.
+            ModernMenuRenderer.DarkSource = delegate { return Dark; };
+            ModernMenuRenderer.WashSource = delegate { return SD.Color.FromArgb(Accent.R, Accent.G, Accent.B); };
             Bg = bg;
             HeroSpan(heroSpan, false);
             r["TipBg"] = Brush(Parse(dark ? "#2C2C2C" : "#F9F9F9", Colors.White));   // Windows 11's own tooltip colours
@@ -617,9 +620,9 @@ namespace SoundMixer
         public static void HeroSpan(double share, bool animate)
         {
             heroSpan = share;
-            bool card = share > 0;
-            Color mid = card ? Mix(heroTop, Bg, Math.Max(0.2, Math.Min(0.85, share))) : heroTop;
-            var target = new[] { card ? heroTop : Bg, card ? mid : Bg, mid };
+            // The panel's wash starts at its top whether or not the media card shows (it used to start up at the
+            // card and reach the panel half faded). A card with no picture gets a little wash of its own.
+            var target = new[] { heroTop, Mix(heroTop, Bg, 0.5), heroTop };
             if (washTimer != null) washTimer.Stop();
             if (!animate || !Motion || washNow == null) { PaintWash(target); return; }
             washFrom = washNow; washTo = target; washStart = DateTime.UtcNow;
@@ -2614,7 +2617,8 @@ namespace SoundMixer
         double mediaFull = 178;
         FrameworkElement appScroll, panelBox, panelBody;
 
-        // The accent wash starts at the top of the media card when it shows, else at the top of the panel.
+        // How much of the height the media card takes (kept for the glide; the panel's wash itself always starts
+        // at the panel's top, see Look.HeroSpan).
         void SpanHero()
         {
             double share = -1;
@@ -4289,7 +4293,8 @@ namespace SoundMixer
     //   - solid surface, 8 px rounded corners with Windows' own border and shadow
     //   - 32 px rows, 16 px Segoe Fluent glyphs in a 40 px gutter, 14 px Segoe UI Variable text
     //   - a soft rounded hover fill inset 4 px, full-width hairline separators
-    //   - colours follow the taskbar's light or dark mode, as Windows' menus do
+    //   - the same background as the toolkit's panels and Sound Mixer: the app's light or dark mode, with the
+    //     chosen accent washed in from the top (solid, never see-through), so every tool's menus match
     //   - opens centred over the clicked icon, 12 px above the taskbar, rising and fading in
     // Every size is in 96-dpi pixels, scaled to the screen's DPI, and the menu is always kept on screen.
     // ======================================================================
@@ -4638,6 +4643,10 @@ namespace SoundMixer
         public static bool Motion = true;
         // The colour of the "update ready" dot. Apps with their own accent colour set this.
         public static Func<SD.Color> AccentSource = null;
+        // The app's own light or dark mode and accent, for the menu's background. Left unset (Leanback), the menu
+        // reads the toolkit's Theme and Accent settings itself, the way Sound Mixer does, so every tool matches.
+        public static Func<bool> DarkSource = null;
+        public static Func<SD.Color> WashSource = null;
 
         static bool dark;
         static float scale = 1f;
@@ -4710,17 +4719,13 @@ namespace SoundMixer
 
         static void ReadLook()
         {
-            // Windows' tray menus follow the taskbar ("Choose your default Windows mode"), not the app mode.
-            dark = false;
-            try
-            {
-                using (var k = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"))
-                {
-                    object v = k == null ? null : k.GetValue("SystemUsesLightTheme");
-                    dark = v is int && (int)v == 0;
-                }
-            }
-            catch { }
+            // The menus wear the toolkit's own background (its panels and Sound Mixer's), so they follow the app's
+            // light or dark mode and the chosen accent rather than the taskbar.
+            SD.Color accent;
+            ToolkitLook(out dark, out accent);
+            if (DarkSource != null) try { dark = DarkSource(); } catch { }
+            if (WashSource != null) try { accent = WashSource(); } catch { }
+            Wash(accent);
             try { using (var g = SD.Graphics.FromHwnd(IntPtr.Zero)) scale = Math.Max(1f, g.DpiX / 96f); } catch { scale = 1f; }
             if (textFont == null || fontScale != scale)
             {
@@ -4735,6 +4740,98 @@ namespace SoundMixer
                 iconFont = new SD.Font(icons, 12f);
                 arrowFont = new SD.Font(icons, 9f);
             }
+        }
+
+        // The toolkit's Theme (System, Light, Dark) and Accent (Windows or #RRGGBB), read as Sound Mixer reads them.
+        static void ToolkitLook(out bool isDark, out SD.Color accent)
+        {
+            string mode = "System", key = "Windows";
+            try
+            {
+                string ini = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "OysterToolkit", "settings.ini");
+                if (System.IO.File.Exists(ini))
+                    foreach (var raw in System.IO.File.ReadAllLines(ini))
+                    {
+                        string line = raw.Trim();
+                        int eq = line.IndexOf('=');
+                        if (eq <= 0) continue;
+                        string k = line.Substring(0, eq).Trim(), v = line.Substring(eq + 1).Trim();
+                        if (k.Equals("Theme", StringComparison.OrdinalIgnoreCase)) mode = v;
+                        else if (k.Equals("Accent", StringComparison.OrdinalIgnoreCase)) key = v;
+                    }
+            }
+            catch { }
+            isDark = mode == "Dark";
+            if (mode != "Dark" && mode != "Light")
+            {
+                try
+                {
+                    using (var k = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"))
+                    {
+                        object v = k == null ? null : k.GetValue("AppsUseLightTheme");
+                        isDark = v is int && (int)v == 0;
+                    }
+                }
+                catch { }
+            }
+            accent = SD.Color.Empty;
+            if (key.StartsWith("#") && key.Length == 7)
+                try { accent = SD.Color.FromArgb(Convert.ToInt32(key.Substring(1, 2), 16), Convert.ToInt32(key.Substring(3, 2), 16), Convert.ToInt32(key.Substring(5, 2), 16)); } catch { }
+            if (accent.IsEmpty) accent = WindowsAccent();
+        }
+
+        // Sound Mixer's panel colour, with a wash of the accent at the top fading into it down the menu (Look.Apply in
+        // SoundMixer.cs and Theme.FlyoutWash / MenuWash in OysterToolkit.cs use the same numbers: keep them in step).
+        static SD.Color washTop = SD.Color.FromArgb(0xF9, 0xF9, 0xF9), washBg = SD.Color.FromArgb(0xF9, 0xF9, 0xF9);
+        static void Wash(SD.Color accent)
+        {
+            if (dark && Luma(accent) < 0.18) accent = Mix(accent, SD.Color.White, 0.3);
+            washBg = dark ? SD.Color.FromArgb(0x23, 0x23, 0x29) : SD.Color.FromArgb(0xFB, 0xFB, 0xFD);
+            washTop = Mix(accent, washBg, dark ? 0.80 : 0.88);
+        }
+
+        static SD.Color Mix(SD.Color a, SD.Color b, double t)
+        {
+            return SD.Color.FromArgb((int)(a.R + (b.R - a.R) * t), (int)(a.G + (b.G - a.G) * t), (int)(a.B + (b.B - a.B) * t));
+        }
+        static double Luma(SD.Color c) { return (0.2126 * c.R + 0.7152 * c.G + 0.0722 * c.B) / 255.0; }
+        static double Lin(int v) { double s = v / 255.0; return s <= 0.03928 ? s / 12.92 : Math.Pow((s + 0.055) / 1.055, 2.4); }
+        static double Contrast(SD.Color a, SD.Color b)
+        {
+            double la = 0.2126 * Lin(a.R) + 0.7152 * Lin(a.G) + 0.0722 * Lin(a.B), lb = 0.2126 * Lin(b.R) + 0.7152 * Lin(b.G) + 0.0722 * Lin(b.B);
+            return (Math.Max(la, lb) + 0.05) / (Math.Min(la, lb) + 0.05);
+        }
+        // A see-through fill (hover, separator) as it comes out on a background.
+        static SD.Color Over(SD.Color bg, SD.Color fill)
+        {
+            double a = fill.A / 255.0;
+            return SD.Color.FromArgb((int)Math.Round(bg.R + (fill.R - bg.R) * a), (int)Math.Round(bg.G + (fill.G - bg.G) * a), (int)Math.Round(bg.B + (fill.B - bg.B) * a));
+        }
+
+        // For the self-tests: every text colour of the menu against every background it can sit on (top and foot of the
+        // wash, with and without the hover fill), in light and dark, with accents from pale to deep. Text needs 4.5 to 1,
+        // the arrow and check glyphs 3 to 1 (WCAG). Returns what falls short.
+        public static List<string> ContrastProblems()
+        {
+            var bad = new List<string>();
+            bool keepDark = dark; SD.Color keepTop = washTop, keepBg = washBg;
+            try
+            {
+                foreach (bool d in new[] { false, true })
+                    foreach (var hex in new[] { "3B6CF6", "D98E04", "FFD400", "E5484D", "0B1A5C", "FFFFFF", "000000", "2E9E62", "C95FD0", "20B8A0" })
+                    {
+                        dark = d;
+                        Wash(SD.Color.FromArgb(Convert.ToInt32(hex, 16) | unchecked((int)0xFF000000)));
+                        foreach (var bg in new[] { washTop, washBg, Over(washTop, Hot), Over(washBg, Hot), Over(washTop, Down) })
+                        {
+                            double t = Contrast(Fg, bg), s = Contrast(Sub, bg);
+                            if (t < 4.5) bad.Add((d ? "dark" : "light") + " #" + hex + ": menu text " + t.ToString("0.00") + " to 1");
+                            if (s < 3.0) bad.Add((d ? "dark" : "light") + " #" + hex + ": menu arrow " + s.ToString("0.00") + " to 1");
+                        }
+                    }
+            }
+            finally { dark = keepDark; washTop = keepTop; washBg = keepBg; }
+            return bad;
         }
 
         // ---- tooltips: drawn here in Windows 11's own tooltip look (WinForms would show the old yellow box)
@@ -4942,19 +5039,25 @@ namespace SoundMixer
             }
         }
 
-        // Windows 11 menu colours (the solid surface its menus fall back to), in light and dark.
-        static SD.Color Bg { get { return dark ? SD.Color.FromArgb(0x2C, 0x2C, 0x2C) : SD.Color.FromArgb(0xF9, 0xF9, 0xF9); } }
+        // The menu's surface is the toolkit's wash (see Wash); hover, press and separators are Windows 11's own
+        // see-through fills over it, so they sit as lightly on any accent as they do on Windows' plain grey.
+        static SD.Color Bg { get { return washBg; } }
         static SD.Color Fg { get { return dark ? SD.Color.White : SD.Color.FromArgb(0x1B, 0x1B, 0x1B); } }
         static SD.Color Dim { get { return dark ? SD.Color.FromArgb(0x79, 0x79, 0x79) : SD.Color.FromArgb(0x9F, 0x9F, 0x9F); } }
         static SD.Color Sub { get { return dark ? SD.Color.FromArgb(0xC5, 0xC5, 0xC5) : SD.Color.FromArgb(0x5F, 0x5F, 0x5F); } }
-        static SD.Color Hot { get { return dark ? SD.Color.FromArgb(0x39, 0x39, 0x39) : SD.Color.FromArgb(0xF0, 0xF0, 0xF0); } }
-        static SD.Color Down { get { return dark ? SD.Color.FromArgb(0x35, 0x35, 0x35) : SD.Color.FromArgb(0xF3, 0xF3, 0xF3); } }
-        static SD.Color Line { get { return dark ? SD.Color.FromArgb(0x3E, 0x3E, 0x3E) : SD.Color.FromArgb(0xEA, 0xEA, 0xEA); } }
+        static SD.Color Hot { get { return dark ? SD.Color.FromArgb(0x0F, 255, 255, 255) : SD.Color.FromArgb(0x0A, 0, 0, 0); } }
+        static SD.Color Down { get { return dark ? SD.Color.FromArgb(0x0B, 255, 255, 255) : SD.Color.FromArgb(0x06, 0, 0, 0); } }
+        static SD.Color Line { get { return dark ? SD.Color.FromArgb(0x16, 255, 255, 255) : SD.Color.FromArgb(0x0F, 0, 0, 0); } }
         static SD.Color Border { get { return dark ? SD.Color.FromArgb(0x1C, 0x1C, 0x1C) : SD.Color.FromArgb(0xE0, 0xE0, 0xE0); } }
 
         static SD.Color AccentNow()
         {
             if (AccentSource != null) try { return AccentSource(); } catch { }
+            return WindowsAccent();
+        }
+
+        static SD.Color WindowsAccent()
+        {
             try
             {
                 using (var k = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\DWM"))
@@ -4989,7 +5092,11 @@ namespace SoundMixer
 
         protected override void OnRenderToolStripBackground(WF.ToolStripRenderEventArgs e)
         {
-            using (var b = new SD.SolidBrush(Bg)) e.Graphics.FillRectangle(b, e.AffectedBounds);
+            // One gradient for the whole menu, however much of it is being repainted, so a hovered row never shows a seam.
+            var strip = e.ToolStrip;
+            var full = new SD.Rectangle(0, -1, Math.Max(1, strip.Width), Math.Max(1, strip.Height) + 2);
+            using (var b = new SD.Drawing2D.LinearGradientBrush(full, washTop, washBg, SD.Drawing2D.LinearGradientMode.Vertical))
+                e.Graphics.FillRectangle(b, e.AffectedBounds);
         }
 
         // Windows 11 draws the rounded border itself. Older Windows gets a plain hairline.
@@ -6031,6 +6138,7 @@ namespace SoundMixer
         static bool MenuTipCheck(string outDir, StringBuilder report)
         {
             var fails = new List<string>();
+            bool lookDark = Look.Dark; Color lookAccent = Look.Accent;
             const string themes = @"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
             object before = null;
             try { using (var k = Registry.CurrentUser.OpenSubKey(themes)) before = k == null ? null : k.GetValue("SystemUsesLightTheme"); } catch { }
@@ -6040,6 +6148,8 @@ namespace SoundMixer
                 {
                     string mode = dark ? "dark" : "light";
                     try { using (var k = Registry.CurrentUser.CreateSubKey(themes)) k.SetValue("SystemUsesLightTheme", dark ? 0 : 1, RegistryValueKind.DWord); } catch { }
+                    // The menu wears the app's own mode and wash (ModernMenuRenderer.Wash), so switch the app too.
+                    Look.Apply(dark, Color.FromRgb(0x3B, 0x6C, 0xF6));
                     var w = new Window
                     {
                         Width = 360, Height = 260, Left = 40, Top = 40, WindowStartupLocation = WindowStartupLocation.Manual,
@@ -6114,6 +6224,7 @@ namespace SoundMixer
             catch (Exception ex) { fails.Add("crashed: " + ex.Message); }
             finally
             {
+                Look.Apply(lookDark, lookAccent);
                 try
                 {
                     using (var k = Registry.CurrentUser.CreateSubKey(themes))
@@ -6534,6 +6645,8 @@ namespace SoundMixer
                 rc = 1;
             }
             report.AppendLine("legibility: checked " + Legibility.Checked + " pieces of text in light and dark");
+            // Right-click menus: their text against the accent wash behind it, in both modes and with pale to deep accents.
+            foreach (var line in ModernMenuRenderer.ContrastProblems()) Legibility.Problems.Add("menu: " + line);
             if (Legibility.Problems.Count > 0)
             {
                 report.AppendLine("FAILED: text that's hard to read against what's behind it:");

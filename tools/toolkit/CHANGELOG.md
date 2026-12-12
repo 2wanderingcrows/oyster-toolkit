@@ -1,5 +1,9 @@
 # Toolkit tray app changelog
 
+## 2.06
+- Right-click and drop-down menus wear the same background as the tray panel and Sound Mixer: your accent colour washed in from the top, fading into the panel colour. They follow the toolkit's light or dark mode and accent (before, they were Windows' plain grey and followed the taskbar's mode). Menus stay solid, and their text is checked for readability with every accent in light and dark.
+- The drop-down menus on the settings pages (choosing an app or a controller button action, for example) now look like the tray menus: rounded corners, roomy rows and the same background, in light and dark.
+
 ## 2.05
 - Sound Mixer's page has a new Advanced section with the Split all installed web apps switch, what it costs (a one-time sign-in for each web app, more memory), and how many web apps have a slider of their own.
 

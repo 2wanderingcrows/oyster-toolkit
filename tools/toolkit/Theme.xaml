@@ -37,6 +37,70 @@
     </Setter>
   </Style>
 
+  <!-- Right-click and drop-down menus: the same solid background as every other tool's menus and Sound Mixer's panel
+       (MenuWash: the accent washed in from the top, see Theme.MenuWash), laid out like Windows 11's own menus:
+       8 px corners, 32 px rows, a 4 px inset hover, 14 px text, a check in a 40 px gutter, hairline separators. -->
+  <Style TargetType="ContextMenu">
+    <Setter Property="OverridesDefaultStyle" Value="True"/>
+    <Setter Property="HasDropShadow" Value="True"/>
+    <Setter Property="FontFamily" Value="{StaticResource UiFont}"/>
+    <Setter Property="FontSize" Value="14"/>
+    <Setter Property="Foreground" Value="{DynamicResource MenuInk}"/>
+    <Setter Property="Background" Value="{DynamicResource MenuWash}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource MenuEdge}"/>
+    <Setter Property="Grid.IsSharedSizeScope" Value="True"/>
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="ContextMenu">
+          <Border Margin="10,4,10,14" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" CornerRadius="8" Padding="0,2" MinWidth="160" SnapsToDevicePixels="True">
+            <Border.Effect>
+              <DropShadowEffect BlurRadius="14" ShadowDepth="4" Direction="270" Opacity="0.26" Color="#000000"/>
+            </Border.Effect>
+            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+              <ItemsPresenter KeyboardNavigation.DirectionalNavigation="Cycle"/>
+            </ScrollViewer>
+          </Border>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+    <Style.Resources>
+      <Style TargetType="Separator">
+        <Setter Property="OverridesDefaultStyle" Value="True"/>
+        <Setter Property="Template">
+          <Setter.Value>
+            <ControlTemplate TargetType="Separator">
+              <Border Height="1" Margin="0,1" Background="{DynamicResource MenuLine}" SnapsToDevicePixels="True"/>
+            </ControlTemplate>
+          </Setter.Value>
+        </Setter>
+      </Style>
+      <Style TargetType="MenuItem">
+        <Setter Property="OverridesDefaultStyle" Value="True"/>
+        <Setter Property="Foreground" Value="{DynamicResource MenuInk}"/>
+        <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+        <Setter Property="Template">
+          <Setter.Value>
+            <ControlTemplate TargetType="MenuItem">
+              <Grid Height="32" Background="Transparent" SnapsToDevicePixels="True">
+                <Border x:Name="Hover" Margin="4,2" CornerRadius="4" Background="Transparent"/>
+                <TextBlock x:Name="Check" Text="&#xE73E;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16" Width="16"
+                           HorizontalAlignment="Left" VerticalAlignment="Center" Margin="12,0,0,0" Foreground="{TemplateBinding Foreground}" Visibility="Collapsed"/>
+                <ContentPresenter x:Name="Text" ContentSource="Header" RecognizesAccessKey="True" VerticalAlignment="Center" Margin="40,0,20,1"
+                                  TextElement.Foreground="{TemplateBinding Foreground}"/>
+              </Grid>
+              <ControlTemplate.Triggers>
+                <Trigger Property="IsChecked" Value="True"><Setter TargetName="Check" Property="Visibility" Value="Visible"/></Trigger>
+                <Trigger Property="IsHighlighted" Value="True"><Setter TargetName="Hover" Property="Background" Value="{DynamicResource MenuHot}"/></Trigger>
+                <Trigger Property="IsPressed" Value="True"><Setter TargetName="Hover" Property="Background" Value="{DynamicResource MenuDown}"/></Trigger>
+                <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Text" Property="Opacity" Value="0.45"/></Trigger>
+              </ControlTemplate.Triggers>
+            </ControlTemplate>
+          </Setter.Value>
+        </Setter>
+      </Style>
+    </Style.Resources>
+  </Style>
+
   <Style x:Key="H1" TargetType="TextBlock">
     <Setter Property="FontFamily" Value="{StaticResource DisplayFont}"/>
     <Setter Property="FontSize" Value="32"/>

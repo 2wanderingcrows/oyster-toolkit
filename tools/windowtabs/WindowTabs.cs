@@ -3137,6 +3137,60 @@ namespace WindowTabs
         public Rectangle Bounds;
     }
 
+    // Right-click menus in every Oyster tool wear one background: Sound Mixer's panel colour with the toolkit's accent
+    // washed in from the top, solid. The toolkit, Sound Mixer and Leanback draw it in ModernMenuRenderer.Wash; keep
+    // the numbers in step. The accent is the toolkit's own (settings.ini Accent), not this group's colour.
+    static class MenuWash
+    {
+        public static Color Base(bool dark) { return dark ? Color.FromArgb(0x23, 0x23, 0x29) : Color.FromArgb(0xFB, 0xFB, 0xFD); }
+
+        public static Color Top(bool dark)
+        {
+            Color accent = ToolkitAccent();
+            if (dark && (0.2126 * accent.R + 0.7152 * accent.G + 0.0722 * accent.B) / 255.0 < 0.18) accent = Mix(accent, Color.White, 0.3);
+            return Mix(accent, Base(dark), dark ? 0.80 : 0.88);
+        }
+
+        public static void Paint(Graphics g, Rectangle area, bool dark)
+        {
+            var full = new Rectangle(0, -1, Math.Max(1, area.Width), Math.Max(1, area.Height) + 2);
+            using (var b = new LinearGradientBrush(full, Top(dark), Base(dark), LinearGradientMode.Vertical)) g.FillRectangle(b, area);
+        }
+
+        static Color Mix(Color a, Color b, double t)
+        {
+            return Color.FromArgb((int)(a.R + (b.R - a.R) * t), (int)(a.G + (b.G - a.G) * t), (int)(a.B + (b.B - a.B) * t));
+        }
+
+        static Color ToolkitAccent()
+        {
+            string key = "Windows";
+            try
+            {
+                string ini = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "OysterToolkit", "settings.ini");
+                if (File.Exists(ini))
+                    foreach (var raw in File.ReadAllLines(ini))
+                    {
+                        string line = raw.Trim();
+                        if (line.StartsWith("Accent=", StringComparison.OrdinalIgnoreCase)) key = line.Substring(7).Trim();
+                    }
+                if (key.StartsWith("#") && key.Length == 7)
+                    return Color.FromArgb(Convert.ToInt32(key.Substring(1, 2), 16), Convert.ToInt32(key.Substring(3, 2), 16), Convert.ToInt32(key.Substring(5, 2), 16));
+            }
+            catch { }
+            try
+            {
+                using (var k = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\DWM"))
+                {
+                    object v = k == null ? null : k.GetValue("AccentColor");
+                    if (v is int) { uint abgr = unchecked((uint)(int)v); return Color.FromArgb((int)(abgr & 0xFF), (int)((abgr >> 8) & 0xFF), (int)((abgr >> 16) & 0xFF)); }
+                }
+            }
+            catch { }
+            return Color.FromArgb(0x3B, 0x6C, 0xF6);
+        }
+    }
+
     class PopupMenu : Form
     {
         readonly List<MenuSpec> items;
@@ -3159,7 +3213,7 @@ namespace WindowTabs
             KeyPreview = true;
             DoubleBuffered = true;
             Text = "Window Tabs menu";
-            BackColor = dark ? Color.FromArgb(44, 44, 44) : Color.FromArgb(249, 249, 249);
+            BackColor = MenuWash.Base(dark);
             font = new Font("Segoe UI", 9.5f, FontStyle.Regular, GraphicsUnit.Point);
             small = new Font("Segoe UI", 8.5f, FontStyle.Regular, GraphicsUnit.Point);
             string iconFace = "Segoe MDL2 Assets";
@@ -3282,6 +3336,9 @@ namespace WindowTabs
             t.Start();
         }
 
+        // The same solid background as every other tool's menus: the toolkit's panel colour with its accent washed in.
+        protected override void OnPaintBackground(PaintEventArgs e) { MenuWash.Paint(e.Graphics, ClientRectangle, dark); }
+
         protected override void OnPaint(PaintEventArgs e)
         {
             var g = e.Graphics;
@@ -3289,8 +3346,9 @@ namespace WindowTabs
             g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
             Color text = dark ? Color.White : Color.FromArgb(27, 27, 27);
             Color dim = dark ? Color.FromArgb(165, 165, 165) : Color.FromArgb(100, 100, 100);
-            Color hot = dark ? Color.FromArgb(62, 62, 62) : Color.FromArgb(235, 235, 235);
-            Color line = dark ? Color.FromArgb(66, 66, 66) : Color.FromArgb(226, 226, 226);
+            // See-through, so they sit as lightly on the accent wash as they did on plain grey.
+            Color hot = dark ? Color.FromArgb(0x16, 255, 255, 255) : Color.FromArgb(0x0E, 0, 0, 0);
+            Color line = dark ? Color.FromArgb(0x1A, 255, 255, 255) : Color.FromArgb(0x17, 0, 0, 0);
             using (var pen = new Pen(dark ? Color.FromArgb(70, 70, 70) : Color.FromArgb(215, 215, 215)))
                 g.DrawRectangle(pen, 0, 0, Width - 1, Height - 1);
             var sf = new StringFormat { LineAlignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap };
