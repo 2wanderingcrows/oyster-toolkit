@@ -11188,6 +11188,43 @@ namespace SoundMixer
             return "switched to the playing tab (" + (raised ?? "window not raised") + ", " + how + ", " + seen + " tabs, " + timer.ElapsedMilliseconds + " ms).";
         }
 
+        // When the browser never shows a window: what its processes are doing, and the end of its own log
+        // (chrome_debug.log in the profile folder, from --enable-logging), so the cause can be read from the report.
+        static string StartupClues(string process, string dir)
+        {
+            var sb = new StringBuilder();
+            try
+            {
+                foreach (var p in Process.GetProcessesByName(process))
+                {
+                    try
+                    {
+                        string cl = Procs.CommandLine((uint)p.Id);
+                        int t = cl.IndexOf("--type=", StringComparison.OrdinalIgnoreCase);
+                        string type = t < 0 ? "browser" : cl.Substring(t + 7).Split(' ')[0];
+                        bool ours = cl.IndexOf(dir, StringComparison.OrdinalIgnoreCase) >= 0;
+                        int waiting = 0, running = 0;
+                        foreach (ProcessThread th in p.Threads) { if (th.ThreadState == System.Diagnostics.ThreadState.Wait) waiting++; else running++; }
+                        sb.Append("\n    pid " + p.Id + " " + type + (ours ? " (test profile)" : "") + ", started " + p.StartTime.ToString("HH:mm:ss.fff")
+                            + ", cpu " + Math.Round(p.TotalProcessorTime.TotalMilliseconds) + " ms, threads " + running + " running/" + waiting + " waiting, responding " + p.Responding);
+                    }
+                    catch (Exception ex) { sb.Append("\n    pid " + p.Id + ": " + ex.Message); }
+                }
+                string log = Path.Combine(Path.Combine(dir, "profile"), "chrome_debug.log");
+                if (File.Exists(log))
+                {
+                    string[] lines;
+                    using (var fs = new FileStream(log, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                    using (var rd = new StreamReader(fs)) lines = rd.ReadToEnd().Split('\n');
+                    sb.Append("\n    chrome_debug.log (" + lines.Length + " lines), last ones:");
+                    for (int i = Math.Max(0, lines.Length - 40); i < lines.Length; i++) if (lines[i].Trim().Length > 0) sb.Append("\n      " + lines[i].TrimEnd());
+                }
+                else sb.Append("\n    no chrome_debug.log");
+            }
+            catch (Exception ex) { sb.Append("\n    (couldn't look: " + ex.Message + ")"); }
+            return sb.ToString();
+        }
+
         class Tab { public IUIAutomationElement Element; public string Name = ""; public IntPtr Window; public int Score; }
 
         // Self-test: a real browser window with a paused "video" tab behind a newer tab, minimized. Clicking the
@@ -11204,7 +11241,7 @@ namespace SoundMixer
                 string a = Path.Combine(dir, "video.html"), b = Path.Combine(dir, "other.html");
                 File.WriteAllText(a, "<!doctype html><title>Owner Video Sample Title - YouTube</title><p>video");
                 File.WriteAllText(b, "<!doctype html><title>Some Other Page</title><p>other");
-                string common = "--user-data-dir=\"" + Path.Combine(dir, "profile") + "\" --no-first-run --no-default-browser-check --disable-features=msEdgeTabPreview ";
+                string common = "--user-data-dir=\"" + Path.Combine(dir, "profile") + "\" --no-first-run --no-default-browser-check --disable-features=msEdgeTabPreview --enable-logging --v=1 ";
                 // One window, two tabs: the browser shows the first address it's given, the video waits behind it.
                 Process.Start(exe, common + "\"" + new Uri(b).AbsoluteUri + "\" \"" + new Uri(a).AbsoluteUri + "\"");
                 IntPtr win = IntPtr.Zero;
@@ -11221,7 +11258,7 @@ namespace SoundMixer
                         if (tt.IndexOf("Some Other Page", StringComparison.OrdinalIgnoreCase) >= 0) { win = w; break; }
                     }
                 }
-                if (win == IntPtr.Zero) return "FAILED: test window not found; " + process + " windows: " + titles;
+                if (win == IntPtr.Zero) return "FAILED: test window not found; " + process + " windows: " + titles + StartupClues(process, dir);
                 Thread.Sleep(1500); // let the second tab finish loading
                 ShowWindow(win, 6); // minimize
                 Thread.Sleep(800);
