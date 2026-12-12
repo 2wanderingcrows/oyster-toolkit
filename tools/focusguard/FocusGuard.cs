@@ -2605,7 +2605,7 @@ function FindProxyForURL(url, host) { return FocusGuardFind(url, host); }
                 }
                 report.AppendLine("      " + name + " shows: " + (win == IntPtr.Zero ? "(no window)" : Title(win)));
                 Check(name + ": opens the site before blocking", win != IntPtr.Zero && Title(win).Contains("Example Domain"));
-                if (win == IntPtr.Zero) return;
+                if (win == IntPtr.Zero || !Title(win).Contains("Example Domain")) { Clues(proc, profile); return; }
 
                 var r = NetRules("example.com");
                 Blocker.Current = r;           // the address bar check doesn't run here: no ticks
@@ -2695,7 +2695,7 @@ function FindProxyForURL(url, host) { return FocusGuardFind(url, host); }
                     "user_pref(\"app.update.enabled\", false);" }) + "\n");
                 return Process.Start(exe, "-profile \"" + profile + "\" -no-remote -new-instance " + (priv ? "-private-window " : "") + url);
             }
-            return Process.Start(exe, "--user-data-dir=\"" + profile + "\" --no-first-run --no-default-browser-check --disable-sync "
+            return Process.Start(exe, "--user-data-dir=\"" + profile + "\" --no-first-run --no-default-browser-check --disable-sync --enable-logging --v=1 "
                 + (priv ? (proc == "msedge" ? "--inprivate " : "--incognito ") : "") + "--new-window " + url);
         }
 
@@ -2723,7 +2723,7 @@ function FindProxyForURL(url, host) { return FocusGuardFind(url, host); }
                 }
                 report.AppendLine("      " + name + " shows: " + (address ?? "(no address bar found)"));
                 Check(name + ": found the address bar", address != null && address.Contains("example.com"));
-                if (address == null || !address.Contains("example.com")) { if (win != IntPtr.Zero) Dump(win); return; }
+                if (address == null || !address.Contains("example.com")) { if (win != IntPtr.Zero) Dump(win); Clues(proc, profile); return; }
                 FocusPage(win);
 
                 var r = new Blocker.Rules();
@@ -2802,7 +2802,7 @@ function FindProxyForURL(url, host) { return FocusGuardFind(url, host); }
                     if (address != null && address.Contains("example.com")) break;
                 }
                 Check(name + ": opens the site", address != null && address.Contains("example.com"));
-                if (address == null || !address.Contains("example.com")) return;
+                if (address == null || !address.Contains("example.com")) { Clues(proc, profile); return; }
                 FocusPage(win);
 
                 // Another app in front, not covering the browser fully (as on a real desktop).
@@ -2876,6 +2876,35 @@ function FindProxyForURL(url, host) { return FocusGuardFind(url, host); }
                 foreach (var q in Process.GetProcessesByName("notepad")) { try { if (q.StartTime >= since) q.Kill(); } catch { } q.Dispose(); }
                 Close(proc, since, p, profile);
             }
+        }
+
+        // When a browser never showed its window: what its processes were doing, and the end of its own log
+        // (chrome_debug.log in the profile, from --enable-logging), so the cause can be read in the report.
+        static void Clues(string proc, string profile)
+        {
+            try
+            {
+                foreach (var p in Process.GetProcessesByName(proc))
+                {
+                    try
+                    {
+                        int waiting = 0, other = 0;
+                        foreach (ProcessThread th in p.Threads) { if (th.ThreadState == System.Diagnostics.ThreadState.Wait) waiting++; else other++; }
+                        report.AppendLine("        pid " + p.Id + " started " + p.StartTime.ToString("HH:mm:ss.fff") + ", cpu " + Math.Round(p.TotalProcessorTime.TotalMilliseconds)
+                            + " ms, threads " + other + " running/" + waiting + " waiting, main window '" + p.MainWindowTitle + "', responding " + p.Responding);
+                    }
+                    catch (Exception ex) { report.AppendLine("        pid " + p.Id + ": " + ex.Message); }
+                    p.Dispose();
+                }
+                string log = Path.Combine(profile, "chrome_debug.log");
+                if (!File.Exists(log)) { report.AppendLine("        no chrome_debug.log"); return; }
+                string[] lines;
+                using (var fs = new FileStream(log, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                using (var rd = new StreamReader(fs)) lines = rd.ReadToEnd().Split('\n');
+                report.AppendLine("        chrome_debug.log, " + lines.Length + " lines; the last ones:");
+                for (int i = Math.Max(0, lines.Length - 40); i < lines.Length; i++) if (lines[i].Trim().Length > 0) report.AppendLine("          " + lines[i].TrimEnd());
+            }
+            catch (Exception ex) { report.AppendLine("        (couldn't look: " + ex.Message + ")"); }
         }
 
         static IntPtr FindAny(string proc)
