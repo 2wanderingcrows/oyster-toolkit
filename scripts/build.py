@@ -347,9 +347,63 @@ def check_no_ellipses():
         fail("text is cut off with an ellipsis (wrap it between words instead): " + ", ".join(found))
 
 
+def _focus_ring_class(text):
+    """The FocusRing class's source, from its declaration to its closing brace, indentation removed."""
+    i = text.find("static class FocusRing")
+    if i < 0:
+        return None
+    depth = 0
+    for k in range(text.index("{", i), len(text)):
+        if text[k] == "{":
+            depth += 1
+        elif text[k] == "}":
+            depth -= 1
+            if depth == 0:
+                return "\n".join(l.strip() for l in text[i:k + 1].splitlines() if l.strip())
+    return None
+
+
+def check_focus_ring():
+    """Max's rule: a click never leaves a ring, border or shade on a button. Every app with WPF windows carries the
+    same FocusRing class (the keyboard focus goes to a button only from the keyboard), turns it on, and runs its
+    real-mouse self-test; and no template may light up on logical focus (IsFocused), which a click sets."""
+    wpf = re.compile(r"System\.Windows\.(Controls\b|Window\b|Markup\b)|<Window\b")
+    sources = []
+    for folder in (TOOLS, ROOT / "setup", ROOT / "updater"):
+        for f in sorted(folder.rglob("*")):
+            if f.suffix.lower() in (".cs", ".xaml"):
+                sources.append((f, f.read_text(encoding="utf-8", errors="replace")))
+    canon = _focus_ring_class((TOOLS / "toolkit" / "OysterToolkit.cs").read_text(encoding="utf-8"))
+    if canon is None:
+        fail("tools/toolkit/OysterToolkit.cs: the FocusRing class is missing")
+    problems = []
+    for f, text in sources:
+        name = str(f.relative_to(ROOT))
+        for n, line in enumerate(text.splitlines(), 1):
+            if re.search(r"Property=[\"']IsFocused[\"']", line):
+                problems.append(f"{name}:{n}: a trigger on IsFocused (use IsKeyboardFocused, which FocusRing guards)")
+        if f.suffix.lower() != ".cs" or not wpf.search(text):
+            continue
+        ring = _focus_ring_class(text)
+        if ring is None:
+            problems.append(f"{name}: has WPF windows but no FocusRing class (copy it from tools/toolkit/OysterToolkit.cs)")
+            continue
+        if ring != canon:
+            problems.append(f"{name}: its FocusRing class differs from the one in tools/toolkit/OysterToolkit.cs (keep every copy the same)")
+        calls_install = re.search(r"FocusRing\.Install\(\)", text) is not None
+        calls_test = re.search(r"FocusRing\.SelfTest\(", text) is not None
+        if not calls_install:
+            problems.append(f"{name}: never calls FocusRing.Install() at startup")
+        if not calls_test:
+            problems.append(f"{name}: never runs FocusRing.SelfTest on its windows")
+    if problems:
+        fail("buttons could keep a ring after a click: " + "; ".join(problems))
+
+
 def main():
     check_presets()
     check_no_ellipses()
+    check_focus_ring()
     sys.path.insert(0, str(ROOT / "scripts"))
     import icons
     stale = icons.check()
