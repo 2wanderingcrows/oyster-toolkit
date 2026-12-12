@@ -2718,12 +2718,23 @@ namespace SoundMixer
                     // Many notes arrive while a slider moves: read Windows once for the lot.
                     if (masterPending) return;
                     masterPending = true;
-                    ui.BeginInvoke(new Action(delegate { masterPending = false; ReadMaster(); }));
+                    ui.BeginInvoke(new Action(delegate { masterPending = false; ReadMaster(); ShowMasterNow(); }));
                 };
                 masterWatchPtr = Marshal.GetComInterfaceForObject(masterWatch, typeof(IAudioEndpointVolumeCallback));
                 if (master.RegisterControlChangeNotify(masterWatchPtr) != 0) { Marshal.Release(masterWatchPtr); masterWatchPtr = IntPtr.Zero; }
             }
             catch (Exception ex) { Program.Log("Output volume: couldn't listen for changes (" + ex.Message + "); checking every two seconds instead."); masterWatchPtr = IntPtr.Zero; }
+        }
+
+        // A change from outside (a mouse wheel over the taskbar icon, volume keys, another app) shows on the open
+        // panel's output slider straight away, notch by notch. Before, the slider only caught up at the panel's next
+        // once-a-second refresh, so it trailed behind the wheel. A slider the user is moving here is left alone
+        // (Load skips one touched in the last 0.7 s).
+        void ShowMasterNow()
+        {
+            if (masterVol < 0 || !panel.IsVisible) return;
+            foreach (var d in Vm.Devices)
+                if (d.Id == masterId) d.Load(masterVol, masterMuted);
         }
 
         void UnwatchMaster()
