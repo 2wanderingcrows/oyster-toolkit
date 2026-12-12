@@ -1,6 +1,7 @@
 # Sound Mixer changelog
 
 ## 1.55
+- Pressing play and pause on a card a few times in quick succession no longer closes Sound Mixer. A check meant for a player that ignores play (it brings the player's window forward to wake it) mistook your own pause for that and pulled the browser to the front. Only the last press is checked now, and it never undoes a pause.
 - A button you click no longer keeps a coloured ring around it afterwards. Pressing like or dislike on the media card left a ring on it, because the player's window took the front for a moment and Windows handed the button the keyboard's focus when Sound Mixer came back. Buttons now take the focus (and show the ring) only when you move to them with the keyboard.
 - The small play and pause button on each slim side card now looks like the big one: a solid round button inside a see-through ring.
 - No more tooltips on the mute buttons (apps, microphone and master volume) or on play, pause, previous and next.

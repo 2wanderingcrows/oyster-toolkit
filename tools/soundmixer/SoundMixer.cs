@@ -2004,6 +2004,7 @@ namespace SoundMixer
         // play again. A quiet moment in a song rarely lasts that long right at a resume, and every step is logged.
         void ListenAfterPlay(string id)
         {
+            int gen = NowPlaying.Presses(id);
             int samples = 0;
             float loudest = 0;
             var t = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1500) };
@@ -2012,6 +2013,7 @@ namespace SoundMixer
                 t.Interval = TimeSpan.FromMilliseconds(200);
                 var card = Vm.Media.Cards.FirstOrDefault(c => c.Id == id);
                 if (card == null || !card.Item.Playing) { t.Stop(); return; }   // paused again, or gone: the play check handles "said yes, stayed paused"
+                if (!NowPlaying.StillWanted(id, gen)) { t.Stop(); return; }     // pressed again: that press starts its own listening
                 var app = AppFor(card.Item);
                 var meters = app == null ? new List<IAudioMeterInformation>() : app.Sessions.Where(x => x.Meter != null).Select(x => x.Meter).ToList();
                 if (meters.Count == 0) { t.Stop(); Program.Log("Media card: play: " + id + " has no sound session to listen to yet."); return; }
@@ -2020,7 +2022,7 @@ namespace SoundMixer
                 if (++samples < 9) return;
                 t.Stop();
                 Program.Log("Media card: play: " + id + " says it's playing but no sound is coming out; waking its window.");
-                NowPlaying.Command(id, "wake");
+                NowPlaying.Command(id, "wake:" + gen);
             };
             t.Start();
         }
@@ -6553,6 +6555,19 @@ namespace SoundMixer
                 // (a tilt of the wheel here) moves to the next; dragging the bar seeks.
                 if (!CarouselCheck(mixer, root, outDir, report)) rc = 1;
 
+                // Play, pause, play, pause in quick succession: only the last press may still act. A play check from an
+                // earlier press waking the player's window would close the mixer (Max, 1.54).
+                {
+                    string pid = "selftest.fast-toggle";
+                    var gens = new List<int>();
+                    for (int k = 0; k < 6; k++) gens.Add(NowPlaying.Pressed(pid));
+                    bool fastOk = NowPlaying.StillWanted(pid, gens[5]);
+                    for (int k = 0; k < 5; k++) if (NowPlaying.StillWanted(pid, gens[k])) fastOk = false;
+                    report.AppendLine(fastOk ? "fast play/pause: only the last of 6 quick presses may check or wake its player, OK"
+                                             : "FAILED: fast play/pause: an earlier press could still wake its player (and close the mixer)");
+                    if (!fastOk) rc = 1;
+                }
+
                 vm.ShowDevices = true;
                 vm.Apps[1].Expanded = true;
                 Save(root, W, Path.Combine(outDir, "mixer-open.png"), report);
@@ -10427,8 +10442,19 @@ namespace SoundMixer
         public static void SetOpen(bool v) { open = v; if (v) wake.Set(); }
         public static void SetEnabled(bool v) { if (on == v) return; on = v; wake.Set(); }
 
+        // Play/pause presses per player. A check started by one press (is it really playing?) gives up as soon as the
+        // player is pressed again: quick play, pause, play must never end with Sound Mixer pulling the player's window
+        // forward (which closes the mixer) or overriding the last press. Up to 1.54 a pause pressed within 1.5 s of a
+        // play looked like "said yes but stayed paused", so the browser came forward and was told to play again.
+        static readonly Dictionary<string, int> presses = new Dictionary<string, int>();
+        public static int Pressed(string id) { lock (presses) { int n; presses.TryGetValue(id, out n); presses[id] = ++n; return n; } }
+        public static int Presses(string id) { lock (presses) { int n; presses.TryGetValue(id, out n); return n; } }
+        // True while no other press of this player came after press number gen.
+        public static bool StillWanted(string id, int gen) { return Presses(id) == gen; }
+
         public static void Command(string id, string what)
         {
+            if (what == "toggle") what = "toggle:" + Pressed(id);   // the press's number goes with it, for its play check
             lock (commands) { commands.Enqueue(new KeyValuePair<string, string>(id, what)); if (commands.Count > 8) commands.Dequeue(); }
             wake.Set();
         }
@@ -10530,7 +10556,7 @@ namespace SoundMixer
         // froze while minimized) keeps its place in Windows' media list, but the press never reaches it. So a
         // second and a half later, if it still isn't playing, its window comes forward (which wakes the page)
         // and it's asked again. Each step goes in the log.
-        static void CheckPlayed(global::Windows.Media.Control.GlobalSystemMediaTransportControlsSession s, string id)
+        static void CheckPlayed(global::Windows.Media.Control.GlobalSystemMediaTransportControlsSession s, string id, int gen)
         {
             try
             {
@@ -10540,10 +10566,12 @@ namespace SoundMixer
                     {
                         Thread.Sleep(1500);
                         if (IsPlaying(s)) { Program.Log("Media card: play: " + id + " is playing."); return; }
+                        if (!StillWanted(id, gen)) { Program.Log("Media card: play: " + id + " was pressed again; not checked."); return; }
                         var known = lastList;
                         MediaItem item = known == null ? null : known.FirstOrDefault(i => i.Id == id);
                         string jumped = item != null ? "jumped: " + TabJump.GoNow(item) : "player not in the list.";
                         Thread.Sleep(800);
+                        if (!StillWanted(id, gen)) { Program.Log("Media card: play: " + id + " said yes but stayed paused; " + jumped + " Pressed again since, so not asked again."); return; }
                         bool again = Wait(s.TryPlayAsync(), 1500);
                         Thread.Sleep(1200);
                         Program.Log("Media card: play: " + id + " said yes but stayed paused; " + jumped + " Asked again (" + (again ? "accepted" : "refused") + "): " + (IsPlaying(s) ? "now playing." : "still paused."));
@@ -10567,8 +10595,10 @@ namespace SoundMixer
                 foreach (var s in manager.GetSessions())
                 {
                     if (!string.Equals(s.SourceAppUserModelId ?? "", c.Key, StringComparison.Ordinal)) continue;
-                    if (c.Value == "toggle")
+                    if (c.Value.StartsWith("toggle:", StringComparison.Ordinal))
                     {
+                        int tgen;
+                        int.TryParse(c.Value.Substring(7), out tgen);
                         // Ask for play or pause by name: browsers (YouTube Music and other web apps in Chrome or Edge)
                         // only offer Play and Pause to Windows, not the combined toggle, so a toggle alone could do
                         // nothing until their window was brought forward. The toggle stays as the fallback.
@@ -10583,11 +10613,13 @@ namespace SoundMixer
                         bool done = playing ? (canPause && Wait(s.TryPauseAsync(), 1500)) : (canPlay && Wait(s.TryPlayAsync(), 1500));
                         if (!done) done = Wait(s.TryTogglePlayPauseAsync(), 1500);
                         if (!done) Program.Log("A player didn't take " + (playing ? "pause" : "play") + ": " + c.Key);
-                        else if (!playing) CheckPlayed(s, c.Key);
+                        else if (!playing) CheckPlayed(s, c.Key, tgen);
                         break;
                     }
-                    if (c.Value == "wake")
+                    if (c.Value.StartsWith("wake:", StringComparison.Ordinal))
                     {
+                        int wgen;
+                        if (!int.TryParse(c.Value.Substring(5), out wgen) || !StillWanted(c.Key, wgen)) { Program.Log("Media card: play: " + c.Key + " was pressed again; not woken."); break; }
                         var known0 = lastList;
                         MediaItem woke = known0 == null ? null : known0.FirstOrDefault(i => i.Id == c.Key);
                         var ses = s;
@@ -10597,6 +10629,7 @@ namespace SoundMixer
                             {
                                 string jumped = woke != null ? TabJump.GoNow(woke) : "player not in the list.";
                                 Thread.Sleep(800);
+                                if (!StillWanted(c.Key, wgen)) { Program.Log("Media card: play: woke " + c.Key + " (" + jumped + "); pressed again since, so not asked to play."); return; }
                                 bool again = Wait(ses.TryPlayAsync(), 1500);
                                 Program.Log("Media card: play: woke " + c.Key + " (" + jumped + ") and asked it to play again (" + (again ? "accepted" : "refused") + ").");
                             }
