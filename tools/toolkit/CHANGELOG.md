@@ -1,7 +1,7 @@
 # Toolkit tray app changelog
 
 ## 2.09
-- A new Help page in settings, below Updates and about, answers the things that most often catch people out, grouped by tool: holding Shift to make window tabs, changing Focus Guard's blocked sites and making modes, why the proxy setting changes, locked sessions, web app sliders and the microphone lock, pairing a controller and its buttons, a screen that stays zoomed in, a missing window, profiles, updates and older versions, uninstalling, Defender false alarms and reporting a bug. Click a question to open it; many answers have a button that takes you straight there.
+- A new Help page in settings, below Updates and about, answers the things that most often catch people out, grouped by tool: holding Shift to make window tabs and where compact tabs tuck away, changing Focus Guard's blocked sites and making modes, why the proxy setting changes, locked sessions, web app sliders and the microphone lock, pairing a controller and its buttons, a screen that stays zoomed in, a missing window, profiles, updates and older versions, uninstalling, Defender false alarms and reporting a bug. Click a question to open it; many answers have a button that takes you straight there.
 - The tray panel has a small Help button at the right end of its bottom row that opens the Help page.
 
 ## 2.08

@@ -84,6 +84,8 @@ try {
             'DragToGroup=true',
             'HoldShift=true',
             'HoldShiftDefault=on',
+            'CompactTabs=true',
+            'CompactDefault=on',
             'DropDelayMs=0',
             'NextTab=Win+Alt+PageDown',
             'PrevTab=Win+Alt+PageUp',
@@ -106,6 +108,16 @@ try {
             $new += 'HoldShiftDefault=on'
             [System.IO.File]::WriteAllLines($settings, [string[]]$new)
             Say '     Grouping now needs Shift held while you drag (you can change this in the toolkit).'
+        }
+        # 1.31: compact tabs are the default. Older installers never wrote CompactTabs, so an off value only means
+        # the old default: switch it on once. CompactDefault=on marks it done, so turning it off later is kept.
+        $old = @(Get-Content -LiteralPath $settings -ErrorAction SilentlyContinue)
+        if (-not ($old | Where-Object { $_ -match '^\s*CompactDefault\s*=' })) {
+            $new = @($old | ForEach-Object { if ($_ -match '^\s*CompactTabs\s*=') { 'CompactTabs=true' } else { $_ } })
+            if (-not ($new | Where-Object { $_ -match '^\s*CompactTabs\s*=' })) { $new += 'CompactTabs=true' }
+            $new += 'CompactDefault=on'
+            [System.IO.File]::WriteAllLines($settings, [string[]]$new)
+            Say '     Tabs now tuck into a small bar on the window by default (Compact tabs, in the toolkit).'
         }
     }
 

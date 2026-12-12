@@ -11374,6 +11374,9 @@ namespace OysterToolkit
                 .Q("Windows don't turn into tabs when I drag them",
                    "Hold Shift while you drag a window by its title bar onto another window's title bar, and let go when it lights up. Shift is needed by default, so moving windows around never makes tabs by accident. To group without Shift, turn off Only while holding Shift on the Window Tabs page. Windows that run as administrator, and small dialog boxes, can't be tabs.",
                    "Open Window Tabs", delegate { go("tabs"); })
+                .Q("Where are the tabs?",
+                   "Compact tabs are on by default, so a group's tabs tuck into a small bar on the window's top edge. Point at the bar and the tabs slide down; move away and they tuck back up. To keep the full row of tabs above each window, turn off Compact tabs on the Window Tabs page.",
+                   "Open Window Tabs", delegate { go("tabs"); })
                 .Q("A window disappeared",
                    "Tabs you aren't looking at are hidden, not closed. Ungroup all brings every hidden window back. You'll also find it on the Window Tabs page and when you right-click the Window Tabs circle. Window Tabs shows every hidden window by itself whenever it stops or updates, too.",
                    "Ungroup all windows", delegate { vm.WinTabs.UngroupAll.Execute(null); }));

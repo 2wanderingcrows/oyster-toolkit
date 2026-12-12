@@ -88,8 +88,8 @@ Snapped windows: a window snapped to a half, third or quarter of the screen has
 no room above it, so its tabs tuck into a small bar on its top edge. Point at the
 bar and the tabs slide down; move away and they tuck back up. To add a window,
 drag it over the bar: the tabs open and light up, and letting go adds it in the
-snapped spot. Turn on Compact
-tabs in the toolkit to use that bar on every window. Tuck tabs away after, on
+snapped spot. Every window uses that bar by default (Compact tabs); turn
+Compact tabs off in the toolkit to keep the full row above unsnapped windows. Tuck tabs away after, on
 the same page, sets how long the tabs stay down once the pointer leaves.
 
 Full titles: point at a tab whose title is cut off and the full title appears
