@@ -1,7 +1,7 @@
 {
   "id": "focusguard",
   "name": "Focus Guard",
-  "version": "2.3",
+  "version": "2.4",
   "summary": "A site and app blocker with focus modes and ready-made block lists (social media, news, video, gaming, shopping, gambling, adult content), plus a Pomodoro timer and a typing guard.",
   "install": "Install.ps1",
   "uninstall": "Uninstall.ps1",
