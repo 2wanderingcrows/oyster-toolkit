@@ -1160,6 +1160,22 @@ namespace SoundMixer
 
         public bool IsDefault { get { return isDefault; } set { if (isDefault == value) return; isDefault = value; Raise("IsDefault"); } }
 
+        // The name to show on its own (the panel's header, the master volume card): outputs that share a name
+        // ("Speakers") go by their hardware ("PRO X 2 LIGHTSPEED"), as the card's output menu does.
+        string label;
+        public string Label { get { return string.IsNullOrEmpty(label) ? Name : label; } }
+        public void SetLabel(string text) { if (label == text) return; label = text; Raise("Label"); }
+
+        public static string LabelFor(DeviceVm d, IList<DeviceVm> all)
+        {
+            if (d == null) return "";
+            bool shared = all.Count(x => string.Equals(x.Name, d.Name, StringComparison.OrdinalIgnoreCase)) > 1;
+            if (!shared || string.IsNullOrEmpty(d.Detail) || d.Detail == d.Name) return d.Name;
+            bool detailShared = all.Count(x => x != d && string.Equals(x.Name, d.Name, StringComparison.OrdinalIgnoreCase) &&
+                                               string.Equals(x.Detail, d.Detail, StringComparison.OrdinalIgnoreCase)) > 0;
+            return detailShared ? d.Name + " (" + d.Detail + ")" : d.Detail;
+        }
+
         public bool Preferred
         {
             get { return preferred; }
@@ -1528,7 +1544,7 @@ namespace SoundMixer
                 return Devices.Count > 1 ? "Output, " + Devices.Count + " available" : "Output";
             }
         }
-        public string DevicesTip { get { return "Output: " + output.Name + ". Choose where sound plays"; } }
+        public string DevicesTip { get { return "Output: " + output.Label + ". Choose where sound plays"; } }
 
         bool showMic = true, hasMic;
         public bool ShowMic { get { return showMic && hasMic; } }
@@ -1737,7 +1753,11 @@ namespace SoundMixer
         // Reading Windows' media controls happens on a thread of its own; the mixer only gets finished lists.
         void StartMedia()
         {
-            Vm.Media.Send = delegate(MediaItem item, string what) { NowPlaying.Command(item.Id, what); };
+            Vm.Media.Send = delegate(MediaItem item, string what)
+            {
+                NowPlaying.Command(item.Id, what);
+                if (what == "toggle" && item.Playing) ListenAfterPlay(item.Id);   // the card has already flipped to Playing
+            };
             Vm.Media.Changed = LabelOutput;
             Vm.Media.OpenOutputs = ShowCardOutputs;
             Vm.Media.Enabled = cfg.MediaCard && NowPlaying.Built;
@@ -1913,6 +1933,34 @@ namespace SoundMixer
         // ---- the output button on a card (Android's output switcher, top right)
 
         // The mixer row a player belongs to, to move just that app to other speakers (null: none to move).
+        // After a play press, listens to the player's own audio. A web page Edge or Chrome let go quiet in the
+        // background (YouTube Music after a long pause, minimized) can report Playing to Windows and still put out
+        // no sound until its window is shown. Silence the whole time from 1.5 to 3.1 s after the press, while
+        // Windows still says it's playing, means just that: its window comes forward to wake it, and it's asked to
+        // play again. A quiet moment in a song rarely lasts that long right at a resume, and every step is logged.
+        void ListenAfterPlay(string id)
+        {
+            int samples = 0;
+            float loudest = 0;
+            var t = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1500) };
+            t.Tick += delegate
+            {
+                t.Interval = TimeSpan.FromMilliseconds(200);
+                var card = Vm.Media.Cards.FirstOrDefault(c => c.Id == id);
+                if (card == null || !card.Item.Playing) { t.Stop(); return; }   // paused again, or gone: the play check handles "said yes, stayed paused"
+                var app = AppFor(card.Item);
+                var meters = app == null ? new List<IAudioMeterInformation>() : app.Sessions.Where(x => x.Meter != null).Select(x => x.Meter).ToList();
+                if (meters.Count == 0) { t.Stop(); Program.Log("Media card: play: " + id + " has no sound session to listen to yet."); return; }
+                foreach (var m in meters) loudest = Math.Max(loudest, Audio.Peak(m));
+                if (loudest > 0.0005f) { t.Stop(); return; }
+                if (++samples < 9) return;
+                t.Stop();
+                Program.Log("Media card: play: " + id + " says it's playing but no sound is coming out; waking its window.");
+                NowPlaying.Command(id, "wake");
+            };
+            t.Start();
+        }
+
         AppVm AppFor(MediaItem i)
         {
             if (i == null) return null;
@@ -1937,15 +1985,7 @@ namespace SoundMixer
 
         // Several outputs are often all called "Speakers" (a USB headset, the motherboard, a screen); those go by
         // their hardware ("PRO X 2 LIGHTSPEED") so they can be told apart, as the mixer's output list does.
-        string OutLabel(DeviceVm d)
-        {
-            if (d == null) return "";
-            bool shared = Vm.Devices.Count(x => string.Equals(x.Name, d.Name, StringComparison.OrdinalIgnoreCase)) > 1;
-            if (!shared || string.IsNullOrEmpty(d.Detail) || d.Detail == d.Name) return d.Name;
-            bool detailShared = Vm.Devices.Count(x => x != d && string.Equals(x.Name, d.Name, StringComparison.OrdinalIgnoreCase) &&
-                                                     string.Equals(x.Detail, d.Detail, StringComparison.OrdinalIgnoreCase)) > 0;
-            return detailShared ? d.Name + " (" + d.Detail + ")" : d.Detail;
-        }
+        string OutLabel(DeviceVm d) { return DeviceVm.LabelFor(d, Vm.Devices); }
 
         // Where a player's sound really goes: the output its app's playing session is on, else the app's chosen
         // output, else Windows' default.
@@ -1967,7 +2007,7 @@ namespace SoundMixer
             if (dev == null || dev.Id.Length == 0) { card.SetOutput("", "\uE7F5", ""); return; }
             string who = card.AppName.Length > 0 ? card.AppName : "It";
             string name = OutLabel(dev);
-            card.SetOutput(name, KindGlyph(dev.Kind), who + " plays on " + name + ". Change");
+            card.SetOutput(name, KindGlyph(dev.Kind), who + " plays on " + name + ". Click to change");
         }
 
         public void LabelOutputs() { foreach (var c in Vm.Media.Cards) LabelOutput(c); }
@@ -2742,6 +2782,7 @@ namespace SoundMixer
                 vm.LoadPreferred(cfg.Preferred.Contains(info.Id));
                 vm.Load(info.Volume, info.Muted);
             }
+            foreach (var vm in Vm.Devices) vm.SetLabel(DeviceVm.LabelFor(vm, Vm.Devices));
             var def = Vm.Devices.FirstOrDefault(d => d.IsDefault);
             if (def == null) def = new DeviceVm(null);
             if (Vm.Output != def) Vm.Output = def;
@@ -6454,6 +6495,9 @@ namespace SoundMixer
                     report.AppendLine("media card follows playing + web app pieces: " + (fails.Count == 0 ? "ok" : "FAILED: " + string.Join("; ", fails.ToArray())));
                     if (fails.Count > 0) rc = 1;
                     report.AppendLine("web app in a browser copy of its own: " + WebAppCheck());
+                    string jump = TabJumpCheck();
+                    report.AppendLine("card opens the paused tab behind a newer one: " + jump);
+                    if (jump.StartsWith("FAILED")) rc = 1;
                     string split = SplitAllCheck();
                     report.AppendLine("split all installed web apps: " + split);
                     if (split.StartsWith("FAILED")) rc = 1;
@@ -6509,6 +6553,16 @@ namespace SoundMixer
 
         // With Chrome or Edge on this PC: starts a separate copy the way a web app with its own slider runs, and
         // checks that its helper processes (the audio one among them) are recognised, and what its window is called.
+        static string TabJumpCheck()
+        {
+            foreach (var c in new[] {
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), @"Google\Chrome\Application\chrome.exe"),
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), @"Google\Chrome\Application\chrome.exe"),
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), @"Microsoft\Edge\Application\msedge.exe") })
+                if (File.Exists(c)) return TabJump.SelfCheck(c);
+            return "no Chrome or Edge here, skipped";
+        }
+
         static string WebAppCheck()
         {
             string exe = "";
@@ -8812,10 +8866,11 @@ namespace SoundMixer
                 if (item.Thumb == null) return null;
                 if (artFor != item.Thumb)
                 {
-                    // A small picture (browsers often send a small video still) is softened rather than shown blocky.
+                    // Shown as sharp as the player sends it, scaled smoothly. Chrome and Edge only hand Windows a picture
+                    // of about 150 px; only a really tiny one (under 120 px) is softened rather than shown blocky.
                     var bs = item.Thumb as BitmapSource;
                     ImageSource pic = item.Thumb;
-                    if (bs != null && bs.PixelWidth > 0 && bs.PixelWidth < 400) { var soft = Soften(bs); if (soft != null) pic = soft; }
+                    if (bs != null && bs.PixelWidth > 0 && bs.PixelWidth < 120) { var soft = Soften(bs); if (soft != null) pic = soft; }
                     var b = new ImageBrush(pic) { Stretch = Stretch.UniformToFill };
                     RenderOptions.SetBitmapScalingMode(b, BitmapScalingMode.HighQuality);
                     b.Freeze();
@@ -9988,6 +10043,38 @@ namespace SoundMixer
             return default(T);
         }
 
+        // A player can say yes to Play and still not play: a browser page Edge or Chrome put to sleep (or
+        // froze while minimized) keeps its place in Windows' media list, but the press never reaches it. So a
+        // second and a half later, if it still isn't playing, its window comes forward (which wakes the page)
+        // and it's asked again. Each step goes in the log.
+        static void CheckPlayed(global::Windows.Media.Control.GlobalSystemMediaTransportControlsSession s, string id)
+        {
+            try
+            {
+                var t = new Thread(delegate()
+                {
+                    try
+                    {
+                        Thread.Sleep(1500);
+                        if (IsPlaying(s)) { Program.Log("Media card: play: " + id + " is playing."); return; }
+                        var known = lastList;
+                        MediaItem item = known == null ? null : known.FirstOrDefault(i => i.Id == id);
+                        string jumped = item != null ? "jumped: " + TabJump.GoNow(item) : "player not in the list.";
+                        Thread.Sleep(800);
+                        bool again = Wait(s.TryPlayAsync(), 1500);
+                        Thread.Sleep(1200);
+                        Program.Log("Media card: play: " + id + " said yes but stayed paused; " + jumped + " Asked again (" + (again ? "accepted" : "refused") + "): " + (IsPlaying(s) ? "now playing." : "still paused."));
+                    }
+                    catch (Exception ex) { try { Program.Log("Media card: play check failed (" + ex.Message + ")."); } catch { } }
+                });
+                t.IsBackground = true;
+                t.Name = "Sound Mixer play check";
+                t.SetApartmentState(ApartmentState.MTA);
+                t.Start();
+            }
+            catch { }
+        }
+
         static void RunCommands()
         {
             while (true)
@@ -10013,6 +10100,29 @@ namespace SoundMixer
                         bool done = playing ? (canPause && Wait(s.TryPauseAsync(), 1500)) : (canPlay && Wait(s.TryPlayAsync(), 1500));
                         if (!done) done = Wait(s.TryTogglePlayPauseAsync(), 1500);
                         if (!done) Program.Log("A player didn't take " + (playing ? "pause" : "play") + ": " + c.Key);
+                        else if (!playing) CheckPlayed(s, c.Key);
+                        break;
+                    }
+                    if (c.Value == "wake")
+                    {
+                        var known0 = lastList;
+                        MediaItem woke = known0 == null ? null : known0.FirstOrDefault(i => i.Id == c.Key);
+                        var ses = s;
+                        var w = new Thread(delegate()
+                        {
+                            try
+                            {
+                                string jumped = woke != null ? TabJump.GoNow(woke) : "player not in the list.";
+                                Thread.Sleep(800);
+                                bool again = Wait(ses.TryPlayAsync(), 1500);
+                                Program.Log("Media card: play: woke " + c.Key + " (" + jumped + ") and asked it to play again (" + (again ? "accepted" : "refused") + ").");
+                            }
+                            catch (Exception ex) { try { Program.Log("Media card: wake failed (" + ex.Message + ")."); } catch { } }
+                        });
+                        w.IsBackground = true;
+                        w.Name = "Sound Mixer wake player";
+                        w.SetApartmentState(ApartmentState.MTA);
+                        w.Start();
                         break;
                     }
                     if (c.Value.StartsWith("seek:", StringComparison.Ordinal))
@@ -10141,8 +10251,21 @@ namespace SoundMixer
                 if (thumbs.TryGetValue(id, out t) && t.Key == key) item.Thumb = t.Value;
                 else if (open && props != null)
                 {
-                    item.Thumb = ReadThumb(props.Thumbnail);
-                    thumbs[id] = new KeyValuePair<string, ImageSource>(key, item.Thumb);
+                    int srcW, srcH;
+                    item.Thumb = ReadThumb(props.Thumbnail, out srcW, out srcH);
+                    // A page often names the song a moment before its picture arrives: no picture yet is asked again,
+                    // a few times.
+                    int tries;
+                    string tryKey = id + "|" + key;
+                    thumbTries.TryGetValue(tryKey, out tries);
+                    thumbTries[tryKey] = ++tries;
+                    if (thumbTries.Count > 200) thumbTries.Clear();
+                    if (item.Thumb != null || tries >= 4) thumbs[id] = new KeyValuePair<string, ImageSource>(key, item.Thumb);
+                    if (item.Thumb != null)
+                    {
+                        string sizeKey = id + " " + srcW + "x" + srcH;
+                        if (!loggedArt.Contains(sizeKey)) { if (loggedArt.Count > 300) loggedArt.Clear(); loggedArt.Add(sizeKey); Program.Log("Media card: " + id + " sends its picture at " + srcW + " x " + srcH + " px."); }
+                    }
                 }
                 if (id == current) list.Insert(0, item); else list.Add(item);
             }
@@ -10162,8 +10285,12 @@ namespace SoundMixer
             catch { return false; }
         }
 
-        static ImageSource ReadThumb(global::Windows.Storage.Streams.IRandomAccessStreamReference reference)
+        static readonly HashSet<string> loggedArt = new HashSet<string>();
+        static readonly Dictionary<string, int> thumbTries = new Dictionary<string, int>();
+
+        static ImageSource ReadThumb(global::Windows.Storage.Streams.IRandomAccessStreamReference reference, out int srcW, out int srcH)
         {
+            srcW = srcH = 0;
             if (reference == null) return null;
             global::Windows.Storage.Streams.IRandomAccessStreamWithContentType stream = null;
             global::Windows.Storage.Streams.DataReader reader = null;
@@ -10178,13 +10305,13 @@ namespace SoundMixer
                 if (got == 0) return null;
                 var bytes = new byte[got];
                 reader.ReadBytes(bytes);
-                // Never past the picture's own size (a small picture made bigger here only looks blocky; the card
-                // softens it instead), and no more than the card needs at 175%.
-                int px = 720;
+                // Kept at the picture's full size up to what the widest card needs on a 4K screen at 200%; never
+                // made bigger here (the card scales it smoothly as it draws).
+                int px = 1200;
                 try
                 {
                     var dec = BitmapDecoder.Create(new MemoryStream(bytes), BitmapCreateOptions.IgnoreColorProfile | BitmapCreateOptions.DelayCreation, BitmapCacheOption.None);
-                    if (dec.Frames.Count > 0 && dec.Frames[0].PixelWidth > 0) px = Math.Min(720, dec.Frames[0].PixelWidth);
+                    if (dec.Frames.Count > 0 && dec.Frames[0].PixelWidth > 0) { srcW = dec.Frames[0].PixelWidth; srcH = dec.Frames[0].PixelHeight; px = Math.Min(1200, srcW); }
                 }
                 catch { }
                 var img = new BitmapImage();
@@ -10856,20 +10983,32 @@ namespace SoundMixer
             catch { Interlocked.Exchange(ref busy, 0); }
         }
 
-        static string Go(MediaItem item)
+        // The same jump, on the caller's thread, unless one is already running.
+        internal static string GoNow(MediaItem item)
+        {
+            if (item == null) return "no player.";
+            if (Interlocked.Exchange(ref busy, 1) == 1) return "a jump was already running.";
+            try { return Go(item); }
+            finally { Interlocked.Exchange(ref busy, 0); }
+        }
+
+        internal static string Go(MediaItem item)
         {
             var timer = Stopwatch.StartNew();
-            // A player with a window of its own app id (a web app in its own window, a Store app) goes straight to
-            // that window. Matching by the song's title only works while it plays (paused, the window just says
-            // "YouTube Music"), and then the browser's main window came forward instead.
-            if (!string.IsNullOrEmpty(item.Id))
-            {
-                foreach (var w in AllWindows())
-                    if (string.Equals(Shortcut.WindowAumid(w), item.Id, StringComparison.OrdinalIgnoreCase))
-                        return "brought the player's own window forward: " + (BringToFront(w) ?? "Windows refused") + ".";
-            }
             string process = (item.Process ?? "").ToLowerInvariant();
             bool browser = Browsers.Contains(process);
+            // The windows that carry the player's app id. For a web app in its own window or a Store app that's
+            // the player's own window. Matching by the song's title only works while it plays (paused, the window
+            // just says "YouTube Music"), and then the browser's main window came forward instead.
+            // A browser's ordinary windows carry its app id too ("MSEdge", "Chrome", one per profile), so for a
+            // browser these windows only narrow the search: the tab still has to be found and selected, or a
+            // paused video behind a New Tab page brought the window forward on the New Tab page.
+            var own = new List<IntPtr>();
+            if (!string.IsNullOrEmpty(item.Id))
+                foreach (var w in AllWindows())
+                    if (string.Equals(Shortcut.WindowAumid(w), item.Id, StringComparison.OrdinalIgnoreCase)) own.Add(w);
+            if (own.Count > 0 && !browser)
+                return "brought the player's own window forward: " + (BringToFront(own[0]) ?? "Windows refused") + ".";
             if (!browser)
             {
                 // Any other app: bring its window forward.
@@ -10880,21 +11019,30 @@ namespace SoundMixer
                 return "brought the player's window forward: " + (BringToFront(wins[0]) ?? "Windows refused") + ".";
             }
 
+            // The player's own windows first (its profile, or its web app window), then the browser's others.
             var windows = BrowserWindows(process);
-            if (windows.Count == 0) return "no open " + process + " windows.";
+            var first = windows.Where(w => own.Contains(w)).ToList();
+            foreach (var w in own) if (!first.Contains(w)) first.Add(w);
+            var rest = windows.Where(w => !first.Contains(w)).ToList();
+            if (first.Count + rest.Count == 0) return "no open " + process + " windows.";
+            IntPtr fallback = first.Count > 0 ? first[0] : rest[0];
             string title = Normalize(item.Title);
             if (title.Length >= 6)
-                foreach (var w in windows)
+                foreach (var w in first.Concat(rest))
                     if (Normalize(Title(w)).Contains(title))
                         return "the tab was already in front in its window; " + (BringToFront(w) ?? "Windows refused to bring it forward") + ".";
 
             if (automation == null) automation = CreateAutomation();
-            if (automation == null) { BringToFront(windows[0]); return "UI Automation isn't available; brought the browser forward."; }
-            int seen;
-            Tab best = FindTab(item, windows, out seen);
+            if (automation == null) { BringToFront(fallback); return "UI Automation isn't available; brought the browser forward."; }
+            int seen = 0, more;
+            Tab best = first.Count > 0 ? FindTab(item, first, out seen) : null;
+            // The player's own windows have no tabs at all: a web app in its own window. That's the place.
+            if (best == null && first.Count > 0 && seen == 0)
+                return "brought the player's own window forward: " + (BringToFront(first[0]) ?? "Windows refused") + ".";
+            if (best == null && rest.Count > 0) { best = FindTab(item, rest, out more); seen += more; }
             if (best == null)
             {
-                BringToFront(windows[0]);
+                BringToFront(fallback);
                 return "none of " + seen + " tabs matched, so the browser was brought forward.";
             }
             string raised = BringToFront(best.Window);
@@ -10904,6 +11052,64 @@ namespace SoundMixer
         }
 
         class Tab { public IUIAutomationElement Element; public string Name = ""; public IntPtr Window; public int Score; }
+
+        // Self-test: a real browser window with a paused "video" tab behind a newer tab, minimized. Clicking the
+        // card must bring the window back on the video's tab, not on the newer one (the window carries the same
+        // app id Windows' media controls report for the browser, so it used to count as "the player's own window").
+        internal static string SelfCheck(string exe)
+        {
+            string dir = Path.Combine(Path.GetTempPath(), "oyster-tabjump-test");
+            string process = Path.GetFileNameWithoutExtension(exe).ToLowerInvariant();
+            var sb = new StringBuilder();
+            try
+            {
+                Directory.CreateDirectory(dir);
+                string a = Path.Combine(dir, "video.html"), b = Path.Combine(dir, "other.html");
+                File.WriteAllText(a, "<!doctype html><title>Owner Video Sample Title - YouTube</title><p>video");
+                File.WriteAllText(b, "<!doctype html><title>Some Other Page</title><p>other");
+                string common = "--user-data-dir=\"" + Path.Combine(dir, "profile") + "\" --no-first-run --no-default-browser-check --disable-features=msEdgeTabPreview ";
+                // One window, two tabs: the browser shows the first address it's given, the video waits behind it.
+                Process.Start(exe, common + "\"" + new Uri(b).AbsoluteUri + "\" \"" + new Uri(a).AbsoluteUri + "\"");
+                IntPtr win = IntPtr.Zero;
+                var wait = Stopwatch.StartNew();
+                string titles = "";
+                while (win == IntPtr.Zero && wait.ElapsedMilliseconds < 20000)
+                {
+                    Thread.Sleep(500);
+                    titles = "";
+                    foreach (var w in BrowserWindows(process))
+                    {
+                        string tt = Title(w);
+                        titles += "[" + tt + "] ";
+                        if (tt.IndexOf("Some Other Page", StringComparison.OrdinalIgnoreCase) >= 0) { win = w; break; }
+                    }
+                }
+                if (win == IntPtr.Zero) return "FAILED: test window not found; " + process + " windows: " + titles;
+                Thread.Sleep(1500); // let the second tab finish loading
+                ShowWindow(win, 6); // minimize
+                Thread.Sleep(800);
+                string id = Shortcut.WindowAumid(win);
+                var item = new MediaItem { Process = process, Id = id, Title = "Owner Video Sample Title", AppName = "Browser" };
+                string said = "";
+                var t = new Thread(delegate() { try { said = Go(item); } catch (Exception ex) { said = "error " + ex.Message; } });
+                t.SetApartmentState(ApartmentState.MTA);
+                t.Start();
+                t.Join(15000);
+                Thread.Sleep(1000);
+                string now = Title(win);
+                bool ok = now.IndexOf("Owner Video Sample Title", StringComparison.OrdinalIgnoreCase) >= 0 && !IsIconic(win);
+                sb.Append((ok ? "ok" : "FAILED") + " (window app id \"" + id + "\", " + said + " window now: " + now + (IsIconic(win) ? ", still minimized" : "") + ")");
+            }
+            catch (Exception ex) { sb.Append("FAILED: " + ex.Message); }
+            finally
+            {
+                foreach (var p in Process.GetProcessesByName(process))
+                    try { if (Procs.CommandLine((uint)p.Id).IndexOf(dir, StringComparison.OrdinalIgnoreCase) >= 0) p.Kill(); } catch { }
+                Thread.Sleep(1500);
+                try { Directory.Delete(dir, true); } catch { }
+            }
+            return sb.ToString();
+        }
 
         static IUIAutomation CreateAutomation()
         {
