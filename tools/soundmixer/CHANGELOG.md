@@ -1,5 +1,14 @@
 # Sound Mixer changelog
 
+## 1.54
+- Like and dislike on the media card for Spotify, YouTube Music, YouTube, Pandora, Deezer, TIDAL and SoundCloud. The buttons show whether the song is already liked and press the app's own button without bringing its window forward. They only appear where the app's buttons can actually be reached.
+- A new play and pause button: a round white button inside a see-through frosted ring, so it covers much less of the artwork.
+- Cards keep their place in the carousel. Going to the previous song in YouTube Music no longer moves its card to the far end.
+- The slim side cards show their app's icon at the top.
+- Small pictures (browsers send about 150 px, and only about 84 px tall for videos) are enlarged with a sharper filter, so the card and side cards look cleaner. Detail the picture doesn't have can't be added.
+- Each app's output label is now an icon of the device it plays on (headset, speakers, screen) instead of the word "Default". The "Default" row in the output menu shows the default device's own icon too.
+- Web apps with their own slider no longer say "(own slider)" in the card's tooltip.
+
 ## 1.53
 - Right-click menu text is crisper and lighter: rows with an icon now use Windows' own ClearType text instead of plain grey smoothing.
 - Changing the volume from outside the mixer (a mouse wheel, volume keys, another app) moves the mixer's output slider straight away, notch by notch. Before, the slider only caught up once a second, so it trailed behind the wheel.

@@ -939,6 +939,10 @@ namespace SoundMixer
         public static readonly Geometry Other = G(Spk + W1 + W2);
         public static readonly Geometry Follow = G("M 12,3.5 A 8.5,8.5 0 1 0 12,20.5 A 8.5,8.5 0 1 0 12,3.5 Z M 12,9.5 A 2.5,2.5 0 1 0 12,14.5 A 2.5,2.5 0 1 0 12,9.5 Z");
         public static readonly Geometry Down = G("M 6,9 L 12,15 L 18,9");
+        // Like and dislike on the media card: a heart where the app keeps liked songs, thumbs where it rates them.
+        public static readonly Geometry Heart = G("M 12,20 C 12,20 3.5,14.8 3.5,9 A 4.5,4.5 0 0 1 12,6.8 A 4.5,4.5 0 0 1 20.5,9 C 20.5,14.8 12,20 12,20 Z");
+        public static readonly Geometry ThumbUp = G("M 7.5,10.5 V 20 H 5 A 1.5,1.5 0 0 1 3.5,18.5 V 12 A 1.5,1.5 0 0 1 5,10.5 Z M 7.5,10.5 L 11,3.5 A 2.2,2.2 0 0 1 14.2,5.8 L 13.4,9.5 H 18.6 A 2,2 0 0 1 20.5,12 L 18.9,18.4 A 2,2 0 0 1 17,20 H 7.5 Z");
+        public static readonly Geometry ThumbDown = G("M 7.5,13.5 V 4 H 5 A 1.5,1.5 0 0 0 3.5,5.5 V 12 A 1.5,1.5 0 0 0 5,13.5 Z M 7.5,13.5 L 11,20.5 A 2.2,2.2 0 0 0 14.2,18.2 L 13.4,14.5 H 18.6 A 2,2 0 0 0 20.5,12 L 18.9,5.6 A 2,2 0 0 0 17,4 H 7.5 Z");
         public static readonly Geometry Up = G("M 6,15 L 12,9 L 18,15");
 
         public static Geometry Kind(DeviceKind k)
@@ -1439,7 +1443,7 @@ namespace SoundMixer
         public string RouteId
         {
             get { return routeId; }
-            set { if (routeId == value) return; routeId = value ?? ""; Raise("RouteText"); Raise("RouteInk"); Raise("RouteTip"); }
+            set { if (routeId == value) return; routeId = value ?? ""; Raise("RouteText"); Raise("RouteInk"); Raise("RouteTip"); Raise("RouteGlyph"); }
         }
 
         public string RouteText
@@ -1452,7 +1456,26 @@ namespace SoundMixer
             }
         }
         public Brush RouteInk { get { return (Brush)Application.Current.Resources[routeId.Length == 0 ? "Mut" : "AccentText"]; } }
-        public string RouteTip { get { return Name + " plays on " + (routeId.Length == 0 ? "the default output" : RouteText) + ". Change"; } }
+        public string RouteTip
+        {
+            get
+            {
+                if (routeId.Length > 0) return Name + " plays on " + RouteText + ". Click to change";
+                var d = routeDevices.FirstOrDefault(x => x.IsDefault);
+                return Name + " plays on " + (d != null ? d.Name + ", the default output" : "the default output") + ". Click to change";
+            }
+        }
+        // The chip shows the kind of output the app plays on (headset, speakers, screen) instead of its name: the
+        // default output's while it follows the default, in grey; the chosen one's in the accent colour.
+        List<DeviceVm> routeDevices = new List<DeviceVm>();
+        public Geometry RouteGlyph
+        {
+            get
+            {
+                var d = routeId.Length == 0 ? routeDevices.FirstOrDefault(x => x.IsDefault) : routeDevices.FirstOrDefault(x => x.Id == routeId);
+                return d != null ? d.KindGlyph : routeId.Length == 0 ? Glyphs.Follow : Glyphs.Other;
+            }
+        }
         public string RouteHeading { get { return "Play " + Name + " on"; } }
 
         public void BuildRoutes(List<DeviceVm> devices)
@@ -1464,8 +1487,11 @@ namespace SoundMixer
             foreach (var d in devices) { int n; count.TryGetValue(d.Name ?? "", out n); count[d.Name ?? ""] = n + 1; }
             Func<DeviceVm, string> detail = d => count[d.Name ?? ""] > 1 && !string.IsNullOrEmpty(d.Detail) && d.Detail != d.Name ? d.Detail : "";
             string defDetail = "";
-            foreach (var d in devices) if (d.IsDefault) { def = d.Name; defDetail = detail(d); }
-            list.Add(new RouteVm { Name = "Default" + (def.Length > 0 ? " (" + def + ")" : ""), Detail = defDetail, Id = "", Selected = routeId.Length == 0, Glyph = Glyphs.Follow, Pick = new Cmd(delegate { Pick(""); }) });
+            Geometry defGlyph = Glyphs.Follow;
+            foreach (var d in devices) if (d.IsDefault) { def = d.Name; defDetail = detail(d); defGlyph = d.KindGlyph; }
+            routeDevices = devices.ToList();
+            Raise("RouteGlyph"); Raise("RouteTip");
+            list.Add(new RouteVm { Name = "Default" + (def.Length > 0 ? " (" + def + ")" : ""), Detail = defDetail, Id = "", Selected = routeId.Length == 0, Glyph = defGlyph, Pick = new Cmd(delegate { Pick(""); }) });
             foreach (var d in devices)
             {
                 string id = d.Id;
@@ -2033,7 +2059,7 @@ namespace SoundMixer
             {
                 string cur = app.RouteId;
                 var item = new WF.ToolStripMenuItem("Default" + (def != null ? " (" + OutLabel(def) + ")" : ""), null, delegate { Route(app, ""); LabelOutputs(); })
-                    { Tag = "\uE7F5", Checked = cur.Length == 0, ToolTipText = app.Name + " follows Windows' default output." };
+                    { Tag = def != null ? KindGlyph(def.Kind) : "\uE7F5", Checked = cur.Length == 0, ToolTipText = app.Name + " follows Windows' default output." };
                 m.Items.Add(item);
                 foreach (var d in Vm.Devices.ToList())
                 {
@@ -6587,6 +6613,25 @@ namespace SoundMixer
                         if (lineupDm.ContainsKey("A")) fails.Add("lineup: a player gone for a minute wasn't forgotten");
                     }
 
+                    // A card keeps its place when its player drops off Windows' list for a moment (changing song).
+                    {
+                        var hm = new Dictionary<string, DateTime>();
+                        var h0 = new DateTime(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc);
+                        var shown = new List<MediaItem> { mk("A", true), mk("B", false), mk("C", false) };
+                        var got = MediaVm.Hold(new List<MediaItem> { mk("B", false), mk("C", false) }, shown, hm, new string[0], h0);
+                        if (string.Join("", got.Select(x => x.Id)) != "ABC") fails.Add("hold: a player changing song lost its place (" + string.Join("", got.Select(x => x.Id)) + ")");
+                        got = MediaVm.Hold(new List<MediaItem> { mk("B", false), mk("C", false) }, shown, hm, new string[0], h0.AddSeconds(5));
+                        if (got.Any(x => x.Id == "A")) fails.Add("hold: a closed player's card stayed");
+                        got = MediaVm.Hold(new List<MediaItem> { mk("B", false), mk("C", false) }, shown, hm, new[] { "A" }, h0);
+                        if (got.Any(x => x.Id == "A")) fails.Add("hold: a player removed from the lineup stayed");
+                        var sl = new Dictionary<string, KeyValuePair<int, DateTime>>();
+                        sl["A"] = new KeyValuePair<int, DateTime>(0, h0);
+                        if (MediaVm.SlotFor("A", 2, sl, h0.AddSeconds(10)) != 0) fails.Add("slot: a returning player went to the end");
+                        if (MediaVm.SlotFor("D", 2, sl, h0) != 2) fails.Add("slot: a new player didn't join at the end");
+                        sl["A"] = new KeyValuePair<int, DateTime>(0, h0);
+                        if (MediaVm.SlotFor("A", 2, sl, h0.AddMinutes(5)) != 2) fails.Add("slot: an old place was kept");
+                    }
+
                     string ytId = WebApps.AppIdOf("https://music.youtube.com/?source=pwa");
                     if (ytId != "hdlinipmgijhmcflchogagdngjpcmmhp") fails.Add("web app id: " + ytId);
                     var rec = new List<byte> { 0x0A, 0x20 };
@@ -6633,6 +6678,9 @@ namespace SoundMixer
                     string jump = TabJumpCheck();
                     report.AppendLine("card opens the paused tab behind a newer one: " + jump);
                     if (jump.StartsWith("FAILED")) rc = 1;
+                    string likes = LikeCheck();
+                    report.AppendLine("like buttons read and pressed in a minimized page: " + likes);
+                    if (likes.StartsWith("FAILED")) rc = 1;
                     string split = SplitAllCheck();
                     report.AppendLine("split all installed web apps: " + split);
                     if (split.StartsWith("FAILED")) rc = 1;
@@ -6690,6 +6738,16 @@ namespace SoundMixer
 
         // With Chrome or Edge on this PC: starts a separate copy the way a web app with its own slider runs, and
         // checks that its helper processes (the audio one among them) are recognised, and what its window is called.
+        static string LikeCheck()
+        {
+            foreach (var c in new[] {
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), @"Google\Chrome\Application\chrome.exe"),
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), @"Google\Chrome\Application\chrome.exe"),
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), @"Microsoft\Edge\Application\msedge.exe") })
+                if (File.Exists(c)) return TabJump.LikeSelfCheck(c);
+            return "no Chrome or Edge here, skipped";
+        }
+
         static string TabJumpCheck()
         {
             foreach (var c in new[] {
@@ -8920,6 +8978,9 @@ namespace SoundMixer
     class MediaItem
     {
         public string Id = "", AppName = "", Title = "", Artist = "", Process = "";
+        // Like and dislike, read from the player's own buttons (Likes): "" none, "heart" or "thumbs".
+        public string LikeKind = "";
+        public bool CanLike, CanDislike, Liked, Disliked, LikeLocked;
         public ImageSource Icon, Thumb;
         public bool Playing, CanPrev, CanNext, CanToggle, CanSeek;
         // Where the player is, as Windows last heard it (Updated, UTC). Duration zero: the player doesn't say.
@@ -8959,7 +9020,41 @@ namespace SoundMixer
             });
             Pick = new Cmd(delegate { owner.PickCard(this); });
             Outputs = new Cmd(delegate { var h = owner.OpenOutputs; if (h != null) h(this); });
+            Like = new Cmd(delegate { Rate(false); });
+            Dislike = new Cmd(delegate { Rate(true); });
         }
+
+        // Like or dislike: shows at once, then the player's own button is pressed (Likes.Press), and the next look
+        // at the player confirms it.
+        void Rate(bool dislike)
+        {
+            if (dislike ? !item.CanDislike : (!item.CanLike || item.LikeLocked)) return;
+            owner.Touch();
+            if (dislike) { item.Disliked = !item.Disliked; if (item.Disliked) item.Liked = false; }
+            else { item.Liked = !item.Liked; if (item.Liked) item.Disliked = false; }
+            RaiseAll();
+            Likes.Press(item, dislike);
+        }
+        public ICommand Like { get; private set; }
+        public ICommand Dislike { get; private set; }
+        public bool HasLike { get { return item.CanLike && item.LikeKind.Length > 0; } }
+        public bool HasDislike { get { return item.CanDislike && item.LikeKind.Length > 0; } }
+        public bool Liked { get { return item.Liked; } }
+        public bool Disliked { get { return item.Disliked; } }
+        public bool LikeEnabled { get { return !item.LikeLocked; } }
+        public Geometry LikeGlyph { get { return item.LikeKind == "heart" ? Glyphs.Heart : Glyphs.ThumbUp; } }
+        public Geometry DislikeGlyph { get { return Glyphs.ThumbDown; } }
+        public string LikeTip
+        {
+            get
+            {
+                bool heart = item.LikeKind == "heart";
+                if (item.LikeLocked) return "In your liked songs. Remove it in " + (item.AppName.Length > 0 ? item.AppName : "the app");
+                if (item.Liked) return heart ? "Remove from liked songs" : "Liked. Click to undo";
+                return heart ? "Add to liked songs" : "Like";
+            }
+        }
+        public string DislikeTip { get { return item.Disliked ? "Disliked. Click to undo" : "Dislike"; } }
 
         public MediaItem Item { get { return item; } }
         public string Id { get { return item.Id; } }
@@ -9008,6 +9103,7 @@ namespace SoundMixer
                     var bs = item.Thumb as BitmapSource;
                     ImageSource pic = item.Thumb;
                     if (bs != null && bs.PixelWidth > 0 && bs.PixelWidth < 120) { var soft = Soften(bs); if (soft != null) pic = soft; }
+                    else if (bs != null && Math.Min(bs.PixelWidth, bs.PixelHeight) < Enlarged) { var big = Enlarge(bs); if (big != null) pic = big; }
                     var b = new ImageBrush(pic) { Stretch = Stretch.UniformToFill };
                     RenderOptions.SetBitmapScalingMode(b, BitmapScalingMode.HighQuality);
                     b.Freeze();
@@ -9059,6 +9155,81 @@ namespace SoundMixer
             if (!HasTimeline) return 0;
             return Math.Max(0, Math.Min(1, PositionAt(utcNow).TotalSeconds / item.Duration.TotalSeconds));
         }
+
+        // A browser's picture is about 150 px wide, and a video's only about 84 px tall: the card and its pills show it
+        // two to three times larger on a high-DPI screen, and Windows' own scaling leaves stair-stepped edges. So a
+        // small picture is enlarged once here with a Lanczos filter (what photo editors use), short side to 480 px,
+        // which keeps edges clean. It can't add detail the picture doesn't have.
+        public const int Enlarged = 300;
+        public static BitmapSource Enlarge(BitmapSource src)
+        {
+            try
+            {
+                var conv = new FormatConvertedBitmap(src, PixelFormats.Pbgra32, null, 0);
+                int sw = conv.PixelWidth, sh = conv.PixelHeight;
+                if (sw < 2 || sh < 2) return null;
+                double f = 480.0 / Math.Min(sw, sh);
+                int dw = Math.Max(1, (int)Math.Round(sw * f)), dh = Math.Max(1, (int)Math.Round(sh * f));
+                var px = new byte[sw * sh * 4];
+                conv.CopyPixels(px, sw * 4, 0);
+                var mid = Resample(px, sw, sh, dw, true);            // across
+                var outPx = Resample(mid, dw, sh, dh, false);        // down
+                var bmp = BitmapSource.Create(dw, dh, 96, 96, PixelFormats.Pbgra32, null, outPx, dw * 4);
+                bmp.Freeze();
+                return bmp;
+            }
+            catch { return null; }
+        }
+
+        static double Lanczos(double x)
+        {
+            x = Math.Abs(x);
+            if (x < 1e-9) return 1;
+            if (x >= 3) return 0;
+            double px = Math.PI * x;
+            return 3 * Math.Sin(px) * Math.Sin(px / 3) / (px * px);
+        }
+
+        // One pass of a separable Lanczos-3 resize, along rows (across) or columns. Pixels are premultiplied BGRA.
+        static byte[] Resample(byte[] src, int w, int h, int to, bool across)
+        {
+            int from = across ? w : h, ow = across ? to : w, oh = across ? h : to;
+            var dst = new byte[ow * oh * 4];
+            double scale = (double)from / to;
+            var taps = new int[to][]; var wts = new double[to][];
+            for (int o = 0; o < to; o++)
+            {
+                double c = (o + 0.5) * scale - 0.5;
+                int a = (int)Math.Floor(c) - 2, n = 6;
+                taps[o] = new int[n]; wts[o] = new double[n];
+                double sum = 0;
+                for (int k = 0; k < n; k++)
+                {
+                    int i = a + k;
+                    double wt = Lanczos(c - i);
+                    taps[o][k] = Math.Max(0, Math.Min(from - 1, i));
+                    wts[o][k] = wt; sum += wt;
+                }
+                for (int k = 0; k < n; k++) wts[o][k] /= sum;
+            }
+            for (int y = 0; y < oh; y++)
+                for (int x = 0; x < ow; x++)
+                {
+                    int o = across ? x : y;
+                    var t = taps[o]; var wt = wts[o];
+                    double b = 0, g = 0, r = 0, al = 0;
+                    for (int k = 0; k < t.Length; k++)
+                    {
+                        int si = across ? (y * w + t[k]) * 4 : (t[k] * w + x) * 4;
+                        b += src[si] * wt[k]; g += src[si + 1] * wt[k]; r += src[si + 2] * wt[k]; al += src[si + 3] * wt[k];
+                    }
+                    int A = Clip(al);
+                    int di = (y * ow + x) * 4;
+                    dst[di] = (byte)Math.Min(A, Clip(b)); dst[di + 1] = (byte)Math.Min(A, Clip(g)); dst[di + 2] = (byte)Math.Min(A, Clip(r)); dst[di + 3] = (byte)A;
+                }
+            return dst;
+        }
+        static int Clip(double v) { return v <= 0 ? 0 : v >= 255 ? 255 : (int)(v + 0.5); }
 
         static ImageSource Soften(BitmapSource src)
         {
@@ -9194,6 +9365,7 @@ namespace SoundMixer
             bool had = Show;
             raw = list ?? new List<MediaItem>();
             items = Lineup(raw);
+            items = Hold(items, Cards.Select(c => c.Item).ToList(), missing, dismissed.Keys, DateTime.UtcNow);
             bool scrubbing = Cards.Any(c => c.Scrubbing);
             string pick = Follow(items, pickedId, wasPlaying, !loaded, scrubbing || (DateTime.UtcNow - touched).TotalSeconds < 8);
             if (pick != null) pickedId = pick;
@@ -9268,16 +9440,57 @@ namespace SoundMixer
             Load(raw);
         }
 
+        // A player that drops off Windows' list for a moment (YouTube Music going to the previous song has no title
+        // for a beat, a browser re-creating its media session) keeps its card, as it last was, for a few seconds, so
+        // the carousel doesn't lose it and slide it back in at the far end. Players removed from the lineup on purpose
+        // go at once. Kept apart from the card, with the clock passed in, so the self-test can check it.
+        public static readonly TimeSpan HoldGone = TimeSpan.FromSeconds(4), SlotKept = TimeSpan.FromSeconds(60);
+        readonly Dictionary<string, DateTime> missing = new Dictionary<string, DateTime>();
+        readonly Dictionary<string, KeyValuePair<int, DateTime>> slots = new Dictionary<string, KeyValuePair<int, DateTime>>();
+
+        public static List<MediaItem> Hold(List<MediaItem> items, List<MediaItem> shown, Dictionary<string, DateTime> missing, ICollection<string> skip, DateTime now)
+        {
+            var list = new List<MediaItem>(items);
+            foreach (var id in missing.Keys.ToList())
+                if (items.Any(i => i.Id == id) || !shown.Any(i => i.Id == id)) missing.Remove(id);
+            for (int n = 0; n < shown.Count; n++)
+            {
+                var c = shown[n];
+                if (items.Any(i => i.Id == c.Id) || skip.Contains(c.Id)) continue;
+                DateTime since;
+                if (!missing.TryGetValue(c.Id, out since)) missing[c.Id] = since = now;
+                if (now - since >= HoldGone) continue;
+                list.Insert(Math.Min(n, list.Count), c);
+            }
+            return list;
+        }
+
+        // Where a card that left should come back: the place it had, if it left in the last minute (a player closed
+        // and opened again, or gone longer than the hold above); otherwise the end.
+        public static int SlotFor(string id, int count, Dictionary<string, KeyValuePair<int, DateTime>> slots, DateTime now)
+        {
+            KeyValuePair<int, DateTime> s;
+            if (!slots.TryGetValue(id, out s)) return count;
+            slots.Remove(id);
+            return now - s.Value < SlotKept ? Math.Min(s.Key, count) : count;
+        }
+
         // Brings Cards in line with the list, keeping each player's card where it is, so the cards never shuffle
-        // under you when Windows changes which player it calls current. A new player's card joins at the end.
+        // under you when Windows changes which player it calls current or a player changes song. A new player's
+        // card joins at the end; one that was here a moment ago returns to its place.
         void Sync()
         {
+            var now = DateTime.UtcNow;
             for (int i = Cards.Count - 1; i >= 0; i--)
-                if (!items.Any(x => x.Id == Cards[i].Id)) Cards.RemoveAt(i);
+                if (!items.Any(x => x.Id == Cards[i].Id))
+                {
+                    if (!dismissed.ContainsKey(Cards[i].Id)) slots[Cards[i].Id] = new KeyValuePair<int, DateTime>(i, now);
+                    Cards.RemoveAt(i);
+                }
             foreach (var it in items)
             {
                 var card = Cards.FirstOrDefault(c => c.Id == it.Id);
-                if (card == null) { card = new CardVm(this, it); Cards.Add(card); }
+                if (card == null) { card = new CardVm(this, it); Cards.Insert(SlotFor(it.Id, Cards.Count, slots, now), card); }
                 else if (!Same(card.Item, it)) card.Update(it);
                 var h = Changed;
                 if (h != null) try { h(card); } catch { }
@@ -9288,7 +9501,8 @@ namespace SoundMixer
         {
             return a.Title == b.Title && a.Artist == b.Artist && a.AppName == b.AppName && a.Playing == b.Playing && a.CanPrev == b.CanPrev &&
                    a.CanNext == b.CanNext && a.CanToggle == b.CanToggle && a.CanSeek == b.CanSeek && a.Thumb == b.Thumb && a.Icon == b.Icon &&
-                   a.Position == b.Position && a.Duration == b.Duration && a.Updated == b.Updated;
+                   a.Position == b.Position && a.Duration == b.Duration && a.Updated == b.Updated &&
+                   a.LikeKind == b.LikeKind && a.CanLike == b.CanLike && a.CanDislike == b.CanDislike && a.Liked == b.Liked && a.Disliked == b.Disliked && a.LikeLocked == b.LikeLocked;
         }
 
         // Which player the card should show (null: none). Kept apart from the card so the self-test can check it.
@@ -9332,6 +9546,9 @@ namespace SoundMixer
             var b = new MediaItem { Id = "Spotify.exe", AppName = "Spotify", Title = "Midnight City (Extended Mix, Remastered Edition 2024)", Artist = "M83", Playing = true, CanPrev = true, CanNext = true, CanToggle = true, CanSeek = true,
                                     Duration = TimeSpan.FromSeconds(243), Position = TimeSpan.FromSeconds(84), Updated = now };
             var c = new MediaItem { Id = "Chrome", AppName = "Google Chrome", Title = "Lo-fi beats to study to", Artist = "Lofi Girl", CanToggle = true };
+            // Like buttons as a player that has them shows them: Spotify's heart (liked), YouTube's thumbs.
+            b.LikeKind = "heart"; b.CanLike = true; b.Liked = true;
+            a.LikeKind = "thumbs"; a.CanLike = a.CanDislike = true;
             // A small video still, as browsers often send: the card softens it.
             a.Thumb = Small(SampleArt(Color.FromRgb(0x1E, 0x3A, 0x8A), Color.FromRgb(0x0E, 0xA5, 0xE9), true), 192, 108);
             b.Thumb = SampleArt(Color.FromRgb(0xFF, 0x8A, 0x5B), Color.FromRgb(0x7B, 0x4D, 0xFF), false);
@@ -10376,7 +10593,10 @@ namespace SoundMixer
                 }
                 catch { }
                 var app = MediaApps.Get(id);
-                item.AppName = app.Name; item.Icon = app.Icon; item.Process = app.Process;
+                // A web app given its own slider has a Start menu shortcut named "... (own slider)"; the card just says its name.
+                item.AppName = app.Name.EndsWith(" (own slider)") ? app.Name.Substring(0, app.Name.Length - 13) : app.Name;
+                item.Icon = app.Icon; item.Process = app.Process;
+                Likes.Apply(item, open);
                 // Some pages (YouTube with a queue, say) don't tell Windows they can skip. While the playing tab is
                 // the one showing in its browser window, the card can press the page's own buttons instead.
                 if (open && item.CanToggle && (!item.CanPrev || !item.CanNext) && TabJump.ShowingInFront(item))
@@ -10410,7 +10630,8 @@ namespace SoundMixer
             foreach (var i in list)
                 sig.Append(i.Id).Append('\u0001').Append(i.Title).Append('\u0001').Append(i.Artist).Append('\u0001')
                    .Append(i.Playing).Append(i.CanPrev).Append(i.CanNext).Append(i.CanToggle).Append(i.CanSeek).Append(i.Thumb != null ? i.Thumb.GetHashCode() : 0)
-                   .Append('\u0001').Append(i.Duration.Ticks).Append('\u0001').Append(i.Updated.Ticks).Append('\u0001').Append(i.Position.Ticks).Append('\u0002');
+                   .Append('\u0001').Append(i.Duration.Ticks).Append('\u0001').Append(i.Updated.Ticks).Append('\u0001').Append(i.Position.Ticks)
+                   .Append('\u0001').Append(i.LikeKind).Append(i.CanLike).Append(i.CanDislike).Append(i.Liked).Append(i.Disliked).Append(i.LikeLocked).Append('\u0002');
             lastList = list;
             Post(list, sig.ToString());
         }
@@ -10930,11 +11151,108 @@ namespace SoundMixer
     [ComImport, Guid("fb377fbe-8ea6-46d5-9c73-6499642d3059"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     interface IUIAutomationInvokePattern { void Invoke(); }
 
+    [ComImport, Guid("94cf8058-9b8d-4ab9-8bfd-4cd0a33c8c70"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IUIAutomationTogglePattern { void Toggle(); }
+
     [ComImport, Guid("828055ad-355b-4435-86d5-3b51c14a9b1b"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     interface IUIAutomationLegacyIAccessiblePattern
     {
         void Select(int flagsSelect);
         void DoDefaultAction();
+    }
+
+    // Like and dislike for the media cards: the player's own buttons, read in the background while the mixer is
+    // open (TabJump.ReadLikes), at most once every few seconds per player and again when the song changes.
+    static class Likes
+    {
+        class Entry { public string Key = ""; public DateTime At = DateTime.MinValue; public TabJump.LikeInfo Info; }
+        static readonly Dictionary<string, Entry> cache = new Dictionary<string, Entry>();
+        static readonly Queue<MediaItem> queue = new Queue<MediaItem>();
+        static readonly HashSet<string> queued = new HashSet<string>();
+        static readonly object gate = new object();
+        static Thread worker;
+        static readonly TimeSpan Fresh = TimeSpan.FromSeconds(6);
+
+        static string KeyOf(MediaItem i) { return i.Title + "|" + i.Artist; }
+
+        // On the media thread: fill in what's known, and ask for a fresh look if it's due.
+        public static void Apply(MediaItem item, bool open)
+        {
+            Entry e;
+            lock (gate)
+            {
+                cache.TryGetValue(item.Id, out e);
+                var info = e == null ? null : e.Info;
+                if (info != null)
+                {
+                    // A new song keeps the buttons in place (no jump), unliked until the player is read again.
+                    bool same = e.Key == KeyOf(item);
+                    item.LikeKind = info.Kind; item.CanLike = info.CanLike; item.CanDislike = info.CanDislike;
+                    item.Liked = same && info.Liked; item.Disliked = same && info.Disliked; item.LikeLocked = same && info.Locked;
+                }
+                if (!open || queued.Contains(item.Id)) return;
+                if (e != null && e.Key == KeyOf(item) && DateTime.UtcNow - e.At < Fresh) return;
+                queued.Add(item.Id);
+                queue.Enqueue(new MediaItem { Id = item.Id, Title = item.Title, Artist = item.Artist, Process = item.Process, AppName = item.AppName });
+                if (worker == null)
+                {
+                    worker = new Thread(Work) { IsBackground = true, Name = "Sound Mixer likes" };
+                    worker.SetApartmentState(ApartmentState.MTA);
+                    worker.Start();
+                }
+                Monitor.PulseAll(gate);
+            }
+        }
+
+        static void Work()
+        {
+            while (true)
+            {
+                MediaItem item;
+                lock (gate)
+                {
+                    while (queue.Count == 0) Monitor.Wait(gate);
+                    item = queue.Dequeue();
+                }
+                TabJump.LikeInfo info = null;
+                try { info = TabJump.ReadLikes(item); } catch { }
+                lock (gate)
+                {
+                    Entry e;
+                    if (!cache.TryGetValue(item.Id, out e)) cache[item.Id] = e = new Entry();
+                    bool firstTime = e.Info == null && info != null;
+                    e.Key = KeyOf(item); e.At = DateTime.UtcNow; e.Info = info;
+                    queued.Remove(item.Id);
+                    if (cache.Count > 50) cache.Clear();
+                    if (firstTime) Program.Log("Media card: " + item.Id + " has " + info.Service + " like buttons (" + (info.CanDislike ? "like and dislike" : "like") + ").");
+                }
+            }
+        }
+
+        // From the card: press the player's button off the UI thread. What the card shows is kept until the
+        // player is read again a moment later, so it doesn't flick back.
+        public static void Press(MediaItem item, bool dislike)
+        {
+            var copy = new MediaItem { Id = item.Id, Title = item.Title, Artist = item.Artist, Process = item.Process, AppName = item.AppName };
+            lock (gate)
+            {
+                Entry e;
+                if (cache.TryGetValue(item.Id, out e) && e.Info != null)
+                {
+                    e.Info.Liked = item.Liked; e.Info.Disliked = item.Disliked;
+                    e.At = DateTime.UtcNow - Fresh + TimeSpan.FromSeconds(1.5);
+                }
+            }
+            var t = new Thread(delegate()
+            {
+                try { Program.Log("Media card: " + (dislike ? "dislike" : "like") + ": " + TabJump.PressLike(copy, dislike)); }
+                catch (Exception ex) { try { Program.Log("Media card: like failed (" + ex.Message + ")."); } catch { } }
+            });
+            t.IsBackground = true;
+            t.Name = "Sound Mixer like";
+            t.SetApartmentState(ApartmentState.MTA);
+            t.Start();
+        }
     }
 
     static class TabJump
@@ -11189,6 +11507,264 @@ namespace SoundMixer
         }
 
         class Tab { public IUIAutomationElement Element; public string Name = ""; public IntPtr Window; public int Score; }
+
+        // ---- like and dislike, with the player's own buttons
+        // Windows' media controls carry no like or dislike, so the card reads the app's own buttons with UI
+        // Automation (the way a screen reader does), shows whether the song is liked, and presses them without
+        // bringing the window forward. Each service is matched by name, and only its exact button names count, so a
+        // button elsewhere on the page ("Like this comment") is never pressed. The last match in page order wins: the
+        // player bar comes after the lists in these apps. A browser only shows the tab in front, so a player in a
+        // background tab gets no buttons.
+        const int TogglePattern = 10015, ToggleStateProperty = 30086;
+        internal class LikeRule
+        {
+            public string Service, Kind;
+            public string[] Match, Processes, Like, Liked, Dislike, Disliked, LockedWhenOn;
+            public bool Prefix;
+        }
+        internal static readonly LikeRule[] LikeRules = {
+            new LikeRule { Service = "YouTube Music", Kind = "thumbs", Match = new[] { "youtube music", "music.youtube" }, Processes = new string[0],
+                           Like = new[] { "like" }, Liked = new string[0], Dislike = new[] { "dislike" }, Disliked = new string[0], LockedWhenOn = new string[0] },
+            new LikeRule { Service = "YouTube", Kind = "thumbs", Match = new[] { "- youtube" }, Processes = new string[0], Prefix = true,
+                           Like = new[] { "like this video" }, Liked = new string[0], Dislike = new[] { "dislike this video" }, Disliked = new string[0], LockedWhenOn = new string[0] },
+            new LikeRule { Service = "Spotify", Kind = "heart", Match = new[] { "spotify" }, Processes = new[] { "spotify" },
+                           Like = new[] { "add to liked songs", "save to your liked songs" }, Liked = new[] { "remove from liked songs", "remove from your liked songs" },
+                           Dislike = new string[0], Disliked = new string[0], LockedWhenOn = new[] { "add to playlist" } },
+            new LikeRule { Service = "Pandora", Kind = "thumbs", Match = new[] { "pandora" }, Processes = new[] { "pandora" },
+                           Like = new[] { "thumb up" }, Liked = new string[0], Dislike = new[] { "thumb down" }, Disliked = new string[0], LockedWhenOn = new string[0] },
+            new LikeRule { Service = "Deezer", Kind = "heart", Match = new[] { "deezer" }, Processes = new[] { "deezer" },
+                           Like = new[] { "add to favourite tracks", "add to favorite tracks" }, Liked = new[] { "remove from favourite tracks", "remove from favorite tracks" },
+                           Dislike = new string[0], Disliked = new string[0], LockedWhenOn = new string[0] },
+            new LikeRule { Service = "TIDAL", Kind = "heart", Match = new[] { "tidal" }, Processes = new[] { "tidal" },
+                           Like = new[] { "add to my collection", "add to favorites" }, Liked = new[] { "remove from my collection", "remove from favorites" },
+                           Dislike = new string[0], Disliked = new string[0], LockedWhenOn = new string[0] },
+            new LikeRule { Service = "SoundCloud", Kind = "heart", Match = new[] { "soundcloud" }, Processes = new string[0],
+                           Like = new[] { "like" }, Liked = new[] { "liked", "unlike" }, Dislike = new string[0], Disliked = new string[0], LockedWhenOn = new string[0] },
+        };
+
+        internal class LikeInfo { public string Kind = "", Service = ""; public bool CanLike, CanDislike, Liked, Disliked, Locked; }
+
+        // The window the player's buttons are in, and its title (for telling the service).
+        static IntPtr PlayerWindow(MediaItem item)
+        {
+            string process = (item.Process ?? "").ToLowerInvariant();
+            bool browser = Browsers.Contains(process);
+            if (browser)
+            {
+                IntPtr w = FrontWindow(item);
+                if (w != IntPtr.Zero) return w;
+                // A web app in a window of its own carries an app id of its own (not the browser's plain one).
+                string id = item.Id ?? "";
+                if (id.IndexOf('_') < 0 && id.IndexOf('!') < 0) return IntPtr.Zero;
+                foreach (var x in BrowserWindows(process))
+                    if (string.Equals(Shortcut.WindowAumid(x), id, StringComparison.OrdinalIgnoreCase)) return x;
+                return IntPtr.Zero;
+            }
+            if (!string.IsNullOrEmpty(item.Id))
+                foreach (var x in AllWindows())
+                    if (string.Equals(Shortcut.WindowAumid(x), item.Id, StringComparison.OrdinalIgnoreCase)) return x;
+            return process.Length > 0 ? BrowserWindows(process).FirstOrDefault() : IntPtr.Zero;
+        }
+
+        internal static LikeRule RuleFor(MediaItem item, string windowTitle)
+        {
+            string process = (item.Process ?? "").ToLowerInvariant();
+            string text = ((windowTitle ?? "") + " | " + (item.AppName ?? "") + " | " + (item.Id ?? "")).ToLowerInvariant();
+            foreach (var r in LikeRules)
+                if (r.Processes.Contains(process) || r.Match.Any(m => m == "- youtube" ? (windowTitle ?? "").ToLowerInvariant().Contains(m) && !text.Contains("youtube music") : text.Contains(m)))
+                    return r;
+            return null;
+        }
+
+        static bool NameIs(string name, string[] list, bool prefix)
+        {
+            foreach (var n in list) if (prefix ? name.StartsWith(n, StringComparison.Ordinal) : name == n) return true;
+            return false;
+        }
+
+        class Found { public IUIAutomationElement Element; public string Name = ""; public bool On, Dislike; }
+
+        // Walks the window, page included, in page order, and keeps the last like-family and dislike-family button.
+        static void FindLikeButtons(IUIAutomation ua, IntPtr window, LikeRule r, out Found like, out Found dislike)
+        {
+            like = dislike = null;
+            var req = ua.CreateCacheRequest();
+            req.AddProperty(NameProperty);
+            req.AddProperty(ControlTypeProperty);
+            req.AddProperty(EnabledProperty);
+            req.AddProperty(AriaProperty);
+            req.AddProperty(ToggleStateProperty);
+            req.put_TreeScope(1 | 2);
+            var stack = new Stack<IUIAutomationElement>();
+            stack.Push(ua.ElementFromHandle(window));
+            int looked = 0;
+            var t = Stopwatch.StartNew();
+            while (stack.Count > 0 && looked < 12000 && t.ElapsedMilliseconds < 2500)
+            {
+                var el = stack.Pop();
+                IUIAutomationElementArray kids;
+                try { kids = el.BuildUpdatedCache(req).GetCachedChildren(); } catch { continue; }
+                if (kids == null) continue;
+                int count = 0;
+                try { count = kids.get_Length(); } catch { }
+                var later = new List<IUIAutomationElement>();
+                for (int i = 0; i < count; i++)
+                {
+                    looked++;
+                    try
+                    {
+                        var kid = kids.GetElement(i);
+                        object ty = kid.GetCachedPropertyValue(ControlTypeProperty);
+                        int type = ty is int ? (int)ty : 0;
+                        if (type == TButton || type == TCheckBox || type == THyperlink)
+                        {
+                            string name = (kid.GetCachedPropertyValue(NameProperty) as string ?? "").Trim().ToLowerInvariant();
+                            bool isLike = NameIs(name, r.Like, r.Prefix) || NameIs(name, r.Liked, r.Prefix) || NameIs(name, r.LockedWhenOn, false);
+                            bool isDislike = !isLike && (NameIs(name, r.Dislike, r.Prefix) || NameIs(name, r.Disliked, r.Prefix));
+                            if (isLike || isDislike)
+                            {
+                                object en = kid.GetCachedPropertyValue(EnabledProperty);
+                                if (en is bool && !(bool)en) continue;
+                                object st = kid.GetCachedPropertyValue(ToggleStateProperty);
+                                string aria = (kid.GetCachedPropertyValue(AriaProperty) as string ?? "").ToLowerInvariant();
+                                bool on = (st is int && (int)st == 1) || aria.Contains("pressed=true") || aria.Contains("checked=true");
+                                // "Add to playlist" only says liked when it's switched on (Spotify, once a song is saved).
+                                if (NameIs(name, r.LockedWhenOn, false) && !on) continue;
+                                var f = new Found { Element = kid, Name = name, On = on, Dislike = isDislike };
+                                if (isDislike) dislike = f; else like = f;
+                            }
+                            continue;
+                        }
+                        if (type == TText || type == TImage || type == TEdit || type == TSlider || type == TScrollBar || type == TProgressBar) continue;
+                        later.Add(kid);
+                    }
+                    catch { }
+                }
+                for (int i = later.Count - 1; i >= 0; i--) stack.Push(later[i]);
+            }
+        }
+
+        static readonly object likeLock = new object();
+        static IUIAutomation likeAutomation;
+
+        // What the player's own like and dislike buttons say right now (null: none reachable).
+        internal static LikeInfo ReadLikes(MediaItem item)
+        {
+            IntPtr w = PlayerWindow(item);
+            if (w == IntPtr.Zero) return null;
+            var r = RuleFor(item, Title(w));
+            if (r == null) return null;
+            lock (likeLock)
+            {
+                if (likeAutomation == null) likeAutomation = CreateAutomation();
+                if (likeAutomation == null) return null;
+                Found like, dislike;
+                FindLikeButtons(likeAutomation, w, r, out like, out dislike);
+                if (like == null && dislike == null) return null;
+                var info = new LikeInfo { Kind = r.Kind, Service = r.Service };
+                if (like != null)
+                {
+                    info.CanLike = true;
+                    info.Locked = NameIs(like.Name, r.LockedWhenOn, false);
+                    info.Liked = info.Locked || NameIs(like.Name, r.Liked, r.Prefix) || like.On;
+                }
+                if (dislike != null)
+                {
+                    info.CanDislike = true;
+                    info.Disliked = NameIs(dislike.Name, r.Disliked, r.Prefix) || dislike.On;
+                }
+                return info;
+            }
+        }
+
+        // Presses the player's own like (or dislike) button.
+        internal static string PressLike(MediaItem item, bool dislike)
+        {
+            IntPtr w = PlayerWindow(item);
+            if (w == IntPtr.Zero) return "the player's window (or its tab) isn't reachable.";
+            var r = RuleFor(item, Title(w));
+            if (r == null) return "no like buttons known for this player.";
+            lock (likeLock)
+            {
+                if (likeAutomation == null) likeAutomation = CreateAutomation();
+                if (likeAutomation == null) return "UI Automation isn't available.";
+                Found like, dis;
+                FindLikeButtons(likeAutomation, w, r, out like, out dis);
+                var b = dislike ? dis : like;
+                if (b == null) return "the " + r.Service + " " + (dislike ? "dislike" : "like") + " button wasn't found.";
+                if (!dislike && NameIs(b.Name, r.LockedWhenOn, false)) return "already in liked songs; " + r.Service + " removes it only from its own window.";
+                var inv = b.Element.GetCurrentPattern(InvokePattern) as IUIAutomationInvokePattern;
+                if (inv != null) { inv.Invoke(); return "pressed " + r.Service + "'s \"" + b.Name + "\" button."; }
+                var tog = b.Element.GetCurrentPattern(TogglePattern) as IUIAutomationTogglePattern;
+                if (tog != null) { tog.Toggle(); return "toggled " + r.Service + "'s \"" + b.Name + "\" button."; }
+                var legacy = b.Element.GetCurrentPattern(LegacyPattern) as IUIAutomationLegacyIAccessiblePattern;
+                if (legacy != null) { legacy.DoDefaultAction(); return "pressed " + r.Service + "'s \"" + b.Name + "\" button (default action)."; }
+                return "the button couldn't be pressed.";
+            }
+        }
+
+        // Self-test: a page with YouTube Music's player bar buttons (and a liked "Like" in a list above it, which
+        // must be ignored). The card must read "not liked", press Like, and then read "liked", all with the window
+        // minimized.
+        internal static string LikeSelfCheck(string exe)
+        {
+            string dir = Path.Combine(Path.GetTempPath(), "oyster-like-test");
+            string process = Path.GetFileNameWithoutExtension(exe).ToLowerInvariant();
+            var sb = new StringBuilder();
+            try
+            {
+                Directory.CreateDirectory(dir);
+                string a = Path.Combine(dir, "ytm.html");
+                const string tg = "onclick=\"this.setAttribute('aria-pressed', this.getAttribute('aria-pressed')=='true'?'false':'true')\"";
+                File.WriteAllText(a, "<!doctype html><title>Like Sample Song - YouTube Music</title>" +
+                    "<ul><li>Older song <button aria-label=\"Like\" aria-pressed=\"true\">+</button></li></ul>" +
+                    "<p>Comment <button aria-label=\"Like this comment\">+</button></p>" +
+                    "<div id=player-bar><button aria-label=\"Dislike\" aria-pressed=\"false\" " + tg + ">-</button>" +
+                    "<button aria-label=\"Like\" aria-pressed=\"false\" " + tg + ">+</button></div>");
+                string common = "--user-data-dir=\"" + Path.Combine(dir, "profile") + "\" --no-first-run --no-default-browser-check --new-window ";
+                Process.Start(exe, common + "\"" + new Uri(a).AbsoluteUri + "\"");
+                IntPtr win = IntPtr.Zero;
+                var wait = Stopwatch.StartNew();
+                while (win == IntPtr.Zero && wait.ElapsedMilliseconds < 20000)
+                {
+                    Thread.Sleep(500);
+                    foreach (var w in BrowserWindows(process))
+                        if (Title(w).IndexOf("Like Sample Song", StringComparison.OrdinalIgnoreCase) >= 0) { win = w; break; }
+                }
+                if (win == IntPtr.Zero) return "FAILED: test window not found";
+                Thread.Sleep(1200);
+                ShowWindow(win, 6); // minimize
+                Thread.Sleep(800);
+                var item = new MediaItem { Process = process, Id = Shortcut.WindowAumid(win), Title = "Like Sample Song", AppName = "Browser" };
+                LikeInfo before = null, after = null; string said = "";
+                var t = new Thread(delegate()
+                {
+                    try
+                    {
+                        // The browser builds its page tree for UI Automation on the first look: give it a moment.
+                        for (int i = 0; i < 10 && before == null; i++) { before = ReadLikes(item); if (before == null) Thread.Sleep(400); }
+                        said = PressLike(item, false);
+                        for (int i = 0; i < 10 && (after == null || !after.Liked); i++) { Thread.Sleep(300); after = ReadLikes(item); }
+                    }
+                    catch (Exception ex) { said = "error " + ex.Message; }
+                });
+                t.SetApartmentState(ApartmentState.MTA);
+                t.Start();
+                t.Join(30000);
+                Func<LikeInfo, string> d = i => i == null ? "nothing" : i.Service + " " + i.Kind + (i.CanLike ? " like" : "") + (i.CanDislike ? " dislike" : "") + (i.Liked ? " LIKED" : "") + (i.Disliked ? " DISLIKED" : "");
+                bool ok = before != null && before.Service == "YouTube Music" && before.CanLike && before.CanDislike && !before.Liked && after != null && after.Liked && !after.Disliked;
+                sb.Append((ok ? "ok" : "FAILED") + " (before: " + d(before) + "; " + said + " after: " + d(after) + ")");
+            }
+            catch (Exception ex) { sb.Append("FAILED: " + ex.Message); }
+            finally
+            {
+                foreach (var p in Process.GetProcessesByName(process))
+                    try { if (Procs.CommandLine((uint)p.Id).IndexOf(dir, StringComparison.OrdinalIgnoreCase) >= 0) p.Kill(); } catch { }
+                Thread.Sleep(1500);
+                try { Directory.Delete(dir, true); } catch { }
+            }
+            return sb.ToString();
+        }
 
         // Self-test: a real browser window with a paused "video" tab behind a newer tab, minimized. Clicking the
         // card must bring the window back on the video's tab, not on the newer one (the window carries the same
