@@ -1,5 +1,8 @@
 # Media Tab Jump changelog
 
+## 7.8
+- Fixed a rare mix-up where a newly opened browser could be taken for a different app, because Windows reuses the number it gives each running app soon after one closes. Media Tab Jump now checks the app is still the same one before trusting the name it remembered.
+
 ## 7.7
 - Clicking what's playing now works when it's in a browser window that Window Tabs has hidden behind another tab in a group. Window Tabs switches the group to that window, then Media Tab Jump picks the tab as usual.
 
