@@ -1,5 +1,8 @@
 # Toolkit tray app changelog
 
+## 2.15
+- Submenus in the tray menu (Profile, Game Mode) and in the tile menus open to the left when there isn't room to the right on the same screen, so they never spill onto a second monitor.
+
 ## 2.13
 - Tools are in a new order everywhere: Sound Mixer, Window Tabs, Focus Guard, Leanback Mode, Game Mode, AutoZoom, Startup Minimizer. The circles in the tray panel take this order once; you can still drag them around afterwards.
 - Sound Mixer's glass look now reaches the toolkit too: with Glass background on (the new default), the tray panel and the settings window get soft pools of color behind see-through cards. Turn Glass background off on the Sound Mixer page to go back to the plain look everywhere.
