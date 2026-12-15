@@ -136,6 +136,8 @@ jobs:
             $png = Join-Path $shots $f
             if (Test-Path $png) { Write-Host "PNG-BEGIN $f"; [Convert]::ToBase64String([IO.File]::ReadAllBytes($png)) -split '(.{4000})' | Where-Object { $_ } | ForEach-Object { Write-Host "PNG: $_" }; Write-Host "PNG-END $f" }
           }
+          # Every page at the window's smallest size, so how a narrow window looks can be read from the log too.
+          Get-ChildItem $shots -Filter 'narrow-*.png' -ErrorAction SilentlyContinue | ForEach-Object { $f = $_.Name; Write-Host "PNG-BEGIN $f"; [Convert]::ToBase64String([IO.File]::ReadAllBytes($_.FullName)) -split '(.{4000})' | Where-Object { $_ } | ForEach-Object { Write-Host "PNG: $_" }; Write-Host "PNG-END $f" }
           if ($p.ExitCode -ne 0) { Write-Host "::error::tray app self-test failed (exit $($p.ExitCode))"; exit 1 }
 
       - name: Draw Sound Mixer with sample data and try the audio parts (fails on layout or binding errors)
