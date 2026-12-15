@@ -3098,7 +3098,7 @@ namespace LeanbackMode
         {
             if (dark && Luma(accent) < 0.18) accent = Mix(accent, SD.Color.White, 0.3);
             washBg = dark ? SD.Color.FromArgb(0x23, 0x23, 0x29) : SD.Color.FromArgb(0xFB, 0xFB, 0xFD);
-            washTop = Mix(accent, washBg, 1 - (dark ? 0.20 : 0.12) * tint);
+            washTop = Mix(accent, washBg, 1 - (dark ? Math.Min(0.25, 0.20 * tint) : 0.12 * tint));
         }
 
         static SD.Color Mix(SD.Color a, SD.Color b, double t)

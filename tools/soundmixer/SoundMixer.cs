@@ -625,7 +625,7 @@ namespace SoundMixer
             // panel: the media cards show their own artwork now, so the wash no longer runs down through them.
             // The toolkit's tray panel draws the same wash (Theme.FlyoutWash in OysterToolkit.cs): keep the numbers in step.
             // The toolkit's Tint setting (Appearance) sets how strong it is: None takes it away, More is half as much again.
-            heroTop = Mix(accent, bg, 1 - (dark ? 0.20 : 0.12) * tint);
+            heroTop = Mix(accent, bg, 1 - (dark ? Math.Min(0.25, 0.20 * tint) : 0.12 * tint));
             // Right-click menus wear the same wash (ModernMenuRenderer.Wash), following this app's mode and accent.
             ModernMenuRenderer.DarkSource = delegate { return Dark; };
             ModernMenuRenderer.WashSource = delegate { return SD.Color.FromArgb(Accent.R, Accent.G, Accent.B); };
@@ -5126,7 +5126,7 @@ namespace SoundMixer
         {
             if (dark && Luma(accent) < 0.18) accent = Mix(accent, SD.Color.White, 0.3);
             washBg = dark ? SD.Color.FromArgb(0x23, 0x23, 0x29) : SD.Color.FromArgb(0xFB, 0xFB, 0xFD);
-            washTop = Mix(accent, washBg, 1 - (dark ? 0.20 : 0.12) * tint);
+            washTop = Mix(accent, washBg, 1 - (dark ? Math.Min(0.25, 0.20 * tint) : 0.12 * tint));
         }
 
         static SD.Color Mix(SD.Color a, SD.Color b, double t)

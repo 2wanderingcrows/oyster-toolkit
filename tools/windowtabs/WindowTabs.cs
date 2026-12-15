@@ -3231,7 +3231,7 @@ namespace WindowTabs
         {
             Color accent = ToolkitAccent();
             if (dark && (0.2126 * accent.R + 0.7152 * accent.G + 0.0722 * accent.B) / 255.0 < 0.18) accent = Mix(accent, Color.White, 0.3);
-            return Mix(accent, Base(dark), 1 - (dark ? 0.20 : 0.12) * tint);
+            return Mix(accent, Base(dark), 1 - (dark ? Math.Min(0.25, 0.20 * tint) : 0.12 * tint));
         }
 
         public static void Paint(Graphics g, Rectangle area, bool dark)

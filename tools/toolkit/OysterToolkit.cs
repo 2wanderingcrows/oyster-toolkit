@@ -2820,7 +2820,7 @@ namespace OysterToolkit
         {
             if (dark && Luma(accent) < 0.18) accent = Mix(accent, SD.Color.White, 0.3);
             washBg = dark ? SD.Color.FromArgb(0x23, 0x23, 0x29) : SD.Color.FromArgb(0xFB, 0xFB, 0xFD);
-            washTop = Mix(accent, washBg, 1 - (dark ? 0.20 : 0.12) * tint);
+            washTop = Mix(accent, washBg, 1 - (dark ? Math.Min(0.25, 0.20 * tint) : 0.12 * tint));
         }
 
         static SD.Color Mix(SD.Color a, SD.Color b, double t)
@@ -3423,8 +3423,9 @@ namespace OysterToolkit
         public static string Icon = "Oyster";   // Oyster | Dot | Mode
         public static string Tint = "Soft";     // Off | Soft | Rich: how much of the accent colors the window
         // How strong the accent wash is on the tools' own panels and menus (the tray panel, Sound Mixer, every menu):
-        // its share of the accent at the top, at "A little". None takes it away; More is half as much again.
-        public static double WashShare { get { return (Dark ? 0.20 : 0.12) * ModernMenuRenderer.TintAmount(Tint); } }
+        // its share of the accent at the top, at "A little". None takes it away; More is half as much again (in dark, at most
+        // a quarter of the accent, so menu text and arrows stay readable even on a white accent).
+        public static double WashShare { get { double t = ModernMenuRenderer.TintAmount(Tint); return Dark ? Math.Min(0.25, 0.20 * t) : 0.12 * t; } }
         public static bool Mica = true;         // Windows 11 see-through window material
         public static bool Motion = true;
         // Sound Mixer's Glass background switch (on unless turned off): the tray panel and this window wear the same
