@@ -10323,14 +10323,8 @@ namespace SoundMixer
                 if (Math.Abs(GetFull(child) - full) > 0.5) SetFull(child, full);
                 var cv = VmOf(child);
                 if (cv != null) cv.Full = full;
-                // The height comes from the card laid out at its full width. A card squeezed into a pill (or still
-                // sliding in or out) can be measured before its words have taken the full card's width, and then they
-                // wrap a word or a letter to a line: up to 1.55 that made the whole carousel far taller than its
-                // words, with a big empty band above and below the title.
-                child.Measure(new Size(full, double.PositiveInfinity));
+                child.Measure(new Size(Math.Max(0, k < now.Length ? now[k] : full), double.PositiveInfinity));
                 h = Math.Max(h, child.DesiredSize.Height);
-                double at = Math.Max(0, k < now.Length ? now[k] : full);
-                if (Math.Abs(at - full) > 0.5) child.Measure(new Size(at, double.PositiveInfinity));
             }
             return new Size(width, h);
         }
