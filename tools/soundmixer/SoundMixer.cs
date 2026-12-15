@@ -35,7 +35,7 @@
 //   VolumeSound=true              play Windows' volume sound when you change the main volume, like Windows does
 //   SliderColors=Accent           slider colours: Accent, Ocean, Sunset, Aurora, Forest, Graphite or #RRGGBB
 //   SliderStyle=Standard          Standard, or AppColors: thick pill sliders, each app in its icon's colour
-//   GlassPanel=false              a frosted glass background with soft pools of colour behind the rows
+//   GlassPanel=true               a frosted glass background with soft pools of color behind the rows
 //   HiddenApps=                   apps left out of the list (right-click an app, Hide from mixer): key>name>path, joined with |
 //   HiddenOutputs=                outputs left out of every list (right-click an output, Hide this output): id>name>, joined with |
 //   OutputNames=                  names you gave outputs (right-click an output, Rename): id>name>Windows' name, joined with |
@@ -434,7 +434,7 @@ namespace SoundMixer
             s.KeepInView = Ini.Bool(d, "KeepIconInView", true);
             s.SliderColors = Ini.Get(d, "SliderColors", "Accent");
             s.Pills = Ini.Get(d, "SliderStyle", "Standard").Equals("AppColors", StringComparison.OrdinalIgnoreCase);
-            s.GlassPanel = Ini.Bool(d, "GlassPanel", false);
+            s.GlassPanel = Ini.Bool(d, "GlassPanel", true);
             s.ScrollStep = Ini.Int(d, "ScrollStep", 2, 1, 20);
             s.HotkeyStep = Ini.Int(d, "HotkeyStep", 5, 1, 25);
             s.AppUp = Ini.Get(d, "AppVolumeUp", s.AppUp);
@@ -844,7 +844,9 @@ namespace SoundMixer
             var track = FromHsl(h, sat * 0.58, Dark ? 0.40 : 0.46);
             var knob = FromHsl(h, sat * 0.55, 0.13);
             var ring = Color.FromArgb(110, 255, 255, 255);
-            hit = new Brush[] { Brush(fill), Brush(track), Brush(knob), Brush(ring) };
+            // The live level inside the tint: the same hue a step deeper, so it reads without shouting.
+            var level = FromHsl(h, Math.Min(1, sat * 1.02), Dark ? 0.75 : 0.73);
+            hit = new Brush[] { Brush(fill), Brush(track), Brush(knob), Brush(ring), Brush(level) };
             if (pillCache.Count > 400) pillCache.Clear();
             pillCache[key] = hit;
             return hit;
@@ -1177,7 +1179,8 @@ namespace SoundMixer
         public Brush PillTrack { get { return Look.PillBrushes(PillBase)[1]; } }
         public Brush PillKnob { get { return Look.PillBrushes(PillBase)[2]; } }
         public Brush PillRing { get { return Look.PillBrushes(PillBase)[3]; } }
-        public void RaisePills() { Raise("PillFill"); Raise("PillTrack"); Raise("PillKnob"); Raise("PillRing"); }
+        public Brush PillLevel { get { return Look.PillBrushes(PillBase)[4]; } }
+        public void RaisePills() { Raise("PillFill"); Raise("PillTrack"); Raise("PillKnob"); Raise("PillRing"); Raise("PillLevel"); }
 
         public string VolumeText { get { return volume.ToString("0", CultureInfo.InvariantCulture); } }
         public virtual Geometry Glyph { get { return Glyphs.Level(volume, muted); } }
@@ -1342,9 +1345,48 @@ namespace SoundMixer
             });
             MoreSettings = new Cmd(delegate { if (owner != null) owner.OpenToolkit(); });
             ClearChanges = new Cmd(delegate { if (owner != null && owner.Guard != null) owner.Guard.ClearNow(); });
+            Inputs = new ObservableCollection<RouteVm>();
+            ToggleInputs = new Cmd(delegate
+            {
+                ShowInputs = !ShowInputs;
+                if (owner != null && ShowInputs) owner.CollapseOthers(null, true);
+            });
         }
 
         public void Attach(Mixer owner) { this.owner = owner; }
+
+        // ---- every microphone that is plugged in, under the name (only when there's more than one)
+
+        bool showInputs;
+        public ObservableCollection<RouteVm> Inputs { get; private set; }
+        public ICommand ToggleInputs { get; private set; }
+        public bool ShowInputs { get { return showInputs; } set { if (showInputs == value) return; showInputs = value; Raise("ShowInputs"); Raise("InputsChevron"); } }
+        public Geometry InputsChevron { get { return showInputs ? Glyphs.Up : Glyphs.Down; } }
+        public bool HasInputs { get { return Inputs.Count > 1; } }
+        public bool OneInput { get { return Inputs.Count <= 1; } }
+        public string InputsTip { get { return Name + ". " + Inputs.Count + " microphones plugged in; choose which one apps use"; } }
+
+        // From the mixer: the microphones (the default first in Windows' order, ticked), each one making itself the default.
+        public void ShowInputList(List<DeviceInfo> mics, Action<string> use)
+        {
+            var list = new List<RouteVm>();
+            foreach (var d in mics)
+            {
+                string id = d.Id, name = d.Name, detail = "";
+                // "Microphone (PRO X 2 LIGHTSPEED)": the hardware as the name, "Microphone" under it.
+                int open = name.IndexOf(" (", StringComparison.Ordinal);
+                if (open > 0 && name.EndsWith(")")) { detail = name.Substring(0, open); name = name.Substring(open + 2, name.Length - open - 3); }
+                list.Add(new RouteVm { Id = id, Name = name, Detail = detail, Selected = d.IsDefault, Glyph = Glyphs.Mic,
+                                       Pick = new Cmd(delegate { ShowInputs = false; use(id); }) });
+            }
+            bool same = list.Count == Inputs.Count;
+            for (int i = 0; same && i < list.Count; i++) same = list[i].Id == Inputs[i].Id && list[i].Selected == Inputs[i].Selected && list[i].Name == Inputs[i].Name;
+            if (same) return;
+            Inputs.Clear();
+            foreach (var r in list) Inputs.Add(r);
+            if (Inputs.Count <= 1) ShowInputs = false;
+            Raise("HasInputs"); Raise("OneInput"); Raise("InputsTip");
+        }
 
         public override Geometry Glyph { get { return muted ? Glyphs.MicMuted : Glyphs.Mic; } }
         public Geometry GlyphOn { get { return Glyphs.Mic; } }
@@ -1480,7 +1522,8 @@ namespace SoundMixer
             Icon = key == "#system" ? null : Glyphs.AppIcon(path);
             Tint = key == "#system" ? Look.Brush(Color.FromRgb(0x4B, 0x55, 0x63)) : Glyphs.Tint(key);
             Initial = name.Length > 0 ? name.Substring(0, 1).ToUpperInvariant() : "?";
-            ToggleRoutes = new Cmd(delegate { Expanded = !Expanded; if (owner != null && Expanded) owner.CollapseOthers(this); });
+            // The outputs menu opens over the mixer (the same menu the media card had); picking one closes it.
+            ToggleRoutes = new Cmd(delegate { if (owner != null) { owner.CollapseOthers(null); owner.ShowAppOutputs(this); } });
         }
 
         ImageSource icon;
@@ -1648,6 +1691,7 @@ namespace SoundMixer
         public ICommand ToggleDevices { get; private set; }
         public ICommand OpenSoundSettings { get; private set; }
         public ICommand OpenWindowsMixer { get; private set; }
+        public ICommand ResetApps { get; set; }
         public ICommand OpenSettings { get; set; }
         public ICommand OpenKofi { get; private set; }
 
@@ -1837,6 +1881,7 @@ namespace SoundMixer
             guard = new MicGuard(this);
             ReloadSettings(true);
             Vm.OpenSettings = new Cmd(OpenToolkit);
+            Vm.ResetApps = new Cmd(ResetApps);
             panel = BuildPanel();
             StartMedia();
             // Web apps with their own slider: point shortcuts the browser wrote again back at them, then keep
@@ -1884,6 +1929,8 @@ namespace SoundMixer
             Listen("MicMute", delegate { mic.Set(true, true); });
             Listen("MicUnmute", delegate { mic.Set(false, true); });
             SystemEvents.UserPreferenceChanged += delegate { Look.FromToolkit(); RefreshPills(); tray.Redraw(); };
+            // Links to a web app with its own slider open in its own window (see LinkCatcher).
+            try { LinkCatcher.Start(); } catch (Exception ex) { Program.Log("Links: couldn't watch for links (" + ex.Message + ")."); }
 
             SlowTick();
             if (open) Show();
@@ -2185,10 +2232,16 @@ namespace SoundMixer
         // the default output). At the bottom, Cast opens Windows' own Cast panel (Win+K) for TVs and speakers.
         void ShowCardOutputs(CardVm card)
         {
-            if (card == null || panel == null) return;
+            if (card == null) return;
+            ShowAppOutputs(AppFor(card.Item));
+        }
+
+        // An app's round output button: the outputs menu, over the mixer, at the pointer.
+        public void ShowAppOutputs(AppVm app)
+        {
+            if (panel == null) return;
             if (rowMenu != null && !rowMenu.Visible) { rowMenu.Dispose(); rowMenu = null; }
             if (rowMenu != null) return;
-            var app = AppFor(card.Item);
             bool perApp = app != null && Routing.Available && Vm.Devices.Count > 1;
             var m = new WF.ContextMenuStrip();
             var def = Vm.Devices.FirstOrDefault(d => d.IsDefault);
@@ -2961,11 +3014,13 @@ namespace SoundMixer
         FrameworkElement mediaCard, heroBox;
 
         // One list open at a time. keep is the app whose list is opening (null: the microphone's options).
-        public void CollapseOthers(AppVm keep)
+        // One list open at a time: the outputs, the microphones or the microphone's options.
+        public void CollapseOthers(AppVm keep, bool inputs = false)
         {
             foreach (var a in Vm.Apps) if (a != keep) a.Expanded = false;
             Vm.ShowDevices = false;
-            if (keep != null) Vm.Mic.ShowOptions = false;
+            if (keep != null || inputs) Vm.Mic.ShowOptions = false;
+            if (!inputs) Vm.Mic.ShowInputs = false;
         }
 
         public void OpenToolkit()
@@ -3083,6 +3138,8 @@ namespace SoundMixer
             // Read while closed too: a new stream (an app's sound moving to another output) gets the app's level.
             var sessions = Audio.Sessions(outputs);
             memory.Apply(sessions, cfg.Remember, DeviceName);
+            var defOut = outputs.FirstOrDefault(d => d.IsDefault);
+            if (defOut != null && sessions.Any(x => x.Active && x.DeviceId == defOut.Id)) OutputWake.Heard();
 
             if (full)
             {
@@ -3224,7 +3281,13 @@ namespace SoundMixer
         void ShowMic()
         {
             Vm.Mic.Release();
-            var mic = cfg.ShowMic ? Audio.Default(Audio.Capture) : null;
+            DeviceInfo mic = null;
+            if (cfg.ShowMic)
+            {
+                var mics = Audio.Devices(Audio.Capture, true);
+                foreach (var d in mics) { if (d.IsDefault && mic == null) mic = d; else { Audio.Release(d.Endpoint); Audio.Release(d.Meter); d.Endpoint = null; d.Meter = null; } }
+                Vm.Mic.ShowInputList(mics, UseInput);
+            }
             if (mic != null)
             {
                 Vm.Mic.Endpoint = mic.Endpoint; Vm.Mic.Meter = mic.Meter; Vm.Mic.Id = mic.Id;
@@ -3268,6 +3331,45 @@ namespace SoundMixer
 
         // Windows' own volume sound, played once you let go of the slider (or stop scrolling), like Windows does.
         public void VolumeFeedback() { if (cfg.VolumeSound) VolumeTone.Request(); }
+
+        // Reset, at the bottom right, like Windows' own volume mixer's "Reset sound devices and volumes for all apps to
+        // the recommended defaults": every app plays on the default output again, at full volume and not muted, and
+        // Sound Mixer forgets the levels it remembered. The outputs' own volumes and the default output stay as they are.
+        public void ResetApps()
+        {
+            if (demo) return;
+            bool routes = Routing.ClearAll();
+            int n = 0;
+            var outputs = Audio.Devices(Audio.Render, false);
+            var sessions = Audio.Sessions(outputs);
+            foreach (var pid in sessions.Select(x => x.Pid).Distinct()) Routing.Set(pid, "");
+            foreach (var x in sessions)
+            {
+                try
+                {
+                    Guid g = Audio.Context;
+                    if (x.Volume < 0.999f) x.Simple.SetMasterVolume(1f, ref g);
+                    if (x.Muted) x.Simple.SetMute(false, ref g);
+                    n++;
+                }
+                catch { }
+                finally { Audio.Release(x.Simple); }
+            }
+            memory.ForgetAll();
+            Program.Log("Reset: " + n + " app sounds back to 100% on the default output" + (routes ? "" : " (Windows' list of app outputs couldn't be cleared)") + "; remembered levels forgotten.");
+            Refresh(panel.IsVisible);
+        }
+
+        // A microphone picked under the microphone's name: Windows' default input for every app.
+        public void UseInput(string id)
+        {
+            if (demo) return;
+            if (string.IsNullOrEmpty(id)) return;
+            Audio.SetDefault(id);
+            Program.Log("Input: " + id);
+            Refresh(panel.IsVisible);
+            if (mic != null) mic.Check();
+        }
 
         public void UseOutput(string id)
         {
@@ -4497,6 +4599,99 @@ namespace SoundMixer
         [DllImport("user32.dll")] static extern int SetWindowLong(IntPtr h, int i, int v);
     }
 
+    // Why the microphone's click and the volume sound only played if something had played lately (Max, 2026-12-12):
+    // with nothing playing, Windows lets the output go idle, and a wireless or USB headset (Max's PRO X 2
+    // LIGHTSPEED) powers its sound down. Waking it takes a moment, and whatever plays during that moment is lost: a
+    // 90 ms click is over before the headset is back, so it was never heard. Now, when nothing has played on the
+    // default output for a while, the sound starts with a short stretch of silence that the headset wakes up during.
+    static class OutputWake
+    {
+        static DateTime heard = DateTime.MinValue;
+        // Set when any app plays on the default output (checked every second or two), and by Sound Mixer's own sounds.
+        public static void Heard() { heard = DateTime.UtcNow; }
+        public static void Heard(int ms) { var until = DateTime.UtcNow.AddMilliseconds(ms); if (until > heard) heard = until; }
+        // How much silence to lead with: none while the output is awake.
+        public const int WakeMs = 600;
+        public static int LeadMs { get { return (DateTime.UtcNow - heard).TotalSeconds < 8 ? 0 : WakeMs; } }
+
+        // A WAV file with ms of silence put in front of its sound (same format). Null if it isn't plain PCM WAV.
+        public static byte[] Pad(byte[] wav, int ms)
+        {
+            if (ms <= 0) return wav;
+            try
+            {
+                if (wav.Length < 44 || Encoding.ASCII.GetString(wav, 0, 4) != "RIFF" || Encoding.ASCII.GetString(wav, 8, 4) != "WAVE") return null;
+                int pos = 12, blockAlign = 0, byteRate = 0, fmtTag = 0, bits = 0;
+                while (pos + 8 <= wav.Length)
+                {
+                    string id = Encoding.ASCII.GetString(wav, pos, 4);
+                    int size = BitConverter.ToInt32(wav, pos + 4);
+                    if (size < 0 || pos + 8 + size > wav.Length) size = wav.Length - pos - 8;
+                    if (id == "fmt ")
+                    {
+                        fmtTag = BitConverter.ToInt16(wav, pos + 8);
+                        byteRate = BitConverter.ToInt32(wav, pos + 16);
+                        blockAlign = BitConverter.ToInt16(wav, pos + 20);
+                        bits = BitConverter.ToInt16(wav, pos + 22);
+                    }
+                    else if (id == "data")
+                    {
+                        // PCM (1), float (3) or extensible (0xFFFE, PCM inside for Windows' sounds): zero bytes are silence,
+                        // except 8-bit PCM, where silence is 128.
+                        if (blockAlign <= 0 || byteRate <= 0 || (fmtTag != 1 && fmtTag != 3 && fmtTag != unchecked((short)0xFFFE))) return null;
+                        int pad = (int)((long)byteRate * ms / 1000) / blockAlign * blockAlign;
+                        var outp = new byte[wav.Length + pad];
+                        Buffer.BlockCopy(wav, 0, outp, 0, pos + 8);
+                        if (bits == 8) for (int i = 0; i < pad; i++) outp[pos + 8 + i] = 128;
+                        Buffer.BlockCopy(wav, pos + 8, outp, pos + 8 + pad, wav.Length - pos - 8);
+                        Buffer.BlockCopy(BitConverter.GetBytes(size + pad), 0, outp, pos + 4, 4);
+                        Buffer.BlockCopy(BitConverter.GetBytes(outp.Length - 8), 0, outp, 4, 4);
+                        return outp;
+                    }
+                    pos += 8 + size + (size & 1);
+                }
+            }
+            catch { }
+            return null;
+        }
+
+        // Self-test: the click gains exactly the silence asked for, and still reads as a WAV of the same format.
+        internal static string SelfCheck()
+        {
+            try
+            {
+                var ms = new MemoryStream();
+                var w = new BinaryWriter(ms);
+                const int rate = 22050, n = 1000;
+                w.Write(Encoding.ASCII.GetBytes("RIFF")); w.Write(36 + n * 2); w.Write(Encoding.ASCII.GetBytes("WAVE"));
+                w.Write(Encoding.ASCII.GetBytes("fmt ")); w.Write(16); w.Write((short)1); w.Write((short)1); w.Write(rate); w.Write(rate * 2); w.Write((short)2); w.Write((short)16);
+                w.Write(Encoding.ASCII.GetBytes("data")); w.Write(n * 2);
+                for (int i = 0; i < n; i++) w.Write((short)1000);
+                w.Flush();
+                var wav = ms.ToArray();
+                var padded = Pad(wav, 500);
+                int extra = rate * 2 / 2;
+                if (padded == null) return "FAILED: not padded";
+                if (padded.Length != wav.Length + extra) return "FAILED: " + (padded.Length - wav.Length) + " bytes added, wanted " + extra;
+                if (BitConverter.ToInt32(padded, 40) != n * 2 + extra || BitConverter.ToInt32(padded, 4) != padded.Length - 8) return "FAILED: sizes not updated";
+                if (padded[44] != 0 || BitConverter.ToInt16(padded, 44 + extra) != 1000) return "FAILED: silence not in front";
+                new System.Media.SoundPlayer(new MemoryStream(padded)).Load();
+                return "ok (" + extra + " bytes of silence for 500 ms)";
+            }
+            catch (Exception ex) { return "FAILED: " + ex.Message; }
+        }
+
+        // Plays a WAV once, on the default output, without waiting (Sound Mixer's own sounds aren't in its app list,
+        // so they count as sound heard here).
+        public static void Play(byte[] wav, int lengthMs)
+        {
+            int lead = LeadMs;
+            byte[] data = lead > 0 ? (Pad(wav, lead) ?? wav) : wav;
+            Heard(lead + lengthMs);
+            new System.Media.SoundPlayer(new MemoryStream(data)).Play();
+        }
+    }
+
     // A short, soft two-note click: down when the microphone goes off, up when it comes back on.
     // The "Default Beep" from the Windows sound scheme, which is what Windows plays after a volume change.
     // It goes to the default output, follows the user's sound scheme (silent with "No Sounds"),
@@ -4514,11 +4709,36 @@ namespace SoundMixer
                 {
                     if (Mouse.LeftButton == MouseButtonState.Pressed) return; // still dragging: check again soon
                     wait.Stop();
-                    try { System.Media.SystemSounds.Beep.Play(); } catch { }
+                    Play();
                 };
             }
             wait.Stop();
             wait.Start();
+        }
+
+        // Windows' Default Beep, read from the sound scheme so it can lead with silence while the output wakes up.
+        // No sound set (the "No Sounds" scheme): nothing, as Windows does.
+        static string file; static byte[] bytes; static int lengthMs;
+        static void Play()
+        {
+            try
+            {
+                string path = "";
+                using (var k = Registry.CurrentUser.OpenSubKey(@"AppEvents\Schemes\Apps\.Default\.Default\.Current"))
+                    if (k != null) path = Environment.ExpandEnvironmentVariables(Convert.ToString(k.GetValue("")) ?? "");
+                if (path.Length == 0) return;
+                if (!Path.IsPathRooted(path)) path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "Media", path);
+                if (path != file)
+                {
+                    file = path;
+                    bytes = File.Exists(path) && new FileInfo(path).Length < 4 * 1024 * 1024 ? File.ReadAllBytes(path) : null;
+                    lengthMs = 400;
+                    if (bytes != null && OutputWake.Pad(bytes, 1) == null) bytes = null;   // not plain WAV: Windows plays it instead
+                }
+                if (bytes != null) { OutputWake.Play(bytes, lengthMs); return; }
+            }
+            catch { }
+            try { OutputWake.Heard(400); System.Media.SystemSounds.Beep.Play(); } catch { }
         }
     }
 
@@ -4531,7 +4751,7 @@ namespace SoundMixer
             try
             {
                 if (up == null) { up = Make(660, 990); down = Make(880, 520); }
-                new System.Media.SoundPlayer(new MemoryStream(muted ? down : up)).Play();
+                OutputWake.Play(muted ? down : up, 90);
             }
             catch { }
         }
@@ -4642,6 +4862,15 @@ namespace SoundMixer
             first = false;
             if (seen.Count > 2000) seen.Clear();
             if (dirty && (DateTime.UtcNow - lastSave).TotalSeconds > 5) Save();
+        }
+
+        // Reset (the mixer's footer): every app's remembered level is forgotten.
+        public void ForgetAll()
+        {
+            saved.Clear();
+            live.Clear();
+            dirty = true;
+            Save();
         }
 
         public void Save()
@@ -6919,6 +7148,10 @@ namespace SoundMixer
                 vm.Mic.ShowOptions = true;
                 Save(root, W, Path.Combine(outDir, "mixer-mic-options.png"), report);
                 vm.Mic.ShowOptions = false;
+                // Two microphones: the list under the microphone's name, open.
+                vm.Mic.ShowInputs = true;
+                Save(root, W, Path.Combine(outDir, "mixer-mic-inputs.png"), report);
+                vm.Mic.ShowInputs = false;
 
                 SaveSite(root, Path.Combine(outDir, "site-soundmixer.png"), report);
 
@@ -7168,6 +7401,19 @@ namespace SoundMixer
                     string likes = LikeCheck();
                     report.AppendLine("like buttons read and pressed in a minimized page: " + likes);
                     if (likes.StartsWith("FAILED")) rc = 1;
+                    string art = BrowserArt.SelfCheck();
+                    report.AppendLine("full-size picture from the browser's saved files: " + art);
+                    if (art.StartsWith("FAILED")) rc = 1;
+                    {
+                        var hosts = new[] { LinkCatcher.Host("https://music.youtube.com/watch?v=abc&list=x"), LinkCatcher.Host("music.youtube.com/playlist?list=1"),
+                                            LinkCatcher.Host("https://www.youtube.com/watch?v=1"), LinkCatcher.Host("") };
+                        bool hostsOk = hosts[0] == "music.youtube.com" && hosts[1] == "music.youtube.com" && hosts[2] == "youtube.com" && hosts[3] == "";
+                        report.AppendLine("links to a web app with its own slider: " + (hostsOk ? "ok" : "FAILED: sites read as " + string.Join(", ", hosts)));
+                        if (!hostsOk) rc = 1;
+                    }
+                    string pad = OutputWake.SelfCheck();
+                    report.AppendLine("sounds lead with silence while the output wakes: " + pad);
+                    if (pad.StartsWith("FAILED")) rc = 1;
                     string split = SplitAllCheck();
                     report.AppendLine("split all installed web apps: " + split);
                     if (split.StartsWith("FAILED")) rc = 1;
@@ -7400,6 +7646,9 @@ namespace SoundMixer
             }
             vm.Mic.Name = "Microphone \u00B7 HyperX Cloud III Wireless";
             vm.Mic.Load(0.8, false);
+            vm.Mic.ShowInputList(new List<DeviceInfo> {
+                new DeviceInfo { Id = "{mic-1}", Name = "Microphone (HyperX Cloud III Wireless)", IsDefault = true, Kind = DeviceKind.Mic },
+                new DeviceInfo { Id = "{mic-2}", Name = "Microphone (Blue Yeti)", Kind = DeviceKind.Mic } }, delegate(string id) { });
             vm.Mic.Peak = 0.25;
             vm.SetMic(true, true);
             var today = DateTime.Today;
@@ -8321,9 +8570,11 @@ namespace SoundMixer
         delegate int SetFn(IntPtr self, uint pid, int flow, int role, IntPtr deviceId);
         [UnmanagedFunctionPointer(CallingConvention.StdCall)]
         delegate int GetFn(IntPtr self, uint pid, int flow, int role, out IntPtr deviceId);
+        [UnmanagedFunctionPointer(CallingConvention.StdCall)]
+        delegate int ClearFn(IntPtr self);
 
-        // IUnknown (3) + IInspectable (3) + 19 methods Sound Mixer doesn't use, then these.
-        const int SlotSet = 25, SlotGet = 26;
+        // IUnknown (3) + IInspectable (3) + 19 methods Sound Mixer doesn't use, then these (Set, Get, ClearAll).
+        const int SlotSet = 25, SlotGet = 26, SlotClear = 27;
         const string Prefix = @"\\?\SWD#MMDEVAPI#";
         const string RenderSuffix = "#{e6327cad-dcec-4949-ae8a-991e976a79d2}";
 
@@ -8331,6 +8582,7 @@ namespace SoundMixer
         static bool tried;
         static SetFn set;
         static GetFn get;
+        static ClearFn clear;
 
         public static bool Available { get { Init(); return factory != IntPtr.Zero; } }
 
@@ -8354,6 +8606,7 @@ namespace SoundMixer
                         IntPtr vtbl = Marshal.ReadIntPtr(f);
                         set = (SetFn)Marshal.GetDelegateForFunctionPointer(Marshal.ReadIntPtr(vtbl, SlotSet * IntPtr.Size), typeof(SetFn));
                         get = (GetFn)Marshal.GetDelegateForFunctionPointer(Marshal.ReadIntPtr(vtbl, SlotGet * IntPtr.Size), typeof(GetFn));
+                        clear = (ClearFn)Marshal.GetDelegateForFunctionPointer(Marshal.ReadIntPtr(vtbl, SlotClear * IntPtr.Size), typeof(ClearFn));
                         return;
                     }
                 }
@@ -8400,6 +8653,16 @@ namespace SoundMixer
             }
             catch (Exception ex) { Program.Log("Couldn't change an app's output: " + ex.Message); return false; }
             finally { if (h != IntPtr.Zero) WindowsDeleteString(h); }
+        }
+
+        // What Windows' own "Reset" in its volume mixer does for outputs: no app keeps an output of its own, including
+        // apps that aren't running (Windows remembers those too).
+        public static bool ClearAll()
+        {
+            Init();
+            if (factory == IntPtr.Zero || clear == null) return false;
+            try { return clear(factory) == 0; }
+            catch (Exception ex) { Program.Log("Couldn't reset the apps' outputs: " + ex.Message); return false; }
         }
 
         static string Unwrap(string s)
@@ -9217,6 +9480,28 @@ namespace SoundMixer
         [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
         [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
 
+        // The separate copy's app windows that are on screen.
+        public static List<IntPtr> Windows(App a)
+        {
+            var list = new List<IntPtr>();
+            EnumWindows(delegate(IntPtr h, IntPtr p)
+            {
+                if (!IsWindowVisible(h)) return true;
+                var cls = new StringBuilder(64);
+                GetClassName(h, cls, cls.Capacity);
+                if (cls.ToString() != "Chrome_WidgetWin_1") return true;
+                uint pid;
+                GetWindowThreadProcessId(h, out pid);
+                if (!IsBrowser(Procs.ImagePath(pid))) return true;
+                if (Procs.CommandLine(pid).IndexOf(a.Profile, StringComparison.OrdinalIgnoreCase) < 0) return true;
+                var title = new StringBuilder(256);
+                if (GetWindowText(h, title, title.Capacity) == 0) return true;
+                list.Add(h);
+                return true;
+            }, IntPtr.Zero);
+            return list;
+        }
+
         public static string WindowAumid(App a)
         {
             string id = "";
@@ -9300,6 +9585,15 @@ namespace SoundMixer
         public static bool IsWebAppPlayer(MediaItem i) { return i.Id.IndexOf("_crx_", StringComparison.OrdinalIgnoreCase) >= 0 || PackagedBrowser(i.Id) != null; }
 
         // Is this player one of the web apps with their own slider (so not the browser's)?
+        // The settings folder of the separate copy a player runs in ("" when it isn't one).
+        public static string ProfileFor(MediaItem i)
+        {
+            foreach (var a in All())
+                if ((a.Aumid.Length > 0 && a.Aumid.Equals(i.Id, StringComparison.OrdinalIgnoreCase)) || (!IsWebAppPlayer(i) && i.AppName.Equals(a.Name, StringComparison.OrdinalIgnoreCase)))
+                    return a.Profile;
+            return "";
+        }
+
         public static bool IsSeparate(MediaItem i)
         {
             foreach (var a in All())
@@ -9479,6 +9773,8 @@ namespace SoundMixer
         // Like and dislike, read from the player's own buttons (Likes): "" none, "heart" or "thumbs".
         public string LikeKind = "";
         public bool CanLike, CanDislike, Liked, Disliked, LikeLocked;
+        // Shuffle: Windows' own when the player offers it (Native), else the page's own button (read like the likes).
+        public bool CanShuffle, ShuffleOn, ShuffleNative;
         public ImageSource Icon, Thumb;
         public bool Playing, CanPrev, CanNext, CanToggle, CanSeek;
         // Where the player is, as Windows last heard it (Updated, UTC). Duration zero: the player doesn't say.
@@ -9520,7 +9816,25 @@ namespace SoundMixer
             Outputs = new Cmd(delegate { var h = owner.OpenOutputs; if (h != null) h(this); });
             Like = new Cmd(delegate { Rate(false); });
             Dislike = new Cmd(delegate { Rate(true); });
+            Shuffle = new Cmd(delegate
+            {
+                if (!this.item.CanShuffle) return;
+                owner.Touch();
+                if (this.item.ShuffleNative)
+                {
+                    // Shows at once; the next look at Windows confirms it.
+                    this.item.ShuffleOn = !this.item.ShuffleOn;
+                    Raise("ShuffleOn"); Raise("ShuffleTip");
+                    owner.Do(this, this.item.ShuffleOn ? "shuffle:on" : "shuffle:off");
+                }
+                else Likes.PressShuffle(this.item);
+            });
         }
+
+        public ICommand Shuffle { get; private set; }
+        public bool HasShuffle { get { return item.CanShuffle; } }
+        public bool ShuffleOn { get { return item.ShuffleOn; } }
+        public string ShuffleTip { get { return item.ShuffleNative ? (item.ShuffleOn ? "Shuffle is on. Click to turn it off" : "Shuffle") : "Shuffle"; } }
 
         // Like or dislike: shows at once, then the player's own button is pressed (Likes.Press), and the next look
         // at the player confirms it.
@@ -10047,6 +10361,9 @@ namespace SoundMixer
             // Like buttons as a player that has them shows them: Spotify's heart (liked), YouTube's thumbs.
             b.LikeKind = "heart"; b.CanLike = true; b.Liked = true;
             a.LikeKind = "thumbs"; a.CanLike = a.CanDislike = true;
+            // Spotify offers Windows its shuffle (on here); YouTube's page has a Shuffle button of its own.
+            b.CanShuffle = b.ShuffleNative = b.ShuffleOn = true;
+            a.CanShuffle = true;
             // A small video still, as browsers often send: the card softens it.
             a.Thumb = Small(SampleArt(Color.FromRgb(0x1E, 0x3A, 0x8A), Color.FromRgb(0x0E, 0xA5, 0xE9), true), 192, 108);
             b.Thumb = SampleArt(Color.FromRgb(0xFF, 0x8A, 0x5B), Color.FromRgb(0x7B, 0x4D, 0xFF), false);
@@ -10786,6 +11103,7 @@ namespace SoundMixer
         {
             if (!Built || worker != null) return;
             post = onChange;
+            BrowserArt.Ready = delegate { wake.Set(); };
             try
             {
                 worker = new Thread(Run);
@@ -11001,6 +11319,14 @@ namespace SoundMixer
                         w.Start();
                         break;
                     }
+                    if (c.Value.StartsWith("shuffle:", StringComparison.Ordinal))
+                    {
+                        bool want = c.Value == "shuffle:on";
+                        bool took = false;
+                        try { took = Wait(s.TryChangeShuffleActiveAsync(want), 1500); } catch { }
+                        Program.Log("Media card: shuffle " + (want ? "on" : "off") + " for " + c.Key + (took ? "." : ": the player refused."));
+                        break;
+                    }
                     if (c.Value.StartsWith("seek:", StringComparison.Ordinal))
                     {
                         long ticks;
@@ -11084,6 +11410,12 @@ namespace SoundMixer
                             item.CanNext = c.IsNextEnabled;
                             item.CanToggle = c.IsPlayPauseToggleEnabled || c.IsPlayEnabled || c.IsPauseEnabled;
                             item.CanSeek = c.IsPlaybackPositionEnabled;
+                            // Windows' own shuffle (Spotify and other apps offer it; browsers don't).
+                            if (c.IsShuffleEnabled)
+                            {
+                                item.CanShuffle = item.ShuffleNative = true;
+                                item.ShuffleOn = info.IsShuffleActive.HasValue && info.IsShuffleActive.Value;
+                            }
                         }
                     }
                 }
@@ -11146,6 +11478,12 @@ namespace SoundMixer
                         if (!loggedArt.Contains(sizeKey)) { if (loggedArt.Count > 300) loggedArt.Clear(); loggedArt.Add(sizeKey); Program.Log("Media card: " + id + " sends its picture at " + srcW + " x " + srcH + " px."); }
                     }
                 }
+                // A browser's small picture: the full-size one from the browser's own saved files, once found.
+                if (open && item.Thumb != null)
+                {
+                    var big = BrowserArt.Bigger(id, key, item.Process, WebProfileOf(item), item.Thumb);
+                    if (big != null) { item.Thumb = big; thumbs[id] = new KeyValuePair<string, ImageSource>(key, big); }
+                }
                 if (id == current) list.Insert(0, item); else list.Add(item);
             }
             foreach (var old in thumbs.Keys.ToList()) if (!seen.Contains(old)) thumbs.Remove(old);
@@ -11153,11 +11491,13 @@ namespace SoundMixer
                 sig.Append(i.Id).Append('\u0001').Append(i.Title).Append('\u0001').Append(i.Artist).Append('\u0001')
                    .Append(i.Playing).Append(i.CanPrev).Append(i.CanNext).Append(i.CanToggle).Append(i.CanSeek).Append(i.Thumb != null ? i.Thumb.GetHashCode() : 0)
                    .Append('\u0001').Append(i.Duration.Ticks).Append('\u0001').Append(i.Updated.Ticks).Append('\u0001').Append(i.Position.Ticks)
-                   .Append('\u0001').Append(i.LikeKind).Append(i.CanLike).Append(i.CanDislike).Append(i.Liked).Append(i.Disliked).Append(i.LikeLocked).Append('\u0002');
+                   .Append('\u0001').Append(i.LikeKind).Append(i.CanLike).Append(i.CanDislike).Append(i.Liked).Append(i.Disliked).Append(i.LikeLocked)
+                   .Append(i.CanShuffle).Append(i.ShuffleOn).Append('\u0002');
             lastList = list;
             Post(list, sig.ToString());
         }
         static volatile List<MediaItem> lastList;
+        static string WebProfileOf(MediaItem i) { try { return WebApps.ProfileFor(i); } catch { return ""; } }
 
         static bool IsPlaying(WMC.GlobalSystemMediaTransportControlsSession s)
         {
@@ -11234,6 +11574,575 @@ namespace SoundMixer
         static void Run() { }
         public static string Probe() { return "built without Windows' media controls"; }
 #endif
+    }
+
+    // ---- links to a web app open in its own window
+    //
+    // Max (2026-12-12): with YouTube Music given its own slider, a YouTube Music link from another app opened in a
+    // normal Edge window, so the song played through Edge's slider and there were two YouTube Music windows. A web
+    // app with its own slider runs in a separate copy of the browser, and links from other apps go to the main one.
+    // Now, when another app opens a link and the browser comes forward with a new tab (or window) at the address of
+    // a web app that has its own slider, the link is opened in that web app's window instead, the new tab is closed,
+    // and the web app's older window (if it had one open) is closed too, so there's one window, playing the link.
+    // Only a tab that has just appeared this way counts: going back to a tab you opened yourself is left alone.
+    static class LinkCatcher
+    {
+        delegate void WinEventProc(IntPtr hook, uint ev, IntPtr hwnd, int obj, int child, uint thread, uint time);
+        [DllImport("user32.dll")] static extern IntPtr SetWinEventHook(uint min, uint max, IntPtr mod, WinEventProc proc, uint pid, uint tid, uint flags);
+        [DllImport("user32.dll")] static extern bool UnhookWinEvent(IntPtr hook);
+        [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+        [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder sb, int max);
+        [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+        [DllImport("user32.dll")] static extern bool PostMessage(IntPtr h, uint msg, IntPtr w, IntPtr l);
+        [DllImport("user32.dll")] static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
+        delegate bool EnumWin(IntPtr h, IntPtr p);
+        [DllImport("user32.dll")] static extern bool EnumWindows(EnumWin f, IntPtr p);
+
+        const uint EVENT_SYSTEM_FOREGROUND = 3, WINEVENT_OUTOFCONTEXT = 0;
+        static WinEventProc proc;
+        static IntPtr hook = IntPtr.Zero;
+        static IntPtr lastFront = IntPtr.Zero;
+        static bool lastWasBrowser;
+        // Each main-browser window seen, with its address as it was when it last went to the back.
+        static readonly Dictionary<IntPtr, string> left = new Dictionary<IntPtr, string>();
+        static readonly HashSet<IntPtr> known = new HashSet<IntPtr>();
+        static readonly Queue<Action> work = new Queue<Action>();
+        static Thread worker;
+        static readonly uint selfPid = (uint)Process.GetCurrentProcess().Id;
+
+        public static void Start()
+        {
+            if (hook != IntPtr.Zero) return;
+            proc = OnForeground;
+            hook = SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, IntPtr.Zero, proc, 0, 0, WINEVENT_OUTOFCONTEXT);
+            foreach (var w in MainBrowserWindows()) known.Add(w);
+        }
+
+        public static void Stop()
+        {
+            if (hook != IntPtr.Zero) UnhookWinEvent(hook);
+            hook = IntPtr.Zero;
+        }
+
+        static bool IsChromium(IntPtr h)
+        {
+            var sb = new StringBuilder(64);
+            GetClassName(h, sb, sb.Capacity);
+            return sb.ToString() == "Chrome_WidgetWin_1";
+        }
+
+        // A window of a browser's main copy (not a web app's own copy, not Sound Mixer's test copies).
+        static bool IsMainBrowser(IntPtr h, out string browser)
+        {
+            browser = "";
+            if (h == IntPtr.Zero || !IsChromium(h)) return false;
+            uint pid;
+            GetWindowThreadProcessId(h, out pid);
+            string path = Procs.ImagePath(pid);
+            if (!WebApps.IsBrowser(path)) return false;
+            string cl = Procs.CommandLine(pid);
+            if (cl.IndexOf(WebApps.Root, StringComparison.OrdinalIgnoreCase) >= 0) return false;
+            if (cl.IndexOf("--app=", StringComparison.OrdinalIgnoreCase) >= 0 || cl.IndexOf("--app-id=", StringComparison.OrdinalIgnoreCase) >= 0) return false;
+            browser = path;
+            return true;
+        }
+
+        static List<IntPtr> MainBrowserWindows()
+        {
+            var list = new List<IntPtr>();
+            try
+            {
+                EnumWindows(delegate(IntPtr h, IntPtr p)
+                {
+                    string b;
+                    if (IsWindowVisible(h) && IsChromium(h) && IsMainBrowser(h, out b)) list.Add(h);
+                    return true;
+                }, IntPtr.Zero);
+            }
+            catch { }
+            return list;
+        }
+
+        static void OnForeground(IntPtr hk, uint ev, IntPtr hwnd, int obj, int child, uint thread, uint time)
+        {
+            try
+            {
+                if (hwnd == IntPtr.Zero || obj != 0) return;
+                IntPtr was = lastFront;
+                bool wasBrowser = lastWasBrowser;
+                string browser;
+                bool isBrowser = IsMainBrowser(hwnd, out browser);
+                uint pid;
+                GetWindowThreadProcessId(hwnd, out pid);
+                lastFront = hwnd;
+                lastWasBrowser = isBrowser;
+                if (WebApps.All().Count == 0) return;   // no web app has a slider of its own: nothing to catch
+                // A browser window went to the back: remember what it was showing.
+                if (wasBrowser && was != hwnd) { var w0 = was; Queue(delegate { string a = TabJump.AddressOf(w0); lock (left) left[w0] = a; }); }
+                // A browser came forward from another app (not from another browser window, and not from Sound Mixer).
+                if (!isBrowser || wasBrowser || pid == selfPid) return;
+                bool fresh = !known.Contains(hwnd);
+                foreach (var w in MainBrowserWindows()) known.Add(w);
+                known.Add(hwnd);
+                var target = hwnd;
+                string exe = browser;
+                Queue(delegate { Check(target, exe, fresh); });
+            }
+            catch { }
+        }
+
+        static void Queue(Action a)
+        {
+            lock (work)
+            {
+                work.Enqueue(a);
+                if (work.Count > 20) work.Dequeue();
+                if (worker == null)
+                {
+                    worker = new Thread(delegate()
+                    {
+                        while (true)
+                        {
+                            Action next;
+                            lock (work)
+                            {
+                                while (work.Count == 0) Monitor.Wait(work);
+                                next = work.Dequeue();
+                            }
+                            try { next(); } catch { }
+                        }
+                    }) { IsBackground = true, Name = "Sound Mixer links" };
+                    worker.SetApartmentState(ApartmentState.MTA);
+                    worker.Start();
+                }
+                Monitor.PulseAll(work);
+            }
+        }
+
+        public static string Host(string address)
+        {
+            string a = (address ?? "").Trim().ToLowerInvariant();
+            int s = a.IndexOf("://", StringComparison.Ordinal);
+            if (s >= 0) a = a.Substring(s + 3);
+            int e = a.IndexOfAny(new[] { '/', '?', '#', ' ' });
+            if (e >= 0) a = a.Substring(0, e);
+            int colon = a.IndexOf(':');
+            if (colon >= 0) a = a.Substring(0, colon);
+            if (a.StartsWith("www.")) a = a.Substring(4);
+            return a;
+        }
+
+        // The web app with its own slider that an address belongs to (same browser, same site), or null.
+        public static WebApps.App AppFor(string address, string browser)
+        {
+            string host = Host(address);
+            if (host.Length == 0) return null;
+            foreach (var a in WebApps.All())
+            {
+                if (!string.Equals(Path.GetFileName(a.Browser), Path.GetFileName(browser), StringComparison.OrdinalIgnoreCase)) continue;
+                if (Host(a.Url) == host) return a;
+            }
+            return null;
+        }
+
+        // On the worker: watch the window that just came forward for up to 3 s. A link from another app shows its
+        // address there within a moment. It only counts if the window is new or shows something other than it did
+        // when it last went to the back (a new tab on another site).
+        static void Check(IntPtr window, string browser, bool fresh)
+        {
+            string before;
+            lock (left) left.TryGetValue(window, out before);
+            if (before == null && !fresh) return;   // a window seen before Sound Mixer looked at it: unknown, left alone
+            var t = Stopwatch.StartNew();
+            while (t.ElapsedMilliseconds < 3000)
+            {
+                if (GetForegroundWindow() != window) return;
+                string now = TabJump.AddressOf(window);
+                // By site, not by address: a web app's own page changes its address as it plays (YouTube Music does
+                // with each song), and going back to it must not count as a new link.
+                if (now.Length > 0 && (fresh || Host(now) != Host(before)))
+                {
+                    var app = AppFor(now, browser);
+                    if (app != null) { Move(window, now, app); return; }
+                    if (now.IndexOf("://", StringComparison.Ordinal) > 0 || now.Contains(".")) { if (t.ElapsedMilliseconds > 800) return; }
+                }
+                Thread.Sleep(250);
+            }
+        }
+
+        static void Move(IntPtr window, string address, WebApps.App app)
+        {
+            string url = address.IndexOf("://", StringComparison.Ordinal) > 0 ? address : "https://" + address;
+            var older = WebApps.Windows(app);
+            try { Process.Start(new ProcessStartInfo(app.Browser, "--user-data-dir=\"" + app.Profile + "\" --app=\"" + url.Replace("\"", "%22") + "\" --no-first-run --no-default-browser-check") { UseShellExecute = false }); }
+            catch (Exception ex) { Program.Log("Links: couldn't open " + app.Name + " for a link: " + ex.Message); return; }
+            // Close the tab the link opened in (Ctrl+W), while it's still the one in front showing that address.
+            string closed = "left open (it was no longer in front)";
+            if (GetForegroundWindow() == window && AppFor(TabJump.AddressOf(window), app.Browser) == app)
+            {
+                keybd_event(0x11, 0, 0, UIntPtr.Zero); keybd_event(0x57, 0, 0, UIntPtr.Zero);
+                keybd_event(0x57, 0, 2, UIntPtr.Zero); keybd_event(0x11, 0, 2, UIntPtr.Zero);
+                closed = "closed";
+            }
+            // Once the web app's new window is up, its older ones close, so there's one window playing the link.
+            int gone = 0;
+            var t = Stopwatch.StartNew();
+            while (t.ElapsedMilliseconds < 8000)
+            {
+                Thread.Sleep(300);
+                var now = WebApps.Windows(app);
+                if (now.Any(w => !older.Contains(w)))
+                {
+                    foreach (var w in older) { PostMessage(w, 0x10, IntPtr.Zero, IntPtr.Zero); gone++; }   // WM_CLOSE
+                    break;
+                }
+            }
+            Program.Log("Links: a link to " + Host(address) + " opened in " + app.Name + "'s own window; the browser tab was " + closed + (gone > 0 ? ", and " + gone + " older " + app.Name + " window" + (gone > 1 ? "s were" : " was") + " closed." : "."));
+        }
+    }
+
+    // ---- the full-size picture, from the browser's own saved copy
+    //
+    // Max (2026-12-12): "why is this background art still so low resolution? is there a workaround?" Chrome and Edge
+    // only hand Windows a picture of about 150 px (and 84 px tall for a video), whatever the page has. But the page
+    // itself usually shows the same picture much bigger (YouTube Music's player, YouTube's video page), and the browser
+    // keeps what it downloaded in its cache on disk. So, for a small picture from a browser, Sound Mixer looks through
+    // the files that browser saved in the last few minutes for an image that looks the same, only bigger, and uses
+    // that. Nothing goes online: it only reads files already on the PC, and keeps nothing.
+    static class BrowserArt
+    {
+        static readonly object gate = new object();
+        static readonly Queue<Job> jobs = new Queue<Job>();
+        static readonly Dictionary<string, ImageSource> found = new Dictionary<string, ImageSource>();
+        static readonly Dictionary<string, int> tries = new Dictionary<string, int>();
+        static readonly Dictionary<string, DateTime> due = new Dictionary<string, DateTime>();
+        static Thread worker;
+        public static Action Ready;   // a bigger picture was found: look at the players again
+
+        class Job { public string Key = "", Process = "", WebProfile = ""; public BitmapSource Small; }
+
+        // On the media thread, with the small picture: a bigger one if it's been found, else null (and a look is
+        // asked for, at most three times per song: now, and twice more as the page may load its picture later).
+        public static ImageSource Bigger(string id, string songKey, string process, string webProfile, ImageSource small)
+        {
+            var bs = small as BitmapSource;
+            if (bs == null || Math.Min(bs.PixelWidth, bs.PixelHeight) >= 300) return null;
+            if (!WebApps.IsBrowser(process + ".exe")) return null;
+            string key = id + "|" + songKey;
+            lock (gate)
+            {
+                ImageSource hit;
+                if (found.TryGetValue(key, out hit)) return hit;
+                int n; tries.TryGetValue(key, out n);
+                DateTime when; due.TryGetValue(key, out when);
+                if (n >= 3 || DateTime.UtcNow < when) return null;
+                tries[key] = n + 1;
+                due[key] = DateTime.UtcNow.AddSeconds(n == 0 ? 4 : 10);
+                if (tries.Count > 300) { tries.Clear(); due.Clear(); }
+                jobs.Enqueue(new Job { Key = key, Process = process.ToLowerInvariant(), WebProfile = webProfile ?? "", Small = bs });
+                if (worker == null)
+                {
+                    worker = new Thread(Work) { IsBackground = true, Name = "Sound Mixer art", Priority = ThreadPriority.BelowNormal };
+                    worker.Start();
+                }
+                Monitor.PulseAll(gate);
+            }
+            return null;
+        }
+
+        static void Work()
+        {
+            while (true)
+            {
+                Job job;
+                lock (gate)
+                {
+                    while (jobs.Count == 0) Monitor.Wait(gate);
+                    job = jobs.Dequeue();
+                }
+                ImageSource big = null;
+                string how = "";
+                try { big = Search(job, out how); } catch (Exception ex) { how = "error " + ex.Message; }
+                if (big == null) continue;
+                lock (gate)
+                {
+                    if (found.Count > 40) found.Clear();
+                    found[job.Key] = big;
+                }
+                Program.Log("Media card: found the full picture (" + how + ") in the browser's saved files for " + job.Key.Split('|')[0] + ".");
+                var r = Ready;
+                if (r != null) try { r(); } catch { }
+            }
+        }
+
+        // The cache folders the player's browser keeps: its profiles' (Default, Profile 1, ...), and a web app's own copy.
+        static List<string> Folders(Job job)
+        {
+            var list = new List<string>();
+            string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            Action<string> profiles = delegate(string userData)
+            {
+                try
+                {
+                    if (!Directory.Exists(userData)) return;
+                    foreach (var prof in Directory.GetDirectories(userData))
+                    {
+                        string c = Path.Combine(prof, "Cache", "Cache_Data");
+                        if (Directory.Exists(c)) list.Add(c);
+                    }
+                }
+                catch { }
+            };
+            if (job.WebProfile.Length > 0) profiles(job.WebProfile);
+            if (job.Process == "msedge") profiles(Path.Combine(local, @"Microsoft\Edge\User Data"));
+            else if (job.Process == "chrome") profiles(Path.Combine(local, @"Google\Chrome\User Data"));
+            else if (job.Process == "brave") profiles(Path.Combine(local, @"BraveSoftware\Brave-Browser\User Data"));
+            // Web apps given their own slider run in a copy of the browser of their own.
+            try
+            {
+                if (job.WebProfile.Length == 0 && Directory.Exists(WebApps.Root))
+                    foreach (var a in WebApps.All())
+                        if (string.Equals(Path.GetFileNameWithoutExtension(a.Browser), job.Process, StringComparison.OrdinalIgnoreCase)) profiles(a.Profile);
+            }
+            catch { }
+            return list;
+        }
+
+        static ImageSource Search(Job job, out string how)
+        {
+            how = "";
+            var small = Print(job.Small);
+            if (small == null) return null;
+            double aspect = small.Aspect;
+            var since = DateTime.UtcNow.AddMinutes(-20);
+            var files = new List<FileInfo>();
+            foreach (var dir in Folders(job))
+            {
+                try
+                {
+                    foreach (var f in new DirectoryInfo(dir).EnumerateFiles())
+                        if (f.LastWriteTimeUtc > since && f.Length > 12 * 1024 && f.Length < 6 * 1024 * 1024) files.Add(f);
+                }
+                catch { }
+            }
+            var t = Stopwatch.StartNew();
+            int looked = 0;
+            byte[] best = null; double bestScore = double.MaxValue; int bestW = 0, bestH = 0;
+            foreach (var f in files.OrderByDescending(x => x.LastWriteTimeUtc).Take(400))
+            {
+                if (t.ElapsedMilliseconds > 6000) break;
+                byte[] img = ImageIn(f.FullName);
+                if (img == null) continue;
+                looked++;
+                int w, h;
+                var print = Print(img, out w, out h);
+                if (print == null || Math.Min(w, h) < Math.Min(job.Small.PixelWidth, job.Small.PixelHeight) * 1.5) continue;
+                if (Math.Abs(print.Aspect - aspect) / aspect > 0.07) continue;
+                double score = Differ(small, print);
+                if (score < 16 && (score < bestScore - 2 || (score < bestScore + 2 && w * h > bestW * bestH))) { best = img; bestScore = score; bestW = w; bestH = h; }
+            }
+            if (best == null) { Program.Log("Media card: no bigger copy of the picture in the browser's saved files (" + looked + " pictures of " + files.Count + " recent files, " + t.ElapsedMilliseconds + " ms)."); return null; }
+            how = bestW + " x " + bestH + " px, " + looked + " pictures looked at in " + t.ElapsedMilliseconds + " ms";
+            try
+            {
+                var bmp = new BitmapImage();
+                bmp.BeginInit();
+                bmp.CacheOption = BitmapCacheOption.OnLoad;
+                bmp.CreateOptions = BitmapCreateOptions.IgnoreColorProfile;
+                bmp.DecodePixelWidth = Math.Min(1200, bestW);
+                bmp.StreamSource = new MemoryStream(best);
+                bmp.EndInit();
+                bmp.Freeze();
+                return bmp;
+            }
+            catch { return null; }
+        }
+
+        static readonly byte[] SimpleStart = { 0x30, 0x5c, 0x72, 0xa7, 0x1b, 0x6d, 0xfb, 0xfc };
+        static readonly byte[] SimpleEnd = { 0xd8, 0x41, 0x0d, 0x97, 0x45, 0x6f, 0xfa, 0xf4 };
+
+        // The picture inside one cache file, or null. Chromium keeps big bodies either as a file of their own (f_...,
+        // the bytes as downloaded) or in one entry file (a header, the address, the body, then an end marker).
+        internal static byte[] ImageIn(string path)
+        {
+            byte[] head = new byte[8192];
+            int got;
+            try { using (var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete)) got = fs.Read(head, 0, head.Length); }
+            catch { return null; }
+            if (got < 32) return null;
+            int start = -1;
+            if (IsImage(head, 0, got)) start = 0;
+            else if (Same(head, 0, SimpleStart))
+            {
+                int keyLen = BitConverter.ToInt32(head, 12);
+                foreach (int at in new[] { 24, 20 })
+                    if (keyLen > 0 && at + keyLen + 16 < got && IsImage(head, at + keyLen, got)) { start = at + keyLen; break; }
+            }
+            if (start < 0) return null;
+            byte[] all;
+            try { using (var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete)) { all = new byte[fs.Length]; int n = 0, r; while (n < all.Length && (r = fs.Read(all, n, all.Length - n)) > 0) n += r; } }
+            catch { return null; }
+            int end = all.Length;
+            if (start > 0) for (int i = start; i + 8 <= all.Length; i++) if (all[i] == SimpleEnd[0] && Same(all, i, SimpleEnd)) { end = i; break; }
+            if (end - start < 1024) return null;
+            var img = new byte[end - start];
+            Buffer.BlockCopy(all, start, img, 0, img.Length);
+            return img;
+        }
+
+        static bool Same(byte[] b, int at, byte[] want)
+        {
+            if (at + want.Length > b.Length) return false;
+            for (int i = 0; i < want.Length; i++) if (b[at + i] != want[i]) return false;
+            return true;
+        }
+
+        // JPEG, PNG, WebP or AVIF.
+        static bool IsImage(byte[] b, int at, int len)
+        {
+            if (at + 12 > len) return false;
+            if (b[at] == 0xFF && b[at + 1] == 0xD8 && b[at + 2] == 0xFF) return true;
+            if (b[at] == 0x89 && b[at + 1] == 0x50 && b[at + 2] == 0x4E && b[at + 3] == 0x47) return true;
+            if (b[at] == 'R' && b[at + 1] == 'I' && b[at + 2] == 'F' && b[at + 3] == 'F' && b[at + 8] == 'W' && b[at + 9] == 'E' && b[at + 10] == 'B' && b[at + 11] == 'P') return true;
+            if (b[at + 4] == 'f' && b[at + 5] == 't' && b[at + 6] == 'y' && b[at + 7] == 'p' && b[at + 8] == 'a' && b[at + 9] == 'v' && b[at + 10] == 'i') return true;
+            return false;
+        }
+
+        // A picture's fingerprint: dark bands above and below cut off (a video's still often has them), then a 12 x 12
+        // grid of average colors, and the shape that's left.
+        internal class Prints { public double[] Cells; public double Aspect; }
+        const int Grid = 12;
+
+        static Prints Print(byte[] img, out int w, out int h)
+        {
+            w = h = 0;
+            try
+            {
+                var dec = BitmapDecoder.Create(new MemoryStream(img), BitmapCreateOptions.IgnoreColorProfile | BitmapCreateOptions.DelayCreation, BitmapCacheOption.None);
+                if (dec.Frames.Count == 0) return null;
+                w = dec.Frames[0].PixelWidth; h = dec.Frames[0].PixelHeight;
+                if (w < 64 || h < 64) return null;
+                var bmp = new BitmapImage();
+                bmp.BeginInit();
+                bmp.CacheOption = BitmapCacheOption.OnLoad;
+                bmp.CreateOptions = BitmapCreateOptions.IgnoreColorProfile;
+                bmp.DecodePixelWidth = 96;
+                bmp.StreamSource = new MemoryStream(img);
+                bmp.EndInit();
+                bmp.Freeze();
+                return Print(bmp);
+            }
+            catch { return null; }
+        }
+
+        internal static Prints Print(BitmapSource src)
+        {
+            try
+            {
+                var bgra = new FormatConvertedBitmap(src, PixelFormats.Bgra32, null, 0);
+                int w = bgra.PixelWidth, h = bgra.PixelHeight;
+                if (w < 8 || h < 8) return null;
+                var px = new byte[w * h * 4];
+                bgra.CopyPixels(px, w * 4, 0);
+                Func<int, bool> dark = delegate(int y)
+                {
+                    double sum = 0;
+                    for (int x = 0; x < w; x++) { int i = (y * w + x) * 4; sum += px[i] + px[i + 1] + px[i + 2]; }
+                    return sum / (w * 3) < 14;
+                };
+                int top = 0, bottom = h - 1;
+                while (top < h / 3 && dark(top)) top++;
+                while (bottom > h * 2 / 3 && dark(bottom)) bottom--;
+                int ch = bottom - top + 1;
+                var cells = new double[Grid * Grid * 3];
+                var count = new int[Grid * Grid];
+                for (int y = top; y <= bottom; y++)
+                {
+                    int gy = Math.Min(Grid - 1, (y - top) * Grid / ch);
+                    for (int x = 0; x < w; x++)
+                    {
+                        int gx = Math.Min(Grid - 1, x * Grid / w), c = gy * Grid + gx, i = (y * w + x) * 4;
+                        cells[c * 3] += px[i + 2]; cells[c * 3 + 1] += px[i + 1]; cells[c * 3 + 2] += px[i];
+                        count[c]++;
+                    }
+                }
+                for (int c = 0; c < count.Length; c++) if (count[c] > 0) for (int k = 0; k < 3; k++) cells[c * 3 + k] /= count[c];
+                return new Prints { Cells = cells, Aspect = (double)w / ch };
+            }
+            catch { return null; }
+        }
+
+        // Self-test: a made-up browser profile whose cache holds the song's picture at 600 px (once in each of
+        // Chromium's two file layouts) among other pictures; given the 150 px copy Windows gets, it must find a big one.
+        internal static string SelfCheck()
+        {
+            string dir = Path.Combine(Path.GetTempPath(), "oyster-art-test");
+            try
+            {
+                try { Directory.Delete(dir, true); } catch { }
+                string cache = Path.Combine(dir, "Default", "Cache", "Cache_Data");
+                Directory.CreateDirectory(cache);
+                Func<int, int, BitmapSource> art = delegate(int seed, int size)
+                {
+                    var wb = new WriteableBitmap(size, size, 96, 96, PixelFormats.Bgra32, null);
+                    var px = new byte[size * size * 4];
+                    for (int y = 0; y < size; y++)
+                        for (int x = 0; x < size; x++)
+                        {
+                            double u = (double)x / size, v = (double)y / size;
+                            int i = (y * size + x) * 4;
+                            px[i] = (byte)(127 + 120 * Math.Sin(seed + u * 7));
+                            px[i + 1] = (byte)(127 + 120 * Math.Cos(seed * 2 + v * 5));
+                            px[i + 2] = (byte)(((u - 0.5) * (u - 0.5) + (v - 0.4) * (v - 0.4) < 0.05 + seed * 0.01) ? 240 : 40);
+                            px[i + 3] = 255;
+                        }
+                    wb.WritePixels(new Int32Rect(0, 0, size, size), px, size * 4, 0);
+                    wb.Freeze();
+                    return wb;
+                };
+                Func<BitmapSource, byte[]> jpeg = delegate(BitmapSource b)
+                {
+                    var enc = new JpegBitmapEncoder { QualityLevel = 88 };
+                    enc.Frames.Add(BitmapFrame.Create(b));
+                    using (var ms = new MemoryStream()) { enc.Save(ms); return ms.ToArray(); }
+                };
+                // Other pictures first (a different song), then the one wanted: as a raw file, and inside an entry file.
+                File.WriteAllBytes(Path.Combine(cache, "f_000001"), jpeg(art(5, 600)));
+                File.WriteAllBytes(Path.Combine(cache, "f_000002"), jpeg(art(2, 544)));
+                string key = "1/0/_dk_https://music.youtube.com https://music.youtube.com https://lh3.googleusercontent.com/test=w544-h544";
+                var entry = new MemoryStream();
+                var w = new BinaryWriter(entry);
+                w.Write(SimpleStart); w.Write(5); w.Write(Encoding.ASCII.GetByteCount(key)); w.Write(0x1234); w.Write(0);
+                w.Write(Encoding.ASCII.GetBytes(key));
+                w.Write(jpeg(art(1, 600)));
+                w.Write(SimpleEnd); w.Write(0); w.Write(0); w.Write(0); w.Write(0);
+                w.Write(Encoding.ASCII.GetBytes("HTTP/1.1 200 OK content-type: image/jpeg"));
+                w.Flush();
+                File.WriteAllBytes(Path.Combine(cache, "0123456789abcdef_0"), entry.ToArray());
+                var small = new TransformedBitmap(art(1, 600), new ScaleTransform(0.25, 0.25));
+                var smallJpeg = new BitmapImage();
+                smallJpeg.BeginInit(); smallJpeg.CacheOption = BitmapCacheOption.OnLoad; smallJpeg.StreamSource = new MemoryStream(jpeg(small)); smallJpeg.EndInit(); smallJpeg.Freeze();
+                string how;
+                var found = Search(new Job { Key = "test|song", Process = "chrome", WebProfile = dir, Small = smallJpeg }, out how) as BitmapSource;
+                if (found == null) return "FAILED: not found";
+                var again = Print(found); var want = Print(art(1, 600)); var other = Print(art(2, 544));
+                double right = Differ(again, want), wrong = Differ(again, other);
+                if (found.PixelWidth < 500 || right > wrong) return "FAILED: found the wrong one (" + how + ", " + right.ToString("0.0") + " vs " + wrong.ToString("0.0") + ")";
+                if (ImageIn(Path.Combine(cache, "0123456789abcdef_0")) == null) return "FAILED: entry file not read";
+                return "ok (" + how + ")";
+            }
+            catch (Exception ex) { return "FAILED: " + ex.Message; }
+            finally { try { Directory.Delete(dir, true); } catch { } }
+        }
+
+        // The average difference per color, 0 to 255 (the same picture at two sizes comes out well under 10).
+        internal static double Differ(Prints a, Prints b)
+        {
+            double sum = 0;
+            for (int i = 0; i < a.Cells.Length; i++) sum += Math.Abs(a.Cells[i] - b.Cells[i]);
+            return sum / a.Cells.Length;
+        }
     }
 
     // ---- which app a player belongs to: its name, its icon and its program
@@ -11690,7 +12599,7 @@ namespace SoundMixer
         // Held: what a press on the card set, kept until a read agrees. A minimized browser takes the press but
         // doesn't update what UI Automation sees until it's back on screen (checked in the self-test), so a read in
         // the meantime would flip the card back. Kept for the same song, for up to two minutes.
-        class Entry { public string Key = ""; public DateTime At = DateTime.MinValue; public TabJump.LikeInfo Info; public bool HeldLike, HeldDislike; public DateTime HeldUntil = DateTime.MinValue; }
+        class Entry { public string Key = ""; public DateTime At = DateTime.MinValue; public TabJump.LikeInfo Info; public bool HeldLike, HeldDislike; public DateTime HeldUntil = DateTime.MinValue; public int Misses; }
         static readonly Dictionary<string, Entry> cache = new Dictionary<string, Entry>();
         static readonly Queue<MediaItem> queue = new Queue<MediaItem>();
         static readonly HashSet<string> queued = new HashSet<string>();
@@ -11701,6 +12610,37 @@ namespace SoundMixer
         static string KeyOf(MediaItem i) { return i.Title + "|" + i.Artist; }
         public static DateTime LastPress = DateTime.MinValue;
 
+        // Which players have which buttons, kept between runs (likes.ini), so a card shows its like, dislike and
+        // shuffle buttons from the moment it appears, with everything else on it, instead of popping them in a
+        // second or two later once the player has been read. Max (2026-12-12): every part of a card loads at once.
+        static Dictionary<string, string> kinds;
+        static string KindsPath { get { return Path.Combine(Program.Dir, "likes.ini"); } }
+        static string KindsOf(TabJump.LikeInfo i) { return i.Service + "|" + i.Kind + "|" + (i.CanLike ? "1" : "0") + (i.CanDislike ? "1" : "0") + (i.CanShuffle ? "1" : "0"); }
+        static TabJump.LikeInfo Known(string id)
+        {
+            if (kinds == null) { try { kinds = Ini.Read(KindsPath); } catch { kinds = new Dictionary<string, string>(); } }
+            string v;
+            if (!kinds.TryGetValue(id, out v)) return null;
+            var p = v.Split('|');
+            if (p.Length < 3 || p[2].Length < 3) return null;
+            return new TabJump.LikeInfo { Service = p[0], Kind = p[1], CanLike = p[2][0] == '1', CanDislike = p[2][1] == '1', CanShuffle = p[2][2] == '1' };
+        }
+        static void Learn(string id, TabJump.LikeInfo info)
+        {
+            if (kinds == null) Known(id);
+            string want = info == null ? null : KindsOf(info), had;
+            bool has = kinds.TryGetValue(id, out had);
+            if (want == null ? !has : (has && had == want)) return;
+            if (want == null) kinds.Remove(id); else kinds[id] = want;
+            try
+            {
+                var lines = new List<string> { "# Which players have like, dislike and shuffle buttons, so the media card can show them at once." };
+                foreach (var kv in kinds.OrderBy(k => k.Key).Take(100)) lines.Add(kv.Key + "=" + kv.Value);
+                File.WriteAllLines(KindsPath, lines.ToArray());
+            }
+            catch { }
+        }
+
         // On the media thread: fill in what's known, and ask for a fresh look if it's due.
         public static void Apply(MediaItem item, bool open)
         {
@@ -11709,12 +12649,15 @@ namespace SoundMixer
             {
                 cache.TryGetValue(item.Id, out e);
                 var info = e == null ? null : e.Info;
+                bool same = e != null && e.Key == KeyOf(item);
+                // Not read yet this run: the buttons this player had last time, none of them pressed.
+                if (info == null && e == null) { info = Known(item.Id); same = false; }
                 if (info != null)
                 {
                     // A new song keeps the buttons in place (no jump), unliked until the player is read again.
-                    bool same = e.Key == KeyOf(item);
                     item.LikeKind = info.Kind; item.CanLike = info.CanLike; item.CanDislike = info.CanDislike;
                     item.Liked = same && info.Liked; item.Disliked = same && info.Disliked; item.LikeLocked = same && info.Locked;
+                    if (!item.ShuffleNative) { item.CanShuffle = info.CanShuffle; item.ShuffleOn = same && info.ShuffleOn; }
                 }
                 if (!open || queued.Contains(item.Id)) return;
                 if (e != null && e.Key == KeyOf(item) && DateTime.UtcNow - e.At < Fresh) return;
@@ -11747,6 +12690,17 @@ namespace SoundMixer
                     Entry e;
                     if (!cache.TryGetValue(item.Id, out e)) cache[item.Id] = e = new Entry();
                     bool firstTime = e.Info == null && info != null;
+                    // Nothing read (a song change often catches the page mid-update, or its title hasn't caught up):
+                    // keep the buttons it had, and look again shortly. Only after a few misses in a row do they go.
+                    if (info == null && e.Info != null && e.Misses < 3)
+                    {
+                        e.Misses++;
+                        if (e.Key != KeyOf(item)) { e.Info.Liked = e.Info.Disliked = e.Info.Locked = e.Info.ShuffleOn = false; }
+                        e.Key = KeyOf(item); e.At = DateTime.UtcNow - Fresh + TimeSpan.FromSeconds(1.5);
+                        queued.Remove(item.Id);
+                        continue;
+                    }
+                    e.Misses = 0;
                     if (DateTime.UtcNow < e.HeldUntil && e.Key == KeyOf(item) && info != null)
                     {
                         if (info.Liked == e.HeldLike && info.Disliked == e.HeldDislike) e.HeldUntil = DateTime.MinValue;
@@ -11754,10 +12708,28 @@ namespace SoundMixer
                     }
                     e.Key = KeyOf(item); e.At = DateTime.UtcNow; e.Info = info;
                     queued.Remove(item.Id);
+                    Learn(item.Id, info);
                     if (cache.Count > 50) cache.Clear();
                     if (firstTime) Program.Log("Media card: " + item.Id + " has " + info.Service + " like buttons (" + (info.CanDislike ? "like and dislike" : "like") + ").");
                 }
             }
+        }
+
+        // From the card: the page's own shuffle button, off the UI thread.
+        public static void PressShuffle(MediaItem item)
+        {
+            var copy = new MediaItem { Id = item.Id, Title = item.Title, Artist = item.Artist, Process = item.Process, AppName = item.AppName };
+            LastPress = DateTime.UtcNow;
+            lock (gate) { Entry e; if (cache.TryGetValue(item.Id, out e)) e.At = DateTime.UtcNow - Fresh + TimeSpan.FromSeconds(1.5); }
+            var t = new Thread(delegate()
+            {
+                try { LastPress = DateTime.UtcNow; Program.Log("Media card: shuffle: " + TabJump.PressShuffle(copy)); LastPress = DateTime.UtcNow; }
+                catch (Exception ex) { try { Program.Log("Media card: shuffle failed (" + ex.Message + ")."); } catch { } }
+            });
+            t.IsBackground = true;
+            t.Name = "Sound Mixer shuffle";
+            t.SetApartmentState(ApartmentState.MTA);
+            t.Start();
         }
 
         // From the card: press the player's button off the UI thread. What the card shows is kept until the
@@ -12112,7 +13084,7 @@ namespace SoundMixer
                            Like = new[] { "like" }, Liked = new[] { "liked", "unlike" }, Dislike = new string[0], Disliked = new string[0], LockedWhenOn = new string[0] },
         };
 
-        internal class LikeInfo { public string Kind = "", Service = ""; public bool CanLike, CanDislike, Liked, Disliked, Locked; }
+        internal class LikeInfo { public string Kind = "", Service = ""; public bool CanLike, CanDislike, Liked, Disliked, Locked, CanShuffle, ShuffleOn; }
 
         // The window the player's buttons are in, and its title (for telling the service).
         static IntPtr PlayerWindow(MediaItem item)
@@ -12155,9 +13127,20 @@ namespace SoundMixer
         class Found { public IUIAutomationElement Element; public string Name = ""; public bool On, Dislike; }
 
         // Walks the window, page included, in page order, and keeps the last like-family and dislike-family button.
+        // The page's own shuffle button (YouTube Music's player bar says just "Shuffle"; Spotify "Enable shuffle" or
+        // "Disable shuffle"). Not "Shuffle play" and the like, which start a list rather than shuffle what's playing.
+        static readonly string[] ShuffleNames = { "shuffle", "enable shuffle", "disable shuffle", "turn on shuffle", "turn off shuffle", "shuffle on", "shuffle off" };
+        static readonly string[] ShuffleOnNames = { "disable shuffle", "turn off shuffle", "shuffle on" };
+
         static void FindLikeButtons(IUIAutomation ua, IntPtr window, LikeRule r, out Found like, out Found dislike)
         {
-            like = dislike = null;
+            Found shuffle;
+            FindLikeButtons(ua, window, r, out like, out dislike, out shuffle);
+        }
+
+        static void FindLikeButtons(IUIAutomation ua, IntPtr window, LikeRule r, out Found like, out Found dislike, out Found shuffle)
+        {
+            like = dislike = shuffle = null;
             var req = ua.CreateCacheRequest();
             req.AddProperty(NameProperty);
             req.AddProperty(ControlTypeProperty);
@@ -12191,6 +13174,12 @@ namespace SoundMixer
                             string aria = (el.GetCachedPropertyValue(AriaProperty) as string ?? "").ToLowerInvariant();
                             bool on = (st is int && (int)st == 1) || aria.Contains("pressed=true") || aria.Contains("checked=true");
                             if (buttons.Count < 16) buttons.Add(name + (on ? "*" : ""));
+                            if (NameIs(name, ShuffleNames, false))
+                            {
+                                object sen = el.GetCachedPropertyValue(EnabledProperty);
+                                if (!(sen is bool && !(bool)sen)) shuffle = new Found { Element = el, Name = name, On = on || NameIs(name, ShuffleOnNames, false) };
+                                continue;
+                            }
                             bool isLike = NameIs(name, r.Like, r.Prefix) || NameIs(name, r.Liked, r.Prefix) || NameIs(name, r.LockedWhenOn, false);
                             bool isDislike = !isLike && (NameIs(name, r.Dislike, r.Prefix) || NameIs(name, r.Disliked, r.Prefix));
                             if (isLike || isDislike)
@@ -12236,10 +13225,11 @@ namespace SoundMixer
             {
                 if (likeAutomation == null) likeAutomation = CreateAutomation();
                 if (likeAutomation == null) return null;
-                Found like, dislike;
-                FindLikeButtons(likeAutomation, w, r, out like, out dislike);
-                if (like == null && dislike == null) return null;
+                Found like, dislike, shuffle;
+                FindLikeButtons(likeAutomation, w, r, out like, out dislike, out shuffle);
+                if (like == null && dislike == null && shuffle == null) return null;
                 var info = new LikeInfo { Kind = r.Kind, Service = r.Service };
+                if (shuffle != null) { info.CanShuffle = true; info.ShuffleOn = shuffle.On; }
                 if (like != null)
                 {
                     info.CanLike = true;
@@ -12273,6 +13263,26 @@ namespace SoundMixer
                 if (!dislike && NameIs(b.Name, r.LockedWhenOn, false)) return "already in liked songs; " + r.Service + " removes it only from its own window.";
                 IntPtr front = GetForegroundWindow();
                 try { return PressFound(b, r) + KeepFront(front); }
+                catch (Exception ex) { return "the button didn't work (" + ex.Message + ")." + KeepFront(front); }
+            }
+        }
+
+        // Presses the page's own shuffle button (for players that don't offer shuffle to Windows).
+        internal static string PressShuffle(MediaItem item)
+        {
+            IntPtr w = PlayerWindow(item);
+            if (w == IntPtr.Zero) return "the player's window (or its tab) isn't reachable.";
+            var r = RuleFor(item, Title(w));
+            if (r == null) return "no buttons known for this player.";
+            lock (likeLock)
+            {
+                if (likeAutomation == null) likeAutomation = CreateAutomation();
+                if (likeAutomation == null) return "UI Automation isn't available.";
+                Found like, dis, shuffle;
+                FindLikeButtons(likeAutomation, w, r, out like, out dis, out shuffle);
+                if (shuffle == null) return "the " + r.Service + " shuffle button wasn't found.";
+                IntPtr front = GetForegroundWindow();
+                try { return PressFound(shuffle, r) + KeepFront(front); }
                 catch (Exception ex) { return "the button didn't work (" + ex.Message + ")." + KeepFront(front); }
             }
         }
@@ -12320,7 +13330,7 @@ namespace SoundMixer
                     "<ul><li>Older song <button aria-label=\"Like\" aria-pressed=\"true\">+</button></li></ul>" +
                     "<p>Comment <button aria-label=\"Like this comment\">+</button></p>" +
                     "<div id=player-bar><button aria-label=\"Dislike\" aria-pressed=\"false\" " + tg + ">-</button>" +
-                    "<button aria-label=\"Like\" aria-pressed=\"false\" " + tg + ">+</button></div>");
+                    "<button aria-label=\"Like\" aria-pressed=\"false\" " + tg + ">+</button><button aria-label=\"Shuffle\">~</button></div>");
                 string common = "--user-data-dir=\"" + Path.Combine(dir, "profile") + "\" --no-first-run --no-default-browser-check --new-window ";
                 Process.Start(exe, common + "\"" + new Uri(a).AbsoluteUri + "\"");
                 IntPtr win = IntPtr.Zero;
@@ -12334,7 +13344,7 @@ namespace SoundMixer
                 if (win == IntPtr.Zero) return "FAILED: test window not found";
                 Thread.Sleep(1200);
                 var item = new MediaItem { Process = process, Id = Shortcut.WindowAumid(win), Title = "Like Sample Song", AppName = "Browser" };
-                Func<LikeInfo, string> d = i => i == null ? "nothing" : i.Service + " " + i.Kind + (i.CanLike ? " like" : "") + (i.CanDislike ? " dislike" : "") + (i.Liked ? " LIKED" : "") + (i.Disliked ? " DISLIKED" : "");
+                Func<LikeInfo, string> d = i => i == null ? "nothing" : i.Service + " " + i.Kind + (i.CanLike ? " like" : "") + (i.CanDislike ? " dislike" : "") + (i.Liked ? " LIKED" : "") + (i.Disliked ? " DISLIKED" : "") + (i.CanShuffle ? " shuffle" : "");
                 // Open on screen: read, press Like, read again. Then minimized: press Dislike, read again.
                 LikeInfo before = null, after = null, minBefore = null, minAfter = null, restored = null; string said = "", said2 = "", walk1 = "", walk2 = "";
                 var t = new Thread(delegate()
@@ -12362,7 +13372,7 @@ namespace SoundMixer
                 t.SetApartmentState(ApartmentState.MTA);
                 t.Start();
                 t.Join(45000);
-                bool ok = before != null && before.Service == "YouTube Music" && before.CanLike && before.CanDislike && !before.Liked && after != null && after.Liked && !after.Disliked;
+                bool ok = before != null && before.Service == "YouTube Music" && before.CanLike && before.CanDislike && before.CanShuffle && !before.Liked && after != null && after.Liked && !after.Disliked;
                 // The test page doesn't clear Like when Dislike is pressed (YouTube Music does), so only Dislike is checked.
                 bool okMin = minBefore != null && minBefore.Liked && restored != null && restored.Disliked;
                 sb.Append((ok && okMin ? "ok" : "FAILED") + " (on screen: " + d(before) + "; " + said + " then " + d(after) + " [" + walk1 + "]; minimized: " + d(minBefore) + "; " + said2 + " then " + d(minAfter) + " while minimized, " + d(restored) + " back on screen [" + walk2 + "])");
@@ -12434,6 +13444,66 @@ namespace SoundMixer
                 try { Directory.Delete(dir, true); } catch { }
             }
             return sb.ToString();
+        }
+
+        // The address in a browser window's address bar ("" if none could be read). The page itself isn't walked:
+        // the bar is part of the browser's own frame, a few levels down.
+        static IUIAutomation addressAutomation;
+        internal static string AddressOf(IntPtr window)
+        {
+            const int ValueProperty = 30045;
+            lock (likeLock)
+            {
+                if (addressAutomation == null) addressAutomation = CreateAutomation();
+                var ua = addressAutomation;
+                if (ua == null) return "";
+                var req = ua.CreateCacheRequest();
+                req.AddProperty(NameProperty);
+                req.AddProperty(ControlTypeProperty);
+                req.put_TreeScope(1 | 2);
+                var queue = new Queue<IUIAutomationElement>();
+                IUIAutomationElement root;
+                try { root = ua.ElementFromHandle(window); } catch { return ""; }
+                if (root == null) return "";
+                queue.Enqueue(root);
+                int looked = 0;
+                IUIAutomationElement firstEdit = null;
+                var t = Stopwatch.StartNew();
+                while (queue.Count > 0 && looked < 3000 && t.ElapsedMilliseconds < 1500)
+                {
+                    var el = queue.Dequeue();
+                    IUIAutomationElementArray kids;
+                    try { kids = el.BuildUpdatedCache(req).GetCachedChildren(); } catch { continue; }
+                    if (kids == null) continue;
+                    int n = 0;
+                    try { n = kids.get_Length(); } catch { }
+                    looked += n;
+                    for (int i = 0; i < n; i++)
+                    {
+                        IUIAutomationElement k;
+                        try { k = kids.GetElement(i); } catch { continue; }
+                        object ty = null;
+                        try { ty = k.GetCachedPropertyValue(ControlTypeProperty); } catch { }
+                        int type = ty is int ? (int)ty : 0;
+                        if (type == TDocument) continue;   // the page: not where the address is
+                        if (type == TEdit)
+                        {
+                            string name = "";
+                            try { name = (k.GetCachedPropertyValue(NameProperty) as string ?? "").ToLowerInvariant(); } catch { }
+                            if (name.Contains("address")) return ValueOf(k, ValueProperty);
+                            if (firstEdit == null) firstEdit = k;
+                            continue;
+                        }
+                        queue.Enqueue(k);
+                    }
+                }
+                return firstEdit != null ? ValueOf(firstEdit, ValueProperty) : "";
+            }
+        }
+
+        static string ValueOf(IUIAutomationElement el, int prop)
+        {
+            try { return (el.GetCurrentPropertyValue(prop) as string ?? "").Trim(); } catch { return ""; }
         }
 
         static IUIAutomation CreateAutomation()

@@ -5384,7 +5384,7 @@ namespace OysterToolkit
 
         internal static readonly string[][] StyleList =
         {
-            new[] { "Shift", "Colour shift" }, new[] { "Accent", "Accent" }, new[] { "Sunset", "Sunset" }, new[] { "Ocean", "Ocean" }, new[] { "White", "Soft white" }
+            new[] { "Shift", "Color shift" }, new[] { "Accent", "Accent" }, new[] { "Sunset", "Sunset" }, new[] { "Ocean", "Ocean" }, new[] { "White", "Soft white" }
         };
 
         public MtjVm(Shell shell)
@@ -6745,7 +6745,7 @@ namespace OysterToolkit
             set { if (value) Put("SliderStyle", "AppColors"); }
         }
         public bool SliderStandard { get { return !SliderPills; } set { if (value) Put("SliderStyle", "Standard"); } }
-        public bool GlassPanel { get { return Ini.Bool(cfg, "GlassPanel", false); } set { Put("GlassPanel", value ? "true" : "false"); } }
+        public bool GlassPanel { get { return Ini.Bool(cfg, "GlassPanel", true); } set { Put("GlassPanel", value ? "true" : "false"); } }
 
         // The preview on the page: the filled part, the live level over it, and the knob's dot.
         Brush PreviewBrush(double soft)
@@ -11052,7 +11052,7 @@ namespace OysterToolkit
             UseCustom = new Cmd(delegate
             {
                 string hex = Theme.CleanHex(custom);
-                if (hex == null) { CustomProblem = "Type a colour like #3B6CF6."; Raise("CustomProblem"); Raise("HasCustomProblem"); return; }
+                if (hex == null) { CustomProblem = "Type a color like #3B6CF6."; Raise("CustomProblem"); Raise("HasCustomProblem"); return; }
                 CustomProblem = "";
                 Theme.AccentKey = hex;
                 Changed();
@@ -11105,7 +11105,7 @@ namespace OysterToolkit
         {
             get
             {
-                return Theme.MicaSupported ? "Lets your desktop colours show softly through the settings window, like Windows 11’s own apps."
+                return Theme.MicaSupported ? "Lets your desktop colors show softly through the settings window, like Windows 11’s own apps."
                                            : "Needs Windows 11 (version 22H2 or later).";
             }
         }
@@ -13277,11 +13277,11 @@ namespace OysterToolkit
             string style = Ini.Get(Ini.Read(P.MtjSettings), "GlowStyle", "Shift");
             switch (style)
             {
-                case "Accent": return "Accent colour";
+                case "Accent": return "Accent color";
                 case "Sunset": return "Sunset";
                 case "Ocean": return "Ocean";
                 case "White": return "Soft white";
-                default: return "Colour shift";
+                default: return "Color shift";
             }
         }
 

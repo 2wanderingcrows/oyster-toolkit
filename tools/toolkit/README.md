@@ -7,7 +7,7 @@ One icon in the system tray for the whole toolkit.
 
 - **Click the icon** for quick switches: a Leanback card with a Lean back (or Desktop) button,
   and a round toggle for each installed tool: Leanback Mode, the controller mouse, Media Tab Jump, AutoZoom, Focus Guard, Sound Mixer, Window Tabs, a Microphone toggle that mutes and unmutes your
-  microphone in every app (through Sound Mixer) and Game Mode. Each one glows in its own colour when it's on; the microphone is green while it works and red, with a slash, while it's muted.
+  microphone in every app (through Sound Mixer) and Game Mode. Each one glows in its own color when it's on; the microphone is green while it works and red, with a slash, while it's muted.
   Drag a toggle to move it; the panel remembers the order. **Right-click a toggle** for its menu, as in
   Windows' Quick Settings: Go to settings, Turn off, Restart, Remove from panel, Check for updates, plus
   shortcuts for that tool (Sound Mixer's output and Mute all sound, the microphone's level lock and
@@ -24,7 +24,7 @@ One icon in the system tray for the whole toolkit.
     pointer and scroll speed, what each controller button does (pick an action or
     record your own key combo, or open an app), holding LT for volume and window switching (with
     its own set of buttons), and which controllers count.
-  - **Media Tab Jump:** the hover glow's colour, brightness and size, with a live preview,
+  - **Media Tab Jump:** the hover glow's color, brightness and size, with a live preview,
     (with more than one screen) whether the tab comes to the screen you're on, media keys
     that follow what's playing, pausing when headphones disconnect, and one thing at a time.
   - **AutoZoom:** which apps it zooms, and how many steps each one gets when maximized and when not,
@@ -51,7 +51,7 @@ One icon in the system tray for the whole toolkit.
     Defender circle turns red if real-time protection is off; a click opens Windows Security.
   - **Profiles:** save your current setup as a profile (Desk, Couch, Work or any name),
     switch between them, save changes back into one, export and import them.
-  - **Appearance:** light or dark, an accent colour (one of thirteen, your Windows accent, or any colour by its hex code), how much the accent tints the background, a see-through window on Windows 11, and the tray icon's style.
+  - **Appearance:** light or dark, an accent color (one of thirteen, your Windows accent, or any color by its hex code), how much the accent tints the background, a see-through window on Windows 11, and the tray icon's style.
   - **Updates and about:** check for updates, **Update automatically** (on by default),
     start with Windows, the website, source code and logs.
   - **Help:** answers to common questions, grouped by tool, each with a button that takes you

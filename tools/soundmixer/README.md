@@ -94,7 +94,7 @@ right now. For each app:
 - Click the small output icon (a headset, speakers or a screen: the kind of
   device the app plays on) to send it to another output, for example music to
   your headphones and a game to the speakers. Grey means it follows Windows'
-  default; in colour, you picked one for it.
+  default; in color, you picked one for it.
 
 Shortcuts (work anywhere):
 
@@ -217,8 +217,8 @@ Change all of this in the toolkit tray app (Sound page), or edit
     MicLog=true                   keep a history of microphone level changes
     MediaCard=true                the media card above the mixer
     MediaGlow=true                the glow around it while your pointer is on it
-    GlowStyle=Shift               Shift (colour shift), Accent, Sunset, Ocean or White
-    GlowColor=#3B6CF6             the colour GlowStyle=Accent uses
+    GlowStyle=Shift               Shift (color shift), Accent, Sunset, Ocean or White
+    GlowColor=#3B6CF6             the color GlowStyle=Accent uses
     GlowBrightness=100            10 to 150 (percent)
     GlowSize=100                  50 to 200 (percent)
 
