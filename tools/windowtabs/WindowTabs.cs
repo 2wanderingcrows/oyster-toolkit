@@ -7697,17 +7697,17 @@ namespace WindowTabs
                                         {
                                             gs.DrawImage(one, k * cell, dk * cell, cell, cell);
                                             if (k == 0 && dk == 1)
-                                                for (int y = 0; y < one.Height; y++) for (int x = 0; x < one.Width; x++) { var c = one.GetPixel(x, y); if (c.G > 130 && c.R < 70 && c.B < 120) greenInk++; }
+                                                for (int y = 0; y < one.Height; y++) for (int x = 0; x < one.Width; x++) { var px2 = one.GetPixel(x, y); if (px2.G > 130 && px2.R < 70 && px2.B < 120) greenInk++; }
                                         }
                                     }
                                 sheet.Save(Path.Combine(dir, "badge-icons.png"), ImageFormat.Png);
                                 Program.Log("test: icon badge green pixels " + greenInk + " (a 24 px badge square is " + (px * px) + ")");
                                 Check(greenInk > px * px / 2, "with two tabs the badge shows the other app's icon, filling its square");
                                 Taskbar.BadgeIcons = false;
-                                int left = 0;
+                                int numberGreen = 0;
                                 using (var one = Taskbar.Sample(px, 2, new[] { green }))
-                                    for (int y = 0; y < one.Height; y++) for (int x = 0; x < one.Width; x++) { var c = one.GetPixel(x, y); if (c.G > 130 && c.R < 70 && c.B < 120) left++; }
-                                Check(left == 0, "with BadgeIcons=false the badge shows the number");
+                                    for (int y = 0; y < one.Height; y++) for (int x = 0; x < one.Width; x++) { var px2 = one.GetPixel(x, y); if (px2.G > 130 && px2.R < 70 && px2.B < 120) numberGreen++; }
+                                Check(numberGreen == 0, "with BadgeIcons=false the badge shows the number");
                             }
                         }
                         finally { Taskbar.BadgeIcons = true; green.Dispose(); violet.Dispose(); }
