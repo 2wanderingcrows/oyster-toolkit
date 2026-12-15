@@ -2964,7 +2964,7 @@ namespace SoundMixer
             double least = dpi > 1.3 ? Math.Max(0.6, 1.25 / dpi) : 1;
             double whole = rest + apps + (wants ? media : 0) + Slack;
             double scale = whole > full ? Math.Max(least, full / whole) : 1;
-            scale = Math.Floor(scale * 50) / 50;   // in steps of 2%, so small changes don't jiggle it
+            scale = Math.Max(least, Math.Floor(scale * 50) / 50);   // in steps of 2%, so small changes don't jiggle it
             if (scale > 0.995) scale = 1;
             // A little give before it grows back, so it doesn't step back and forth at the edge.
             if (scale > Vm.PanelScale && scale < 1 && scale - Vm.PanelScale < 0.03) scale = Vm.PanelScale;
@@ -6671,6 +6671,9 @@ namespace SoundMixer
                 r.Intersect(clip);
                 if (r.IsEmpty || r.Height < fullHeight * 0.6) return;
             }
+            // A panel shrunk to fit a scaled-up screen (Mixer.Fit) is drawn through its layout transform.
+            var shrink = root.LayoutTransform;
+            if (shrink != null && !shrink.Value.IsIdentity) r = shrink.TransformBounds(r);
             r.Offset(origin);
             int x0 = Math.Max(0, (int)Math.Floor(r.Left * scale)), y0 = Math.Max(0, (int)Math.Floor(r.Top * scale));
             int x1 = Math.Min(w, (int)Math.Ceiling(r.Right * scale)), y1 = Math.Min(h, (int)Math.Ceiling(r.Bottom * scale));
@@ -7110,6 +7113,7 @@ namespace SoundMixer
                 Tips.Defaults();
                 var app = new Application();
                 app.ShutdownMode = ShutdownMode.OnExplicitShutdown;
+                Stall.Start(outDir);
                 Look.Apply(false, Color.FromRgb(0x3B, 0x6C, 0xF6));
 
                 var mixer = new Mixer();
@@ -7177,12 +7181,14 @@ namespace SoundMixer
 
                 // No button keeps a focus ring, border or shade after a mouse press, then hiding and showing the panel
                 // (a click on "Windows mixer" opens another app, and the panel hides).
+                Stall.Step = "focus ring check";
                 var live = mixer.BuildPanel();
                 live.WindowStartupLocation = WindowStartupLocation.Manual; live.Left = 16; live.Top = 16;
                 if (!FocusRing.SelfTest(live, "Sound Mixer", report, 40, null)) rc = 1;
                 live.Close();
 
                 // A right-click menu stays open under its tooltip (Hide from mixer closed by itself up to 1.45).
+                Stall.Step = "menu tooltip check";
                 if (!MenuTipCheck(outDir, report)) rc = 1;
 
                 if (!MoveCheck(report)) rc = 1;
@@ -7768,6 +7774,7 @@ namespace SoundMixer
         // The picture on the website: the mixer beside a little screen, on a soft background.
         static void SaveSite(FrameworkElement panel, string file, StringBuilder report)
         {
+            Stall.Step = "drawing the site picture " + Path.GetFileName(file);
             const double W = 1200, H = 640;
             var shot = Snapshot(panel, W);
             var stage = new Grid { Width = W, Height = H };
@@ -7868,10 +7875,57 @@ namespace SoundMixer
             return ok;
         }
 
-        static void Settle() { Dispatcher.CurrentDispatcher.Invoke(DispatcherPriority.ApplicationIdle, new Action(delegate { })); }
+        static void Settle() { Stall.Settles++; Dispatcher.CurrentDispatcher.Invoke(DispatcherPriority.ApplicationIdle, new Action(delegate { })); Stall.Settled++; }
+
+        // Finds where a self-test that stops moving is stuck: every 20 s it writes what the main thread's dispatcher
+        // ran since the last look (most frequent first), the carousel's layout counts and the last step started.
+        // (Up to 1.56's first CI run a hang left nothing behind but a cancelled job.)
+        static class Stall
+        {
+            public static volatile string Step = "";
+            public static volatile int Settles, Settled;
+            static readonly Dictionary<string, int> ran = new Dictionary<string, int>();
+            static readonly object gate = new object();
+            static readonly System.Reflection.FieldInfo methodField = typeof(DispatcherOperation).GetField("_method", BindingFlags.NonPublic | BindingFlags.Instance);
+
+            public static void Start(string outDir)
+            {
+                Dispatcher.CurrentDispatcher.Hooks.OperationCompleted += delegate(object s, DispatcherHookEventArgs e)
+                {
+                    string name = e.Operation.Priority.ToString();
+                    try
+                    {
+                        var m = methodField == null ? null : methodField.GetValue(e.Operation) as Delegate;
+                        if (m != null) name += " " + (m.Method.DeclaringType != null ? m.Method.DeclaringType.Name + "." : "") + m.Method.Name;
+                    }
+                    catch { }
+                    lock (gate) { int n; ran.TryGetValue(name, out n); ran[name] = n + 1; }
+                };
+                var t = new Thread(delegate()
+                {
+                    string file = Path.Combine(outDir, "selftest-stall.txt");
+                    while (true)
+                    {
+                        Thread.Sleep(20000);
+                        var sb = new StringBuilder();
+                        sb.AppendLine(DateTime.UtcNow.ToString("HH:mm:ss") + " step: " + Step + "; settles started " + Settles + ", finished " + Settled +
+                                      "; carousel measures " + Carousel.Measures + ", arranges " + Carousel.Arranges);
+                        lock (gate)
+                        {
+                            foreach (var kv in ran.OrderByDescending(k => k.Value).Take(8)) sb.AppendLine("  " + kv.Value + "x " + kv.Key);
+                            ran.Clear();
+                        }
+                        try { File.AppendAllText(file, sb.ToString()); } catch { }
+                    }
+                });
+                t.IsBackground = true;
+                t.Start();
+            }
+        }
 
         static void Save(FrameworkElement root, double width0, string file, StringBuilder report)
         {
+            Stall.Step = "drawing " + Path.GetFileName(file);
             // The report so far, so a run that stops partway (or hangs) shows how far it got.
             try { File.WriteAllText(Path.Combine(Path.GetDirectoryName(file), "selftest.txt"), report + "(still running: drawing " + Path.GetFileName(file) + ")" + Environment.NewLine); } catch { }
             for (int i = 0; i < 3; i++)
@@ -10436,6 +10490,7 @@ namespace SoundMixer
     // ======================================================================
     public class Carousel : Panel
     {
+        public static int Measures, Arranges;   // for the self-test's stall report
         // The full card's content width when that card is in the middle: set on each card, inherited by what's in it,
         // so text keeps its width (and doesn't rewrap) while the card grows or shrinks.
         public static readonly DependencyProperty FullProperty = DependencyProperty.RegisterAttached("Full", typeof(double), typeof(Carousel),
@@ -10590,6 +10645,7 @@ namespace SoundMixer
 
         protected override Size MeasureOverride(Size avail)
         {
+            Measures++;
             ready = true;
             double width = double.IsInfinity(avail.Width) ? 360 : avail.Width;
             double h = 0;
@@ -10607,20 +10663,15 @@ namespace SoundMixer
                 if (Math.Abs(GetFull(child) - full) > 0.5) SetFull(child, full);
                 var cv = VmOf(child);
                 if (cv != null) cv.Full = full;
-                // The height comes from the card laid out at its full width. A card squeezed into a pill (or still
-                // sliding in or out) can be measured before its words have taken the full card's width, and then they
-                // wrap a word or a letter to a line: up to 1.55 that made the whole carousel far taller than its
-                // words, with a big empty band above and below the title.
-                child.Measure(new Size(full, double.PositiveInfinity));
+                child.Measure(new Size(Math.Max(0, k < now.Length ? now[k] : full), double.PositiveInfinity));
                 h = Math.Max(h, child.DesiredSize.Height);
-                double at = Math.Max(0, k < now.Length ? now[k] : full);
-                if (Math.Abs(at - full) > 0.5) child.Measure(new Size(at, double.PositiveInfinity));
             }
             return new Size(width, h);
         }
 
         protected override Size ArrangeOverride(Size size)
         {
+            Arranges++;
             int n = InternalChildren.Count;
             if (n == 0) return size;
             if (pos > n - 1 || target > n - 1) { target = Math.Min(target, n - 1); pos = Math.Min(pos, n - 1); }
