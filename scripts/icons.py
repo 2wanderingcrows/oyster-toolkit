@@ -712,13 +712,15 @@ static class OysterGlyphs
 
     // Sound Mixer: a slider above a speaker. The lines are in the taskbar's ink (white on a dark taskbar); the
     // knob, speaker and sound waves are green. The knob slides along the top line with the volume, with a clear
-    // gap either side so it stands out. Muted, an x takes the place of the waves, like Windows' own speaker.
+    // gap either side so it stands out. Muted, it turns grey and a round red badge with a white x sits over the
+    // speaker, so it reads as off at a glance even at 16 px (a green x where the waves were was too easy to miss).
     // Lines land on whole pixels, so they stay sharp at every scale.
     public static void PaintMixer(System.Drawing.Graphics g, float s, float vol, bool muted, bool darkTaskbar)
     {{
         var t = Tones("soundmixer");
         var ink = darkTaskbar ? System.Drawing.Color.White : System.Drawing.Color.FromArgb(0x1B, 0x1B, 0x21);
         var green = darkTaskbar ? t[1] : t[2];
+        if (muted) green = darkTaskbar ? System.Drawing.Color.FromArgb(0x9A, 0x9A, 0x9A) : System.Drawing.Color.FromArgb(0x80, 0x80, 0x86);
         var m = MixerShape;
         float x0 = m[0], x1 = m[1], kr = m[5], gap = m[6], sx = m[7];
         vol = System.Math.Max(0, System.Math.Min(1, vol));
@@ -746,13 +748,24 @@ static class OysterGlyphs
                 new System.Drawing.PointF(mouth * s, (c - ch / 2) * s), new System.Drawing.PointF(mouth * s, (c + ch / 2) * s),
                 new System.Drawing.PointF((sx + bw) * s, (c + bh / 2) * s), new System.Drawing.PointF(sx * s, (c + bh / 2) * s) }});
             if (muted)
-                using (var cross = new System.Drawing.Pen(green, Whole(m[16] * s)))
+            {{
+                // The badge, with a clear ring cut around it so it stands apart from the grey shape below.
+                var red = darkTaskbar ? System.Drawing.Color.FromArgb(0xFF, 0x4D, 0x4F) : System.Drawing.Color.FromArgb(0xD1, 0x34, 0x38);
+                float bc = 17f * s, br = 6.6f * s, cut = 1.4f * s;
+                var mode = g.CompositingMode;
+                g.CompositingMode = System.Drawing.Drawing2D.CompositingMode.SourceCopy;
+                using (var clear = new System.Drawing.SolidBrush(System.Drawing.Color.Transparent))
+                    g.FillEllipse(clear, bc - br - cut, bc - br - cut, 2 * (br + cut), 2 * (br + cut));
+                g.CompositingMode = mode;
+                using (var dot = new System.Drawing.SolidBrush(red)) g.FillEllipse(dot, bc - br, bc - br, 2 * br, 2 * br);
+                using (var cross = new System.Drawing.Pen(System.Drawing.Color.White, System.Math.Max(1f, 2.0f * s)))
                 {{
                     cross.StartCap = cross.EndCap = System.Drawing.Drawing2D.LineCap.Round;
-                    float h = m[15] * s, mx = (mouth + 3.2f) * s;
-                    g.DrawLine(cross, mx - h, by - h, mx + h, by + h);
-                    g.DrawLine(cross, mx + h, by - h, mx - h, by + h);
+                    float h = 2.5f * s;
+                    g.DrawLine(cross, bc - h, bc - h, bc + h, bc + h);
+                    g.DrawLine(cross, bc + h, bc - h, bc - h, bc + h);
                 }}
+            }}
             else
                 using (var wave = new System.Drawing.Pen(green, Whole(m[12] * s)))
                 {{

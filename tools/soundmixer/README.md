@@ -12,8 +12,8 @@ headphones, and switch where all sound plays in one click.
 It also does a few things Windows doesn't:
 
 - Shortcuts for the app in front: louder, quieter, mute.
-- Scroll on the tray icon to change the volume, middle-click it to mute. A small
-  x in the icon's corner shows when your sound is muted.
+- Scroll on the tray icon to change the volume, middle-click it to mute. When your
+  sound is muted the icon turns grey with a round red badge, so you can't miss it.
 - Apps get back the volume you gave them, every time they start playing.
 - Pin your headphones or TV, and sound switches to them whenever they connect.
 - Your microphone right below, and one shortcut (Ctrl+Alt+M) that mutes it in
@@ -161,6 +161,19 @@ it in the outputs list, or under an app's output pill, and choose Hide this outp
 It leaves every list in Sound Mixer. Right-click any output and choose Show with
 its name to bring it back. Windows' default output always shows.
 
+Give an output a name of your own ("Headset" instead of "Speakers"): right-click
+it in the outputs list, or under an app's output pill, and choose Rename. Type the
+name and press Enter (Esc keeps the old one). The line under it still says what
+Windows calls it. To go back, right-click it and choose Use Windows' name.
+
+When you switch outputs, apps keep playing at the volume they had: the sound
+moves straight over, even if Windows had the app muted or at 0% on that output
+from some earlier time.
+
+On a scaled-up screen, such as Leanback Mode's 175%, the whole mixer shrinks a
+little so every app's slider shows without scrolling. It never goes below 125%
+of normal size, so it stays easy to read from the couch.
+
 On the tray icon: scroll to change the volume, middle-click to mute, right-click
 for Windows' sound settings.
 
@@ -190,6 +203,7 @@ Change all of this in the toolkit tray app (Sound page), or edit
     VolumeSound=true              Windows' volume sound after you change the main volume
     SliderColors=Accent           Accent, Ocean, Sunset, Aurora, Forest, Graphite or #RRGGBB
     PreferredOutputs=             pinned outputs (the pin buttons fill this in)
+    OutputNames=                  names you gave outputs (Rename fills this in)
     MicHotkey=Ctrl+Alt+M          mute every microphone (empty: no shortcut)
     MicMode=Toggle                Toggle (press to mute and unmute) or HoldToTalk
     MicIndicator=true             the pill on screen while muted
