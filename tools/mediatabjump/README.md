@@ -30,7 +30,7 @@ It should feel near-instant. In the background it notes where each browser
 window keeps its tabs, so a click only has to ask the browser once per window.
 
 When your pointer is over a browser's media card, a soft glow of light appears
-around the card's edge. It slowly shifts colour, is brightest near your pointer,
+around the card's edge. It slowly shifts color, is brightest near your pointer,
 and pulses briefly when you click. It switches off over the play/pause buttons
 (those still just control playback). If Windows' "Animation effects" setting
 is off, the glow stays still. To turn the glow off or back on, double-click
@@ -42,8 +42,8 @@ Mixer is installed, otherwise the Media Tab Jump page does. Or create
 %LOCALAPPDATA%\MediaTabJump\settings.ini yourself; changes apply within a
 couple of seconds:
 
-    GlowStyle=Shift         Shift (colour shift), Accent, Sunset, Ocean or White
-    GlowColor=#3B6CF6       the colour used by GlowStyle=Accent
+    GlowStyle=Shift         Shift (color shift), Accent, Sunset, Ocean or White
+    GlowColor=#3B6CF6       the color used by GlowStyle=Accent
     GlowBrightness=100      10 to 150 (percent)
     GlowSize=100            50 to 200 (percent)
     BringToMyScreen=false   several screens: true moves the browser window to the

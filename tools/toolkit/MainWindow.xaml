@@ -51,7 +51,7 @@
         <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="6,0,0,12">
           <Border Width="36" Height="36" CornerRadius="11" Background="{DynamicResource AccentGrad}">
             <Border.Effect><DropShadowEffect BlurRadius="10" ShadowDepth="2" Direction="270" Opacity="0.25" Color="#000000"/></Border.Effect>
-            <!-- The oyster mark in one colour: the shell (scripts/icons.py "oyster") with a gap around the pearl, as the taskbar icon has it. -->
+            <!-- The oyster mark in one color: the shell (scripts/icons.py "oyster") with a gap around the pearl, as the taskbar icon has it. -->
             <Path Width="22" Height="22" Stretch="Uniform" Fill="#FFFFFF">
               <Path.Data><GeometryGroup FillRule="Nonzero">
                 <CombinedGeometry GeometryCombineMode="Exclude">
@@ -718,7 +718,7 @@
               </Border>
               <Border Style="{StaticResource Row}">
                 <StackPanel>
-                  <TextBlock Text="Glow colour" Style="{StaticResource Label}" Margin="0,0,0,10"/>
+                  <TextBlock Text="Glow color" Style="{StaticResource Label}" Margin="0,0,0,10"/>
                   <ItemsControl ItemsSource="{Binding Styles}" Focusable="False">
                     <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
                     <ItemsControl.ItemTemplate>
@@ -1108,7 +1108,7 @@
                 <DataTemplate>
                   <Border BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1" Padding="18,14,18,10">
                     <DockPanel>
-                      <Button DockPanel.Dock="Left" Command="{Binding Recolor}" Width="40" Height="40" VerticalAlignment="Top" ToolTip="Change colour" AutomationProperties.Name="Change colour" FocusVisualStyle="{x:Null}">
+                      <Button DockPanel.Dock="Left" Command="{Binding Recolor}" Width="40" Height="40" VerticalAlignment="Top" ToolTip="Change color" AutomationProperties.Name="Change color" FocusVisualStyle="{x:Null}">
                         <Button.Template>
                           <ControlTemplate TargetType="Button">
                             <Border x:Name="Bg" CornerRadius="11" Background="{Binding Tile}" BorderThickness="2" BorderBrush="Transparent">
@@ -1307,7 +1307,7 @@
               </Border>
               <Border Style="{StaticResource Row}" IsEnabled="{Binding GlowEnabled}">
                 <StackPanel>
-                  <TextBlock Text="Glow colour" Style="{StaticResource Label}" Margin="0,0,0,10"/>
+                  <TextBlock Text="Glow color" Style="{StaticResource Label}" Margin="0,0,0,10"/>
                   <ItemsControl ItemsSource="{Binding GlowStyles}" Focusable="False">
                     <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
                     <ItemsControl.ItemTemplate>
@@ -1398,19 +1398,19 @@
           <TextBlock Text="Sliders" Style="{StaticResource Section}"/>
           <Border Style="{StaticResource Card}">
             <StackPanel>
-              <!-- The slider style: Windows' own thin slider, or thick pills in each app's icon colour. -->
+              <!-- The slider style: Windows' own thin slider, or thick pills in each app's icon color. -->
               <Border Style="{StaticResource RowFirst}">
                 <DockPanel>
                   <Border DockPanel.Dock="Right" Style="{StaticResource SegmentBox}" VerticalAlignment="Center">
                     <StackPanel Orientation="Horizontal">
                       <RadioButton Style="{StaticResource Seg}" GroupName="SliderStyle" Content="Standard" IsChecked="{Binding SliderStandard, Mode=TwoWay}"/>
-                      <RadioButton Style="{StaticResource Seg}" GroupName="SliderStyle" Content="App colours" IsChecked="{Binding SliderPills, Mode=TwoWay}"/>
+                      <RadioButton Style="{StaticResource Seg}" GroupName="SliderStyle" Content="App colors" IsChecked="{Binding SliderPills, Mode=TwoWay}"/>
                     </StackPanel>
                   </Border>
-                  <StackPanel Margin="0,0,16,0"><TextBlock Text="Style" Style="{StaticResource CardTitle}"/><TextBlock Text="App colours: thick pill sliders, each app's in the colour of its icon." Style="{StaticResource Hint}" TextWrapping="Wrap"/></StackPanel>
+                  <StackPanel Margin="0,0,16,0"><TextBlock Text="Style" Style="{StaticResource CardTitle}"/><TextBlock Text="App colors: thick pill sliders, each app's in the color of its icon." Style="{StaticResource Hint}" TextWrapping="Wrap"/></StackPanel>
                 </DockPanel>
               </Border>
-              <!-- A preview of the pill sliders, in a few apps' colours. -->
+              <!-- A preview of the pill sliders, in a few apps' colors. -->
               <Border Style="{StaticResource Row}" Visibility="{Binding SliderPills, Converter={StaticResource Vis}}">
                 <StackPanel Margin="4,2,4,2" AutomationProperties.Name="Preview">
                   <Grid Height="22" Margin="0,3">
@@ -1433,10 +1433,10 @@
               <Border Style="{StaticResource Row}">
                 <DockPanel>
                   <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" IsChecked="{Binding GlassPanel, Mode=TwoWay}" AutomationProperties.Name="Glass background"/>
-                  <StackPanel Margin="0,0,12,0"><TextBlock Text="Glass background" Style="{StaticResource CardTitle}"/><TextBlock Text="The mixer turns to frosted glass with soft colour glowing through, and each app sits on its own see-through card." Style="{StaticResource Hint}" TextWrapping="Wrap"/></StackPanel>
+                  <StackPanel Margin="0,0,12,0"><TextBlock Text="Glass background" Style="{StaticResource CardTitle}"/><TextBlock Text="The mixer turns to frosted glass with soft color glowing through, and each app sits on its own see-through card." Style="{StaticResource Hint}" TextWrapping="Wrap"/></StackPanel>
                 </DockPanel>
               </Border>
-              <!-- A live preview of a slider in the chosen colours. -->
+              <!-- A live preview of a slider in the chosen colors. -->
               <Border Style="{StaticResource Row}" Visibility="{Binding SliderStandard, Converter={StaticResource Vis}}">
                 <Grid Height="34" Margin="4,0,4,0" AutomationProperties.Name="Preview">
                   <Border Height="6" CornerRadius="3" Background="{DynamicResource Line}" VerticalAlignment="Center"/>
@@ -1453,7 +1453,7 @@
               </Border>
               <Border Style="{StaticResource Row}">
                 <StackPanel>
-                  <TextBlock Text="Colours" Style="{StaticResource Label}" Margin="0,0,0,10"/>
+                  <TextBlock Text="Colors" Style="{StaticResource Label}" Margin="0,0,0,10"/>
                   <ItemsControl ItemsSource="{Binding SliderPresets}" Focusable="False">
                     <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
                     <ItemsControl.ItemTemplate>
@@ -1480,7 +1480,7 @@
                       </DataTemplate>
                     </ItemsControl.ItemTemplate>
                   </ItemsControl>
-                  <TextBlock Text="Or one colour" Style="{StaticResource Hint}" Margin="0,6,0,8"/>
+                  <TextBlock Text="Or one color" Style="{StaticResource Hint}" Margin="0,6,0,8"/>
                   <ItemsControl ItemsSource="{Binding SliderSolids}" Focusable="False">
                     <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
                     <ItemsControl.ItemTemplate>
@@ -1769,6 +1769,15 @@
                   <TextBlock Style="{StaticResource Hint}" TextWrapping="Wrap" Margin="0,2,0,0" Text="&#x2022; Each copy runs on its own, so it uses more memory while it's open than a window of your browser would."/>
                   <TextBlock Style="{StaticResource Hint}" TextWrapping="Wrap" Margin="0,2,0,0" Text="&#x2022; Turning this off moves them back into their browser and signs them out. Web apps you split yourself from the mixer stay split."/>
                 </StackPanel>
+              </Border>
+              <Border Style="{StaticResource Row}">
+                <DockPanel>
+                  <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" IsChecked="{Binding WebAppLinks, Mode=TwoWay}" AutomationProperties.Name="Open links in their web app"/>
+                  <StackPanel Margin="0,0,12,0">
+                    <TextBlock Text="Open links in their web app" Style="{StaticResource Label}"/>
+                    <TextBlock Text="When a link to a split web app, like a YouTube Music song, opens and plays in a browser tab, the tab closes and the song opens in the web app's own window instead." Style="{StaticResource Hint}" TextWrapping="Wrap"/>
+                  </StackPanel>
+                </DockPanel>
               </Border>
               <Border Style="{StaticResource Row}">
                 <TextBlock Text="{Binding WebAppsText}" Style="{StaticResource Hint}" TextWrapping="Wrap"/>
@@ -2078,7 +2087,7 @@
                 <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" IsChecked="{Binding ListDownloads, Mode=TwoWay}" AutomationProperties.Name="Get the full adult content and gambling lists"/>
                 <StackPanel Margin="0,0,12,0">
                   <TextBlock Text="Get the full adult content and gambling lists" Style="{StaticResource Label}" TextWrapping="Wrap"/>
-                  <TextBlock Text="When a mode uses them, the toolkit downloads tens of thousands more sites from open lists (Sinfonietta, Clefspeare13 and bigdargon, through StevenBlack/hosts on GitHub, MIT licence) and refreshes them weekly. Off: only the sites that come with Focus Guard." Style="{StaticResource Hint}" TextWrapping="Wrap"/>
+                  <TextBlock Text="When a mode uses them, the toolkit downloads tens of thousands more sites from open lists (Sinfonietta, Clefspeare13 and bigdargon, through StevenBlack/hosts on GitHub, MIT license) and refreshes them weekly. Off: only the sites that come with Focus Guard." Style="{StaticResource Hint}" TextWrapping="Wrap"/>
                 </StackPanel>
               </DockPanel>
             </Border>
@@ -2502,7 +2511,7 @@
                       <RadioButton Style="{StaticResource Seg}" GroupName="WtTheme" Content="Dark" IsChecked="{Binding ThemeDark, Mode=TwoWay}"/>
                     </StackPanel>
                   </Border>
-                  <StackPanel Margin="0,0,16,0"><TextBlock Text="Tab colours" Style="{StaticResource Label}"/><TextBlock Text="Auto follows Windows. Right-click a tab to give its group a colour." Style="{StaticResource Hint}" TextWrapping="Wrap"/></StackPanel>
+                  <StackPanel Margin="0,0,16,0"><TextBlock Text="Tab colors" Style="{StaticResource Label}"/><TextBlock Text="Auto follows Windows. Right-click a tab to give its group a color." Style="{StaticResource Hint}" TextWrapping="Wrap"/></StackPanel>
                 </DockPanel>
               </Border>
               <Border Style="{StaticResource Row}">
@@ -2550,7 +2559,7 @@
                 </EventTrigger>
               </Style.Triggers>
             </Style>
-            <!-- A mode you can pick: a tile in the mode's colour, its name and what it does. -->
+            <!-- A mode you can pick: a tile in the mode's color, its name and what it does. -->
             <Style x:Key="GmModeCard" TargetType="Button">
               <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
               <Setter Property="Margin" Value="0,0,10,10"/>
@@ -2664,7 +2673,7 @@
                     <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
                     <ItemsControl.ItemTemplate>
                       <DataTemplate>
-                        <RadioButton Style="{StaticResource Swatch}" GroupName="GmColor" Background="{Binding Swatch}" IsChecked="{Binding IsSelected, Mode=TwoWay}" AutomationProperties.Name="Mode colour"/>
+                        <RadioButton Style="{StaticResource Swatch}" GroupName="GmColor" Background="{Binding Swatch}" IsChecked="{Binding IsSelected, Mode=TwoWay}" AutomationProperties.Name="Mode color"/>
                       </DataTemplate>
                     </ItemsControl.ItemTemplate>
                   </ItemsControl>
@@ -2707,7 +2716,7 @@
                   </StackPanel>
                   <StackPanel VerticalAlignment="Center">
                     <TextBlock Text="Shortcuts" Style="{StaticResource Label}"/>
-                    <TextBlock Text="A desktop icon in this mode's colour that turns it on and off." Style="{StaticResource Hint}" TextWrapping="Wrap"/>
+                    <TextBlock Text="A desktop icon in this mode's color that turns it on and off." Style="{StaticResource Hint}" TextWrapping="Wrap"/>
                     <TextBlock Text="{Binding HotkeyBadge}" Style="{StaticResource Hint}" Foreground="{DynamicResource AccentText}" Visibility="{Binding SelectedIsHotkey, Converter={StaticResource Vis}}"/>
                   </StackPanel>
                 </DockPanel>
@@ -2794,7 +2803,7 @@
           </DockPanel>
           <TextBlock Text="Make the toolkit yours. Changes apply right away to this window, the tray menu and the tray icon." Style="{StaticResource Lede}" Margin="0,6,0,20"/>
 
-          <!-- Preview: a little toolkit window drawn with the current colours. -->
+          <!-- Preview: a little toolkit window drawn with the current colors. -->
           <Border Style="{StaticResource Card}" Padding="22" Background="{DynamicResource BgWin}">
             <Border HorizontalAlignment="Center" Width="460" Height="214" CornerRadius="12" Background="{DynamicResource BgSide}" BorderBrush="{DynamicResource Line}" BorderThickness="1" ClipToBounds="True">
               <Border.Effect><DropShadowEffect BlurRadius="22" ShadowDepth="4" Direction="270" Opacity="0.14" Color="#000000"/></Border.Effect>
@@ -2854,7 +2863,7 @@
             </Border>
           </Border>
 
-          <TextBlock Text="Colour" Style="{StaticResource Section}" Margin="4,4,0,8"/>
+          <TextBlock Text="Color" Style="{StaticResource Section}" Margin="4,4,0,8"/>
           <Border Style="{StaticResource Card}">
             <StackPanel>
               <Border Style="{StaticResource RowFirst}">
@@ -2874,7 +2883,7 @@
                   <DockPanel>
                     <Button DockPanel.Dock="Right" Style="{StaticResource Link}" Content="Surprise me" Command="{Binding Surprise}" VerticalAlignment="Top"/>
                     <StackPanel>
-                      <TextBlock Text="Accent colour" Style="{StaticResource Label}"/>
+                      <TextBlock Text="Accent color" Style="{StaticResource Label}"/>
                       <TextBlock Text="Used for switches, buttons, the banner and the Dot and Mode tray icons. The first one follows your Windows accent." Style="{StaticResource Hint}" Margin="0,2,0,12"/>
                     </StackPanel>
                   </DockPanel>
@@ -2893,13 +2902,13 @@
                   <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
                     <Border Width="28" Height="28" CornerRadius="14" Background="{Binding CustomBrush}" BorderBrush="{DynamicResource Line}" BorderThickness="1" Margin="0,0,10,0"/>
                     <Border Width="104" Height="36" CornerRadius="9" Background="{DynamicResource BgCard}" BorderBrush="{DynamicResource Line}" BorderThickness="1" Padding="8,0">
-                      <TextBox Text="{Binding CustomHex, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" BorderThickness="0" Background="Transparent" Foreground="{DynamicResource Ink}" CaretBrush="{DynamicResource Ink}" FontSize="13.5" VerticalContentAlignment="Center" MaxLength="7" AutomationProperties.Name="Your own colour, as a hex code"/>
+                      <TextBox Text="{Binding CustomHex, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" BorderThickness="0" Background="Transparent" Foreground="{DynamicResource Ink}" CaretBrush="{DynamicResource Ink}" FontSize="13.5" VerticalContentAlignment="Center" MaxLength="7" AutomationProperties.Name="Your own color, as a hex code"/>
                     </Border>
                     <Button Style="{StaticResource Secondary}" Content="Use" Command="{Binding UseCustom}" Margin="8,0,0,0"/>
                   </StackPanel>
                   <StackPanel Margin="0,0,16,0">
-                    <TextBlock Text="Your own colour" Style="{StaticResource Label}"/>
-                    <TextBlock Text="Any colour, as a hex code like #3B6CF6." Style="{StaticResource Hint}"/>
+                    <TextBlock Text="Your own color" Style="{StaticResource Label}"/>
+                    <TextBlock Text="Any color, as a hex code like #3B6CF6." Style="{StaticResource Hint}"/>
                     <TextBlock Text="{Binding CustomProblem}" Style="{StaticResource Hint}" Foreground="{DynamicResource Warn}" Visibility="{Binding HasCustomProblem, Converter={StaticResource Vis}}"/>
                   </StackPanel>
                 </DockPanel>
@@ -2913,7 +2922,7 @@
                       <RadioButton Style="{StaticResource Seg}" GroupName="Tint" Content="More" IsChecked="{Binding TintRich, Mode=TwoWay}"/>
                     </StackPanel>
                   </Border>
-                  <StackPanel Margin="0,0,16,0"><TextBlock Text="Tint" Style="{StaticResource Label}"/><TextBlock Text="How much of your accent colours the background." Style="{StaticResource Hint}"/></StackPanel>
+                  <StackPanel Margin="0,0,16,0"><TextBlock Text="Tint" Style="{StaticResource Label}"/><TextBlock Text="How much of your accent colors the background." Style="{StaticResource Hint}"/></StackPanel>
                 </DockPanel>
               </Border>
             </StackPanel>

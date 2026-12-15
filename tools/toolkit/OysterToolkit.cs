@@ -68,7 +68,7 @@ namespace OysterToolkit
 
     static class Program
     {
-        public const string Version = "2.11";
+        public const string Version = "2.13";
         public const string Site = "https://2wanderingcrows.github.io/oyster-toolkit/";
         public const string Repo = "https://github.com/2wanderingcrows/oyster-toolkit";
         public const string Kofi = "https://ko-fi.com/wanderingcrow";
@@ -5384,7 +5384,7 @@ namespace OysterToolkit
 
         internal static readonly string[][] StyleList =
         {
-            new[] { "Shift", "Colour shift" }, new[] { "Accent", "Accent" }, new[] { "Sunset", "Sunset" }, new[] { "Ocean", "Ocean" }, new[] { "White", "Soft white" }
+            new[] { "Shift", "Color shift" }, new[] { "Accent", "Accent" }, new[] { "Sunset", "Sunset" }, new[] { "Ocean", "Ocean" }, new[] { "White", "Soft white" }
         };
 
         public MtjVm(Shell shell)
@@ -6745,7 +6745,7 @@ namespace OysterToolkit
             set { if (value) Put("SliderStyle", "AppColors"); }
         }
         public bool SliderStandard { get { return !SliderPills; } set { if (value) Put("SliderStyle", "Standard"); } }
-        public bool GlassPanel { get { return Ini.Bool(cfg, "GlassPanel", false); } set { Put("GlassPanel", value ? "true" : "false"); } }
+        public bool GlassPanel { get { return Ini.Bool(cfg, "GlassPanel", true); } set { Put("GlassPanel", value ? "true" : "false"); } }
 
         // The preview on the page: the filled part, the live level over it, and the knob's dot.
         Brush PreviewBrush(double soft)
@@ -6978,6 +6978,7 @@ namespace OysterToolkit
         public bool VolumeSound { get { return Ini.Bool(cfg, "VolumeSound", true); } set { Put("VolumeSound", value ? "true" : "false"); } }
         public bool KeepIconInView { get { return Ini.Bool(cfg, "KeepIconInView", true); } set { Put("KeepIconInView", value ? "true" : "false"); } }
         public bool SplitWebApps { get { return Ini.Bool(cfg, "SplitWebApps", false); } set { Put("SplitWebApps", value ? "true" : "false"); } }
+        public bool WebAppLinks { get { return Ini.Bool(cfg, "WebAppLinks", true); } set { Put("WebAppLinks", value ? "true" : "false"); } }
         // How many web apps have a slider of their own, as Sound Mixer reports it: WebApps=<all>|<split by the switch>.
         public string WebAppsText
         {
@@ -11052,7 +11053,7 @@ namespace OysterToolkit
             UseCustom = new Cmd(delegate
             {
                 string hex = Theme.CleanHex(custom);
-                if (hex == null) { CustomProblem = "Type a colour like #3B6CF6."; Raise("CustomProblem"); Raise("HasCustomProblem"); return; }
+                if (hex == null) { CustomProblem = "Type a color like #3B6CF6."; Raise("CustomProblem"); Raise("HasCustomProblem"); return; }
                 CustomProblem = "";
                 Theme.AccentKey = hex;
                 Changed();
@@ -11105,7 +11106,7 @@ namespace OysterToolkit
         {
             get
             {
-                return Theme.MicaSupported ? "Lets your desktop colours show softly through the settings window, like Windows 11’s own apps."
+                return Theme.MicaSupported ? "Lets your desktop colors show softly through the settings window, like Windows 11’s own apps."
                                            : "Needs Windows 11 (version 22H2 or later).";
             }
         }
@@ -11632,7 +11633,12 @@ namespace OysterToolkit
                 .Q("How do I hide an app from the mixer?",
                    "Right-click the app and choose Hide from mixer. It keeps playing at the volume it has. To bring it back, right-click any app and choose Show with its name.")
                 .Q("How do I hide an output I never use?",
-                   "Right-click it in Sound Mixer's outputs list, or in the list under an app's output pill, and choose Hide this output. It leaves every list in Sound Mixer. To bring it back, right-click any output and choose Show with its name. Windows' default output always shows."));
+                   "Right-click it in Sound Mixer's outputs list, or in the list from an app's output button, and choose Hide this output. It leaves every list in Sound Mixer. To bring it back, right-click any output and choose Show with its name. Windows' default output always shows.")
+                .Q("Why did a browser tab close and open in a web app instead?",
+                   "When a link to a web app that has its own slider, like a YouTube Music song, opens and starts playing in a browser tab, Sound Mixer closes that tab and opens the link in the web app's window, so it plays on the web app's slider. Only the tab in front is moved. To keep such links in the browser, turn off Open links in their web app under Advanced on the Sound Mixer page.",
+                   "Open Sound Mixer", delegate { go("sound"); })
+                .Q("What does Reset at the bottom of the mixer do?",
+                   "The same as Reset in Windows' own volume mixer: every app goes back to 100%, unmuted, and plays on the default output. Sound Mixer also forgets the volumes it remembered for each app."));
 
             Groups.Add(new HelpGroup("Window Tabs", "windowtabs")
                 .Q("Windows don't turn into tabs when I drag them",
@@ -13277,11 +13283,11 @@ namespace OysterToolkit
             string style = Ini.Get(Ini.Read(P.MtjSettings), "GlowStyle", "Shift");
             switch (style)
             {
-                case "Accent": return "Accent colour";
+                case "Accent": return "Accent color";
                 case "Sunset": return "Sunset";
                 case "Ocean": return "Ocean";
                 case "White": return "Soft white";
-                default: return "Colour shift";
+                default: return "Color shift";
             }
         }
 

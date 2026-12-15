@@ -36,7 +36,7 @@ FOCUS MODES AND BLOCK LISTS
 ---------------------------
 Everything is on the Focus Guard page of the Oyster Toolkit tray app.
 
-- Pick a mode in the banner at the top (each mode has its own colours), or
+- Pick a mode in the banner at the top (each mode has its own colors), or
   click the Focus Guard circle in the tray panel. A click turns your chosen
   mode on and the next one turns it off; under "Panel circle" you can pick
   that mode, or have each click move on to the next mode instead (Off, Work,

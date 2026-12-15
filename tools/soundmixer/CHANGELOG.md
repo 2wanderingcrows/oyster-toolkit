@@ -1,5 +1,19 @@
 # Sound Mixer changelog
 
+## 1.57
+- Every row lines up on two columns: the icons on the left (the output, each app, the microphone, the master volume) and the buttons on the right (settings, each app's output, the microphone's settings and lock, the master volume's percent) now sit exactly above one another. The gaps on both sides of the app cards are the same.
+- Each app's output button is the same round button as the one on the media card: just the output's icon, no arrow, with the same soft hover shade. Its tooltip says Change Output.
+- An app's list of outputs opens over the mixer, right under its button, instead of pushing the apps below it down. Pick an output and the list closes; click anywhere else or press Esc to close it without changing anything.
+- With more than one microphone connected, click the microphone's name for a list of them, like the outputs list at the top, and pick the one apps use.
+- Reset, bottom right, in place of the Windows mixer link: every app back to 100%, unmuted, on the default output, as Windows' own Reset does.
+- The media card no longer has its own output button (each app's row has it). Where the player has shuffle, the card has a shuffle button, top right, with a dot under it while shuffle is on. It uses Windows' own shuffle where the player offers it, otherwise the player's own button (YouTube Music, Spotify, TIDAL, SoundCloud).
+- Like and dislike no longer pop in a few seconds after a song changes, or after Sound Mixer starts: the card remembers which buttons each player has and shows them at once, and a look at the player that misses them while it's changing songs no longer takes them away.
+- The glass background is on by default.
+- The "App colors" sliders show the sound level while an app plays, like the standard slider, but quieter: a slightly deeper band of the app's color moving inside the bar.
+- The microphone click now plays even when nothing has played for a while. Wireless headsets and USB outputs let their sound path sleep when quiet and lose the first part of the next sound while they wake, which was the whole click. When the output is quiet, the click now comes after a short silence that wakes it. If the output is muted, the log says so.
+- A link to a web app that has its own slider (a YouTube Music song from a chat, say) that starts playing in a browser tab now moves to the web app's own window: the tab closes and the song opens there, on the web app's slider, without leaving a second window behind. Only the tab in front is moved. Turn it off with Open links in their web app on the Sound Mixer page.
+- American spelling: "App colors".
+
 ## 1.56
 - In Leanback Mode (or any screen scaled above 125%), the whole mixer shrinks a little so every app's slider shows without scrolling, and nothing is cut off. It never goes below 125% of normal size.
 - The media card is shorter. It had grown far taller than its words: a glow layer behind the card kept the height of the tallest title the card had ever shown, so a card that once had a long title stayed that tall, with an empty band above and below. It now fits what's on it, and its padding is a little slimmer.
