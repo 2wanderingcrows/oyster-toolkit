@@ -7,5 +7,6 @@
   "uninstall": "Uninstall.ps1",
   "detect": "%LOCALAPPDATA%\\StartupMinimizer\\StartupMinimizer.exe",
   "startup": ["StartupMinimizer.run.txt"],
-  "admin": false
+  "admin": false,
+  "order": 70
 }

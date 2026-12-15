@@ -73,6 +73,9 @@
     <Border.RenderTransform>
       <TranslateTransform x:Name="Slide" Y="0"/>
     </Border.RenderTransform>
+    <Grid>
+    <!-- The glass look (Sound Mixer's Glass background, on unless turned off): soft pools of color over the wash. -->
+    <Border CornerRadius="15" Background="{DynamicResource GlassPools}" IsHitTestVisible="False"/>
     <StackPanel>
 
       <!-- Header -->
@@ -185,7 +188,9 @@
         <StackPanel x:Name="Home">
 
           <!-- Round toggles, four across. Drag one to move it; the order is saved. -->
-          <ItemsControl x:Name="TileGrid" ItemsSource="{Binding PanelTiles}" Margin="8,2,8,8" Focusable="False" Background="Transparent">
+          <!-- With the glass look the circles sit on a see-through card, like Sound Mixer's rows. -->
+          <Border Margin="{DynamicResource FlyoutCardMargin}" CornerRadius="14" Background="{DynamicResource FlyoutCard}" BorderBrush="{DynamicResource FlyoutCardLine}" BorderThickness="1">
+          <ItemsControl x:Name="TileGrid" ItemsSource="{Binding PanelTiles}" Margin="8,6,8,6" Focusable="False" Background="Transparent">
             <ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid Columns="4"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
             <ItemsControl.ItemTemplate>
               <DataTemplate>
@@ -301,26 +306,37 @@
               </DataTemplate>
             </ItemsControl.ItemTemplate>
           </ItemsControl>
+          </Border>
 
-          <!-- Footer: two chips, and Help at the far end. Open settings is the gear; Quit is in the right-click menu. -->
-          <Border BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0" Padding="10,9,10,11">
+          <!-- Footer: two chips, and Help at the far end. Open settings is the gear; Quit is in the right-click menu.
+               With the glass look it's a see-through card too, like Sound Mixer's master volume. -->
+          <Border Margin="{DynamicResource FlyoutCardMargin}" CornerRadius="14" Background="{DynamicResource FlyoutCard}" BorderBrush="{DynamicResource FlyoutCardLine}" BorderThickness="1">
+          <Border BorderBrush="{DynamicResource FlyoutFootLine}" BorderThickness="0,1,0,0" Padding="10,9,10,11">
             <DockPanel LastChildFill="False">
               <Button DockPanel.Dock="Right" Style="{StaticResource Chip}" Command="{Binding OpenHelp}" Width="34" ToolTip="Help" AutomationProperties.Name="Help">
                 <Button.Template>
                   <ControlTemplate TargetType="Button">
                     <Grid Width="34" Height="34">
-                      <Border CornerRadius="17" Background="{DynamicResource Soft}"/>
-                      <Border x:Name="Hover" CornerRadius="17" Background="{DynamicResource Ink}" Opacity="0"/>
+                      <!-- A filled blue circle with a bold white question mark, like Windows' own help icon (Max, 2026-12-12). -->
+                      <Ellipse Width="28" Height="28">
+                        <Ellipse.Fill>
+                          <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                            <GradientStop Color="#5AAEF8" Offset="0"/>
+                            <GradientStop Color="#2F86EC" Offset="1"/>
+                          </LinearGradientBrush>
+                        </Ellipse.Fill>
+                      </Ellipse>
+                      <Ellipse x:Name="Hover" Width="28" Height="28" Fill="#FFFFFF" Opacity="0"/>
                       <Border x:Name="Ring" CornerRadius="19" BorderBrush="{DynamicResource Ink}" BorderThickness="2" Margin="-3" Opacity="0"/>
                       <Canvas Width="24" Height="24" HorizontalAlignment="Center" VerticalAlignment="Center" RenderTransformOrigin="0.5,0.5">
-                        <Canvas.RenderTransform><ScaleTransform ScaleX="0.75" ScaleY="0.75"/></Canvas.RenderTransform>
-                        <Path Data="M 8.6,9.2 A 3.4,3.4 0 1 1 13.9,12 C 12.8,12.7 12,13.4 12,14.8" Stroke="{DynamicResource Ink2}" StrokeThickness="2.4" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
-                        <Ellipse Canvas.Left="10.5" Canvas.Top="17.3" Width="3" Height="3" Fill="{DynamicResource Ink2}"/>
+                        <Canvas.RenderTransform><ScaleTransform ScaleX="0.68" ScaleY="0.68"/></Canvas.RenderTransform>
+                        <Path Data="M 8.4,9 A 3.6,3.6 0 1 1 14,12 C 12.8,12.8 12,13.5 12,15" Stroke="#FFFFFF" StrokeThickness="3.2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
+                        <Ellipse Canvas.Left="10.1" Canvas.Top="17.4" Width="3.8" Height="3.8" Fill="#FFFFFF"/>
                       </Canvas>
                     </Grid>
                     <ControlTemplate.Triggers>
                       <Trigger Property="IsMouseOver" Value="True">
-                        <Trigger.EnterActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="Hover" Storyboard.TargetProperty="Opacity" To="0.07" Duration="0:0:0.15"/></Storyboard></BeginStoryboard></Trigger.EnterActions>
+                        <Trigger.EnterActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="Hover" Storyboard.TargetProperty="Opacity" To="0.18" Duration="0:0:0.15"/></Storyboard></BeginStoryboard></Trigger.EnterActions>
                         <Trigger.ExitActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="Hover" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.2"/></Storyboard></BeginStoryboard></Trigger.ExitActions>
                       </Trigger>
                       <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Ring" Property="Opacity" Value="0.9"/></Trigger>
@@ -347,11 +363,14 @@
               </Button>
             </DockPanel>
           </Border>
+          </Border>
         </StackPanel>
 
         <!-- Tools that aren't installed yet: opens from the "more" circle and covers the home view. -->
         <Border x:Name="MoreSheet" Background="{DynamicResource FlyoutBg}" CornerRadius="0,0,15,15" Visibility="Collapsed" Height="{Binding ActualHeight, ElementName=Home}">
           <Border.RenderTransform><TranslateTransform x:Name="MoreSlide" X="0"/></Border.RenderTransform>
+          <Grid>
+          <Border CornerRadius="0,0,15,15" Background="{DynamicResource GlassPools}" IsHitTestVisible="False"/>
           <DockPanel>
             <DockPanel DockPanel.Dock="Top" Margin="8,0,12,2">
               <Button Command="{Binding HideMore}" Width="34" Height="34" ToolTip="Back" AutomationProperties.Name="Back" FocusVisualStyle="{x:Null}">
@@ -374,6 +393,7 @@
                 <ItemsControl.ItemTemplate>
                   <DataTemplate>
                     <DockPanel Margin="0,0,0,2">
+                      <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" IsChecked="{Binding SwitchOn, Mode=TwoWay}" IsEnabled="{Binding SwitchEnabled}" VerticalAlignment="Center" Margin="6,0,4,0" Visibility="{Binding HasSwitch, Converter={StaticResource Vis}}" ToolTip="{Binding Hidden.Tip}" AutomationProperties.Name="{Binding SwitchName}"/>
                       <Button DockPanel.Dock="Right" Command="{Binding Install}" IsEnabled="{Binding CanInstall}" VerticalAlignment="Center" Margin="6,0,4,0" FocusVisualStyle="{x:Null}" AutomationProperties.Name="{Binding InstallName}">
                         <Button.Template>
                           <ControlTemplate TargetType="Button">
@@ -413,8 +433,10 @@
               </ItemsControl>
             </ScrollViewer>
           </DockPanel>
+          </Grid>
         </Border>
       </Grid>
     </StackPanel>
+    </Grid>
   </Border>
 </Window>

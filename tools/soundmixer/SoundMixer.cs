@@ -35,7 +35,7 @@
 //   VolumeSound=true              play Windows' volume sound when you change the main volume, like Windows does
 //   SliderColors=Accent           slider colours: Accent, Ocean, Sunset, Aurora, Forest, Graphite or #RRGGBB
 //   SliderStyle=Standard          Standard, or AppColors: thick pill sliders, each app in its icon's colour
-//   GlassPanel=false              a frosted glass background with soft pools of colour behind the rows
+//   GlassPanel=true               a frosted glass background with soft pools of colour behind the rows
 //   HiddenApps=                   apps left out of the list (right-click an app, Hide from mixer): key>name>path, joined with |
 //   HiddenOutputs=                outputs left out of every list (right-click an output, Hide this output): id>name>, joined with |
 //   PreferredOutputs=             pinned outputs, best first (device ids joined with |)
@@ -431,7 +431,7 @@ namespace SoundMixer
             s.KeepInView = Ini.Bool(d, "KeepIconInView", true);
             s.SliderColors = Ini.Get(d, "SliderColors", "Accent");
             s.Pills = Ini.Get(d, "SliderStyle", "Standard").Equals("AppColors", StringComparison.OrdinalIgnoreCase);
-            s.GlassPanel = Ini.Bool(d, "GlassPanel", false);
+            s.GlassPanel = Ini.Bool(d, "GlassPanel", true); // on unless you turn it off (2026-12-15)
             s.ScrollStep = Ini.Int(d, "ScrollStep", 2, 1, 20);
             s.HotkeyStep = Ini.Int(d, "HotkeyStep", 5, 1, 25);
             s.AppUp = Ini.Get(d, "AppVolumeUp", s.AppUp);
@@ -585,6 +585,7 @@ namespace SoundMixer
             string mode = Ini.Get(d, "Theme", "System");
             string accent = Ini.Get(d, "Accent", "Windows");
             Motion = Ini.Bool(d, "Motion", true);
+            tint = ModernMenuRenderer.TintAmount(Ini.Get(d, "Tint", "Soft"));
             bool dark = mode == "Dark" || (mode != "Light" && !RegLight("AppsUseLightTheme"));
             Apply(dark, accent == "Windows" ? WindowsAccent() : Parse(accent, Color.FromRgb(0x3B, 0x6C, 0xF6)));
         }
@@ -623,7 +624,8 @@ namespace SoundMixer
             // A wash of the accent behind the output, fading into the panel. It always starts at the top of the mixer
             // panel: the media cards show their own artwork now, so the wash no longer runs down through them.
             // The toolkit's tray panel draws the same wash (Theme.FlyoutWash in OysterToolkit.cs): keep the numbers in step.
-            heroTop = Mix(accent, bg, dark ? 0.80 : 0.88);
+            // The toolkit's Tint setting (Appearance) sets how strong it is: None takes it away, More is half as much again.
+            heroTop = Mix(accent, bg, 1 - (dark ? 0.20 : 0.12) * tint);
             // Right-click menus wear the same wash (ModernMenuRenderer.Wash), following this app's mode and accent.
             ModernMenuRenderer.DarkSource = delegate { return Dark; };
             ModernMenuRenderer.WashSource = delegate { return SD.Color.FromArgb(Accent.R, Accent.G, Accent.B); };
@@ -645,6 +647,7 @@ namespace SoundMixer
 
         public static Color Bg = Colors.White;
         static Color heroTop = Colors.White;
+        static double tint = 1; // the toolkit's Tint: None 0, A little 1, More 1.5
         static double heroSpan = -1;
         // The wash as three colours: top of the media card, where the card meets the header, and the panel.
         static Color[] washNow, washFrom, washTo;
@@ -1698,6 +1701,42 @@ namespace SoundMixer
         }
     }
 
+    // Is the window in front Oyster Toolkit's settings window? (Its tray panel doesn't count: that's a captionless
+    // pop-up, the settings window a normal window with a title bar.)
+    static class BesideSettings
+    {
+        [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+        [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
+        [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr hwnd, int index);
+        const int GWL_STYLE = -16, WS_CAPTION = 0x00C00000;
+        static uint lastPid;
+        static bool lastToolkit;
+
+        public static bool InFront()
+        {
+            try
+            {
+                IntPtr w = GetForegroundWindow();
+                if (w == IntPtr.Zero || (GetWindowLong(w, GWL_STYLE) & WS_CAPTION) != WS_CAPTION) return false;
+                uint pid;
+                GetWindowThreadProcessId(w, out pid);
+                if (pid != lastPid)
+                {
+                    lastPid = pid;
+                    using (var p = Process.GetProcessById((int)pid)) lastToolkit = p.ProcessName.Equals("OysterToolkit", StringComparison.OrdinalIgnoreCase);
+                }
+                return lastToolkit;
+            }
+            catch { return false; }
+        }
+
+        public static DateTime LookStamp()
+        {
+            try { return File.GetLastWriteTimeUtc(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "OysterToolkit", "settings.ini")); }
+            catch { return DateTime.MinValue; }
+        }
+    }
+
     class Mixer
     {
         public readonly MixerVm Vm = new MixerVm();
@@ -2184,6 +2223,30 @@ namespace SoundMixer
             t.Start();
         }
 
+        // While the mixer stays open beside the toolkit's settings window: a quick look, a few times a second, for the
+        // settings window losing the front (then the mixer closes, as if it had lost it itself) and for changes to
+        // the mixer's settings and the toolkit's look (accent, light or dark, tint), so they show at once.
+        DispatcherTimer beside;
+        DateTime lookStamp;
+
+        void KeepBesideSettings()
+        {
+            if (beside == null)
+            {
+                beside = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(150) };
+                beside.Tick += delegate
+                {
+                    if (!panel.IsVisible || panel.IsActive || closing) { beside.Stop(); return; }
+                    if (!BesideSettings.InFront()) { beside.Stop(); Hide(); return; }
+                    ReloadSettings(false);
+                    DateTime stamp = BesideSettings.LookStamp();
+                    if (stamp != lookStamp) { lookStamp = stamp; Look.FromToolkit(); RefreshPills(); }
+                };
+            }
+            lookStamp = BesideSettings.LookStamp();
+            beside.Start();
+        }
+
         void Listen(string what, Action act)
         {
             var ev = new EventWaitHandle(false, EventResetMode.AutoReset, "Local\\SoundMixer_" + what);
@@ -2214,7 +2277,16 @@ namespace SoundMixer
                 // Pressing a player's like button can pull its window forward for a moment (the browser focuses the
                 // button it clicks); the press puts the mixer back in front, so it stays open.
                 if ((DateTime.UtcNow - Likes.LastPress).TotalSeconds < 2) return;
-                Hide();
+                // Oyster Toolkit's settings window came to the front: the mixer stays open beside it, so each change
+                // made there shows here as it's made. It closes as usual once anything else comes to the front.
+                // (Windows can say which window is in front a moment after it tells the mixer it lost the front: look again then.)
+                if (BesideSettings.InFront()) { KeepBesideSettings(); return; }
+                w.Dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(delegate
+                {
+                    if (w.IsActive || !w.IsVisible) return;
+                    if (BesideSettings.InFront()) { KeepBesideSettings(); return; }
+                    Hide();
+                }));
             };
             // Right-click an output, in the outputs list or under an app's pill, for Hide this output.
             w.PreviewMouseRightButtonUp += delegate(object s, MouseButtonEventArgs e)
@@ -5008,6 +5080,7 @@ namespace SoundMixer
         static void ToolkitLook(out bool isDark, out SD.Color accent)
         {
             string mode = "System", key = "Windows";
+            tint = 1;
             try
             {
                 string ini = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "OysterToolkit", "settings.ini");
@@ -5020,6 +5093,7 @@ namespace SoundMixer
                         string k = line.Substring(0, eq).Trim(), v = line.Substring(eq + 1).Trim();
                         if (k.Equals("Theme", StringComparison.OrdinalIgnoreCase)) mode = v;
                         else if (k.Equals("Accent", StringComparison.OrdinalIgnoreCase)) key = v;
+                        else if (k.Equals("Tint", StringComparison.OrdinalIgnoreCase)) tint = TintAmount(v);
                     }
             }
             catch { }
@@ -5044,12 +5118,15 @@ namespace SoundMixer
 
         // Sound Mixer's panel colour, with a wash of the accent at the top fading into it down the menu (Look.Apply in
         // SoundMixer.cs and Theme.FlyoutWash / MenuWash in OysterToolkit.cs use the same numbers: keep them in step).
+        // The toolkit's Tint setting (Appearance) says how strong the wash is: None 0, A little 1, More 1.5.
         static SD.Color washTop = SD.Color.FromArgb(0xF9, 0xF9, 0xF9), washBg = SD.Color.FromArgb(0xF9, 0xF9, 0xF9);
+        static double tint = 1;
+        public static double TintAmount(string v) { return "Off".Equals(v, StringComparison.OrdinalIgnoreCase) ? 0 : "Rich".Equals(v, StringComparison.OrdinalIgnoreCase) ? 1.5 : 1; }
         static void Wash(SD.Color accent)
         {
             if (dark && Luma(accent) < 0.18) accent = Mix(accent, SD.Color.White, 0.3);
             washBg = dark ? SD.Color.FromArgb(0x23, 0x23, 0x29) : SD.Color.FromArgb(0xFB, 0xFB, 0xFD);
-            washTop = Mix(accent, washBg, dark ? 0.80 : 0.88);
+            washTop = Mix(accent, washBg, 1 - (dark ? 0.20 : 0.12) * tint);
         }
 
         static SD.Color Mix(SD.Color a, SD.Color b, double t)
@@ -5076,7 +5153,8 @@ namespace SoundMixer
         public static List<string> ContrastProblems()
         {
             var bad = new List<string>();
-            bool keepDark = dark; SD.Color keepTop = washTop, keepBg = washBg;
+            bool keepDark = dark; SD.Color keepTop = washTop, keepBg = washBg; double keepTint = tint;
+            tint = 1.5; // the strongest wash (Tint: More) is the hardest on the text
             try
             {
                 foreach (bool d in new[] { false, true })
@@ -5092,7 +5170,7 @@ namespace SoundMixer
                         }
                     }
             }
-            finally { dark = keepDark; washTop = keepTop; washBg = keepBg; }
+            finally { dark = keepDark; washTop = keepTop; washBg = keepBg; tint = keepTint; }
             return bad;
         }
 

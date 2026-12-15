@@ -1,5 +1,10 @@
 # Sound Mixer changelog
 
+## 1.57
+- The glass background is on by default. Turn it off with Glass background on the Sound Mixer page in the toolkit.
+- The toolkit's Tint setting (Appearance) sets how strong the accent wash at the top of the mixer and its menus is: None takes it away, More makes it richer.
+- The mixer stays open while you use the toolkit's settings window beside it, and shows each change as you make it, including the accent, light or dark, and tint. It closes as usual once you click anywhere else.
+
 ## 1.55
 - The microphone's options button is now just a settings icon; the shortcut shows inside the options.
 - No tooltips on the Ko-fi and settings buttons.

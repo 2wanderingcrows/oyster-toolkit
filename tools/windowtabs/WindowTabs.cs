@@ -3148,7 +3148,7 @@ namespace WindowTabs
         {
             Color accent = ToolkitAccent();
             if (dark && (0.2126 * accent.R + 0.7152 * accent.G + 0.0722 * accent.B) / 255.0 < 0.18) accent = Mix(accent, Color.White, 0.3);
-            return Mix(accent, Base(dark), dark ? 0.80 : 0.88);
+            return Mix(accent, Base(dark), 1 - (dark ? 0.20 : 0.12) * tint);
         }
 
         public static void Paint(Graphics g, Rectangle area, bool dark)
@@ -3162,9 +3162,12 @@ namespace WindowTabs
             return Color.FromArgb((int)(a.R + (b.R - a.R) * t), (int)(a.G + (b.G - a.G) * t), (int)(a.B + (b.B - a.B) * t));
         }
 
+        static double tint = 1;
+
         static Color ToolkitAccent()
         {
             string key = "Windows";
+            tint = 1;
             try
             {
                 string ini = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "OysterToolkit", "settings.ini");
@@ -3173,6 +3176,12 @@ namespace WindowTabs
                     {
                         string line = raw.Trim();
                         if (line.StartsWith("Accent=", StringComparison.OrdinalIgnoreCase)) key = line.Substring(7).Trim();
+                        else if (line.StartsWith("Tint=", StringComparison.OrdinalIgnoreCase))
+                        {
+                            // The toolkit's Tint setting: how strong the wash is. None 0, A little 1, More 1.5.
+                            string v = line.Substring(5).Trim();
+                            tint = v.Equals("Off", StringComparison.OrdinalIgnoreCase) ? 0 : v.Equals("Rich", StringComparison.OrdinalIgnoreCase) ? 1.5 : 1;
+                        }
                     }
                 if (key.StartsWith("#") && key.Length == 7)
                     return Color.FromArgb(Convert.ToInt32(key.Substring(1, 2), 16), Convert.ToInt32(key.Substring(3, 2), 16), Convert.ToInt32(key.Substring(5, 2), 16));

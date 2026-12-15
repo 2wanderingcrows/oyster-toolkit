@@ -3052,6 +3052,7 @@ namespace LeanbackMode
         static void ToolkitLook(out bool isDark, out SD.Color accent)
         {
             string mode = "System", key = "Windows";
+            tint = 1;
             try
             {
                 string ini = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "OysterToolkit", "settings.ini");
@@ -3064,6 +3065,7 @@ namespace LeanbackMode
                         string k = line.Substring(0, eq).Trim(), v = line.Substring(eq + 1).Trim();
                         if (k.Equals("Theme", StringComparison.OrdinalIgnoreCase)) mode = v;
                         else if (k.Equals("Accent", StringComparison.OrdinalIgnoreCase)) key = v;
+                        else if (k.Equals("Tint", StringComparison.OrdinalIgnoreCase)) tint = TintAmount(v);
                     }
             }
             catch { }
@@ -3088,12 +3090,15 @@ namespace LeanbackMode
 
         // Sound Mixer's panel colour, with a wash of the accent at the top fading into it down the menu (Look.Apply in
         // SoundMixer.cs and Theme.FlyoutWash / MenuWash in OysterToolkit.cs use the same numbers: keep them in step).
+        // The toolkit's Tint setting (Appearance) says how strong the wash is: None 0, A little 1, More 1.5.
         static SD.Color washTop = SD.Color.FromArgb(0xF9, 0xF9, 0xF9), washBg = SD.Color.FromArgb(0xF9, 0xF9, 0xF9);
+        static double tint = 1;
+        public static double TintAmount(string v) { return "Off".Equals(v, StringComparison.OrdinalIgnoreCase) ? 0 : "Rich".Equals(v, StringComparison.OrdinalIgnoreCase) ? 1.5 : 1; }
         static void Wash(SD.Color accent)
         {
             if (dark && Luma(accent) < 0.18) accent = Mix(accent, SD.Color.White, 0.3);
             washBg = dark ? SD.Color.FromArgb(0x23, 0x23, 0x29) : SD.Color.FromArgb(0xFB, 0xFB, 0xFD);
-            washTop = Mix(accent, washBg, dark ? 0.80 : 0.88);
+            washTop = Mix(accent, washBg, 1 - (dark ? 0.20 : 0.12) * tint);
         }
 
         static SD.Color Mix(SD.Color a, SD.Color b, double t)
@@ -3120,7 +3125,8 @@ namespace LeanbackMode
         public static List<string> ContrastProblems()
         {
             var bad = new List<string>();
-            bool keepDark = dark; SD.Color keepTop = washTop, keepBg = washBg;
+            bool keepDark = dark; SD.Color keepTop = washTop, keepBg = washBg; double keepTint = tint;
+            tint = 1.5; // the strongest wash (Tint: More) is the hardest on the text
             try
             {
                 foreach (bool d in new[] { false, true })
@@ -3136,7 +3142,7 @@ namespace LeanbackMode
                         }
                     }
             }
-            finally { dark = keepDark; washTop = keepTop; washBg = keepBg; }
+            finally { dark = keepDark; washTop = keepTop; washBg = keepBg; tint = keepTint; }
             return bad;
         }
 
