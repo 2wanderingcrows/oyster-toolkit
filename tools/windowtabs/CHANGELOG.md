@@ -1,5 +1,9 @@
 # Window Tabs changelog
 
+## 1.33
+- No longer a beta.
+- Its menus follow the toolkit's Tint setting: None takes the accent wash away, More makes it richer.
+
 ## 1.32
 - The badge on a group's taskbar button now shows app icons instead of a number. With two tabs, it's the icon of the other app in the group, filling the badge's whole corner, so it's a little bigger than the number was. With three or more, the next two apps sit stacked like cards, the next one in front.
 - The badge follows along as you switch tabs: it always shows the tabs that aren't in front.

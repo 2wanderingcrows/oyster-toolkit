@@ -44,6 +44,8 @@
       <ColumnDefinition Width="236"/>
       <ColumnDefinition Width="*"/>
     </Grid.ColumnDefinitions>
+    <!-- The glass look (Sound Mixer's Glass background, on unless turned off): soft pools of color behind the pages. -->
+    <Border Grid.ColumnSpan="2" Background="{DynamicResource GlassPoolsWin}" IsHitTestVisible="False"/>
 
     <!-- Sidebar -->
     <Border Grid.Column="0" x:Name="Sidebar" Background="{DynamicResource BgSide}">
@@ -85,16 +87,40 @@
               <TextBlock Text="All tools" Margin="12,0,0,0" VerticalAlignment="Center"/>
             </StackPanel>
           </RadioButton>
-          <RadioButton Style="{StaticResource Nav}" GroupName="Nav" IsChecked="{Binding IsLean, Mode=TwoWay}" AutomationProperties.Name="Leanback Mode">
+          <RadioButton Style="{StaticResource Nav}" GroupName="Nav" IsChecked="{Binding IsSound, Mode=TwoWay}" AutomationProperties.Name="Sound Mixer">
             <StackPanel Orientation="Horizontal">
-              <Image Style="{StaticResource NavIcon}" Source="{DynamicResource Icon.leanback}"/>
-              <TextBlock Text="Leanback Mode" Margin="12,0,0,0" VerticalAlignment="Center"/>
+              <Image Style="{StaticResource NavIcon}" Source="{DynamicResource Icon.soundmixer}"/>
+              <TextBlock Text="Sound Mixer" Margin="12,0,0,0" VerticalAlignment="Center"/>
             </StackPanel>
           </RadioButton>
           <RadioButton Style="{StaticResource Nav}" GroupName="Nav" IsChecked="{Binding IsMtj, Mode=TwoWay}" AutomationProperties.Name="Media Tab Jump" Visibility="{Binding ShowMtjNav, Converter={StaticResource Vis}}">
             <StackPanel Orientation="Horizontal">
               <Image Style="{StaticResource NavIcon}" Source="{DynamicResource Icon.mediatabjump}"/>
               <TextBlock Text="Media Tab Jump" Margin="12,0,0,0" VerticalAlignment="Center"/>
+            </StackPanel>
+          </RadioButton>
+          <RadioButton Style="{StaticResource Nav}" GroupName="Nav" IsChecked="{Binding IsWinTabs, Mode=TwoWay}" AutomationProperties.Name="Window Tabs">
+            <StackPanel Orientation="Horizontal">
+              <Image Style="{StaticResource NavIcon}" Source="{DynamicResource Icon.windowtabs}"/>
+              <TextBlock Text="Window Tabs" Margin="12,0,0,0" VerticalAlignment="Center"/>
+            </StackPanel>
+          </RadioButton>
+          <RadioButton Style="{StaticResource Nav}" GroupName="Nav" IsChecked="{Binding IsFocus, Mode=TwoWay}" AutomationProperties.Name="Focus Guard">
+            <StackPanel Orientation="Horizontal">
+              <Image Style="{StaticResource NavIcon}" Source="{DynamicResource Icon.focusguard}"/>
+              <TextBlock Text="Focus Guard" Margin="12,0,0,0" VerticalAlignment="Center"/>
+            </StackPanel>
+          </RadioButton>
+          <RadioButton Style="{StaticResource Nav}" GroupName="Nav" IsChecked="{Binding IsLean, Mode=TwoWay}" AutomationProperties.Name="Leanback Mode">
+            <StackPanel Orientation="Horizontal">
+              <Image Style="{StaticResource NavIcon}" Source="{DynamicResource Icon.leanback}"/>
+              <TextBlock Text="Leanback Mode" Margin="12,0,0,0" VerticalAlignment="Center"/>
+            </StackPanel>
+          </RadioButton>
+          <RadioButton Style="{StaticResource Nav}" GroupName="Nav" IsChecked="{Binding IsGame, Mode=TwoWay}" AutomationProperties.Name="Game Mode">
+            <StackPanel Orientation="Horizontal">
+              <Image Style="{StaticResource NavIcon}" Source="{DynamicResource Icon.gamemode}"/>
+              <TextBlock Text="Game Mode" Margin="12,0,0,0" VerticalAlignment="Center"/>
             </StackPanel>
           </RadioButton>
           <RadioButton Style="{StaticResource Nav}" GroupName="Nav" IsChecked="{Binding IsAz, Mode=TwoWay}" AutomationProperties.Name="AutoZoom">
@@ -107,30 +133,6 @@
             <StackPanel Orientation="Horizontal">
               <Image Style="{StaticResource NavIcon}" Source="{DynamicResource Icon.startupminimizer}"/>
               <TextBlock Text="Startup Minimizer" Margin="12,0,0,0" VerticalAlignment="Center"/>
-            </StackPanel>
-          </RadioButton>
-          <RadioButton Style="{StaticResource Nav}" GroupName="Nav" IsChecked="{Binding IsFocus, Mode=TwoWay}" AutomationProperties.Name="Focus Guard">
-            <StackPanel Orientation="Horizontal">
-              <Image Style="{StaticResource NavIcon}" Source="{DynamicResource Icon.focusguard}"/>
-              <TextBlock Text="Focus Guard" Margin="12,0,0,0" VerticalAlignment="Center"/>
-            </StackPanel>
-          </RadioButton>
-          <RadioButton Style="{StaticResource Nav}" GroupName="Nav" IsChecked="{Binding IsSound, Mode=TwoWay}" AutomationProperties.Name="Sound Mixer">
-            <StackPanel Orientation="Horizontal">
-              <Image Style="{StaticResource NavIcon}" Source="{DynamicResource Icon.soundmixer}"/>
-              <TextBlock Text="Sound Mixer" Margin="12,0,0,0" VerticalAlignment="Center"/>
-            </StackPanel>
-          </RadioButton>
-          <RadioButton Style="{StaticResource Nav}" GroupName="Nav" IsChecked="{Binding IsWinTabs, Mode=TwoWay}" AutomationProperties.Name="Window Tabs">
-            <StackPanel Orientation="Horizontal">
-              <Image Style="{StaticResource NavIcon}" Source="{DynamicResource Icon.windowtabs}"/>
-              <TextBlock Text="Window Tabs" Margin="12,0,0,0" VerticalAlignment="Center"/>
-            </StackPanel>
-          </RadioButton>
-          <RadioButton Style="{StaticResource Nav}" GroupName="Nav" IsChecked="{Binding IsGame, Mode=TwoWay}" AutomationProperties.Name="Game Mode">
-            <StackPanel Orientation="Horizontal">
-              <Image Style="{StaticResource NavIcon}" Source="{DynamicResource Icon.gamemode}"/>
-              <TextBlock Text="Game Mode" Margin="12,0,0,0" VerticalAlignment="Center"/>
             </StackPanel>
           </RadioButton>
           <RadioButton Style="{StaticResource Nav}" GroupName="Nav" IsChecked="{Binding IsPrivacy, Mode=TwoWay}" AutomationProperties.Name="Privacy and security">
@@ -1212,8 +1214,9 @@
               </StackPanel>
             </DockPanel>
           </Border>
+          <TextBlock Text="The mixer stays open beside this window, so you can see each change here as you make it." Style="{StaticResource Hint}" TextWrapping="Wrap" Margin="4,-6,0,0"/>
 
-          <TextBlock Text="Speakers and headphones" Style="{StaticResource Section}"/>
+          <TextBlock Text="Speakers and headphones" Style="{StaticResource PageSection}"/>
           <Border Style="{StaticResource Card}">
             <StackPanel>
               <Border Style="{StaticResource RowFirst}">
@@ -1245,7 +1248,7 @@
             </StackPanel>
           </Border>
 
-          <TextBlock Text="Shortcuts" Style="{StaticResource Section}"/>
+          <TextBlock Text="Shortcuts" Style="{StaticResource PageSection}"/>
           <Border Style="{StaticResource Card}">
             <StackPanel>
               <Border Style="{StaticResource RowFirst}">
@@ -1290,7 +1293,7 @@
             </StackPanel>
           </Border>
 
-          <TextBlock Text="Media card" Style="{StaticResource Section}"/>
+          <TextBlock Text="Media card" Style="{StaticResource PageSection}"/>
           <Border Style="{StaticResource Card}">
             <StackPanel>
               <Border Style="{StaticResource RowFirst}">
@@ -1357,7 +1360,7 @@
           <!-- Media Tab Jump's settings, here when it's installed (its own page then leaves the list). -->
           <Border Visibility="{Binding ShowMtj, Converter={StaticResource Vis}}">
           <StackPanel DataContext="{Binding Mtj}">
-            <TextBlock Text="Media Tab Jump" Style="{StaticResource Section}"/>
+            <TextBlock Text="Media Tab Jump" Style="{StaticResource PageSection}"/>
             <Border Style="{StaticResource Card}">
               <StackPanel>
                 <Border Style="{StaticResource RowFirst}">
@@ -1395,7 +1398,7 @@
           </StackPanel>
           </Border>
 
-          <TextBlock Text="Sliders" Style="{StaticResource Section}"/>
+          <TextBlock Text="Sliders" Style="{StaticResource PageSection}"/>
           <Border Style="{StaticResource Card}">
             <StackPanel>
               <!-- The slider style: Windows' own thin slider, or thick pills in each app's icon colour. -->
@@ -1511,7 +1514,7 @@
             </StackPanel>
           </Border>
 
-          <TextBlock Text="The mixer" Style="{StaticResource Section}"/>
+          <TextBlock Text="The mixer" Style="{StaticResource PageSection}"/>
           <Border Style="{StaticResource Card}">
             <StackPanel>
               <Border Style="{StaticResource RowFirst}">
@@ -1750,7 +1753,7 @@
           </StackPanel>
 
           <!-- Advanced: every installed web app gets its own slider. Off by default; the costs are spelled out. -->
-          <TextBlock Text="Advanced" Style="{StaticResource Section}"/>
+          <TextBlock Text="Advanced" Style="{StaticResource PageSection}"/>
           <Border Style="{StaticResource Card}">
             <StackPanel>
               <Border Style="{StaticResource RowFirst}">
@@ -1913,7 +1916,7 @@
             </StackPanel>
           </Border>
 
-          <TextBlock Text="Focus modes" Style="{StaticResource Section}"/>
+          <TextBlock Text="Focus modes" Style="{StaticResource PageSection}"/>
           <Border Style="{StaticResource Card}">
             <StackPanel>
               <Border Style="{StaticResource RowFirst}">
@@ -2093,7 +2096,7 @@
             </Border>
           </Border>
 
-          <TextBlock Text="Panel circle" Style="{StaticResource Section}"/>
+          <TextBlock Text="Panel circle" Style="{StaticResource PageSection}"/>
           <Border Style="{StaticResource Card}">
             <StackPanel>
               <Border Style="{StaticResource RowFirst}">
@@ -2139,7 +2142,7 @@
             </StackPanel>
           </Border>
 
-          <TextBlock Text="Timer" Style="{StaticResource Section}"/>
+          <TextBlock Text="Timer" Style="{StaticResource PageSection}"/>
           <Border Style="{StaticResource Card}">
             <StackPanel>
               <Border Style="{StaticResource RowFirst}">
@@ -2203,7 +2206,7 @@
           </Border>
           <TextBlock Style="{StaticResource Hint}" TextWrapping="Wrap" Margin="4,10,0,0" Text="A timer blocks with the mode you're in, or with your first mode when focus mode is off. Changes here apply to your next timer."/>
 
-          <TextBlock Text="Typing guard" Style="{StaticResource Section}"/>
+          <TextBlock Text="Typing guard" Style="{StaticResource PageSection}"/>
           <Border Style="{StaticResource Card}">
             <StackPanel>
               <Border Style="{StaticResource RowFirst}">
@@ -2354,9 +2357,6 @@
               <TextBlock Text="{Binding Status}" Style="{StaticResource Hint}" VerticalAlignment="Center" Margin="0,0,10,0"/>
               <CheckBox Style="{StaticResource Switch}" IsChecked="{Binding IsOn, Mode=TwoWay}" AutomationProperties.Name="{Binding Name}"/>
             </StackPanel>
-            <Border DockPanel.Dock="Right" CornerRadius="11" Background="{DynamicResource Soft}" Padding="10,3" VerticalAlignment="Center">
-              <TextBlock Text="Beta" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Ink2}"/>
-            </Border>
             <TextBlock Text="Window Tabs" Style="{StaticResource H1}" VerticalAlignment="Center"/>
           </DockPanel>
           <TextBlock Text="Put any windows together as tabs, like tabs in a browser: one window, one taskbar button, and a small row of tabs just above it." Style="{StaticResource Lede}" Margin="0,6,0,20"/>
@@ -2807,7 +2807,7 @@
             <Image DockPanel.Dock="Left" Style="{StaticResource BigIcon}" Source="{DynamicResource Icon.appearance}" Margin="0,0,14,0"/>
             <TextBlock Text="Appearance" Style="{StaticResource H1}" VerticalAlignment="Center"/>
           </DockPanel>
-          <TextBlock Text="Make the toolkit yours. Changes apply right away to this window, the tray menu and the tray icon." Style="{StaticResource Lede}" Margin="0,6,0,20"/>
+          <TextBlock Text="Make the toolkit yours. Changes apply right away to this window, the tray panel, the tray icon and the tools themselves." Style="{StaticResource Lede}" Margin="0,6,0,20"/>
 
           <!-- Preview: a little toolkit window drawn with the current colours. -->
           <Border Style="{StaticResource Card}" Padding="22" Background="{DynamicResource BgWin}">
@@ -2869,7 +2869,7 @@
             </Border>
           </Border>
 
-          <TextBlock Text="Color" Style="{StaticResource Section}" Margin="4,4,0,8"/>
+          <TextBlock Text="Color" Style="{StaticResource PageSection}" Margin="4,8,0,10"/>
           <Border Style="{StaticResource Card}">
             <StackPanel>
               <Border Style="{StaticResource RowFirst}">
@@ -2928,13 +2928,13 @@
                       <RadioButton Style="{StaticResource Seg}" GroupName="Tint" Content="More" IsChecked="{Binding TintRich, Mode=TwoWay}"/>
                     </StackPanel>
                   </Border>
-                  <StackPanel Margin="0,0,16,0"><TextBlock Text="Tint" Style="{StaticResource Label}"/><TextBlock Text="How much of your accent colors the background." Style="{StaticResource Hint}"/></StackPanel>
+                  <StackPanel Margin="0,0,16,0"><TextBlock Text="Tint" Style="{StaticResource Label}"/><TextBlock Text="How much of your accent colors the backgrounds: this window, the tray panel, Sound Mixer and every menu." TextWrapping="Wrap" Style="{StaticResource Hint}"/></StackPanel>
                 </DockPanel>
               </Border>
             </StackPanel>
           </Border>
 
-          <TextBlock Text="Window and tray" Style="{StaticResource Section}" Margin="4,4,0,8"/>
+          <TextBlock Text="Window and tray" Style="{StaticResource PageSection}" Margin="4,8,0,10"/>
           <Border Style="{StaticResource Card}">
             <StackPanel>
               <Border Style="{StaticResource RowFirst}">
@@ -2959,6 +2959,12 @@
                 <DockPanel>
                   <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" IsChecked="{Binding Motion, Mode=TwoWay}" AutomationProperties.Name="Motion"/>
                   <StackPanel Margin="0,0,12,0"><TextBlock Text="Motion" Style="{StaticResource Label}"/><TextBlock Text="Fade menus and windows in and out, and slide pages as you switch between them. Follows Windows' Animation effects setting." Style="{StaticResource Hint}"/></StackPanel>
+                </DockPanel>
+              </Border>
+              <Border Style="{StaticResource Row}">
+                <DockPanel>
+                  <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" IsChecked="{Binding Clicks, Mode=TwoWay}" AutomationProperties.Name="Click sounds"/>
+                  <StackPanel Margin="0,0,12,0"><TextBlock Text="Click sounds" Style="{StaticResource Label}"/><TextBlock Text="A soft, quiet click when you flip a switch or a circle in the tray panel." Style="{StaticResource Hint}" TextWrapping="Wrap"/></StackPanel>
                 </DockPanel>
               </Border>
             </StackPanel>

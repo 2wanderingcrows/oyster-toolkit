@@ -68,7 +68,7 @@ namespace OysterToolkit
 
     static class Program
     {
-        public const string Version = "2.12";
+        public const string Version = "2.14";
         public const string Site = "https://2wanderingcrows.github.io/oyster-toolkit/";
         public const string Repo = "https://github.com/2wanderingcrows/oyster-toolkit";
         public const string Kofi = "https://ko-fi.com/wanderingcrow";
@@ -127,6 +127,7 @@ namespace OysterToolkit
                 };
                 Ui.LoadTheme(app);
                 SmoothScroll.Install(delegate { return Theme.Animate; });
+                ClickSound.Install();
                 var shell = new Shell(false);
                 shell.Start(first == "--settings" || StartPage != null);
                 Legacy.Start();
@@ -2773,6 +2774,7 @@ namespace OysterToolkit
         static void ToolkitLook(out bool isDark, out SD.Color accent)
         {
             string mode = "System", key = "Windows";
+            tint = 1;
             try
             {
                 string ini = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "OysterToolkit", "settings.ini");
@@ -2785,6 +2787,7 @@ namespace OysterToolkit
                         string k = line.Substring(0, eq).Trim(), v = line.Substring(eq + 1).Trim();
                         if (k.Equals("Theme", StringComparison.OrdinalIgnoreCase)) mode = v;
                         else if (k.Equals("Accent", StringComparison.OrdinalIgnoreCase)) key = v;
+                        else if (k.Equals("Tint", StringComparison.OrdinalIgnoreCase)) tint = TintAmount(v);
                     }
             }
             catch { }
@@ -2809,12 +2812,15 @@ namespace OysterToolkit
 
         // Sound Mixer's panel colour, with a wash of the accent at the top fading into it down the menu (Look.Apply in
         // SoundMixer.cs and Theme.FlyoutWash / MenuWash in OysterToolkit.cs use the same numbers: keep them in step).
+        // The toolkit's Tint setting (Appearance) says how strong the wash is: None 0, A little 1, More 1.5.
         static SD.Color washTop = SD.Color.FromArgb(0xF9, 0xF9, 0xF9), washBg = SD.Color.FromArgb(0xF9, 0xF9, 0xF9);
+        static double tint = 1;
+        public static double TintAmount(string v) { return "Off".Equals(v, StringComparison.OrdinalIgnoreCase) ? 0 : "Rich".Equals(v, StringComparison.OrdinalIgnoreCase) ? 1.5 : 1; }
         static void Wash(SD.Color accent)
         {
             if (dark && Luma(accent) < 0.18) accent = Mix(accent, SD.Color.White, 0.3);
             washBg = dark ? SD.Color.FromArgb(0x23, 0x23, 0x29) : SD.Color.FromArgb(0xFB, 0xFB, 0xFD);
-            washTop = Mix(accent, washBg, dark ? 0.80 : 0.88);
+            washTop = Mix(accent, washBg, 1 - (dark ? Math.Min(0.25, 0.20 * tint) : 0.12 * tint));
         }
 
         static SD.Color Mix(SD.Color a, SD.Color b, double t)
@@ -2841,7 +2847,8 @@ namespace OysterToolkit
         public static List<string> ContrastProblems()
         {
             var bad = new List<string>();
-            bool keepDark = dark; SD.Color keepTop = washTop, keepBg = washBg;
+            bool keepDark = dark; SD.Color keepTop = washTop, keepBg = washBg; double keepTint = tint;
+            tint = 1.5; // the strongest wash (Tint: More) is the hardest on the text
             try
             {
                 foreach (bool d in new[] { false, true })
@@ -2857,7 +2864,7 @@ namespace OysterToolkit
                         }
                     }
             }
-            finally { dark = keepDark; washTop = keepTop; washBg = keepBg; }
+            finally { dark = keepDark; washTop = keepTop; washBg = keepBg; tint = keepTint; }
             return bad;
         }
 
@@ -3348,14 +3355,89 @@ namespace OysterToolkit
         public static void Done() { Ini.Update(P.Settings, Ini.Pairs("ThanksDone", "true")); }
     }
 
+    // A soft, short click when a switch or a panel circle is flipped, barely there (Max, 2026-12-12): a little higher
+    // for on than for off, like a real switch. Made here as a 30 ms sound in memory, so there's no file to ship. Off
+    // with Click sounds in Appearance. Only a click or key press on a switch plays it, never a change from code.
+    static class ClickSound
+    {
+        static System.Media.SoundPlayer on, off;
+        static DateTime last = DateTime.MinValue;
+
+        public static void Install()
+        {
+            EventManager.RegisterClassHandler(typeof(CheckBox), System.Windows.Controls.Primitives.ButtonBase.ClickEvent, new RoutedEventHandler(delegate(object s, RoutedEventArgs e)
+            {
+                var c = s as CheckBox;
+                if (c == null || c.Style == null || c.Style != Application.Current.TryFindResource("Switch")) return;
+                Play(c.IsChecked == true);
+            }));
+        }
+
+        public static void Play(bool up)
+        {
+            if (!Theme.Clicks || Shell.Demo) return;
+            if ((DateTime.UtcNow - last).TotalMilliseconds < 40) return; // one click, however it got here
+            last = DateTime.UtcNow;
+            try
+            {
+                if (on == null) { on = Player(1.0); off = Player(0.82); }
+                (up ? on : off).Play();
+            }
+            catch (Exception ex) { Log.Write("click sound: " + ex.Message); Theme.Clicks = false; }
+        }
+
+        // A tick: a quick high tap over a softer low thump, each dying away in a few milliseconds, at about 6% of full volume.
+        public static byte[] Wave(double pitch)
+        {
+            const int rate = 44100;
+            int n = rate * 30 / 1000;
+            var ms = new MemoryStream();
+            var w = new BinaryWriter(ms);
+            w.Write(Encoding.ASCII.GetBytes("RIFF")); w.Write(36 + n * 2); w.Write(Encoding.ASCII.GetBytes("WAVEfmt "));
+            w.Write(16); w.Write((short)1); w.Write((short)1); w.Write(rate); w.Write(rate * 2); w.Write((short)2); w.Write((short)16);
+            w.Write(Encoding.ASCII.GetBytes("data")); w.Write(n * 2);
+            for (int i = 0; i < n; i++)
+            {
+                double t = i / (double)rate;
+                double attack = Math.Min(1, t / 0.0004);
+                double v = attack * (0.55 * Math.Sin(2 * Math.PI * 2400 * pitch * t) * Math.Exp(-t / 0.0018)
+                                   + 0.45 * Math.Sin(2 * Math.PI * 950 * pitch * t) * Math.Exp(-t / 0.0045));
+                w.Write((short)Math.Round(v * 0.06 * short.MaxValue));
+            }
+            w.Flush();
+            return ms.ToArray();
+        }
+
+        static System.Media.SoundPlayer Player(double pitch)
+        {
+            var p = new System.Media.SoundPlayer(new MemoryStream(Wave(pitch)));
+            p.Load();
+            return p;
+        }
+    }
+
     static class Theme
     {
         public static string Mode = "System";   // System | Light | Dark
         public static string AccentKey = "Windows"; // Windows | #RRGGBB
         public static string Icon = "Oyster";   // Oyster | Dot | Mode
-        public static string Tint = "Soft";     // Off | Soft | Rich: how much of the accent colours the window
+        public static string Tint = "Soft";     // Off | Soft | Rich: how much of the accent colors the window
+        // How strong the accent wash is on the tools' own panels and menus (the tray panel, Sound Mixer, every menu):
+        // its share of the accent at the top, at "A little". None takes it away; More is half as much again (in dark, at most
+        // a quarter of the accent, so menu text and arrows stay readable even on a white accent).
+        public static double WashShare { get { double t = ModernMenuRenderer.TintAmount(Tint); return Dark ? Math.Min(0.25, 0.20 * t) : 0.12 * t; } }
         public static bool Mica = true;         // Windows 11 see-through window material
         public static bool Motion = true;
+        // Sound Mixer's Glass background switch (on unless turned off): the tray panel and this window wear the same
+        // frosted look then, soft pools of the accent's colors behind see-through cards (Max, 2026-12-15).
+        public static bool Glass = true;
+        public static void SetGlass(bool on)
+        {
+            if (on == Glass) return;
+            Glass = on;
+            if (Application.Current != null) Apply();
+        }
+        public static bool Clicks = true;       // a soft click when a switch or circle is flipped (ClickSound)
         // Motion is on here and Windows' own "Animation effects" setting is on too.
         public static bool Animate { get { return Motion && SystemParameters.ClientAreaAnimation; } }
         public static bool Dark;
@@ -3397,12 +3479,14 @@ namespace OysterToolkit
             Tint = Ini.Get(d, "Tint", "Soft");
             Mica = Ini.Bool(d, "Mica", true);
             Motion = Ini.Bool(d, "Motion", true);
+            Clicks = Ini.Bool(d, "ClickSounds", true);
+            Glass = Ini.Bool(Ini.Read(P.SmxSettings), "GlassPanel", true);
         }
 
         public static void Save()
         {
             Ini.Update(P.Settings, Ini.Pairs("Theme", Mode, "Accent", AccentKey, "TrayIcon", Icon, "Tint", Tint,
-                "Mica", Mica ? "true" : "false", "Motion", Motion ? "true" : "false"));
+                "Mica", Mica ? "true" : "false", "Motion", Motion ? "true" : "false", "ClickSounds", Clicks ? "true" : "false"));
         }
 
         public static Color Parse(string hex, Color fallback)
@@ -3612,6 +3696,7 @@ namespace OysterToolkit
             r["AccentGrad"] = Gradient(Shift(Accent, -14, 0.06), Shift(Accent, 22, -0.08));
             r["HeroGrad"] = ForWhite(HeroGradient(), HeroContrast);
             FlyoutWash(r);
+            GlassBrushes(r);
             MenuWash(r);
             TonalIcons.Register(r);
             // Tooltips: Windows 11's own tooltip colours, untinted.
@@ -3625,9 +3710,11 @@ namespace OysterToolkit
             // Every text colour reads on the surfaces it sits on, in both themes and with any accent and tint: muted
             // text on the soft grey of switches and chips, accent text, warnings, the Ko-fi link on its pink pill.
             Color soft = ((SolidColorBrush)r["Soft"]).Color, cardC = ((SolidColorBrush)r["BgCard"]).Color, side = ((SolidColorBrush)r["BgSide"]).Color;
+            var surfaces = new List<Color> { soft, cardC, side, ((SolidColorBrush)r["BgPage"]).Color };
+            surfaces.AddRange(glassSurfaces); // the glass look's pools and see-through cards
             Func<string, Color, Color> legible = delegate(string key, Color c)
             {
-                foreach (var bg in new[] { soft, cardC, side, ((SolidColorBrush)r["BgPage"]).Color }) c = Readable(c, bg, 5.0);
+                foreach (var bg in surfaces) c = Readable(c, bg, 5.0);
                 r[key] = Brush(c);
                 return c;
             };
@@ -3667,7 +3754,7 @@ namespace OysterToolkit
         static void FlyoutWash(ResourceDictionary r)
         {
             Color bg = Parse(Dark ? "#232329" : "#FBFBFD", Colors.White);
-            Color top = Mix(Accent, bg, Dark ? 0.80 : 0.88);
+            Color top = Mix(Accent, bg, 1 - WashShare);
             r["FlyoutBg"] = Brush(bg);
             // Sound Mixer's wash covers its header, about 59 px from the panel's top edge; past that the
             // brush keeps its last colour, so the rest of the panel is plain.
@@ -3675,6 +3762,122 @@ namespace OysterToolkit
             g.MappingMode = BrushMappingMode.Absolute;
             g.Freeze();
             r["FlyoutWash"] = g;
+        }
+
+        // The glass look, as Sound Mixer draws it (Look.GlassBrushes in SoundMixer.cs: keep the numbers in step): three
+        // soft pools of color from the accent's hue (the accent, a hue across the wheel, and one a little to the side),
+        // and see-through cards over them. GlassPools has no base of its own: it goes over the panel's wash, or over
+        // this window's background.
+        // The colors text can end up on with the glass look: the page over the deepest part of each pool, with and without
+        // a see-through card on top (in the settings window and the tray panel). The legibility step reads them.
+        static readonly List<Color> glassSurfaces = new List<Color>();
+
+        static Color Over(Color under, Color c, double a)
+        {
+            return Color.FromRgb((byte)Math.Round(under.R + (c.R - under.R) * a), (byte)Math.Round(under.G + (c.G - under.G) * a), (byte)Math.Round(under.B + (c.B - under.B) * a));
+        }
+
+        static void GlassBrushes(ResourceDictionary r)
+        {
+            Brush line = (Brush)r["Line"];
+            glassSurfaces.Clear();
+            if (!Glass)
+            {
+                r["GlassPools"] = Brushes.Transparent;
+                r["GlassPoolsWin"] = Brushes.Transparent;
+                r["FlyoutCard"] = Brushes.Transparent;
+                r["FlyoutCardLine"] = Brushes.Transparent;
+                r["FlyoutFootLine"] = line;
+                r["FlyoutCardMargin"] = new Thickness(0);
+                r["FlyoutSheet"] = r["FlyoutBg"];
+                r["CardFill"] = r["BgCard"];
+                return;
+            }
+            double h, s, l;
+            ToHsl(Accent, out h, out s, out l);
+            double sat = Math.Max(0.45, Math.Min(0.85, s));
+            Func<double, Brush> pools = delegate(double k)
+            {
+                var g = new DrawingGroup();
+                g.Children.Add(new GeometryDrawing(Brushes.Transparent, null, new RectangleGeometry(new Rect(0, 0, 1, 1))));
+                Action<double, double, double, double, Color, byte> blob = (cx, cy, rx, ry, c, a) =>
+                {
+                    var rg = new RadialGradientBrush();
+                    rg.GradientStops.Add(new GradientStop(Color.FromArgb(a, c.R, c.G, c.B), 0));
+                    rg.GradientStops.Add(new GradientStop(Color.FromArgb((byte)(a * 0.45), c.R, c.G, c.B), 0.5));
+                    rg.GradientStops.Add(new GradientStop(Color.FromArgb(0, c.R, c.G, c.B), 1));
+                    rg.Freeze();
+                    g.Children.Add(new GeometryDrawing(rg, null, new EllipseGeometry(new Point(cx, cy), rx, ry)));
+                };
+                // Tint sets how strong the pools are too: None keeps a faint hint of them, More makes them richer.
+                double amount = Tint == "Off" ? 0.35 : ModernMenuRenderer.TintAmount(Tint);
+                byte strong = (byte)Math.Min(255, (Dark ? 150 : 110) * Math.Min(1.25, amount) * k);
+                blob(0.05, 0.10, 0.75, 0.40, FromHsl(h, sat, Dark ? 0.42 : 0.70), strong);
+                blob(0.95, 0.55, 0.70, 0.35, FromHsl(h + 150, sat * 0.8, Dark ? 0.40 : 0.72), (byte)(strong * 0.85));
+                blob(0.20, 0.95, 0.70, 0.30, FromHsl(h - 45, sat * 0.9, Dark ? 0.38 : 0.74), (byte)(strong * 0.7));
+                g.ClipGeometry = new RectangleGeometry(new Rect(0, 0, 1, 1));
+                g.Freeze();
+                var db = new DrawingBrush(g) { Stretch = Stretch.Fill, ViewboxUnits = BrushMappingMode.Absolute, Viewbox = new Rect(0, 0, 1, 1) };
+                db.Freeze();
+                return db;
+            };
+            r["GlassPools"] = pools(1);
+            // The settings window is big and full of text: its pools are softer.
+            r["GlassPoolsWin"] = pools(0.55);
+            {
+                double amount = Tint == "Off" ? 0.35 : ModernMenuRenderer.TintAmount(Tint);
+                double peak = (Dark ? 150 : 110) * Math.Min(1.25, amount) / 255.0 * 1.15; // a pool's centre, a little extra where two overlap
+                Color[] hues = { FromHsl(h, sat, Dark ? 0.42 : 0.70), FromHsl(h + 150, sat * 0.8, Dark ? 0.40 : 0.72), FromHsl(h - 45, sat * 0.9, Dark ? 0.38 : 0.74) };
+                double[] shares = { 1, 0.85, 0.7 };
+                Color win = ((SolidColorBrush)r["BgWin"]).Color, panel = ((SolidColorBrush)r["FlyoutBg"]).Color;
+                Color veil = Dark ? Colors.White : Colors.White;
+                for (int i = 0; i < hues.Length; i++)
+                {
+                    Color onWin = Over(win, hues[i], Math.Min(1, peak * shares[i] * 0.55));
+                    Color onPanel = Over(panel, hues[i], Math.Min(1, peak * shares[i]));
+                    glassSurfaces.Add(onWin);
+                    glassSurfaces.Add(Over(onWin, veil, (Dark ? 40 : 170) / 255.0));
+                    glassSurfaces.Add(Over(onPanel, veil, (Dark ? 26 : 120) / 255.0));
+                    glassSurfaces.Add(Over(Over(onWin, veil, (Dark ? 40 : 170) / 255.0), Dark ? Colors.White : Colors.Black, Dark ? 0.08 : 0.05)); // a soft chip on a card
+                }
+            }
+            r["FlyoutCard"] = Brush(Dark ? Color.FromArgb(26, 255, 255, 255) : Color.FromArgb(120, 255, 255, 255));
+            r["FlyoutCardLine"] = Brush(Dark ? Color.FromArgb(22, 255, 255, 255) : Color.FromArgb(150, 255, 255, 255));
+            r["FlyoutFootLine"] = Brushes.Transparent;
+            r["FlyoutCardMargin"] = new Thickness(10, 0, 10, 8);
+            r["FlyoutSheet"] = r["FlyoutBg"];
+            // The settings pages' cards: see-through like Sound Mixer's rows, a little more solid so long text stays easy to read.
+            r["CardFill"] = Brush(Dark ? Color.FromArgb(40, 255, 255, 255) : Color.FromArgb(170, 255, 255, 255));
+        }
+
+        static void ToHsl(Color c, out double h, out double s, out double l)
+        {
+            double r = c.R / 255.0, g = c.G / 255.0, b = c.B / 255.0;
+            double max = Math.Max(r, Math.Max(g, b)), min = Math.Min(r, Math.Min(g, b));
+            l = (max + min) / 2;
+            double d = max - min;
+            if (d < 1e-6) { h = 0; s = 0; return; }
+            s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+            if (max == r) h = (g - b) / d + (g < b ? 6 : 0);
+            else if (max == g) h = (b - r) / d + 2;
+            else h = (r - g) / d + 4;
+            h *= 60;
+        }
+
+        static Color FromHsl(double h, double s, double l)
+        {
+            h = ((h % 360) + 360) % 360 / 360.0;
+            s = Math.Max(0, Math.Min(1, s)); l = Math.Max(0, Math.Min(1, l));
+            Func<double, double, double, double> hue = (p, q, t) =>
+            {
+                if (t < 0) t += 1; if (t > 1) t -= 1;
+                if (t < 1 / 6.0) return p + (q - p) * 6 * t;
+                if (t < 0.5) return q;
+                if (t < 2 / 3.0) return p + (q - p) * (2 / 3.0 - t) * 6;
+                return p;
+            };
+            double q2 = l < 0.5 ? l * (1 + s) : l + s - l * s, p2 = 2 * l - q2;
+            return Color.FromRgb((byte)Math.Round(255 * hue(p2, q2, h + 1 / 3.0)), (byte)Math.Round(255 * hue(p2, q2, h)), (byte)Math.Round(255 * hue(p2, q2, h - 1 / 3.0)));
         }
 
         // Right-click and drop-down menus wear the same background in every tool: Sound Mixer's panel colour with the
@@ -3686,7 +3889,7 @@ namespace OysterToolkit
             Color accent = AccentFor(AccentKey);
             if (Dark && Luma(accent) < 0.18) accent = Mix(accent, Colors.White, 0.3);
             Color bg = Parse(Dark ? "#232329" : "#FBFBFD", Colors.White);
-            Color top = Mix(accent, bg, Dark ? 0.80 : 0.88);
+            Color top = Mix(accent, bg, 1 - WashShare);
             var g = new LinearGradientBrush(top, bg, new Point(0, 0), new Point(0, 1));
             g.Freeze();
             r["MenuWash"] = g;
@@ -6745,7 +6948,7 @@ namespace OysterToolkit
             set { if (value) Put("SliderStyle", "AppColors"); }
         }
         public bool SliderStandard { get { return !SliderPills; } set { if (value) Put("SliderStyle", "Standard"); } }
-        public bool GlassPanel { get { return Ini.Bool(cfg, "GlassPanel", true); } set { Put("GlassPanel", value ? "true" : "false"); } }
+        public bool GlassPanel { get { return Ini.Bool(cfg, "GlassPanel", true); } set { Put("GlassPanel", value ? "true" : "false"); Theme.SetGlass(value); } }
 
         // The preview on the page: the filled part, the live level over it, and the knob's dot.
         Brush PreviewBrush(double soft)
@@ -6776,6 +6979,7 @@ namespace OysterToolkit
         {
             cfg = Ini.Read(P.SmxSettings);
             foreach (var kv in pending) cfg[kv.Key] = kv.Value;
+            Theme.SetGlass(GlassPanel);
             lastOutputs = null;
             MarkSliders();
             StatusChanged();
@@ -11106,6 +11310,7 @@ namespace OysterToolkit
         public bool IconDot { get { return Theme.Icon == "Dot"; } set { if (value) { Theme.Icon = "Dot"; Changed(); } } }
         public bool IconMode { get { return Theme.Icon == "Mode"; } set { if (value) { Theme.Icon = "Mode"; Changed(); } } }
         public bool Motion { get { return Theme.Motion; } set { Theme.Motion = value; Changed(); } }
+        public bool Clicks { get { return Theme.Clicks; } set { Theme.Clicks = value; Changed(); } }
         public bool Mica { get { return Theme.Mica && Theme.MicaSupported; } set { Theme.Mica = value; Changed(); } }
         public bool MicaSupported { get { return Theme.MicaSupported; } }
         public string MicaHint
@@ -11762,12 +11967,12 @@ namespace OysterToolkit
         public string Key, NameText, HintText, Uri;
         public bool Allowed = true, DeviceOff;
         public string Name { get { return NameText; } }
-        public string Hint { get { return DeviceOff ? "Off for everyone on this PC. An administrator can turn it back on in Windows Settings." : HintText; } }
-        public bool CanChange { get { return !DeviceOff; } }
+        public string Hint { get { return DeviceOff ? "Off for everyone on this PC. Turn it on here and Windows asks for administrator permission." : HintText; } }
+        public bool CanChange { get { return true; } }
         public bool IsOn
         {
             get { return Allowed && !DeviceOff; }
-            set { if (CanChange) Privacy.Set(Key, value); RaiseAll(); }
+            set { Privacy.Switch(Key, value); RaiseAll(); }
         }
         public ICommand Open { get { var u = Uri; return new Cmd(delegate { Procs.Open("ms-settings:" + u); }); } }
     }
@@ -11873,6 +12078,50 @@ namespace OysterToolkit
             r.RaiseAll();
             var h = Changed;
             if (h != null) h();
+        }
+
+        // A switch or circle flipped: on turns it on for this PC too when an administrator had turned it off for
+        // everyone (Windows asks for permission first), and for you; off turns it off for you, as Windows Settings does.
+        public static void Switch(string key, bool on)
+        {
+            var r = Find(key);
+            if (r == null) return;
+            if (on && r.DeviceOff) SetDevice(key, true);
+            else Set(key, on);
+        }
+
+        static bool settingDevice;
+
+        // The whole-PC switch lives under HKLM, so it takes administrator rights: one small reg.exe run, elevated,
+        // and Windows shows its usual permission prompt. Saying no there leaves it as it was.
+        public static void SetDevice(string key, bool allow)
+        {
+            var r = Find(key);
+            if (r == null || key == "advertising" || settingDevice) return;
+            Log.Write("privacy: turning " + key + (allow ? " on" : " off") + " for this PC");
+            if (Shell.Demo) { r.DeviceOff = !allow; r.Allowed = allow; r.RaiseAll(); return; }
+            settingDevice = true;
+            bool ok = false;
+            Procs.Background(delegate
+            {
+                try
+                {
+                    var psi = new ProcessStartInfo("reg.exe", "add \"HKLM\\" + Store + key + "\" /v Value /t REG_SZ /d " + (allow ? "Allow" : "Deny") + " /f");
+                    psi.UseShellExecute = true;
+                    psi.Verb = "runas";
+                    psi.WindowStyle = ProcessWindowStyle.Hidden;
+                    using (var p = Process.Start(psi)) ok = p.WaitForExit(20000) && p.ExitCode == 0;
+                }
+                catch (Exception ex) { Log.Write("privacy: couldn't change " + key + " for this PC: " + ex.Message); }
+            }, delegate
+            {
+                settingDevice = false;
+                if (ok && allow && !r.Allowed) Set(key, true);
+                Poll();
+                r.RaiseAll();
+                var h = Changed;
+                if (h != null) h();
+            });
         }
 
         public static string Key()
@@ -12240,7 +12489,7 @@ namespace OysterToolkit
             var wt = new ToolCard();
             wt.Id = "windowtabs"; wt.NameText = "Window Tabs"; wt.MonoText = "T";
             wt.TileBrush = Theme.Tool("ToolIndigo"); wt.GlyphData = Glyphs.Tabs;
-            wt.BlurbText = "Drag one window onto another to make browser-style tabs. Beta.";
+            wt.BlurbText = "Drag one window onto another to make browser-style tabs.";
             wt.GetInstalled = delegate { return shell.State.WtInstalled; };
             wt.GetOn = delegate { return shell.State.WtEnabled; };
             wt.GetRunning = delegate { return shell.State.WtRunning; };
@@ -12260,6 +12509,10 @@ namespace OysterToolkit
             gm.Open = new Cmd(delegate { Page = "game"; });
             Game.Card = gm;
             Tools.Add(gm);
+            // Every list of tools follows one order (ToolOrder).
+            var sorted = ToolOrder.Sort(Tools, delegate(ToolCard c) { return c.Id; });
+            Tools.Clear();
+            foreach (var c in sorted) Tools.Add(c);
         }
 
         public string Page
@@ -12389,6 +12642,34 @@ namespace OysterToolkit
     // ------------------------------------------------------------------ tray menu
 
     // One round toggle in the tray panel, or the "N more" circle at the end of them.
+    // The order tools appear in everywhere: the panel's circles, All tools, the sidebar and the More list (Max, 2026-12-12).
+    // The microphone circle sits beside Sound Mixer, which runs it; Media Tab Jump is part of Sound Mixer; the privacy
+    // circles come after the tools.
+    static class ToolOrder
+    {
+        public static readonly string[] Ids =
+        {
+            "soundmixer", "mic", "mediatabjump", "windowtabs", "focusguard", "leanback", "gamemode", "autozoom", "startupminimizer",
+            "location", "camera", "defender"
+        };
+
+        public static int Rank(string id)
+        {
+            int i = Array.IndexOf(Ids, id);
+            return i < 0 ? Ids.Length : i;
+        }
+
+        // A stable sort by Rank (List.Sort isn't stable).
+        public static List<T> Sort<T>(IEnumerable<T> items, Func<T, string> id)
+        {
+            var list = new List<T>(items);
+            var at = new Dictionary<T, int>();
+            for (int i = 0; i < list.Count; i++) at[list[i]] = i;
+            list.Sort(delegate(T a, T b) { int c = Rank(id(a)).CompareTo(Rank(id(b))); return c != 0 ? c : at[a].CompareTo(at[b]); });
+            return list;
+        }
+    }
+
     class Tile : Obs
     {
         public string Id { get; set; }
@@ -12410,6 +12691,7 @@ namespace OysterToolkit
         // GetAlert says which; OnPress is what a click does instead of flipping IsOn.
         public Func<bool> GetAlert;
         public Action OnPress;
+        public Action<bool> SwitchTo; // a switch for it (in the More list) turned on or off, when that isn't just a click
         public string AlertId, OnId; // icon and colour ids for the two states
         public bool IsAlert { get { return !IsMore && GetAlert != null && GetAlert(); } }
         public Brush AlertSoft { get { return GetAlert == null ? Brushes.Transparent : Theme.Brush(Theme.Mix(Card(), Hue(AlertId), Theme.Dark ? 0.3 : 0.2)); } }
@@ -12442,7 +12724,19 @@ namespace OysterToolkit
         // The tooltip is just the state or hint; the tile already shows its name.
         public string Tip { get { if (IsMore) return MoreNames; string t = Sub; return t.Length == 0 ? Label : char.ToUpper(t[0]) + t.Substring(1); } }
         public string Aria { get { return IsMore ? "Show " + Label + ": " + MoreNames : Label + ", " + Sub; } }
-        public ICommand Press { get { return new Cmd(delegate { if (IsMore) { if (OnMore != null) OnMore(); } else if (OnPress != null) { OnPress(); RaiseAll(); } else IsOn = !IsOn; }); } }
+        public ICommand Press
+        {
+            get
+            {
+                return new Cmd(delegate
+                {
+                    if (IsMore) { if (OnMore != null) OnMore(); return; }
+                    bool was = IsOn && !IsAlert;
+                    if (OnPress != null) { OnPress(); RaiseAll(); } else IsOn = !IsOn;
+                    ClickSound.Play(!was);
+                });
+            }
+        }
 
         bool dragging;
         public bool IsDragging { get { return dragging; } set { dragging = value; Raise(); } }
@@ -12469,6 +12763,27 @@ namespace OysterToolkit
         public string InstallName { get { return Hidden != null ? "Add " + Name + " to the panel" : Card.InstallName; } }
         public bool CanInstall { get { return Hidden != null || (Card.CanInstall && !Card.Installing); } }
         public ICommand Open { get { return new Cmd(OpenPage); } }
+
+        // A circle taken out of the panel keeps a switch here, so it can still be turned on and off from the list. It
+        // does what a click on the circle does (Leanback switches mode, the microphone mutes). Defender's circle only
+        // shows its state, so it has none.
+        public bool HasSwitch { get { return Hidden != null && Hidden.Id != "defender" && (Hidden.SetOn != null || Hidden.OnPress != null); } }
+        public bool SwitchEnabled { get { return Hidden != null && Hidden.Enabled; } }
+        public bool SwitchOn
+        {
+            get { return Hidden != null && Hidden.IsOn && !Hidden.IsAlert; }
+            set
+            {
+                if (Hidden != null && value != SwitchOn && Hidden.Enabled)
+                {
+                    if (Hidden.SwitchTo != null) { Hidden.SwitchTo(value); Hidden.RaiseAll(); }
+                    else Hidden.Press.Execute(null);
+                }
+                RaiseAll();
+            }
+        }
+        public string SwitchName { get { return Hidden == null ? "" : Hidden.BaseLabel + ", " + Hidden.Sub; } }
+        public string SwitchTip { get { return Hidden == null ? "" : Hidden.Tip; } }
     }
 
     // Drag a round toggle to move it. The circle follows the pointer, the others slide out of the way, and the
@@ -12961,6 +13276,12 @@ namespace OysterToolkit
                 if (!S.FgEnabled) { focus.SetMode(focus.InMode ? focus.CurrentModeId : focus.NextModeId); shell.SetFocusGuard(true); return; }
                 focus.NextMode();
             };
+            fgTile.SwitchTo = delegate(bool on)
+            {
+                if (on) fgTile.OnPress();
+                else if (focus.Active) shell.ShowSettings("focus");   // a timer is running: its page has the controls
+                else focus.SetMode("off");
+            };
             Tiles.Add(fgTile);
             Tiles.Add(MakeTile("soundmixer", "Sound Mixer", Glyphs.Sound, "ToolTeal",
                 delegate { return S.SmxInstalled; },
@@ -13040,6 +13361,10 @@ namespace OysterToolkit
                 tile.GetOn = delegate { DateTime until; return !shell.ToolPausedUntil(id, out until) && on(); };
             }
 
+            var tileOrder = ToolOrder.Sort(Tiles, delegate(Tile t) { return t.Id; });
+            Tiles.Clear();
+            foreach (var t in tileOrder) Tiles.Add(t);
+
             more = new Tile { Id = "more", IsMore = true, Label = "More", OnMore = delegate { MoreOpen = true; } };
             more.MoreIcons = new List<ImageSource>();
             PanelTiles = new ObservableCollection<Tile>();
@@ -13048,6 +13373,9 @@ namespace OysterToolkit
             if (!Shell.Demo)
             {
                 // The order you dragged the circles into last time. Tools it doesn't name keep their usual place at the end.
+                // Once, the circles take the toolkit's new order (Sound Mixer first, 2026-12-12) whatever order they were dragged into before.
+                if (!Ini.Bool(Ini.Read(P.Settings), "PanelOrder2", false))
+                    Ini.Update(P.Settings, Ini.Pairs("PanelOrder", "", "PanelOrder2", "1"));
                 var saved = Ini.Get(Ini.Read(P.Settings), "PanelOrder", "").Split(',');
                 var mine = new List<Tile>();
                 foreach (var id in saved) foreach (var t in Tiles) if (t.Id == id.Trim() && !mine.Contains(t)) mine.Add(t);
@@ -13073,17 +13401,18 @@ namespace OysterToolkit
             t.Id = id; t.OnId = id; t.AlertId = offId; t.Label = name;
             t.ColorKey = "ToolBlue";
             t.GetInstalled = delegate { return true; };
-            t.GetEnabled = delegate { return !row.DeviceOff; };
-            t.GetOn = delegate { return !row.DeviceOff; };
-            t.GetAlert = delegate { return !row.DeviceOff && !row.Allowed; };
-            t.GetLabel = delegate { return row.Allowed || row.DeviceOff ? name : name + " off"; };
+            // Always clickable: off for the whole PC, a click turns it back on (Windows asks for permission first).
+            t.GetEnabled = delegate { return true; };
+            t.GetOn = delegate { return true; };
+            t.GetAlert = delegate { return row.DeviceOff || !row.Allowed; };
+            t.GetLabel = delegate { return row.Allowed && !row.DeviceOff ? name : name + " off"; };
             t.GetSub = delegate
             {
-                if (row.DeviceOff) return "Off for this PC in Windows Settings";
+                if (row.DeviceOff) return "Off for this PC. Click to turn on";
                 return row.Allowed ? "Apps can use it. Click to turn off" : "Apps can't use it. Click to allow";
             };
-            t.OnPress = delegate { Privacy.Set(key, !row.Allowed); };
-            t.SetOn = delegate(bool on) { Privacy.Set(key, on); };
+            t.OnPress = delegate { Privacy.Switch(key, row.DeviceOff || !row.Allowed); };
+            t.SetOn = delegate(bool on) { Privacy.Switch(key, on); };
             return t;
         }
 
@@ -14296,11 +14625,9 @@ namespace OysterToolkit
                 case "location":
                 case "camera":
                     var perm = Privacy.Find(id == "camera" ? "webcam" : id);
-                    if (!perm.DeviceOff)
-                    {
-                        string what = id == "camera" ? "camera" : "location";
-                        m.Add(Row(perm.Allowed ? "Turn off " + what + " for all apps" : "Let apps use your " + what, id == "camera" ? "\uE722" : "\uE81D", delegate { Privacy.Set(perm.Key, !perm.Allowed); }));
-                    }
+                    string what = id == "camera" ? "camera" : "location";
+                    if (perm.DeviceOff) m.Add(Row("Turn on " + what + " for this PC", id == "camera" ? "\uE722" : "\uE81D", delegate { Privacy.Switch(perm.Key, true); }));
+                    else m.Add(Row(perm.Allowed ? "Turn off " + what + " for all apps" : "Let apps use your " + what, id == "camera" ? "\uE722" : "\uE81D", delegate { Privacy.Set(perm.Key, !perm.Allowed); }));
                     m.Add(Row("Windows " + (id == "camera" ? "camera" : "location") + " settings", "\uE8A7", delegate { Procs.Open("ms-settings:" + perm.Uri); }));
                     break;
 

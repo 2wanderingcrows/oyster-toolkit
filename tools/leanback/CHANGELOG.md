@@ -1,5 +1,8 @@
 # Leanback Mode changelog
 
+## 1.28
+- Its menus follow the toolkit's Tint setting: None takes the accent wash away, More makes it richer.
+
 ## 1.27
 - Turning the controller on (or off) while a game fills the screen no longer minimizes the game. Leanback Mode waits, the controller stays with the game, and the switch happens as soon as you leave or close the game.
 - After you leave or close a game, the controller works as a mouse again by itself. A minimized or closing game no longer keeps the controller mouse paused until you click with a real mouse.
