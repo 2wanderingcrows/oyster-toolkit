@@ -68,7 +68,7 @@ namespace OysterToolkit
 
     static class Program
     {
-        public const string Version = "2.13";
+        public const string Version = "2.15";
         public const string Site = "https://2wanderingcrows.github.io/oyster-toolkit/";
         public const string Repo = "https://github.com/2wanderingcrows/oyster-toolkit";
         public const string Kofi = "https://ko-fi.com/wanderingcrow";
@@ -3070,7 +3070,27 @@ namespace OysterToolkit
                 if (it.Size != sz) it.Size = sz;
                 var mi = it as WF.ToolStripMenuItem;
                 if (mi != null && mi.HasDropDownItems && mi.DropDown != m) mi.DropDown.BackColor = Bg;
+                if (mi != null) { mi.DropDownOpening -= PickSide; mi.DropDownOpening += PickSide; }
             }
+        }
+
+        // A submenu opens to the right of its menu when it fits there on the menu's own screen, and to the left
+        // when it doesn't, as Windows' own menus do. WinForms only checks for room on the screen the submenu
+        // would land on, so a menu near the right edge of one monitor opened its submenu onto the next one.
+        static void PickSide(object sender, EventArgs e)
+        {
+            var mi = sender as WF.ToolStripMenuItem;
+            if (mi == null || mi.Owner == null || !mi.HasDropDownItems) return;
+            try
+            {
+                var menu = mi.Owner.RectangleToScreen(mi.Owner.ClientRectangle);
+                var wa = WF.Screen.FromRectangle(menu).WorkingArea;
+                Dress(mi.DropDown);
+                int w = Measure(mi.DropDown).Width; // its rows may have been filled in just now
+                bool right = menu.Right + w <= wa.Right, left = menu.Left - w >= wa.Left;
+                mi.DropDownDirection = right || !left ? WF.ToolStripDropDownDirection.Right : WF.ToolStripDropDownDirection.Left;
+            }
+            catch { }
         }
 
         // The menu's surface is the toolkit's wash (see Wash); hover, press and separators are Windows 11's own
