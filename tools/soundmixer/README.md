@@ -156,6 +156,11 @@ from mixer. It keeps playing at the volume it has; it just isn't listed. To
 bring it back, right-click any app and choose Show with its name, or press
 Show beside it under Hidden apps on the toolkit's Sound page.
 
+Hide an output you never use (Steam's virtual speakers, for example): right-click
+it in the outputs list, or under an app's output pill, and choose Hide this output.
+It leaves every list in Sound Mixer. Right-click any output and choose Show with
+its name to bring it back. Windows' default output always shows.
+
 On the tray icon: scroll to change the volume, middle-click to mute, right-click
 for Windows' sound settings.
 

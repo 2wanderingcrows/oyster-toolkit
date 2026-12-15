@@ -78,6 +78,38 @@ namespace OysterToolkitSetup
                 new System.Windows.Input.KeyboardFocusChangedEventHandler(OnPreviewFocus), true);
             System.Windows.EventManager.RegisterClassHandler(typeof(System.Windows.Window), System.Windows.FrameworkElement.LoadedEvent,
                 new System.Windows.RoutedEventHandler(OnWindowLoaded), true);
+            HookKeys();
+        }
+
+        // Every key this thread's windows get, whatever has the focus (even nothing), and even if a control handles it.
+        static readonly System.Collections.Generic.HashSet<System.Windows.Threading.Dispatcher> keysHooked = new System.Collections.Generic.HashSet<System.Windows.Threading.Dispatcher>();
+        static void HookKeys()
+        {
+            lock (keysHooked) if (!keysHooked.Add(System.Windows.Threading.Dispatcher.CurrentDispatcher)) return;
+            System.Windows.Input.InputManager.Current.PreNotifyInput += delegate(object s, System.Windows.Input.NotifyInputEventArgs e)
+            {
+                var k = e.StagingItem.Input as System.Windows.Input.KeyEventArgs;
+                if (k != null && k.RoutedEvent == System.Windows.Input.Keyboard.PreviewKeyDownEvent) OnKey(k);
+            };
+        }
+
+        // Whether the last key pressed in this app moves around (Tab, arrows, an access key...). Alt, Ctrl, Shift and
+        // the Windows key alone don't: they're also tapped on the way to other apps.
+        static bool navKey;
+
+        static void OnKey(System.Windows.Input.KeyEventArgs e)
+        {
+            var k = e.Key == System.Windows.Input.Key.System ? e.SystemKey : e.Key;
+            navKey = k != System.Windows.Input.Key.LeftAlt && k != System.Windows.Input.Key.RightAlt
+                && k != System.Windows.Input.Key.LeftCtrl && k != System.Windows.Input.Key.RightCtrl
+                && k != System.Windows.Input.Key.LeftShift && k != System.Windows.Input.Key.RightShift
+                && k != System.Windows.Input.Key.LWin && k != System.Windows.Input.Key.RWin && k != System.Windows.Input.Key.None;
+        }
+
+        // The keyboard is moving the focus right now: the last thing the person did in this app was a key that moves.
+        static bool FromKeyboard()
+        {
+            return navKey && System.Windows.Input.InputManager.Current.MostRecentInputDevice is System.Windows.Input.KeyboardDevice;
         }
 
         // Controls whose pressed or hovered look is all they need from the pointer. Anything else (text boxes, lists,
@@ -98,14 +130,29 @@ namespace OysterToolkitSetup
                 || System.Windows.Input.Mouse.MiddleButton == System.Windows.Input.MouseButtonState.Pressed;
         }
 
+        // A button, slider or scroll bar takes the keyboard focus only from the keyboard. Any other way (a mouse press,
+        // Windows handing the focus back when the window comes to the front again, code) is refused, so the ring that
+        // marks the keyboard's place can't show after a click. Before tray 2.10 and Sound Mixer 1.55 only a press was refused: WPF still
+        // remembered the pressed button as the window's focus and gave it back, ring and all, when a click had sent
+        // the front to another app and it came back (Sound Mixer's like button, whose press pokes the browser).
         static void OnPreviewFocus(object sender, System.Windows.Input.KeyboardFocusChangedEventArgs e)
         {
             // The event tunnels from the window down to the control: act once, at the control itself.
-            if (!ReferenceEquals(sender, e.NewFocus) || !PointerOnly(e.NewFocus) || !PointerPressed()) return;
-            e.Handled = true;   // the control doesn't take the focus, so it can't show (or later get back) the ring
-            var w = System.Windows.Window.GetWindow((System.Windows.DependencyObject)e.NewFocus);
+            if (!ReferenceEquals(sender, e.NewFocus) || !PointerOnly(e.NewFocus) || FromKeyboard()) return;
+            e.Handled = true;   // the control doesn't take the focus, so it can't show the ring
+            var el = (System.Windows.DependencyObject)e.NewFocus;
+            var w = System.Windows.Window.GetWindow(el);
             var old = e.OldFocus as System.Windows.DependencyObject;
-            if (w == null || old == null || old == w) return;
+            bool press = PointerPressed();
+            // When the keyboard focus is refused, Focus() remembers the control as its window's focus instead, to give it
+            // back later. Forget it, just after (Focus() is still running now).
+            el.Dispatcher.BeginInvoke(new Action(delegate
+            {
+                var scope = System.Windows.Input.FocusManager.GetFocusScope(el);
+                if (scope != null && ReferenceEquals(System.Windows.Input.FocusManager.GetFocusedElement(scope), el))
+                    System.Windows.Input.FocusManager.SetFocusedElement(scope, null);
+            }), System.Windows.Threading.DispatcherPriority.Send);
+            if (!press || w == null || old == null || old == w) return;
             // Whatever had the focus before (a text box, or a button reached with Tab) gives it up, as on Windows:
             // the text box saves what was typed, and the ring goes away. Just after this press, not during it.
             w.Dispatcher.BeginInvoke(new Action(delegate
@@ -119,6 +166,7 @@ namespace OysterToolkitSetup
         {
             var w = sender as System.Windows.Window;
             if (w == null || (bool)w.GetValue(HookedProperty)) return;
+            HookKeys();   // a window on another thread of the app
             w.SetValue(HookedProperty, true);
             w.IsVisibleChanged += delegate
             {
@@ -136,8 +184,9 @@ namespace OysterToolkitSetup
         // For the self-test. Really presses the mouse on every button in a window that's on screen, and lets go away
         // from it (so nothing is clicked), then hides the window and shows it again, the way a click that opens
         // another app or closes the panel does. No control may have the keyboard focus afterwards, and every one must
-        // look exactly as it did before it was touched: no ring, border or hover shade left behind. Then Tab must
-        // still give a control the focus, for the keyboard.
+        // look exactly as it did before it was touched: no ring, border or hover shade left behind. Before
+        // that, another window takes the front and gives it back, without hiding: nothing may get the focus back. Then
+        // Tab must still give a control the focus, for the keyboard.
         // ------------------------------------------------------------------
         public static bool SelfTest(System.Windows.Window w, string name, System.Text.StringBuilder report, int limit, Func<System.Windows.Controls.Primitives.ButtonBase, bool> skip)
         {
@@ -184,6 +233,36 @@ namespace OysterToolkitSetup
                         report.AppendLine("FAILED: " + name + ": " + Describe(b) + " took the keyboard focus from a mouse press");
                     }
                 }
+
+                // The click that hands the press on to another app (a browser's like button, Windows' own mixer): the
+                // window loses the front and gets it back without hiding. Windows then gives the keyboard focus back to
+                // whatever the window remembers, so a press must leave nothing remembered (Sound Mixer 1.54's like button).
+                var other = new System.Windows.Window { Width = 160, Height = 90, Left = 8, Top = screen.Bottom - 140, ShowInTaskbar = false,
+                    WindowStyle = System.Windows.WindowStyle.ToolWindow, Topmost = true, ShowActivated = true, Title = "away" };
+                other.Show();
+                other.Activate();
+                Pump(300);
+                bool away = !w.IsActive;
+                Back(w);
+                Pump(400);
+                var back = System.Windows.Input.Keyboard.FocusedElement as System.Windows.DependencyObject;
+                if (back != null && back != w && PointerOnly(back))
+                {
+                    ok = false;
+                    report.AppendLine("FAILED: " + name + ": " + Describe(back) + " got the keyboard focus (and its ring) back when the window came to the front again");
+                }
+                for (int i = 0; i < all.Count; i++)
+                {
+                    var b = all[i];
+                    if (b.IsVisible && b.IsKeyboardFocusWithin && b != back)
+                    {
+                        ok = false;
+                        report.AppendLine("FAILED: " + name + ": " + Describe(b) + " has the keyboard focus after the window came to the front again");
+                    }
+                }
+                if (!away) report.AppendLine("focus ring " + name + ": note: the other window didn't take the front, so coming back wasn't tested");
+                other.Close();
+                Pump(100);
 
                 // The click that opens another app or hides the panel, then opening it again.
                 w.Hide();
@@ -332,6 +411,17 @@ namespace OysterToolkitSetup
                     keybd_event(0x12, 0, 2, UIntPtr.Zero);
                     SetForegroundWindow(h);
                 }
+                w.Activate();
+            }
+            catch { }
+        }
+
+        // Back to the front from another window of this app (no key tap: that would count as keyboard use).
+        static void Back(System.Windows.Window w)
+        {
+            try
+            {
+                SetForegroundWindow(new System.Windows.Interop.WindowInteropHelper(w).Handle);
                 w.Activate();
             }
             catch { }
