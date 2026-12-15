@@ -68,7 +68,7 @@ namespace OysterToolkit
 
     static class Program
     {
-        public const string Version = "2.10";
+        public const string Version = "2.11";
         public const string Site = "https://2wanderingcrows.github.io/oyster-toolkit/";
         public const string Repo = "https://github.com/2wanderingcrows/oyster-toolkit";
         public const string Kofi = "https://ko-fi.com/wanderingcrow";
@@ -3752,6 +3752,131 @@ namespace OysterToolkit
         }
     }
 
+    // The settings window in a narrow space: Leanback mode makes everything bigger, so a window that was roomy
+    // on the desktop can end up a few hundred pixels wide in Leanback mode. Like Windows 11's Settings, the sidebar
+    // then shows only its icons (each with its name as a tooltip), pages use slimmer margins, and the Leanback page's
+    // picture steps aside so its title keeps its words whole. Widths are in WPF units, so this holds at any scale.
+    static class Responsive
+    {
+        public const double CompactBelow = 900, HeroArtBelow = 560, StackBelow = 760, HeroButtonsBelow = 720;
+
+        public static void Wire(Window w)
+        {
+            var root = w.FindName("Root") as Grid;
+            var side = w.FindName("Sidebar") as Border;
+            var pages = w.FindName("PageStack") as FrameworkElement;
+            if (root != null && side != null && pages != null && root.ColumnDefinitions.Count > 0)
+            {
+                bool? compact = null;
+                SizeChangedEventHandler apply = delegate
+                {
+                    bool now = root.ActualWidth > 0 && root.ActualWidth < CompactBelow;
+                    if (compact == now) return;
+                    compact = now;
+                    root.ColumnDefinitions[0].Width = new GridLength(now ? 76 : 236);
+                    pages.Margin = now ? new Thickness(24, 24, 24, 32) : new Thickness(40, 30, 40, 40);
+                    Sidebar(side, now);
+                };
+                root.SizeChanged += apply;
+            }
+            // The Leanback page's two columns of cards stack once each would be too narrow for its rows.
+            var cols = w.FindName("LeanColumns") as Grid;
+            if (cols != null && cols.ColumnDefinitions.Count == 3 && cols.RowDefinitions.Count == 2)
+            {
+                bool? stacked = null;
+                cols.SizeChanged += delegate
+                {
+                    bool now = cols.ActualWidth > 0 && cols.ActualWidth < StackBelow;
+                    if (stacked == now) return;
+                    stacked = now;
+                    cols.ColumnDefinitions[1].Width = new GridLength(now ? 0 : 16);
+                    cols.ColumnDefinitions[2].Width = now ? new GridLength(0) : new GridLength(1, GridUnitType.Star);
+                    foreach (UIElement child in cols.Children)
+                    {
+                        var fe = child as FrameworkElement;
+                        if (fe == null) continue;
+                        bool second = fe.Tag as string == "second" || Grid.GetColumn(fe) == 2;
+                        if (!second) continue;
+                        fe.Tag = "second";
+                        Grid.SetColumn(fe, now ? 0 : 2);
+                        Grid.SetRow(fe, now ? 1 : 0);
+                    }
+                };
+            }
+            // The All tools banner: its two buttons move under the greeting instead of squeezing it.
+            var heroButtons = w.FindName("HomeHeroButtons") as FrameworkElement;
+            if (heroButtons != null && heroButtons.Parent is DockPanel)
+            {
+                var dock = (DockPanel)heroButtons.Parent;
+                bool? under = null;
+                dock.SizeChanged += delegate
+                {
+                    bool now = dock.ActualWidth > 0 && dock.ActualWidth < HeroButtonsBelow;
+                    if (under == now) return;
+                    under = now;
+                    DockPanel.SetDock(heroButtons, now ? Dock.Bottom : Dock.Right);
+                    heroButtons.HorizontalAlignment = now ? HorizontalAlignment.Left : HorizontalAlignment.Stretch;
+                    heroButtons.Margin = now ? new Thickness(0, 18, 0, 0) : new Thickness(0);
+                };
+            }
+            var hero = w.FindName("LeanHero") as Grid;
+            var art = w.FindName("LeanHeroArt") as FrameworkElement;
+            if (hero != null && art != null && hero.ColumnDefinitions.Count > 1)
+            {
+                bool? hidden = null;
+                hero.SizeChanged += delegate
+                {
+                    bool now = hero.ActualWidth > 0 && hero.ActualWidth < HeroArtBelow;
+                    if (hidden == now) return;
+                    hidden = now;
+                    hero.ColumnDefinitions[0].Width = new GridLength(now ? 0 : 300);
+                    art.Visibility = now ? Visibility.Collapsed : Visibility.Visible;
+                };
+            }
+        }
+
+        // Icons only: every text in the sidebar folds away, the icons centre, and each page's name shows on hover.
+        static void Sidebar(DependencyObject d, bool compact)
+        {
+            var rb = d as RadioButton;
+            if (rb != null)
+            {
+                if (compact) rb.ToolTip = System.Windows.Automation.AutomationProperties.GetName(rb); else rb.ClearValue(FrameworkElement.ToolTipProperty);
+                var panel = rb.Content as StackPanel;
+                if (panel != null)
+                {
+                    if (compact) panel.HorizontalAlignment = HorizontalAlignment.Center; else panel.ClearValue(FrameworkElement.HorizontalAlignmentProperty);
+                    foreach (var child in panel.Children)
+                    {
+                        var t = child as TextBlock;
+                        if (t == null) continue;
+                        if (compact) t.Visibility = Visibility.Collapsed; else t.ClearValue(UIElement.VisibilityProperty);
+                    }
+                }
+                return;
+            }
+            var tb = d as TextBlock;
+            if (tb != null) { if (compact) tb.Visibility = Visibility.Collapsed; else tb.ClearValue(UIElement.VisibilityProperty); return; }
+            var btn = d as Button; // the Ko-fi link: it's a label, so it goes with the others (the tray panel keeps its cup)
+            if (btn != null) { if (compact) btn.Visibility = Visibility.Collapsed; else btn.ClearValue(UIElement.VisibilityProperty); return; }
+            var sp = d as StackPanel;
+            if (sp != null && sp.Orientation == Orientation.Horizontal && VisualTreeHelper.GetParent(sp) is DockPanel)
+            {
+                // The oyster mark at the top: centre it once its name has gone.
+                if (compact) { sp.HorizontalAlignment = HorizontalAlignment.Center; sp.Margin = new Thickness(0, 0, 0, 12); }
+                else { sp.ClearValue(FrameworkElement.HorizontalAlignmentProperty); sp.ClearValue(FrameworkElement.MarginProperty); }
+            }
+            int n = VisualTreeHelper.GetChildrenCount(d);
+            if (n == 0 && d is FrameworkElement)
+            {
+                // Not drawn yet (a window that hasn't been shown): walk what it holds instead.
+                foreach (var child in LogicalTreeHelper.GetChildren(d)) { var dd = child as DependencyObject; if (dd != null) Sidebar(dd, compact); }
+                return;
+            }
+            for (int i = 0; i < n; i++) Sidebar(VisualTreeHelper.GetChild(d, i), compact);
+        }
+    }
+
     static class Ui
     {
         public static object LoadXaml(string name)
@@ -4417,8 +4542,45 @@ namespace OysterToolkit
         public void LoadLayout(string path)
         {
             layout = MouseLayout.Load(path ?? Amx.Profile);
+            if (!Shell.Demo) NewDefaultsOnce();
             RefreshMappings();
             RaiseAll();
+        }
+
+        // Leanback 1.27 / toolkit 2.10: volume and window switching (hold LT) is on, and Select is Alt+Tab, for
+        // everyone once, also with a layout kept from before (Max found the layer off on his PC). Afterwards both
+        // stay however you set them.
+        void NewDefaultsOnce()
+        {
+            try
+            {
+                if (!layout.Found || Ini.Get(Ini.Read(P.Settings), "LeanbackDefaults", "") == "1.27") return;
+                string what = UpgradeLayout();
+                Ini.Update(P.Settings, Ini.Pairs("LeanbackDefaults", "1.27"));
+                if (what.Length > 0) Log.Write("Leanback controller layout: " + what);
+            }
+            catch (Exception ex) { Log.Write("couldn't update the controller layout: " + ex.Message); }
+        }
+
+        // Turns the layer on and puts Alt+Tab on Select (where it still had the old default, Refresh). Says what changed.
+        public string UpgradeLayout()
+        {
+            var done = new List<string>();
+            if (!layout.Found) return "";
+            if (layout.LayerButton == null)
+            {
+                SetLayerButton(C("LayerButton", "LT"));
+                if (layout.LayerButton != null) done.Add("volume and window switching on (hold " + layout.LayerButton + ")");
+            }
+            string sel;
+            if (layout.Map.TryGetValue("Select", out sel) && sel == "refresh")
+            {
+                layout.Map["Select"] = "alttab";
+                done.Add("Select is Alt+Tab");
+            }
+            if (layout.HasSet2 && layout.Map2.TryGetValue("Select", out sel) && sel == "refresh") layout.Map2["Select"] = "alttab";
+            if (done.Count > 0) { saveLayout.Kick(); RefreshMappings(); RaiseAll(); }
+            return string.Join(", ", done);
         }
 
         public void StatusChanged()
@@ -4980,7 +5142,7 @@ namespace OysterToolkit
         {
             get
             {
-                string items = C("QuickMenuItems", "Mode;Sound;Keyboard;Windows;Sleep;Close;Desktop;Mute");
+                string items = C("QuickMenuItems", DefaultMenuItems);
                 var names = new List<string>();
                 foreach (var raw in items.Split(';'))
                 {
@@ -4988,7 +5150,7 @@ namespace OysterToolkit
                     if (t.Length == 0) continue;
                     names.Add(l == "mode" ? "Leanback / desktop mode" : l == "sound" ? "sound output" : l == "keyboard" ? "touch keyboard" :
                               l == "windows" ? "window switcher" : l == "sleep" ? "sleep" : l == "close" ? "close app" : l == "desktop" ? "show desktop" :
-                              l == "mute" ? "mute" : l == "screenshot" ? "screenshot" : l == "lock" ? "lock" :
+                              l == "controlleroff" ? "controller off" : l == "mute" ? "mute" : l == "screenshot" ? "screenshot" : l == "lock" ? "lock" :
                               t.StartsWith("Run:", StringComparison.OrdinalIgnoreCase) ? MouseLayout.AppName(t.Substring(4).Trim()) : t);
                 }
                 string hint = "Hold the Home button for a round menu: " + string.Join(", ", names) + ". Point the left stick and press A. The right stick changes the volume.";
@@ -4997,11 +5159,14 @@ namespace OysterToolkit
             }
         }
 
+        // Leanback Mode's default (Settings.DefaultMenuItems there). Before Leanback 1.27 Mute was where Controller off is.
+        const string DefaultMenuItems = "Mode;Sound;Keyboard;Windows;Sleep;Close;Desktop;ControllerOff";
+
         static readonly string[][] MenuItemNames =
         {
             new[] { "Mode", "Leanback / desktop" }, new[] { "Sound", "Sound output" }, new[] { "Keyboard", "Keyboard" },
             new[] { "Windows", "Task view" }, new[] { "Sleep", "Sleep" }, new[] { "Close", "Close app" },
-            new[] { "Desktop", "Show desktop" }, new[] { "Mute", "Mute" }, new[] { "Screenshot", "Screenshot" }, new[] { "Lock", "Lock" }
+            new[] { "Desktop", "Show desktop" }, new[] { "ControllerOff", "Controller off" }, new[] { "Mute", "Mute" }, new[] { "Screenshot", "Screenshot" }, new[] { "Lock", "Lock" }
         };
 
         public ObservableCollection<MenuChip> MenuChips { get; private set; }
@@ -5009,7 +5174,7 @@ namespace OysterToolkit
         List<string> MenuItems()
         {
             var list = new List<string>();
-            foreach (var raw in C("QuickMenuItems", "Mode;Sound;Keyboard;Windows;Sleep;Close;Desktop;Mute").Split(';'))
+            foreach (var raw in C("QuickMenuItems", DefaultMenuItems).Split(';'))
                 if (raw.Trim().Length > 0) list.Add(raw.Trim());
             return list;
         }
@@ -11427,7 +11592,7 @@ namespace OysterToolkit
                    "Pair it with Windows first. Put the controller in pairing mode (on most pads, hold its pairing or Share button until the light flashes fast), then open Settings > Bluetooth & devices > Add device > Bluetooth. A USB cable or the controller's own wireless dongle works too. Any controller Windows sees as a game controller works, and turning it on switches to Leanback mode by itself.",
                    "Open Bluetooth settings", delegate { Procs.Open("ms-settings:bluetooth"); })
                 .Q("What does each button do?",
-                   "The left stick moves the pointer, A clicks, X right-clicks and B presses Enter. Hold Y for a fast pointer. The right stick scrolls up and down and switches browser tabs left and right. LB and RB go back and forward, and Start opens the Start menu. Hold LT for volume and window switching. You can change every button on the Leanback Mode page, under Buttons.",
+                   "The left stick moves the pointer, A clicks, X right-clicks and B presses Enter. Hold Y for a fast pointer. The right stick scrolls up and down and switches browser tabs left and right. LB and RB go back and forward, Select jumps back to the last window (Alt+Tab), and Start opens the Start menu. Hold LT for volume and window switching. You can change every button on the Leanback Mode page, under Buttons.",
                    "Open Leanback Mode", delegate { go("lean"); })
                 .Q("The screen is still zoomed in",
                    "Press Ctrl+Alt+T, or click the Leanback circle in the tray panel, to go back to desktop mode. That puts your desktop scaling back. If everything still looks too big, open Settings > System > Display and set Scale back to your usual size.",
@@ -11435,7 +11600,14 @@ namespace OysterToolkit
                 .Q("Leanback mode stays on after I turn the controller off",
                    "If the controller was left alone for 5 minutes and fell asleep, Leanback mode stays on on purpose, so a nap mid-movie doesn't shrink the screen. Press Ctrl+Alt+T to go back to the desktop, or turn off \"Stay in Leanback mode when the controller falls asleep\" on the Leanback Mode page.")
                 .Q("The Home button opens the Xbox Game Bar",
-                   "Press Win+G, open the Game Bar's settings and untick \"Open Game Bar using this button on a controller\". Then you can give the Home button an action of your own on the Leanback Mode page."));
+                   "Press Win+G, open the Game Bar's settings and untick \"Open Game Bar using this button on a controller\". Then you can give the Home button an action of your own on the Leanback Mode page.")
+                .Q("I turned the controller on during a game and nothing changed",
+                   "That's on purpose. While a game fills the screen, Leanback Mode waits: switching under a full-screen game makes many games minimize, and the controller would stop reaching it. The controller stays with the game, and Leanback mode (or desktop mode) comes on as soon as you leave the game or close it. The controller then works as a mouse again by itself.")
+                .Q("How do I turn the controller off?",
+                   "Hold the Home button for the round menu, point at Controller off and press A. Xbox-style controllers switch off and the PC goes back to desktop mode. Other controllers have their own power button for it, usually held for a few seconds.")
+                .Q("How do I switch windows with the controller?",
+                   "Press Select to jump back to the last window, like Alt+Tab. To pick any window, hold LT and tilt the right stick left or right, then let go of LT. Both can be changed on the Leanback Mode page.",
+                   "Open Leanback Mode", delegate { go("lean"); }));
 
             Groups.Add(new HelpGroup("Focus Guard", "focusguard")
                 .Q("How do I change which sites get blocked?",
@@ -14373,6 +14545,7 @@ namespace OysterToolkit
             Ui.AnimatePages(w, vm);
             WireThanks(w);
             HeroFade.Bind(w.FindName("FocusHero") as Border, "HeroBrush");
+            Responsive.Wire(w);
             // Sound Mixer's page: the microphone section folds open and closed.
             var micFold = w.FindName("MicFold") as FrameworkElement;
             var micChevron = w.FindName("MicChevron") as RotateTransform;
@@ -14970,6 +15143,92 @@ namespace OysterToolkit
     // The bar is the usual one for screens (WCAG AA): 4.5 to 1 for text, 3 to 1 for large text and icons.
     // The same helper is in the tray app and in Sound Mixer.
     // ======================================================================
+    // Text that doesn't fit: a word broken across lines because its box is narrower than the word (the
+    // Leanback page's title came out "Lea / nba / ck" in a narrow window at 175%), or a one-line label cut off.
+    // The self-test renders every page at the window's smallest size too, and fails on either.
+    static class Fit
+    {
+        public static readonly List<string> Problems = new List<string>();
+        public static int Checked;
+
+        public static void Check(FrameworkElement root, string picture)
+        {
+            try { Walk(root, picture, new HashSet<string>()); }
+            catch (Exception ex) { Problems.Add(picture + ": couldn't check text fit (" + ex.Message + ")"); }
+        }
+
+        static void Walk(DependencyObject d, string picture, HashSet<string> seen)
+        {
+            var ui = d as UIElement;
+            if (ui != null && (ui.Visibility != Visibility.Visible || ui.Opacity < 0.05)) return;
+            var tb = d as TextBlock;
+            if (tb != null) Test(tb, picture, seen);
+            int n = VisualTreeHelper.GetChildrenCount(d);
+            for (int i = 0; i < n; i++) Walk(VisualTreeHelper.GetChild(d, i), picture, seen);
+        }
+
+        // How much of the text's width can be seen. Squeezed into less room than it asked for, WPF keeps an element at
+        // its own size and clips it, so ActualWidth alone can't tell: follow each container's clip up the tree.
+        static double Visible(TextBlock tb)
+        {
+            double visible = double.PositiveInfinity;
+            DependencyObject d = tb;
+            for (int depth = 0; d != null && depth < 60; depth++)
+            {
+                var fe = d as FrameworkElement;
+                if (fe != null)
+                {
+                    Geometry clip = null;
+                    try { clip = System.Windows.Controls.Primitives.LayoutInformation.GetLayoutClip(fe); } catch { }
+                    if (clip != null && !clip.Bounds.IsEmpty)
+                    {
+                        try
+                        {
+                            var at = tb.TranslatePoint(new Point(0, 0), fe);
+                            visible = Math.Min(visible, clip.Bounds.Right - at.X);
+                        }
+                        catch { }
+                    }
+                }
+                d = VisualTreeHelper.GetParent(d);
+            }
+            return visible;
+        }
+
+        static double Width(TextBlock tb, string text)
+        {
+            var ft = new FormattedText(text, CultureInfo.CurrentUICulture, tb.FlowDirection,
+                new Typeface(tb.FontFamily, tb.FontStyle, tb.FontWeight, tb.FontStretch), tb.FontSize, Brushes.Black);
+            return ft.WidthIncludingTrailingWhitespace;
+        }
+
+        static void Test(TextBlock tb, string picture, HashSet<string> seen)
+        {
+            string text = tb.Text;
+            if (string.IsNullOrEmpty(text) || text.Trim().Length == 0 || tb.ActualHeight < 1) return;
+            double room = Math.Min(tb.ActualWidth, Visible(tb)) - tb.Padding.Left - tb.Padding.Right;
+            if (room <= 0) return;
+            Checked++;
+            string problem = null;
+            if (tb.TextWrapping == TextWrapping.NoWrap)
+            {
+                if (text.IndexOf('\n') < 0 && Width(tb, text.Trim()) > room + 1.5) problem = "\"" + text.Trim() + "\" is cut off (needs " + Math.Ceiling(Width(tb, text.Trim())) + ", has " + Math.Floor(room) + ")";
+            }
+            else
+            {
+                foreach (var raw in text.Split(new[] { ' ', '\n', '\r', '\t', '\u00A0' }, StringSplitOptions.RemoveEmptyEntries))
+                    foreach (var part in raw.Split(new[] { '-', '/' }))
+                    {
+                        string word = part.Trim();
+                        if (word.Length < 3 || word.Length > 28) continue; // web addresses and paths may break anywhere
+                        double need = Width(tb, word);
+                        if (need > room + 1.5) { problem = "\"" + word + "\" is broken across lines (needs " + Math.Ceiling(need) + ", has " + Math.Floor(room) + ")"; break; }
+                    }
+            }
+            if (problem != null && seen.Add(problem)) Problems.Add(picture + ": " + problem);
+        }
+    }
+
     static class Legibility
     {
         public static readonly List<string> Problems = new List<string>();
@@ -15239,6 +15498,13 @@ namespace OysterToolkit
                     shell.Vm.Page = page;
                     Save(main, 1100, Path.Combine(outDir, "settings-" + page + ".png"), report);
                 }
+                // The window at its smallest, as a roomy desktop window can be once Leanback mode makes everything bigger:
+                // the sidebar shows only icons and nothing may be cut off or broken mid-word (see Fit).
+                foreach (var page in new[] { "home", "lean", "mtj", "az", "sm", "focus", "sound", "tabs", "game", "privacy", "profiles", "look", "about", "help" })
+                {
+                    shell.Vm.Page = page;
+                    Save(main, 744, Path.Combine(outDir, "narrow-settings-" + page + ".png"), report);
+                }
                 // The Defender circle only shows status: its menu just opens Windows Security, and Turn off all leaves it alone.
                 {
                     string dm = "";
@@ -15279,7 +15545,9 @@ namespace OysterToolkit
                 }
                 Theme.Mode = "Dark"; Theme.AccentKey = "#7C5CFF"; Theme.Apply();
                 shell.Vm.Page = "lean";
-                Save(Detach(shell.BuildMain()), 1100, Path.Combine(outDir, "settings-lean-dark.png"), report);
+                var leanDark = Detach(shell.BuildMain());
+                Save(leanDark, 1100, Path.Combine(outDir, "settings-lean-dark.png"), report);
+                Save(leanDark, 744, Path.Combine(outDir, "narrow-settings-lean-dark.png"), report);
                 // A window only follows theme changes while it's in a window, so build fresh ones for each theme.
                 shell.Vm.Page = "home";
                 Save(Detach(shell.BuildMain()), 1100, Path.Combine(outDir, "settings-home-dark.png"), report);
@@ -15302,6 +15570,26 @@ namespace OysterToolkit
                 Save(main, 1100, Path.Combine(outDir, "settings-lean-layer.png"), report);
                 shell.Vm.Lean.ShowLayer = false;
                 if (layoutPath != null && File.Exists(layoutPath)) rc |= CheckLayout(layoutPath, outDir, report);
+                if (layoutPath != null && File.Exists(layoutPath))
+                {
+                    // A layout kept from before 1.27, with the layer off and Refresh on Select, gets both new defaults once.
+                    var old = MouseLayout.Load(layoutPath);
+                    old.Map["Select"] = "refresh"; old.Map2["Select"] = "refresh";
+                    old.Map["LT"] = "space"; old.Map2["LT"] = "space";
+                    old.LayerButton = null;
+                    string oldPath = Path.Combine(outDir, "layout-before-1.27.amgp");
+                    old.SaveAs(oldPath);
+                    var lean = shell.Vm.Lean;
+                    lean.LoadLayout(oldPath);
+                    bool before = !lean.LayerOn && lean.ActionId("Select") == "refresh";
+                    string what = lean.UpgradeLayout();
+                    bool after = lean.LayerOn && lean.LayerButton == "LT" && lean.ActionId("Select") == "alttab";
+                    string again = lean.UpgradeLayout();
+                    bool ok = before && after && again.Length == 0;
+                    report.AppendLine((ok ? "ok: " : "FAILED: ") + "an older layout gets volume and window switching and Alt+Tab on Select once (" + what + ")");
+                    if (!ok) rc |= 1;
+                    lean.LoadLayout(layoutPath);
+                }
 
                 var fly = Detach(shell.BuildFlyout());
                 shell.Fvm.Refresh();
@@ -15426,6 +15714,13 @@ namespace OysterToolkit
             report.AppendLine("legibility: checked " + Legibility.Checked + " pieces of text in light and dark");
             // Right-click menus: their text against the accent wash behind it, in both modes and with pale to deep accents.
             foreach (var line in ModernMenuRenderer.ContrastProblems()) Legibility.Problems.Add("menu: " + line);
+            report.AppendLine("text fit: checked " + Fit.Checked + " pieces of text");
+            if (Fit.Problems.Count > 0)
+            {
+                report.AppendLine("FAILED: text that doesn't fit its space:");
+                foreach (var line in Fit.Problems) report.AppendLine("  " + line);
+                rc = 1;
+            }
             if (Legibility.Problems.Count > 0)
             {
                 report.AppendLine("FAILED: text that's hard to read against what's behind it:");
@@ -15454,6 +15749,7 @@ namespace OysterToolkit
             expect(m.LayerButton == "LT", "shipped layout holds LT for the layer (got " + (m.LayerButton ?? "none") + ")");
             expect(m.Get(1, "A") == "left" && m.Get(2, "A") == "play", "A is left click, and play/pause while holding LT");
             expect(m.Get(1, "LB") == "back" && m.Get(2, "LB") == "prev", "LB is browser back, previous track while holding LT");
+            expect(m.Get(1, "Select") == "alttab" && m.Get(2, "Select") == "alttab", "Select is Alt+Tab (got " + m.Get(1, "Select") + " / " + m.Get(2, "Select") + ")");
             var ctrlShiftT = new List<long> { 0x54, 0x1000020, 0x1000021 };
             expect(MouseLayout.IdForKeys(ctrlShiftT) == "reopentab", "Ctrl+Shift+T is the reopen-tab action");
             string ctrlK = MouseLayout.IdForKeys(new List<long> { 0x4b, 0x1000021 });
@@ -15775,6 +16071,7 @@ namespace OysterToolkit
             rtb.Render(root);
             var behind = Application.Current.Resources["BgWin"] as SolidColorBrush;
             Legibility.Check(root, rtb, Path.GetFileName(file), behind != null ? behind.Color : Colors.White);
+            Fit.Check(root, Path.GetFileName(file));
             var enc = new PngBitmapEncoder();
             enc.Frames.Add(BitmapFrame.Create(rtb));
             using (var f = File.Create(file)) enc.Save(f);
