@@ -393,7 +393,7 @@
                 <ItemsControl.ItemTemplate>
                   <DataTemplate>
                     <DockPanel Margin="0,0,0,2">
-                      <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" IsChecked="{Binding SwitchOn, Mode=TwoWay}" IsEnabled="{Binding SwitchEnabled}" VerticalAlignment="Center" Margin="6,0,4,0" Visibility="{Binding HasSwitch, Converter={StaticResource Vis}}" ToolTip="{Binding Hidden.Tip}" AutomationProperties.Name="{Binding SwitchName}"/>
+                      <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" IsChecked="{Binding SwitchOn, Mode=TwoWay}" IsEnabled="{Binding SwitchEnabled}" VerticalAlignment="Center" Margin="6,0,4,0" Visibility="{Binding HasSwitch, Converter={StaticResource Vis}}" ToolTip="{Binding SwitchTip}" AutomationProperties.Name="{Binding SwitchName}"/>
                       <Button DockPanel.Dock="Right" Command="{Binding Install}" IsEnabled="{Binding CanInstall}" VerticalAlignment="Center" Margin="6,0,4,0" FocusVisualStyle="{x:Null}" AutomationProperties.Name="{Binding InstallName}">
                         <Button.Template>
                           <ControlTemplate TargetType="Button">

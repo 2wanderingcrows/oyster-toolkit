@@ -3709,9 +3709,11 @@ namespace OysterToolkit
             // Every text colour reads on the surfaces it sits on, in both themes and with any accent and tint: muted
             // text on the soft grey of switches and chips, accent text, warnings, the Ko-fi link on its pink pill.
             Color soft = ((SolidColorBrush)r["Soft"]).Color, cardC = ((SolidColorBrush)r["BgCard"]).Color, side = ((SolidColorBrush)r["BgSide"]).Color;
+            var surfaces = new List<Color> { soft, cardC, side, ((SolidColorBrush)r["BgPage"]).Color };
+            surfaces.AddRange(glassSurfaces); // the glass look's pools and see-through cards
             Func<string, Color, Color> legible = delegate(string key, Color c)
             {
-                foreach (var bg in new[] { soft, cardC, side, ((SolidColorBrush)r["BgPage"]).Color }) c = Readable(c, bg, 5.0);
+                foreach (var bg in surfaces) c = Readable(c, bg, 5.0);
                 r[key] = Brush(c);
                 return c;
             };
@@ -3765,9 +3767,19 @@ namespace OysterToolkit
         // soft pools of color from the accent's hue (the accent, a hue across the wheel, and one a little to the side),
         // and see-through cards over them. GlassPools has no base of its own: it goes over the panel's wash, or over
         // this window's background.
+        // The colors text can end up on with the glass look: the page over the deepest part of each pool, with and without
+        // a see-through card on top (in the settings window and the tray panel). The legibility step reads them.
+        static readonly List<Color> glassSurfaces = new List<Color>();
+
+        static Color Over(Color under, Color c, double a)
+        {
+            return Color.FromRgb((byte)Math.Round(under.R + (c.R - under.R) * a), (byte)Math.Round(under.G + (c.G - under.G) * a), (byte)Math.Round(under.B + (c.B - under.B) * a));
+        }
+
         static void GlassBrushes(ResourceDictionary r)
         {
             Brush line = (Brush)r["Line"];
+            glassSurfaces.Clear();
             if (!Glass)
             {
                 r["GlassPools"] = Brushes.Transparent;
@@ -3811,6 +3823,23 @@ namespace OysterToolkit
             r["GlassPools"] = pools(1);
             // The settings window is big and full of text: its pools are softer.
             r["GlassPoolsWin"] = pools(0.55);
+            {
+                double amount = Tint == "Off" ? 0.35 : ModernMenuRenderer.TintAmount(Tint);
+                double peak = (Dark ? 150 : 110) * Math.Min(1.25, amount) / 255.0 * 1.15; // a pool's centre, a little extra where two overlap
+                Color[] hues = { FromHsl(h, sat, Dark ? 0.42 : 0.70), FromHsl(h + 150, sat * 0.8, Dark ? 0.40 : 0.72), FromHsl(h - 45, sat * 0.9, Dark ? 0.38 : 0.74) };
+                double[] shares = { 1, 0.85, 0.7 };
+                Color win = ((SolidColorBrush)r["BgWin"]).Color, panel = ((SolidColorBrush)r["FlyoutBg"]).Color;
+                Color veil = Dark ? Colors.White : Colors.White;
+                for (int i = 0; i < hues.Length; i++)
+                {
+                    Color onWin = Over(win, hues[i], Math.Min(1, peak * shares[i] * 0.55));
+                    Color onPanel = Over(panel, hues[i], Math.Min(1, peak * shares[i]));
+                    glassSurfaces.Add(onWin);
+                    glassSurfaces.Add(Over(onWin, veil, (Dark ? 40 : 170) / 255.0));
+                    glassSurfaces.Add(Over(onPanel, veil, (Dark ? 26 : 120) / 255.0));
+                    glassSurfaces.Add(Over(Over(onWin, veil, (Dark ? 40 : 170) / 255.0), Dark ? Colors.White : Colors.Black, Dark ? 0.08 : 0.05)); // a soft chip on a card
+                }
+            }
             r["FlyoutCard"] = Brush(Dark ? Color.FromArgb(26, 255, 255, 255) : Color.FromArgb(120, 255, 255, 255));
             r["FlyoutCardLine"] = Brush(Dark ? Color.FromArgb(22, 255, 255, 255) : Color.FromArgb(150, 255, 255, 255));
             r["FlyoutFootLine"] = Brushes.Transparent;
@@ -12748,6 +12777,7 @@ namespace OysterToolkit
             }
         }
         public string SwitchName { get { return Hidden == null ? "" : Hidden.BaseLabel + ", " + Hidden.Sub; } }
+        public string SwitchTip { get { return Hidden == null ? "" : Hidden.Tip; } }
     }
 
     // Drag a round toggle to move it. The circle follows the pointer, the others slide out of the way, and the
