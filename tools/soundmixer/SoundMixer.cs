@@ -38,6 +38,7 @@
 //   GlassPanel=false              a frosted glass background with soft pools of colour behind the rows
 //   HiddenApps=                   apps left out of the list (right-click an app, Hide from mixer): key>name>path, joined with |
 //   HiddenOutputs=                outputs left out of every list (right-click an output, Hide this output): id>name>, joined with |
+//   OutputNames=                  names you gave outputs (right-click an output, Rename): id>name>Windows' name, joined with |
 //   PreferredOutputs=             pinned outputs, best first (device ids joined with |)
 //   MicHotkey=Ctrl+Alt+M          mute or unmute every microphone (empty = no shortcut)
 //   MicMode=Toggle|HoldToTalk     press to mute and unmute, or stay muted except while you hold the shortcut
@@ -413,6 +414,8 @@ namespace SoundMixer
         // output always shows.
         public List<string[]> HiddenOutputs = new List<string[]>();
         public HashSet<string> HiddenOutputIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        // Names you gave outputs (right-click, Rename): device id -> name.
+        public Dictionary<string, string> OutputNames = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
         public static string PathOf { get { return Path.Combine(Program.Dir, "settings.ini"); } }
 
@@ -464,6 +467,7 @@ namespace SoundMixer
             foreach (var h in s.HiddenApps) s.HiddenKeys.Add(h[0]);
             s.HiddenOutputs = ParseHidden(Ini.Get(d, "HiddenOutputs", ""));
             foreach (var h in s.HiddenOutputs) s.HiddenOutputIds.Add(h[0]);
+            foreach (var h in ParseHidden(Ini.Get(d, "OutputNames", ""))) if (h[1] != h[0]) s.OutputNames[h[0]] = h[1];
             return s;
         }
 
@@ -1199,7 +1203,39 @@ namespace SoundMixer
             Name = "No output found";
             Id = "";
             Detail = "";
-            MakeDefault = new Cmd(delegate { if (owner != null) owner.UseOutput(Id); });
+            MakeDefault = new Cmd(delegate
+            {
+                // Not while its name is being typed, nor from the click that ended the typing.
+                if (owner == null || renaming || (DateTime.UtcNow - renameEnded).TotalMilliseconds < 400) return;
+                owner.UseOutput(Id);
+            });
+        }
+
+        // A name you gave it (right-click, Rename), shown everywhere in Sound Mixer instead of Windows' name.
+        // OrigName and OrigDetail are Windows' own; with a name of your own, the line under it says what Windows calls it.
+        public string Custom = "", OrigName = "", OrigDetail = "";
+        bool renaming;
+        string editName = "";
+        DateTime renameEnded = DateTime.MinValue;
+        public bool Renaming { get { return renaming; } }
+        public string EditName { get { return editName; } set { editName = value ?? ""; Raise("EditName"); } }
+
+        public void BeginRename()
+        {
+            EditName = Name;
+            renaming = true;
+            Raise("Renaming");
+        }
+
+        // Enter or clicking away keeps the name; Esc, or the same name, leaves it as it was. Empty goes back to Windows' name.
+        public void EndRename(bool keep)
+        {
+            if (!renaming) return;
+            renaming = false;
+            renameEnded = DateTime.UtcNow;
+            Raise("Renaming");
+            string text = (editName ?? "").Trim();
+            if (keep && owner != null && text != Name) owner.RenameOutput(Id, OrigName, OrigDetail, text);
         }
 
         public bool IsDefault { get { return isDefault; } set { if (isDefault == value) return; isDefault = value; Raise("IsDefault"); } }
@@ -1209,6 +1245,7 @@ namespace SoundMixer
         string label;
         public string Label { get { return string.IsNullOrEmpty(label) ? Name : label; } }
         public void SetLabel(string text) { if (label == text) return; label = text; Raise("Label"); }
+        public void RaiseDetail() { Raise("Detail"); }
 
         public static string LabelFor(DeviceVm d, IList<DeviceVm> all)
         {
@@ -1236,7 +1273,7 @@ namespace SoundMixer
         public string PinTip { get { return preferred ? "Pinned: switches to " + Name + " when it connects. Click to unpin." : "Pin: switch to " + Name + " whenever it connects"; } }
         public Geometry KindGlyph { get { return Glyphs.Kind(Kind); } }
 
-        public void Describe(DeviceInfo d)
+        public void Describe(DeviceInfo d, string custom)
         {
             Id = d.Id;
             Kind = d.Kind;
@@ -1246,7 +1283,17 @@ namespace SoundMixer
             if (open > 0 && d.Name.EndsWith(")")) { Name = d.Name.Substring(0, open); Detail = d.Name.Substring(open + 2, d.Name.Length - open - 3); }
             else Detail = d.Short != d.Name ? d.Short : "";
             if (Detail.Length == 0) Detail = d.Kind == DeviceKind.Headphones ? "Headphones" : d.Kind == DeviceKind.Screen ? "Screen or TV" : "Speakers";
+            OrigName = Name; OrigDetail = Detail;
+            Custom = custom ?? "";
+            if (Custom.Length > 0) Name = Custom;   // its Detail is set once every output is known (Mixer.ShowOutputs)
             RaiseAll();
+        }
+
+        // What Windows calls an output, as short as it can be: "Speakers" alone says nothing when several share it.
+        public static string OriginalLabel(DeviceVm d, IList<DeviceVm> all)
+        {
+            bool shared = all.Count(x => string.Equals(x.OrigName, d.OrigName, StringComparison.OrdinalIgnoreCase)) > 1;
+            return shared && d.OrigDetail.Length > 0 && d.OrigDetail != d.OrigName ? d.OrigDetail : d.OrigName;
         }
 
         protected override void ApplyVolume(double v01)
@@ -1636,6 +1683,11 @@ namespace SoundMixer
         public double ListMax { get { return listMax; } set { listMax = value; Raise("ListMax"); } }
         double panelMax = double.PositiveInfinity;
         public double PanelMax { get { return panelMax; } set { panelMax = value; Raise("PanelMax"); } }
+        // Below 1 when the whole panel is shrunk to fit a scaled-up screen (see Mixer.Fit).
+        double panelScale = 1;
+        public double PanelScale { get { return panelScale; } set { panelScale = value; Raise("PanelScale"); Raise("PanelTextMode"); } }
+        // Shrunk, words are drawn the way that stays crisp at any size (Display mode is sharp only at the size it was laid out for).
+        public TextFormattingMode PanelTextMode { get { return panelScale < 1 ? TextFormattingMode.Ideal : TextFormattingMode.Display; } }
     }
 
     // ======================================================================
@@ -1645,6 +1697,49 @@ namespace SoundMixer
     // ======================================================================
     // Reveal: lists in the mixer open and close with a short eased slide instead of popping in
     // ======================================================================
+
+    // The text box that takes an output's new name (right-click an output, Rename): it takes the keyboard when it
+    // shows, with the name selected; Enter or clicking away keeps what you typed, Esc leaves the name as it was.
+    public static class RenameBox
+    {
+        public static readonly DependencyProperty ActiveProperty = DependencyProperty.RegisterAttached(
+            "Active", typeof(bool), typeof(RenameBox), new PropertyMetadata(false, Changed));
+        public static bool GetActive(DependencyObject d) { return (bool)d.GetValue(ActiveProperty); }
+        public static void SetActive(DependencyObject d, bool v) { d.SetValue(ActiveProperty, v); }
+
+        static void Changed(DependencyObject d, DependencyPropertyChangedEventArgs e)
+        {
+            var box = d as TextBox;
+            if (box == null) return;
+            if (box.Tag as string != "wired")
+            {
+                box.Tag = "wired";
+                box.PreviewKeyDown += delegate(object s, KeyEventArgs k)
+                {
+                    var dev = box.DataContext as DeviceVm;
+                    if (dev == null) return;
+                    if (k.Key == Key.Enter) { k.Handled = true; dev.EditName = box.Text; dev.EndRename(true); }
+                    else if (k.Key == Key.Escape) { k.Handled = true; dev.EndRename(false); }
+                };
+                box.LostKeyboardFocus += delegate
+                {
+                    var dev = box.DataContext as DeviceVm;
+                    if (dev != null && dev.Renaming) { dev.EditName = box.Text; dev.EndRename(true); }
+                };
+            }
+            if (!(bool)e.NewValue) return;
+            // After the right-click menu has closed and the mixer is active again, and the list has opened.
+            box.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(delegate
+            {
+                if (!GetActive(box)) return;
+                var win = Window.GetWindow(box);
+                if (win != null && win.IsVisible && !win.IsActive) win.Activate();
+                box.Focus();
+                Keyboard.Focus(box);
+                box.SelectAll();
+            }));
+        }
+    }
 
     public static class Reveal
     {
@@ -1864,6 +1959,7 @@ namespace SoundMixer
                 mediaCard = card;
                 heroBox = w.FindName("HeroBox") as FrameworkElement;
                 appScroll = w.FindName("AppScroll") as FrameworkElement;
+                appList = w.FindName("AppList") as FrameworkElement;
                 panelBox = w.FindName("Panel") as FrameworkElement;
                 panelBody = w.FindName("PanelBody") as FrameworkElement;
                 glowBack = w.FindName("GlowBack") as FrameworkElement;
@@ -2256,12 +2352,16 @@ namespace SoundMixer
                     ShowRowMenu(a, new SD.Point((int)pt.X, (int)pt.Y));
                 };
             }
-            w.PreviewKeyDown += delegate(object s, KeyEventArgs e) { if (e.Key == Key.Escape) { Hide(); e.Handled = true; } };
+            // Esc closes the mixer, except while an output's name is being typed (there it puts the name back).
+            w.PreviewKeyDown += delegate(object s, KeyEventArgs e) { if (e.Key == Key.Escape && !(e.OriginalSource is TextBox)) { Hide(); e.Handled = true; } };
             w.SizeChanged += delegate { Place(); };
             // The window keeps its size, so also fit again whenever the panel inside it grows or shrinks (a list or
             // the microphone's options opening, the history under the mic slider).
             var box = w.FindName("PanelBody") as FrameworkElement;
             if (box != null) box.SizeChanged += delegate(object s, SizeChangedEventArgs e) { if (e.HeightChanged) Place(); };
+            // And when an app joins or leaves while the list scrolls (the panel itself doesn't change size then).
+            var rows = w.FindName("AppList") as FrameworkElement;
+            if (rows != null) rows.SizeChanged += delegate(object s, SizeChangedEventArgs e) { if (e.HeightChanged) Place(); };
             // Scroll over a slider to change it, a little at a time.
             w.AddHandler(UIElement.PreviewMouseWheelEvent, new MouseWheelEventHandler(delegate(object s, MouseWheelEventArgs e)
             {
@@ -2349,6 +2449,10 @@ namespace SoundMixer
             if (rowMenu != null) return;
             var m = new WF.ContextMenuStrip();
             string id = d.Id, name = OutLabel(d);
+            var dev = d;
+            m.Items.Add(new WF.ToolStripMenuItem("Rename", null, delegate { StartRename(dev); }) { Tag = "\uE8AC" });
+            if (d.Custom.Length > 0)
+                m.Items.Add(new WF.ToolStripMenuItem("Use Windows' name (" + d.OrigName + ")", null, delegate { RenameOutput(dev.Id, dev.OrigName, dev.OrigDetail, ""); }) { Tag = "\uE7A7" });
             if (d.IsDefault)
                 m.Items.Add(new WF.ToolStripMenuItem("Hide this output", null, (EventHandler)null)
                     { Tag = "\uED1A", Enabled = false, ToolTipText = "It's Windows' default output. Pick another one first to hide it." });
@@ -2383,6 +2487,44 @@ namespace SoundMixer
             rowMenu = m;
             rowMenuUp = true;
             ModernMenuRenderer.ShowAt(m, at);
+        }
+
+        // A name of your own for an output (right-click, Rename). Kept in settings.ini by the device's id, which
+        // stays the same while the device is plugged in, out, or into another port of the same kind.
+        string CustomName(string id)
+        {
+            string n;
+            return id != null && cfg.OutputNames.TryGetValue(id, out n) ? n : "";
+        }
+
+        string Shown(DeviceInfo d)
+        {
+            string c = CustomName(d.Id);
+            return c.Length > 0 ? c : d.Name;
+        }
+
+        public void StartRename(DeviceVm d)
+        {
+            foreach (var x in Vm.Devices) if (x != d) x.EndRename(false);
+            // Typed in place, in the outputs list, which opens if it's closed.
+            if (!Vm.ShowDevices) Vm.ShowDevices = true;
+            d.BeginRename();
+        }
+
+        public void RenameOutput(string id, string origName, string origDetail, string name)
+        {
+            name = (name ?? "").Replace('|', ' ').Replace('>', ' ').Trim();
+            if (name.Length > 60) name = name.Substring(0, 60).Trim();
+            // The same as Windows' name is no name of its own.
+            if (string.Equals(name, origName, StringComparison.Ordinal)) name = "";
+            var list = new List<string[]>();
+            foreach (var kv in cfg.OutputNames)
+                if (!string.Equals(kv.Key, id, StringComparison.OrdinalIgnoreCase)) list.Add(new[] { kv.Key, kv.Value, "" });
+            if (name.Length > 0) list.Add(new[] { id, name, origName + (origDetail.Length > 0 ? " (" + origDetail + ")" : "") });
+            Program.Log(name.Length > 0 ? "Renamed the output " + origName + " (" + id + ") to " + name + "." : "The output " + origName + " (" + id + ") goes by Windows' name again.");
+            SaveSettings(new Dictionary<string, string> { { "OutputNames", Settings.JoinHidden(list) } });
+            Refresh(panel != null && panel.IsVisible);
+            if (tray != null) tray.Redraw();
         }
 
         public void HideOutput(string id, string name)
@@ -2709,7 +2851,7 @@ namespace SoundMixer
             taskbarEdge = wa.Top > b.Top ? "top" : wa.Left > b.Left ? "left" : wa.Right < b.Right ? "right" : "bottom";
             Point tl = toDip.Transform(new Point(wa.Left, wa.Top));
             Point br = toDip.Transform(new Point(wa.Right, wa.Bottom));
-            Fit(br.Y - tl.Y);
+            Fit(br.Y - tl.Y, toDip.M22 > 0 ? 1 / toDip.M22 : 1);
             SpanHero();
             // The window takes the whole height next to the taskbar and the card sits at its taskbar end, so
             // opening a list grows the card inside it; the window itself never resizes or moves, which is
@@ -2724,31 +2866,53 @@ namespace SoundMixer
                 // The extra 40 px on the side away from the screen edge is room for the media card's glow.
                 var room = taskbarEdge == "left" ? new Thickness(0, 0, 40, 0) : new Thickness(40, 0, 0, 0);
                 if (card.Margin != room) card.Margin = room;
+                // Scaled down (Fit), the panel keeps to the taskbar's corner.
+                var side = taskbarEdge == "left" ? HorizontalAlignment.Left : HorizontalAlignment.Right;
+                if (card.HorizontalAlignment != side) card.HorizontalAlignment = side;
+                double cw = panel.Width - 40;
+                if (cw > 0 && (double.IsNaN(card.Width) || Math.Abs(card.Width - cw) > 0.5)) card.Width = cw;
             }
             double w = panel.ActualWidth;
             panel.Left = taskbarEdge == "left" ? tl.X : br.X - w;
             panel.Top = tl.Y;
         }
 
-        // Fits the panel into a screen this tall (in the window's units). The apps list gets what is left once
-        // everything else is laid out, measured rather than guessed: a short screen (Leanback's 175% scaling) with
-        // the microphone's history, its options or the output list open used to push the top of the panel off the
-        // screen. When even a short list doesn't fit, the media card folds away until there is room again.
-        // Returns how tall the panel will be.
-        public double Fit(double full)
+        // Fits the panel into a screen this tall (in the window's units). On a scaled-up screen (Leanback's 175%,
+        // say) the whole panel first shrinks, just enough for every app's slider to show without scrolling, but
+        // never below 125% of normal size, so the words stay easy to read from the couch. On a screen at 100% or
+        // 125% it keeps its size. What still doesn't fit is then handled as before: the apps list gets what is left
+        // once everything else is laid out, measured rather than guessed (a short screen with the microphone's
+        // history, its options or the output list open used to push the top of the panel off the screen), and when
+        // even a short list doesn't fit, the media card folds away until there is room again.
+        // dpi: the screen's scaling (1.75 at 175%). Returns how tall the panel will be.
+        public double Fit(double full, double dpi = 1)
         {
             const double MinList = 120, Slack = 4;
             // Everything but the apps list and the media card. The panel's StackPanel measures its children with no
             // height limit, so these are their whole heights, margins included, even when the window is too short.
             // (The body sits in a scroll viewer, which measures it with no height limit as well.)
-            double rest = 380, frame = 30;
+            double rest = 380, frame = 30, apps = 0;
             var border = panelBox as Border;
             if (border != null) frame = border.Margin.Top + border.Margin.Bottom + border.BorderThickness.Top + border.BorderThickness.Bottom;
             if (panelBody != null && appScroll != null && panelBody.DesiredSize.Height > 0)
                 rest = panelBody.DesiredSize.Height - appScroll.DesiredSize.Height + frame;
+            if (appList != null && appScroll != null && appList.DesiredSize.Height > 0)
+                apps = appList.DesiredSize.Height + appScroll.Margin.Top + appScroll.Margin.Bottom;
             double media = MediaRoom();
-            double room = full - rest - Slack;
             bool wants = Vm.Media.Wanted;
+
+            // How small it may get: 125% of normal size at the least, and only on a screen scaled above that.
+            double least = dpi > 1.3 ? Math.Max(0.6, 1.25 / dpi) : 1;
+            double whole = rest + apps + (wants ? media : 0) + Slack;
+            double scale = whole > full ? Math.Max(least, full / whole) : 1;
+            scale = Math.Floor(scale * 50) / 50;   // in steps of 2%, so small changes don't jiggle it
+            if (scale > 0.995) scale = 1;
+            // A little give before it grows back, so it doesn't step back and forth at the edge.
+            if (scale > Vm.PanelScale && scale < 1 && scale - Vm.PanelScale < 0.03) scale = Vm.PanelScale;
+            if (Math.Abs(Vm.PanelScale - scale) > 0.001) Vm.PanelScale = scale;
+            full /= scale;
+
+            double room = full - rest - Slack;
             // A little give before it comes back, so it doesn't fold and unfold at the edge.
             bool squeeze = wants && room - media < (Vm.Media.Squeezed ? MinList + 30 : MinList);
             Vm.Media.Squeezed = squeeze;
@@ -2757,8 +2921,11 @@ namespace SoundMixer
             // The last resort, on a screen too short even for that: the whole panel scrolls.
             double body = Math.Max(120, full - frame - (Vm.Media.Show ? media : 0));
             if (Math.Abs(Vm.PanelMax - body) > 1) Vm.PanelMax = body;
-            return Math.Min(rest + Vm.ListMax - 2, body + frame) + (Vm.Media.Show ? media : 0);
+            return (Math.Min(rest + Vm.ListMax - 2, body + frame) + (Vm.Media.Show ? media : 0)) * scale;
         }
+
+        // How tall every app's slider together is (the apps list with nothing scrolled away).
+        public double AppsHeight { get { return appList == null || appScroll == null ? 0 : appList.DesiredSize.Height + appScroll.Margin.Top + appScroll.Margin.Bottom; } }
 
         // The media card's whole height with its margins, from the last time it showed fully open.
         double MediaRoom()
@@ -2770,7 +2937,7 @@ namespace SoundMixer
             return mediaFull;
         }
         double mediaFull = 178;
-        FrameworkElement appScroll, panelBox, panelBody;
+        FrameworkElement appScroll, appList, panelBox, panelBody;
 
         // How much of the height the media card takes (kept for the glide; the panel's wash itself always starts
         // at the panel's top, see Look.HeroSpan).
@@ -2844,7 +3011,7 @@ namespace SoundMixer
                 master = null;
                 masterId = id;
                 var d = id.Length == 0 ? null : Audio.Default(Audio.Render);
-                if (d != null) { master = d.Endpoint; Audio.Release(d.Meter); names[d.Id] = d.Name; WatchMaster(); }
+                if (d != null) { master = d.Endpoint; Audio.Release(d.Meter); names[d.Id] = Shown(d); WatchMaster(); }
             }
             float v = 0; bool m = false;
             if (master != null) { try { master.GetMasterVolumeLevelScalar(out v); master.GetMute(out m); } catch { } }
@@ -2910,12 +3077,12 @@ namespace SoundMixer
             if (demo) return;
             ReadMaster();
             var outputs = Audio.Devices(Audio.Render, full);
-            foreach (var d in outputs) names[d.Id] = d.Name;
+            foreach (var d in outputs) names[d.Id] = Shown(d);
             WatchOutputs(outputs);
 
-            var sessions = (full || cfg.Remember) ? Audio.Sessions(outputs) : new List<SessionInfo>();
-            if (cfg.Remember) memory.Apply(sessions);
-            else memory.Forget(sessions);
+            // Read while closed too: a new stream (an app's sound moving to another output) gets the app's level.
+            var sessions = Audio.Sessions(outputs);
+            memory.Apply(sessions, cfg.Remember, DeviceName);
 
             if (full)
             {
@@ -2945,18 +3112,25 @@ namespace SoundMixer
             {
                 foreach (var d in old) d.Release();
                 Vm.Devices.Clear();
-                foreach (var info in outputs) { var vm = new DeviceVm(this); vm.Describe(info); Vm.Devices.Add(vm); }
+                foreach (var info in outputs) { var vm = new DeviceVm(this); vm.Describe(info, CustomName(info.Id)); Vm.Devices.Add(vm); }
             }
             for (int i = 0; i < outputs.Count; i++)
             {
                 var vm = Vm.Devices[i];
                 var info = outputs[i];
+                if (vm.Custom != CustomName(info.Id)) vm.Describe(info, CustomName(info.Id));
                 vm.Release();
                 vm.Endpoint = info.Endpoint; vm.Meter = info.Meter;
                 vm.IsDefault = info.IsDefault;
                 vm.LoadPreferred(cfg.Preferred.Contains(info.Id));
                 vm.Load(info.Volume, info.Muted);
             }
+            foreach (var vm in Vm.Devices)
+                if (vm.Custom.Length > 0)
+                {
+                    string was = DeviceVm.OriginalLabel(vm, Vm.Devices);
+                    if (vm.Detail != was) { vm.Detail = was; vm.RaiseDetail(); }
+                }
             foreach (var vm in Vm.Devices) vm.SetLabel(DeviceVm.LabelFor(vm, Vm.Devices));
             var def = Vm.Devices.FirstOrDefault(d => d.IsDefault);
             if (def == null) def = new DeviceVm(null);
@@ -3001,7 +3175,10 @@ namespace SoundMixer
                 }
                 app.Sessions = kv.Value;
                 app.Playing = kv.Value.Any(s => s.Active);
-                if (!SessionWriter.Busy(app.Key)) app.Load(kv.Value.Max(s => s.Volume), kv.Value.All(s => s.Muted));
+                // The slider shows the sound that is playing; a stream just sitting on another output may hold an old level.
+                var heard = kv.Value.Where(s => s.Active).ToList();
+                if (heard.Count == 0) heard = kv.Value;
+                if (!SessionWriter.Busy(app.Key)) app.Load(heard.Max(s => s.Volume), heard.All(s => s.Muted));
                 app.CanRoute = route && !first.System;
                 if (app.CanRoute)
                 {
@@ -3271,7 +3448,7 @@ namespace SoundMixer
             var listed = outputs.Where(d => !OutputHidden(d)).ToList();
             sb.AppendLine("Outputs=" + listed.Count);
             for (int i = 0; i < listed.Count; i++)
-                sb.AppendLine("Output" + (i + 1) + "=" + listed[i].Id + "|" + listed[i].Name.Replace("|", "/") + "|" + listed[i].Kind + (listed[i].IsDefault ? "|default" : ""));
+                sb.AppendLine("Output" + (i + 1) + "=" + listed[i].Id + "|" + Shown(listed[i]).Replace("|", "/") + "|" + listed[i].Kind + (listed[i].IsDefault ? "|default" : ""));
             sb.AppendLine("IconProblem=" + SystemIcon.Problem);
             sb.AppendLine("CanReplaceIcon=" + (SystemIcon.Supported ? "true" : "false"));
             sb.AppendLine("TakenHotkeys=" + (keys == null ? "" : string.Join(",", keys.Taken.ToArray())));
@@ -4390,6 +4567,9 @@ namespace SoundMixer
     {
         readonly string path;
         readonly Dictionary<string, string> saved;
+        // The level each app is playing at now, from sound that is really playing. Kept whether or not volumes are
+        // remembered between runs: it's what a new stream from the same app gets (see Apply).
+        readonly Dictionary<string, string> live = new Dictionary<string, string>();
         readonly HashSet<string> seen = new HashSet<string>();
         bool first = true, dirty;
         DateTime lastSave = DateTime.UtcNow;
@@ -4402,7 +4582,15 @@ namespace SoundMixer
 
         static string Value(float vol, bool muted) { return Math.Round(vol * 100).ToString(CultureInfo.InvariantCulture) + (muted ? ",muted" : ""); }
 
-        public void Apply(List<SessionInfo> sessions)
+        // New sound from an app gets the level the app was just playing at, else (remember on) the one it had last
+        // time. Switching the output is the common case: the app's sound moves to the new output as a new stream,
+        // and Windows gives that stream whatever level the app last had on that output, which can be long out of
+        // date or muted (Windows keeps a level per app per output). Up to 1.55 the level it was given could also
+        // be wrong: one value per app was remembered, taken from every stream it had on any output, including old
+        // silent ones still sitting on the other output, so it flipped between them. A muted or 0% leftover then
+        // came back on the new output, and the sound only came through once you moved the app's slider.
+        // Now only sound that is really playing counts.
+        public void Apply(List<SessionInfo> sessions, bool remember, Func<string, string> deviceName)
         {
             var fresh = new HashSet<SessionInfo>();
             foreach (var s in sessions)
@@ -4410,11 +4598,12 @@ namespace SoundMixer
                 string inst = s.Instance + "|" + s.DeviceId;
                 if (seen.Add(inst) && !first) fresh.Add(s);
             }
-            // New sound from an app: give it the volume it had last time.
             foreach (var s in fresh)
             {
-                string v;
-                if (!saved.TryGetValue(s.Key, out v)) continue;
+                string v, from;
+                if (live.TryGetValue(s.Key, out v)) from = "it was just playing at";
+                else if (remember && saved.TryGetValue(s.Key, out v)) from = "it had last time";
+                else continue;
                 var parts = v.Split(',');
                 int pct;
                 if (!int.TryParse(parts[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out pct)) continue;
@@ -4423,29 +4612,36 @@ namespace SoundMixer
                 try
                 {
                     Guid g = Audio.Context;
-                    if (Math.Abs(s.Volume - want) > 0.005) { s.Simple.SetMasterVolume(want, ref g); Program.Log("Gave " + s.Key + " its volume from last time (" + pct + "%)."); }
-                    if (s.Muted != m) s.Simple.SetMute(m, ref g);
+                    bool changed = false;
+                    if (Math.Abs(s.Volume - want) > 0.005) { s.Simple.SetMasterVolume(want, ref g); changed = true; }
+                    if (s.Muted != m) { s.Simple.SetMute(m, ref g); changed = true; }
+                    if (changed)
+                        Program.Log("Gave " + s.Key + " on " + deviceName(s.DeviceId) + " the volume " + from + " (" + pct + "%" + (m ? ", muted" : "") +
+                                    "); Windows had it at " + Math.Round(s.Volume * 100) + "%" + (s.Muted ? ", muted" : "") + ".");
                     s.Volume = want; s.Muted = m;
                 }
                 catch { }
             }
-            // Remember what each app is at now (from sound that has been playing a while).
+            // What each app is at now. Only streams that are playing count, and the loudest one if there are several,
+            // as the app's slider shows; a stream that is just sitting there may hold an old level.
+            var now = new Dictionary<string, SessionInfo>();
             foreach (var s in sessions)
             {
-                if (fresh.Contains(s)) continue;
-                string now = Value(s.Volume, s.Muted), was;
-                if (saved.TryGetValue(s.Key, out was) && was == now) continue;
-                saved[s.Key] = now;
+                if (!s.Active || fresh.Contains(s)) continue;
+                SessionInfo cur;
+                if (!now.TryGetValue(s.Key, out cur) || (s.Muted ? 0 : s.Volume + 1) > (cur.Muted ? 0 : cur.Volume + 1)) now[s.Key] = s;
+            }
+            foreach (var kv in now)
+            {
+                string value = Value(kv.Value.Volume, kv.Value.Muted), was;
+                live[kv.Key] = value;
+                if (!remember || (saved.TryGetValue(kv.Key, out was) && was == value)) continue;
+                saved[kv.Key] = value;
                 dirty = true;
             }
             first = false;
             if (seen.Count > 2000) seen.Clear();
             if (dirty && (DateTime.UtcNow - lastSave).TotalSeconds > 5) Save();
-        }
-
-        public void Forget(List<SessionInfo> sessions)
-        {
-            foreach (var s in sessions) seen.Add(s.Instance + "|" + s.DeviceId);
         }
 
         public void Save()
@@ -6403,6 +6599,46 @@ namespace SoundMixer
             Dispatcher.PushFrame(frame);
         }
 
+        // A level Windows keeps for an app on one output, standing in for a real stream in MoveCheck.
+        class FakeLevel : ISimpleAudioVolume
+        {
+            public float Level; public bool Muted;
+            public int SetMasterVolume(float level, ref Guid context) { Level = level; return 0; }
+            public int GetMasterVolume(out float level) { level = Level; return 0; }
+            public int SetMute(bool mute, ref Guid context) { Muted = mute; return 0; }
+            public int GetMute(out bool mute) { mute = Muted; return 0; }
+        }
+
+        // Switching the output: the app's sound moves to the new output as a new stream that Windows starts at an
+        // old, muted level. It must get the level the app was playing at, and a silent leftover stream on the
+        // other output must not count (up to 1.55 it could, and the sound stayed muted until the slider moved).
+        static bool MoveCheck(StringBuilder report)
+        {
+            bool ok = true;
+            foreach (bool remember in new[] { true, false })
+            {
+                string file = Path.Combine(Path.GetTempPath(), "sm-movecheck-" + Guid.NewGuid().ToString("N") + ".ini");
+                var mem = new Memory(file);
+                Func<string, string> name = id => id;
+                var spk = new FakeLevel { Level = 0.8f };
+                var oldHead = new FakeLevel { Level = 0.0f, Muted = true };
+                Func<string, string, FakeLevel, bool, SessionInfo> make = (dev, inst, f, active) =>
+                    new SessionInfo { Key = "msedge.exe", DeviceId = dev, Instance = inst, Active = active, Simple = f, Volume = f.Level, Muted = f.Muted };
+                // Playing on the speakers; a silent leftover stream sits on the headset, muted at 0%.
+                for (int i = 0; i < 3; i++)
+                    mem.Apply(new List<SessionInfo> { make("speakers", "a", spk, true), make("headset", "b", oldHead, false) }, remember, name);
+                // The output switches: the speakers stream goes quiet and a new stream starts on the headset, muted.
+                var newHead = new FakeLevel { Level = 0.0f, Muted = true };
+                mem.Apply(new List<SessionInfo> { make("speakers", "a", spk, false), make("headset", "b", oldHead, false), make("headset", "c", newHead, true) }, remember, name);
+                bool good = Math.Abs(newHead.Level - 0.8f) < 0.01 && !newHead.Muted;
+                report.AppendLine("output switch (remember " + (remember ? "on" : "off") + "): new stream got " + Math.Round(newHead.Level * 100) + "%" +
+                                  (newHead.Muted ? ", muted" : "") + (good ? "" : "  FAILED: should be 80%, not muted"));
+                if (!good) ok = false;
+                try { File.Delete(file); } catch { }
+            }
+            return ok;
+        }
+
         // A right-click menu opened from the mixer stays open while the pointer rests on an item and its tooltip
         // shows, the tooltip stays too, and the mixer keeps the focus. (Up to 1.45 showing the tooltip took the
         // focus, so WinForms' menu code saw another window become active, closed the menu, and the mixer hid.)
@@ -6671,8 +6907,13 @@ namespace SoundMixer
                 vm.ShowDevices = true;
                 vm.Apps[1].Expanded = true;
                 Save(root, W, Path.Combine(outDir, "mixer-open.png"), report);
-                vm.ShowDevices = false;
                 vm.Apps[1].Expanded = false;
+                // Renaming an output: its name turns into a text box, in place.
+                vm.Devices[1].BeginRename();
+                vm.Devices[1].EditName = "Desk headphones";
+                Save(root, W, Path.Combine(outDir, "mixer-rename.png"), report);
+                vm.Devices[1].EndRename(false);
+                vm.ShowDevices = false;
 
                 // The microphone's options menu, open.
                 vm.Mic.ShowOptions = true;
@@ -6690,6 +6931,8 @@ namespace SoundMixer
 
                 // A right-click menu stays open under its tooltip (Hide from mixer closed by itself up to 1.45).
                 if (!MenuTipCheck(outDir, report)) rc = 1;
+
+                if (!MoveCheck(report)) rc = 1;
 
                 // Leanback's 175% scaling makes the screen short. Nothing may be cut off at the top, with the
                 // microphone's history and options and the output list open too, in light and dark.
@@ -7123,7 +7366,7 @@ namespace SoundMixer
             foreach (var o in outs)
             {
                 var d = new DeviceVm(mixer);
-                d.Describe(new DeviceInfo { Id = o[0], Name = o[1], Kind = (DeviceKind)Enum.Parse(typeof(DeviceKind), o[2]) });
+                d.Describe(new DeviceInfo { Id = o[0], Name = o[1], Kind = (DeviceKind)Enum.Parse(typeof(DeviceKind), o[2]) }, "");
                 d.IsDefault = o[0] == "out-1";
                 d.LoadPreferred(o[0] == "out-2");
                 vm.Devices.Add(d);
@@ -7302,6 +7545,9 @@ namespace SoundMixer
             bool ok = true;
             var vm = mixer.Vm;
             var root = Detach(mixer.BuildPanel());
+            // As in the window: the panel keeps its width and shrinks as a whole (Place sets this).
+            root.Width = W - 40;
+            root.HorizontalAlignment = HorizontalAlignment.Right;
             // Open: "" nothing, "out" the output list, "mic" the microphone's options (one list opens at a time).
             var cases = new[]
             {
@@ -7323,7 +7569,7 @@ namespace SoundMixer
                     root.Measure(new Size(W, double.PositiveInfinity));
                     root.Arrange(new Rect(0, 0, W, root.DesiredSize.Height));
                     root.UpdateLayout();
-                    planned = mixer.Fit(c.Full);
+                    planned = mixer.Fit(c.Full, 1.75);
                 }
                 Settle();
                 root.Measure(new Size(W, double.PositiveInfinity));
@@ -7332,9 +7578,14 @@ namespace SoundMixer
                 double h = root.DesiredSize.Height;
                 bool fits = h <= c.Full + 0.5;
                 report.AppendLine("short screen " + theme + " " + c.Name + ": screen " + c.Full.ToString("0") + ", panel " + h.ToString("0") +
-                                  " (planned " + planned.ToString("0") + "), list " + vm.ListMax.ToString("0") + ", media card " + (vm.Media.Show ? "shown" : vm.Media.Wanted ? "folded away" : "none") +
+                                  " (planned " + planned.ToString("0") + "), shrunk to " + Math.Round(vm.PanelScale * 100) + "%, list " + vm.ListMax.ToString("0") +
+                                  " for " + mixer.AppsHeight.ToString("0") + " of sliders, media card " + (vm.Media.Show ? "shown" : vm.Media.Wanted ? "folded away" : "none") +
                                   (fits ? "" : "  FAILED: the top would be cut off"));
                 if (!fits) ok = false;
+                // Leanback on a 1440p screen: every app's slider shows without scrolling (Max, 2026-12-14), and never
+                // smaller than 125% of normal size.
+                if (c.Name == "1440p" && vm.ListMax + 1 < mixer.AppsHeight) { report.AppendLine("short screen " + theme + " 1440p: FAILED: the apps list still scrolls"); ok = false; }
+                if (vm.PanelScale * 1.75 < 1.25 - 0.01) { report.AppendLine("short screen " + theme + " " + c.Name + ": FAILED: shrunk below 125%"); ok = false; }
                 // Room to spare should go to the media card: on the taller screen with the lists closed it stays.
                 if (c.Name == "1440p" && !vm.Media.Show) { report.AppendLine("short screen " + theme + " 1440p: FAILED: the media card folded away with room for it"); ok = false; }
                 Save(root, W, Path.Combine(outDir, "mixer-175-" + c.Name + (theme == "dark" ? "-dark" : "") + ".png"), report);
@@ -7344,6 +7595,7 @@ namespace SoundMixer
             vm.Media.Squeezed = false;
             vm.ListMax = 420;
             vm.PanelMax = double.PositiveInfinity;
+            vm.PanelScale = 1;
             return ok;
         }
 
@@ -10016,8 +10268,14 @@ namespace SoundMixer
                 if (Math.Abs(GetFull(child) - full) > 0.5) SetFull(child, full);
                 var cv = VmOf(child);
                 if (cv != null) cv.Full = full;
-                child.Measure(new Size(Math.Max(0, k < now.Length ? now[k] : full), double.PositiveInfinity));
+                // The height comes from the card laid out at its full width. A card squeezed into a pill (or still
+                // sliding in or out) can be measured before its words have taken the full card's width, and then they
+                // wrap a word or a letter to a line: up to 1.55 that made the whole carousel far taller than its
+                // words, with a big empty band above and below the title.
+                child.Measure(new Size(full, double.PositiveInfinity));
                 h = Math.Max(h, child.DesiredSize.Height);
+                double at = Math.Max(0, k < now.Length ? now[k] : full);
+                if (Math.Abs(at - full) > 0.5) child.Measure(new Size(at, double.PositiveInfinity));
             }
             return new Size(width, h);
         }
@@ -12799,13 +13057,15 @@ static class OysterGlyphs
 
     // Sound Mixer: a slider above a speaker. The lines are in the taskbar's ink (white on a dark taskbar); the
     // knob, speaker and sound waves are green. The knob slides along the top line with the volume, with a clear
-    // gap either side so it stands out. Muted, an x takes the place of the waves, like Windows' own speaker.
+    // gap either side so it stands out. Muted, it turns grey and a round red badge with a white x sits over the
+    // speaker, so it reads as off at a glance even at 16 px (a green x where the waves were was too easy to miss).
     // Lines land on whole pixels, so they stay sharp at every scale.
     public static void PaintMixer(System.Drawing.Graphics g, float s, float vol, bool muted, bool darkTaskbar)
     {
         var t = Tones("soundmixer");
         var ink = darkTaskbar ? System.Drawing.Color.White : System.Drawing.Color.FromArgb(0x1B, 0x1B, 0x21);
         var green = darkTaskbar ? t[1] : t[2];
+        if (muted) green = darkTaskbar ? System.Drawing.Color.FromArgb(0x9A, 0x9A, 0x9A) : System.Drawing.Color.FromArgb(0x80, 0x80, 0x86);
         var m = MixerShape;
         float x0 = m[0], x1 = m[1], kr = m[5], gap = m[6], sx = m[7];
         vol = System.Math.Max(0, System.Math.Min(1, vol));
@@ -12833,13 +13093,24 @@ static class OysterGlyphs
                 new System.Drawing.PointF(mouth * s, (c - ch / 2) * s), new System.Drawing.PointF(mouth * s, (c + ch / 2) * s),
                 new System.Drawing.PointF((sx + bw) * s, (c + bh / 2) * s), new System.Drawing.PointF(sx * s, (c + bh / 2) * s) });
             if (muted)
-                using (var cross = new System.Drawing.Pen(green, Whole(m[16] * s)))
+            {
+                // The badge, with a clear ring cut around it so it stands apart from the grey shape below.
+                var red = darkTaskbar ? System.Drawing.Color.FromArgb(0xFF, 0x4D, 0x4F) : System.Drawing.Color.FromArgb(0xD1, 0x34, 0x38);
+                float bc = 17f * s, br = 6.6f * s, cut = 1.4f * s;
+                var mode = g.CompositingMode;
+                g.CompositingMode = System.Drawing.Drawing2D.CompositingMode.SourceCopy;
+                using (var clear = new System.Drawing.SolidBrush(System.Drawing.Color.Transparent))
+                    g.FillEllipse(clear, bc - br - cut, bc - br - cut, 2 * (br + cut), 2 * (br + cut));
+                g.CompositingMode = mode;
+                using (var dot = new System.Drawing.SolidBrush(red)) g.FillEllipse(dot, bc - br, bc - br, 2 * br, 2 * br);
+                using (var cross = new System.Drawing.Pen(System.Drawing.Color.White, System.Math.Max(1f, 2.0f * s)))
                 {
                     cross.StartCap = cross.EndCap = System.Drawing.Drawing2D.LineCap.Round;
-                    float h = m[15] * s, mx = (mouth + 3.2f) * s;
-                    g.DrawLine(cross, mx - h, by - h, mx + h, by + h);
-                    g.DrawLine(cross, mx + h, by - h, mx - h, by + h);
+                    float h = 2.5f * s;
+                    g.DrawLine(cross, bc - h, bc - h, bc + h, bc + h);
+                    g.DrawLine(cross, bc + h, bc - h, bc - h, bc + h);
                 }
+            }
             else
                 using (var wave = new System.Drawing.Pen(green, Whole(m[12] * s)))
                 {

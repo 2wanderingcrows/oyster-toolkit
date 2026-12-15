@@ -358,6 +358,28 @@
       </Setter>
     </Style>
 
+    <!-- A text box like Windows 11's: rounded, a fine border, and an accent line along the bottom. -->
+    <Style x:Key="RenameField" TargetType="TextBox">
+      <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+      <Setter Property="CaretBrush" Value="{DynamicResource Ink}"/>
+      <Setter Property="SelectionBrush" Value="{DynamicResource Accent}"/>
+      <Setter Property="FontSize" Value="13.5"/>
+      <Setter Property="MaxLength" Value="60"/>
+      <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+      <Setter Property="Margin" Value="-6,-3,0,-3"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="TextBox">
+            <Grid>
+              <Border CornerRadius="4" Background="{DynamicResource Bg}" BorderBrush="{DynamicResource Line}" BorderThickness="1"/>
+              <Border CornerRadius="0,0,4,4" Height="2" VerticalAlignment="Bottom" Margin="1,0,1,0" Background="{DynamicResource Accent}"/>
+              <ScrollViewer x:Name="PART_ContentHost" Margin="5,3,5,4" Focusable="False" VerticalScrollBarVisibility="Disabled" HorizontalScrollBarVisibility="Hidden"/>
+            </Grid>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
     <!-- The small "plays on" pill beside an app's name. -->
     <Style x:Key="Pill" TargetType="Button">
       <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
@@ -795,7 +817,7 @@
     <!-- One player's card. In the middle it is the full card; to the side it shrinks to a pill showing a sliver of
          its picture, and what's on it fades away (the carousel sets Full and Open). -->
     <DataTemplate x:Key="MediaCardTpl">
-      <Border CornerRadius="16" Background="{DynamicResource MediaBg}" BorderBrush="{DynamicResource Line}" BorderThickness="1" MinHeight="170"
+      <Border CornerRadius="16" Background="{DynamicResource MediaBg}" BorderBrush="{DynamicResource Line}" BorderThickness="1" MinHeight="150"
               ToolTip="{Binding Tip}" ToolTipService.InitialShowDelay="2500" AutomationProperties.Name="{Binding Tip}">
         <Border.Effect>
           <DropShadowEffect BlurRadius="26" ShadowDepth="6" Direction="270" Opacity="0.30" Color="#000000"/>
@@ -837,7 +859,7 @@
           </Border>
 
           <!-- A slim side card shows its app's icon at the top, level with the full card's, so you can tell whose it is. -->
-          <Grid Width="20" Height="20" VerticalAlignment="Top" HorizontalAlignment="Center" Margin="0,14,0,0" IsHitTestVisible="False"
+          <Grid Width="20" Height="20" VerticalAlignment="Top" HorizontalAlignment="Center" Margin="0,12,0,0" IsHitTestVisible="False"
                 Opacity="{Binding Open, Converter={StaticResource Calc}, ConverterParameter=below:0.4}">
             <Border CornerRadius="5" Background="{Binding Tint}" Visibility="{Binding NoIcon, Converter={StaticResource Vis}}">
               <TextBlock Text="{Binding Initial}" Foreground="#FFFFFF" FontWeight="SemiBold" FontSize="11" HorizontalAlignment="Center" VerticalAlignment="Center"/>
@@ -849,8 +871,8 @@
 
           <!-- A slim side card keeps a small play/pause at its foot, so every player can be paused from here: the big
                button made small, a solid circle inside a see-through ring. Its centre lines up with the full card's
-               previous / bar / next row (36 px tall, 10 px above the card's foot). -->
-          <Button VerticalAlignment="Bottom" HorizontalAlignment="Center" Margin="0,0,0,15" Width="26" Height="26"
+               previous / bar / next row (36 px tall, 8 px above the card's foot). -->
+          <Button VerticalAlignment="Bottom" HorizontalAlignment="Center" Margin="0,0,0,13" Width="26" Height="26"
                   Command="{Binding Toggle}" AutomationProperties.Name="{Binding PlayTip}"
                   Opacity="{Binding Open, Converter={StaticResource Calc}, ConverterParameter=below:0.4}">
             <Button.Style>
@@ -913,7 +935,7 @@
           <Grid Style="{StaticResource CardInk}" HorizontalAlignment="Left" ClipToBounds="True"
                 Width="{Binding Full, Converter={StaticResource Calc}, ConverterParameter=minus:2}"
                 Opacity="{Binding Open}" IsHitTestVisible="{Binding IsActive}">
-            <Grid Margin="16,14,14,10">
+            <Grid Margin="16,12,14,8">
               <Grid.RowDefinitions>
                 <RowDefinition Height="Auto"/>
                 <RowDefinition Height="*"/>
@@ -967,7 +989,7 @@
               </DockPanel>
 
               <!-- Title and artist (long titles wrap), and play or pause. -->
-              <Grid Grid.Row="1" Margin="0,8,0,6" MinHeight="56">
+              <Grid Grid.Row="1" Margin="0,6,0,4" MinHeight="56">
                 <Grid.ColumnDefinitions>
                   <ColumnDefinition Width="*"/>
                   <ColumnDefinition Width="Auto"/>
@@ -1026,16 +1048,23 @@
   </Window.Resources>
 
   <!-- The left 40 px (right, with the taskbar on the left) are clear: room for the media card's glow. -->
-  <StackPanel x:Name="Root" Margin="40,0,0,0">
+  <!-- On a scaled-up screen (Leanback) the whole panel shrinks a little so every slider shows (PanelScale, see Fit). -->
+  <StackPanel x:Name="Root" Margin="40,0,0,0" TextOptions.TextFormattingMode="{Binding PanelTextMode}">
   <StackPanel.RenderTransform>
     <TranslateTransform x:Name="Slide" Y="0"/>
   </StackPanel.RenderTransform>
+  <StackPanel.LayoutTransform>
+    <ScaleTransform ScaleX="{Binding PanelScale}" ScaleY="{Binding PanelScale}"/>
+  </StackPanel.LayoutTransform>
 
   <!-- What's playing: a carousel of cards, one per player, after Android 17's media carousel. Hidden when nothing
        plays. Click the card in the middle to go to the tab or window that's playing; click a side card, swipe, or
        scroll to bring another player to the middle. -->
   <Grid x:Name="MediaWrap" Margin="14,14,14,-6" Visibility="Collapsed" DataContext="{Binding Media}" sm:Reveal.Open="{Binding Show}">
     <!-- The glow: a soft light around the card in the middle while the pointer is on it. It reaches 40 px past the card. -->
+    <!-- The glow layers sit on canvases, so they never make the carousel taller: up to 1.55 they did, and a card
+         that had once been tall (a long title) kept the whole card that tall, with an empty band above and below. -->
+    <Canvas IsHitTestVisible="False">
     <Grid x:Name="GlowBack" HorizontalAlignment="Left" VerticalAlignment="Top" IsHitTestVisible="False">
       <Grid x:Name="GlowHalo" Margin="-40" Opacity="0">
         <Border x:Name="GlowBloom" Margin="40" CornerRadius="16" BorderThickness="4">
@@ -1046,18 +1075,21 @@
         </Border>
       </Grid>
     </Grid>
+    </Canvas>
     <ItemsControl x:Name="MediaList" ItemsSource="{Binding Cards}" ItemTemplate="{StaticResource MediaCardTpl}" Focusable="False">
       <ItemsControl.ItemsPanel>
         <ItemsPanelTemplate><sm:Carousel Index="{Binding ActiveIndex}"/></ItemsPanelTemplate>
       </ItemsControl.ItemsPanel>
     </ItemsControl>
     <!-- Over the card in the middle: a soft shade on hover, the lit edge just inside it, and a touch of white near the pointer. -->
+    <Canvas IsHitTestVisible="False">
     <Grid x:Name="GlowFront" HorizontalAlignment="Left" VerticalAlignment="Top" IsHitTestVisible="False">
       <Border x:Name="MediaCard" CornerRadius="16" Background="Transparent"/>
       <Border x:Name="MediaShade" CornerRadius="16" Background="{DynamicResource Ink}" Opacity="0"/>
       <Border x:Name="GlowRim" CornerRadius="16" BorderThickness="1.5" Opacity="0"/>
       <Border x:Name="GlowSpec" CornerRadius="16" BorderThickness="1.5" BorderBrush="#FFFFFF" Opacity="0"/>
     </Grid>
+    </Canvas>
   </Grid>
 
   <!-- Margin leaves room for the shadow. -->
@@ -1116,7 +1148,17 @@
                                 Data="M 5,12.5 L 10,17 L 19,7" Visibility="{Binding IsDefault, Converter={StaticResource Vis}}" VerticalAlignment="Center"/>
                           <Path Width="17" Height="17" Stretch="Uniform" Stroke="{DynamicResource Ink2}" StrokeThickness="1.6" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Data="{Binding KindGlyph}" VerticalAlignment="Center"/>
                           <StackPanel Margin="11,0,8,0" VerticalAlignment="Center">
-                            <TextBlock Text="{Binding Name}" FontSize="13.5" TextWrapping="Wrap"/>
+                            <Grid>
+                              <TextBlock Text="{Binding Name}" FontSize="13.5" TextWrapping="Wrap">
+                                <TextBlock.Style><Style TargetType="TextBlock"><Style.Triggers>
+                                  <DataTrigger Binding="{Binding Renaming}" Value="True"><Setter Property="Visibility" Value="Hidden"/></DataTrigger>
+                                </Style.Triggers></Style></TextBlock.Style>
+                              </TextBlock>
+                              <!-- Right-click, Rename: the name turns into a text box, in place. Enter keeps it, Esc doesn't. -->
+                              <TextBox Style="{StaticResource RenameField}" Text="{Binding EditName, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                       Visibility="{Binding Renaming, Converter={StaticResource Vis}}" sm:RenameBox.Active="{Binding Renaming}"
+                                       AutomationProperties.Name="Name for this output"/>
+                            </Grid>
                             <TextBlock Text="{Binding Detail}" FontSize="11.5" Foreground="{DynamicResource Mut}" TextWrapping="Wrap"/>
                           </StackPanel>
                         </DockPanel>

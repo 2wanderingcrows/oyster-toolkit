@@ -1,5 +1,13 @@
 # Sound Mixer changelog
 
+## 1.56
+- In Leanback Mode (or any screen scaled above 125%), the whole mixer shrinks a little so every app's slider shows without scrolling, and nothing is cut off. It never goes below 125% of normal size.
+- The media card is shorter. It had grown far taller than its words: a glow layer behind the card kept the height of the tallest title the card had ever shown, so a card that once had a long title stayed that tall, with an empty band above and below. It now fits what's on it, and its padding is a little slimmer.
+- Rename an output: right-click it in the outputs list (or under an app's output pill) and choose Rename. The name changes in place; Enter keeps it, Esc doesn't. Your name shows everywhere in Sound Mixer, with Windows' own name underneath. Right-click and choose Use Windows' name to go back.
+- Switching outputs (say from speakers to your headset) now moves the sound straight over. Before, an app could stay silent on the new output until you touched its volume: Windows starts the app's sound there at whatever level it last had on that output, which could be muted or 0%, and Sound Mixer sometimes made it worse by handing over a level remembered from a silent leftover stream. The new output now gets the level the app was really playing at, whether or not "Remember volumes" is on.
+- An app's slider shows the level of the sound you're hearing, not a silent leftover stream on another output.
+- Muted is much easier to see on the tray icon: it turns grey with a round red badge and a white x, instead of a small green x.
+
 ## 1.55
 - The microphone's options button is now just a settings icon; the shortcut shows inside the options.
 - No tooltips on the Ko-fi and settings buttons.
