@@ -7603,6 +7603,8 @@ namespace SoundMixer
 
         static void Save(FrameworkElement root, double width0, string file, StringBuilder report)
         {
+            // The report so far, so a run that stops partway (or hangs) shows how far it got.
+            try { File.WriteAllText(Path.Combine(Path.GetDirectoryName(file), "selftest.txt"), report + "(still running: drawing " + Path.GetFileName(file) + ")" + Environment.NewLine); } catch { }
             for (int i = 0; i < 3; i++)
             {
                 Settle();
