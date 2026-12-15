@@ -1,5 +1,5 @@
-WINDOW TABS (BETA)
-==================
+WINDOW TABS
+===========
 
 > Part of [Oyster Toolkit](../../README.md). The easiest way to
 > install it is the toolkit's setup app, which lets you pick this tool from a
@@ -9,9 +9,8 @@ Put any windows together as tabs, like tabs in a browser. A chat app, a music
 player and a notes window become one window with three tabs, one button on the
 taskbar, and a small row of tabs floating just above it.
 
-This is a beta. It has been tested with test windows on Windows, not yet with
-every app. If an app misbehaves as a tab, take it out (see below) and add it to
-the Exclude list.
+If an app misbehaves as a tab, take it out (see below) and add it to the
+Exclude list.
 
 
 INSTALL

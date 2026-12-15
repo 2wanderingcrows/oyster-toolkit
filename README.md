@@ -18,6 +18,59 @@ every day. Install the ones you want, skip the rest. The world is your oyster!
 You don't need the whole toolkit. Every tool has an **Install just this** link, so pick only the ones you want.
 
 <details>
+<summary><img src="site/assets/icons/soundmixer.svg" width="20" height="20" alt=""> <b>Sound Mixer</b>: a volume for every app, plus a global mic on/off toggle.</summary>
+
+Music too loud, call too quiet, game on the wrong speakers. Set each app's volume and output in one click from the tray.
+
+- **A slider for every app**, with a live level so you see what's making noise
+- **Send any app to other speakers or headphones**, or switch where all sound plays
+- **What's playing on top**, with play, pause and skip
+- **Jump to the tab that's playing**: click the player in Windows' volume flyout, even if the tab is in another window or on another screen (Edge, Chrome, Brave, Firefox, Opera and Vivaldi, no extension)
+- **Media keys go to what's playing**, and it pauses when your headphones disconnect
+- **Lock your mic level** so apps can't turn it down, and see which one tried
+- Slim sliders, or thick pills in each app's own colour, on frosted glass if you like
+- Right-click an app you never touch to hide it from the list
+- **Shortcuts for the app in front**, and scroll on the tray icon for volume
+- Pin your headphones or TV to switch to them when they connect
+- **One shortcut mutes your microphone** in every app, with a pill on screen while it's off, or hold to talk
+
+[More about Sound Mixer](tools/soundmixer) · [Install just this](https://oystertoolkit.com/install-soundmixer.cmd)
+
+The tab jump and media keys are Media Tab Jump, which installs on its own too: [more about it](tools/mediatabjump) · [install just Media Tab Jump](https://oystertoolkit.com/install-mediatabjump.cmd)
+</details>
+
+<details>
+<summary><img src="site/assets/icons/windowtabs.svg" width="20" height="20" alt=""> <b>Window Tabs</b>: drag windows together into tabs.</summary>
+
+Chat, music and notes in three windows you keep hunting for. Drag them together and they become tabs, like in a browser.
+
+- **Hold Shift and drag a window onto another's title bar** to make tabs
+- One window and one taskbar button per group, with a count of its tabs
+- Switch with a click, the scroll wheel or Win+Alt+PageDown
+- **The + button opens any app** straight into the group
+- Store apps like Calculator, Photos and Settings work too
+- Right-click the taskbar button to pick a tab, ungroup or save the group
+- **Save a group** and reopen it in one go, or keep its apps together whenever they open
+
+[More about Window Tabs](tools/windowtabs) · [Install just this](https://oystertoolkit.com/install-windowtabs.cmd)
+</details>
+
+<details>
+<summary><img src="site/assets/icons/focusguard.svg" width="20" height="20" alt=""> <b>Focus Guard</b>: block distracting sites and apps with focus modes and ready-made lists.</summary>
+
+One more video, one quick look at chat, and the afternoon is gone. Focus Guard keeps your attention on your work.
+
+- **Focus modes**: click the tray circle for Work, Study or Deep focus, and distractions stay blocked until you switch
+- **Ready-made block lists**: social media, news, video, gaming, shopping, gambling and adult content, or your own
+- Works in **every browser**, private and incognito windows included
+- A built-in **Pomodoro timer**, and **locked** sessions that can't be stopped early
+- Windows that open by themselves **wait behind yours** while you type
+- Never records what you type or where you browse
+
+[More about Focus Guard](tools/focusguard) · [Install just this](https://oystertoolkit.com/install-focusguard.cmd)
+</details>
+
+<details>
 <summary><img src="site/assets/icons/leanback.svg" width="20" height="20" alt=""> <b>Leanback Mode</b>: use your PC from the couch with a game controller.</summary>
 
 Pick up a controller and Windows rearranges itself for the couch. Put it down and your desktop is back.
@@ -36,6 +89,21 @@ Pick up a controller and Windows rearranges itself for the couch. Put it down an
 - Xbox, PlayStation, Switch Pro, 8BitDo and generic Bluetooth or 2.4 GHz pads
 
 [More about Leanback Mode](tools/leanback) · [Install just this](https://oystertoolkit.com/install-leanback.cmd)
+</details>
+
+<details>
+<summary><img src="site/assets/icons/gamemode.svg" width="20" height="20" alt=""> <b>Game Mode</b>: free up your PC for a game or a stream in one press.</summary>
+
+Browsers, chat and sync apps sit on memory and CPU while you play. Press one shortcut and they pause or slow down; press it again and they're back exactly as they were.
+
+- **Freeze, Calm or Close**, picked per app, with the safe choice to start
+- Ready-made modes: **Gaming, Streaming, Focus, Battery saver**, or your own
+- Ctrl+Alt+G, the tray menu, or a **desktop shortcut** for any mode
+- Turns on by itself when a game starts, if you link one
+- Windows, sound, anti-cheat and the app you're using are never touched
+- Switch to a paused app and it wakes up; if anything goes wrong, everything wakes
+
+[More about Game Mode](tools/gamemode) · [Install just this](https://oystertoolkit.com/install-gamemode.cmd)
 </details>
 
 <details>
@@ -65,74 +133,6 @@ Sign in and a dozen apps throw their windows at you. Pick which ones open minimi
 - Minimizes again if an app pops itself back up
 
 [More about Startup Minimizer](tools/startupminimizer) · [Install just this](https://oystertoolkit.com/install-startupminimizer.cmd)
-</details>
-
-<details>
-<summary><img src="site/assets/icons/focusguard.svg" width="20" height="20" alt=""> <b>Focus Guard</b>: block distracting sites and apps with focus modes and ready-made lists.</summary>
-
-One more video, one quick look at chat, and the afternoon is gone. Focus Guard keeps your attention on your work.
-
-- **Focus modes**: click the tray circle for Work, Study or Deep focus, and distractions stay blocked until you switch
-- **Ready-made block lists**: social media, news, video, gaming, shopping, gambling and adult content, or your own
-- Works in **every browser**, private and incognito windows included
-- A built-in **Pomodoro timer**, and **locked** sessions that can't be stopped early
-- Windows that open by themselves **wait behind yours** while you type
-- Never records what you type or where you browse
-
-[More about Focus Guard](tools/focusguard) · [Install just this](https://oystertoolkit.com/install-focusguard.cmd)
-</details>
-
-<details>
-<summary><img src="site/assets/icons/soundmixer.svg" width="20" height="20" alt=""> <b>Sound Mixer</b>: a volume for every app, plus a global mic on/off toggle.</summary>
-
-Music too loud, call too quiet, game on the wrong speakers. Set each app's volume and output in one click from the tray.
-
-- **A slider for every app**, with a live level so you see what's making noise
-- **Send any app to other speakers or headphones**, or switch where all sound plays
-- **What's playing on top**, with play, pause and skip
-- **Jump to the tab that's playing**: click the player in Windows' volume flyout, even if the tab is in another window or on another screen (Edge, Chrome, Brave, Firefox, Opera and Vivaldi, no extension)
-- **Media keys go to what's playing**, and it pauses when your headphones disconnect
-- **Lock your mic level** so apps can't turn it down, and see which one tried
-- Slim sliders, or thick pills in each app's own colour, on frosted glass if you like
-- Right-click an app you never touch to hide it from the list
-- **Shortcuts for the app in front**, and scroll on the tray icon for volume
-- Pin your headphones or TV to switch to them when they connect
-- **One shortcut mutes your microphone** in every app, with a pill on screen while it's off, or hold to talk
-
-[More about Sound Mixer](tools/soundmixer) · [Install just this](https://oystertoolkit.com/install-soundmixer.cmd)
-
-The tab jump and media keys are Media Tab Jump, which installs on its own too: [more about it](tools/mediatabjump) · [install just Media Tab Jump](https://oystertoolkit.com/install-mediatabjump.cmd)
-</details>
-
-<details>
-<summary><img src="site/assets/icons/windowtabs.svg" width="20" height="20" alt=""> <b>Window Tabs</b> (beta): drag windows together into tabs.</summary>
-
-Chat, music and notes in three windows you keep hunting for. Drag them together and they become tabs, like in a browser.
-
-- **Hold Shift and drag a window onto another's title bar** to make tabs
-- One window and one taskbar button per group, with a count of its tabs
-- Switch with a click, the scroll wheel or Win+Alt+PageDown
-- **The + button opens any app** straight into the group
-- Store apps like Calculator, Photos and Settings work too
-- Right-click the taskbar button to pick a tab, ungroup or save the group
-- **Save a group** and reopen it in one go, or keep its apps together whenever they open
-
-[More about Window Tabs](tools/windowtabs) · [Install just this](https://oystertoolkit.com/install-windowtabs.cmd)
-</details>
-
-<details>
-<summary><img src="site/assets/icons/gamemode.svg" width="20" height="20" alt=""> <b>Game Mode</b>: free up your PC for a game or a stream in one press.</summary>
-
-Browsers, chat and sync apps sit on memory and CPU while you play. Press one shortcut and they pause or slow down; press it again and they're back exactly as they were.
-
-- **Freeze, Calm or Close**, picked per app, with the safe choice to start
-- Ready-made modes: **Gaming, Streaming, Focus, Battery saver**, or your own
-- Ctrl+Alt+G, the tray menu, or a **desktop shortcut** for any mode
-- Turns on by itself when a game starts, if you link one
-- Windows, sound, anti-cheat and the app you're using are never touched
-- Switch to a paused app and it wakes up; if anything goes wrong, everything wakes
-
-[More about Game Mode](tools/gamemode) · [Install just this](https://oystertoolkit.com/install-gamemode.cmd)
 </details>
 
 <details>

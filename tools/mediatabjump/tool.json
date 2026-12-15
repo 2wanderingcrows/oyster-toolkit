@@ -7,5 +7,6 @@
   "uninstall": "Uninstall.ps1",
   "detect": "%LOCALAPPDATA%\\MediaTabJump\\MediaTabJump.exe",
   "startup": ["MediaTabJump.run.txt"],
-  "admin": false
+  "admin": false,
+  "order": 15
 }
