@@ -1,5 +1,5 @@
-WINDOW TABS (BETA)
-==================
+WINDOW TABS
+===========
 
 > Part of [Oyster Toolkit](../../README.md). The easiest way to
 > install it is the toolkit's setup app, which lets you pick this tool from a
@@ -9,9 +9,8 @@ Put any windows together as tabs, like tabs in a browser. A chat app, a music
 player and a notes window become one window with three tabs, one button on the
 taskbar, and a small row of tabs floating just above it.
 
-This is a beta. It has been tested with test windows on Windows, not yet with
-every app. If an app misbehaves as a tab, take it out (see below) and add it to
-the Exclude list.
+If an app misbehaves as a tab, take it out (see below) and add it to the
+Exclude list.
 
 
 INSTALL
@@ -43,12 +42,14 @@ Windows 11 drops from the top of the screen. Your Snap settings stay as they are
 Merge two groups: drag a group by its window's title bar onto another group's
 row of tabs (or onto a single window's title bar), and every tab joins it.
 
-Taskbar: a group has one taskbar button with a badge for the number of tabs.
-It stays in the same spot while you switch tabs. Point at it to see a preview
-of every tab side by side, each with its title; click one to switch to it, or
-use its close button to close that window. Right-click the button to jump to
-any tab, ungroup, or save the group. Pick the badge size (Small, Medium or
-Large) with "Tab count size" in the toolkit, and turn all of this off with
+Taskbar: a group has one taskbar button with a badge in its corner. With two
+tabs, the badge is the other app's icon; with more, it shows the next two apps
+stacked like cards. Turn off "App icons on the badge" in the toolkit to see the
+number of tabs instead, and pick that number's size with "Badge size".
+The button stays in the same spot while you switch tabs. Point at it to see a
+preview of every tab side by side, each with its title; click one to switch to
+it, or use its close button to close that window. Right-click the button to
+jump to any tab, ungroup, or save the group. Turn all of this off with
 "One taskbar button per group".
 
 Taskbar icon: the group's button shows the icon of the tab in front and

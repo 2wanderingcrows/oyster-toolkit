@@ -1,5 +1,14 @@
 # Window Tabs changelog
 
+## 1.33
+- No longer a beta.
+- Its menus follow the toolkit's Tint setting: None takes the accent wash away, More makes it richer.
+
+## 1.32
+- The badge on a group's taskbar button now shows app icons instead of a number. With two tabs, it's the icon of the other app in the group, filling the badge's whole corner, so it's a little bigger than the number was. With three or more, the next two apps sit stacked like cards, the next one in front.
+- The badge follows along as you switch tabs: it always shows the tabs that aren't in front.
+- If you'd rather see the number of tabs, turn off "App icons on the badge" on the Window Tabs page in the toolkit (or set BadgeIcons=false in settings.ini).
+
 ## 1.31
 - Compact tabs are on by default: a group's tabs tuck into a small bar on the window's top edge and slide down when you point at it. This update turns it on once for everyone; turn off "Compact tabs" on the Window Tabs page in the toolkit to keep the full row above each window, and it stays off from then on.
 - If the installer is started from inside an app's sandbox (like the Claude desktop app), it now runs itself again outside it, so the install lands where Windows can see it.

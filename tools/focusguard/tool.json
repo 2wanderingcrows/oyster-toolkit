@@ -7,5 +7,6 @@
   "uninstall": "Uninstall.ps1",
   "detect": "%LOCALAPPDATA%\\FocusGuard\\FocusGuard.exe",
   "startup": ["FocusGuard.run.txt"],
-  "admin": false
+  "admin": false,
+  "order": 30
 }

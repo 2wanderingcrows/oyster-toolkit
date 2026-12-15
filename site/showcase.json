@@ -81,8 +81,7 @@
         "**The + button opens any app** straight into the group",
         "Store apps like Calculator, Photos and Settings work too",
         "Right-click the taskbar button to pick a tab, ungroup or save the group",
-        "**Save a group** and reopen it in one go, or keep its apps together whenever they open",
-        "Beta: built and tested on Windows, not yet with every app"
+        "**Save a group** and reopen it in one go, or keep its apps together whenever they open"
       ],
       "image": "assets/windowtabs.png",
       "alt": "The Window Tabs page: two groups of tabs open, and saved groups called Morning and Music and chat",
