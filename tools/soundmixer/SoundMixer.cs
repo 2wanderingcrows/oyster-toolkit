@@ -2905,7 +2905,7 @@ namespace SoundMixer
             double least = dpi > 1.3 ? Math.Max(0.6, 1.25 / dpi) : 1;
             double whole = rest + apps + (wants ? media : 0) + Slack;
             double scale = whole > full ? Math.Max(least, full / whole) : 1;
-            scale = Math.Floor(scale * 50) / 50;   // in steps of 2%, so small changes don't jiggle it
+            scale = Math.Max(least, Math.Floor(scale * 50) / 50);   // in steps of 2%, so small changes don't jiggle it
             if (scale > 0.995) scale = 1;
             // A little give before it grows back, so it doesn't step back and forth at the edge.
             if (scale > Vm.PanelScale && scale < 1 && scale - Vm.PanelScale < 0.03) scale = Vm.PanelScale;
@@ -6422,6 +6422,9 @@ namespace SoundMixer
                 r.Intersect(clip);
                 if (r.IsEmpty || r.Height < fullHeight * 0.6) return;
             }
+            // A panel shrunk to fit a scaled-up screen (Mixer.Fit) is drawn through its layout transform.
+            var shrink = root.LayoutTransform;
+            if (shrink != null && !shrink.Value.IsIdentity) r = shrink.TransformBounds(r);
             r.Offset(origin);
             int x0 = Math.Max(0, (int)Math.Floor(r.Left * scale)), y0 = Math.Max(0, (int)Math.Floor(r.Top * scale));
             int x1 = Math.Min(w, (int)Math.Ceiling(r.Right * scale)), y1 = Math.Min(h, (int)Math.Ceiling(r.Bottom * scale));
