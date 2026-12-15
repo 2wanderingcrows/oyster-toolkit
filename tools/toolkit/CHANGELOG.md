@@ -1,5 +1,10 @@
 # Toolkit tray app changelog
 
+## 2.13
+- Sound Mixer's glass background is on by default.
+- "Colours" is now spelled "colors" everywhere in the settings.
+- Help has two new Sound Mixer answers: links that open in a web app's own window, and what Reset does.
+
 ## 2.12
 - The Window Tabs page has a new switch, "App icons on the badge", for the badge on a group's taskbar button. "Tab count size" is now called "Badge size".
 

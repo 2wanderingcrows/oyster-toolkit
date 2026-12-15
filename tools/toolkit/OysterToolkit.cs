@@ -11638,7 +11638,11 @@ namespace OysterToolkit
                 .Q("How do I hide an app from the mixer?",
                    "Right-click the app and choose Hide from mixer. It keeps playing at the volume it has. To bring it back, right-click any app and choose Show with its name.")
                 .Q("How do I hide an output I never use?",
-                   "Right-click it in Sound Mixer's outputs list, or in the list under an app's output pill, and choose Hide this output. It leaves every list in Sound Mixer. To bring it back, right-click any output and choose Show with its name. Windows' default output always shows."));
+                   "Right-click it in Sound Mixer's outputs list and choose Hide this output. It leaves every list in Sound Mixer. To bring it back, right-click any output and choose Show with its name. Windows' default output always shows.")
+                .Q("A link opened in my web app's window and its browser tab closed",
+                   "A web app with its own slider (YouTube Music, say) runs in a window of its own. When another app opens a link to it, Sound Mixer opens the link in that window, closes the new browser tab, and closes the web app's older window, so it plays on its own slider. Links you open inside the browser itself are left alone.")
+                .Q("What does Reset at the bottom of Sound Mixer do?",
+                   "The same as Reset in Windows' own volume mixer: every app goes back to the default output at full volume, and Sound Mixer forgets the volumes it remembered for each app. Your outputs' own volumes stay as they are."));
 
             Groups.Add(new HelpGroup("Window Tabs", "windowtabs")
                 .Q("Windows don't turn into tabs when I drag them",
