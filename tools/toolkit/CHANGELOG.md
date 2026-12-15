@@ -1,5 +1,31 @@
 # Toolkit tray app changelog
 
+## 2.10
+- No tooltips on the Ko-fi and settings buttons.
+- A button you click no longer keeps a ring or border around it afterwards, even when the click opens another app and you come back. Buttons in the settings, the tray panel, the setup app and the updater show the focus ring only when you move to them with the keyboard (Tab or the arrow keys).
+- Help has a new Sound Mixer answer: how to hide an output you never use.
+
+## 2.09
+- A new Help page in settings, below Updates and about, answers the things that most often catch people out, grouped by tool: holding Shift to make window tabs and where compact tabs tuck away, changing Focus Guard's blocked sites and making modes, why the proxy setting changes, locked sessions, web app sliders and the microphone lock, pairing a controller and its buttons, a screen that stays zoomed in, a missing window, profiles, updates and older versions, uninstalling, Defender false alarms and reporting a bug. Click a question to open it; many answers have a button that takes you straight there.
+- The tray panel has a small Help button at the right end of its bottom row that opens the Help page.
+
+## 2.08
+- Menu text is crisper and lighter on every row. Rows with an icon (most of the tray menu) were drawn in plain grey smoothing, which made the letters blocky and heavy; they now use Windows' own ClearType text, like the rows without icons always did.
+- Right-click and drop-down menus wear the same background as the tray panel and Sound Mixer: your accent colour washed in from the top, fading into the panel colour. They follow the toolkit's light or dark mode and accent (before, they were Windows' plain grey and followed the taskbar's mode). Menus stay solid, and their text is checked for readability with every accent in light and dark.
+- The drop-down menus on the settings pages (choosing an app or a controller button action, for example) now look like the tray menus: rounded corners, roomy rows and the same background, in light and dark.
+
+## 2.07
+- Window Tabs' "Only while holding Shift" switch is on by default now, and its description says what it does.
+
+## 2.05
+- Sound Mixer's page has a new Advanced section with the Split all installed web apps switch, what it costs (a one-time sign-in for each web app, more memory), and how many web apps have a slider of their own.
+
+## 2.04
+- Sound Mixer's icon in the tray panel, sidebar and tool pages is now the new green slider and speaker, to match its tray icon.
+
+## 2.03
+- If Focus Guard has to be ended rather than closed when you turn it off, Windows' proxy settings are still put back as they were.
+
 ## 2.02
 - Each focus mode on the Focus Guard page has its own banner: Work is a clear morning blue with soft ribbons, Study a warm lamplight orange, Deep focus a starry night, and Off a calm slate. Breaks get a fresh teal, and modes you make get one of four extra looks. Switching modes fades softly from one to the next.
 - New "Panel circle" setting on the Focus Guard page. By default a click on the circle now turns one mode on and the next click turns it off; pick which mode, or choose "Every mode in turn" to keep the old way of stepping through every mode.

@@ -20,7 +20,10 @@
 // Build (no SDK needed, uses the C# compiler that ships with Windows):
 //   C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe /nologo /target:winexe /optimize+
 //     /r:System.Windows.Forms.dll /r:System.Drawing.dll /out:..\LeanbackMode.exe LeanbackMode.cs
+//   (Install.ps1 builds it twice: first plain to draw the icon with --make-icon, then with /win32icon so
+//   the Start menu, Windows search and Task Manager show the controller instead of a blank program icon.)
 // Management options (used by uninstall.ps1):
+//   --make-icon <file.ico>  write the app icon (the controller from the toolkit's icon set), then exit
 //   --exit     ask the running copy to close (it switches back to desktop mode first), wait for it, then exit
 //   --reset    set display scaling and pointer size back to NormalScale / NormalPointerSize right away
 // Test options:
@@ -59,6 +62,11 @@ namespace LeanbackMode
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
 
+            if (args.Length >= 2 && args[0] == "--make-icon")
+            {
+                OysterGlyphs.WriteIco(args[1], delegate(int size) { return OysterGlyphs.Draw("leanback", size, null, false); });
+                return;
+            }
             if (args.Length >= 1 && args[0] == "--exit")
             {
                 EventWaitHandle ev;
@@ -2795,7 +2803,8 @@ namespace LeanbackMode
     //   - solid surface, 8 px rounded corners with Windows' own border and shadow
     //   - 32 px rows, 16 px Segoe Fluent glyphs in a 40 px gutter, 14 px Segoe UI Variable text
     //   - a soft rounded hover fill inset 4 px, full-width hairline separators
-    //   - colours follow the taskbar's light or dark mode, as Windows' menus do
+    //   - the same background as the toolkit's panels and Sound Mixer: the app's light or dark mode, with the
+    //     chosen accent washed in from the top (solid, never see-through), so every tool's menus match
     //   - opens centred over the clicked icon, 12 px above the taskbar, rising and fading in
     // Every size is in 96-dpi pixels, scaled to the screen's DPI, and the menu is always kept on screen.
     // ======================================================================
@@ -2809,6 +2818,10 @@ namespace LeanbackMode
         public static bool Motion = true;
         // The colour of the "update ready" dot. Apps with their own accent colour set this.
         public static Func<SD.Color> AccentSource = null;
+        // The app's own light or dark mode and accent, for the menu's background. Left unset (Leanback), the menu
+        // reads the toolkit's Theme and Accent settings itself, the way Sound Mixer does, so every tool matches.
+        public static Func<bool> DarkSource = null;
+        public static Func<SD.Color> WashSource = null;
 
         static bool dark;
         static float scale = 1f;
@@ -2865,17 +2878,13 @@ namespace LeanbackMode
 
         static void ReadLook()
         {
-            // Windows' tray menus follow the taskbar ("Choose your default Windows mode"), not the app mode.
-            dark = false;
-            try
-            {
-                using (var k = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"))
-                {
-                    object v = k == null ? null : k.GetValue("SystemUsesLightTheme");
-                    dark = v is int && (int)v == 0;
-                }
-            }
-            catch { }
+            // The menus wear the toolkit's own background (its panels and Sound Mixer's), so they follow the app's
+            // light or dark mode and the chosen accent rather than the taskbar.
+            SD.Color accent;
+            ToolkitLook(out dark, out accent);
+            if (DarkSource != null) try { dark = DarkSource(); } catch { }
+            if (WashSource != null) try { accent = WashSource(); } catch { }
+            Wash(accent);
             try { using (var g = SD.Graphics.FromHwnd(IntPtr.Zero)) scale = Math.Max(1f, g.DpiX / 96f); } catch { scale = 1f; }
             if (textFont == null || fontScale != scale)
             {
@@ -2890,6 +2899,98 @@ namespace LeanbackMode
                 iconFont = new SD.Font(icons, 12f);
                 arrowFont = new SD.Font(icons, 9f);
             }
+        }
+
+        // The toolkit's Theme (System, Light, Dark) and Accent (Windows or #RRGGBB), read as Sound Mixer reads them.
+        static void ToolkitLook(out bool isDark, out SD.Color accent)
+        {
+            string mode = "System", key = "Windows";
+            try
+            {
+                string ini = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "OysterToolkit", "settings.ini");
+                if (System.IO.File.Exists(ini))
+                    foreach (var raw in System.IO.File.ReadAllLines(ini))
+                    {
+                        string line = raw.Trim();
+                        int eq = line.IndexOf('=');
+                        if (eq <= 0) continue;
+                        string k = line.Substring(0, eq).Trim(), v = line.Substring(eq + 1).Trim();
+                        if (k.Equals("Theme", StringComparison.OrdinalIgnoreCase)) mode = v;
+                        else if (k.Equals("Accent", StringComparison.OrdinalIgnoreCase)) key = v;
+                    }
+            }
+            catch { }
+            isDark = mode == "Dark";
+            if (mode != "Dark" && mode != "Light")
+            {
+                try
+                {
+                    using (var k = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"))
+                    {
+                        object v = k == null ? null : k.GetValue("AppsUseLightTheme");
+                        isDark = v is int && (int)v == 0;
+                    }
+                }
+                catch { }
+            }
+            accent = SD.Color.Empty;
+            if (key.StartsWith("#") && key.Length == 7)
+                try { accent = SD.Color.FromArgb(Convert.ToInt32(key.Substring(1, 2), 16), Convert.ToInt32(key.Substring(3, 2), 16), Convert.ToInt32(key.Substring(5, 2), 16)); } catch { }
+            if (accent.IsEmpty) accent = WindowsAccent();
+        }
+
+        // Sound Mixer's panel colour, with a wash of the accent at the top fading into it down the menu (Look.Apply in
+        // SoundMixer.cs and Theme.FlyoutWash / MenuWash in OysterToolkit.cs use the same numbers: keep them in step).
+        static SD.Color washTop = SD.Color.FromArgb(0xF9, 0xF9, 0xF9), washBg = SD.Color.FromArgb(0xF9, 0xF9, 0xF9);
+        static void Wash(SD.Color accent)
+        {
+            if (dark && Luma(accent) < 0.18) accent = Mix(accent, SD.Color.White, 0.3);
+            washBg = dark ? SD.Color.FromArgb(0x23, 0x23, 0x29) : SD.Color.FromArgb(0xFB, 0xFB, 0xFD);
+            washTop = Mix(accent, washBg, dark ? 0.80 : 0.88);
+        }
+
+        static SD.Color Mix(SD.Color a, SD.Color b, double t)
+        {
+            return SD.Color.FromArgb((int)(a.R + (b.R - a.R) * t), (int)(a.G + (b.G - a.G) * t), (int)(a.B + (b.B - a.B) * t));
+        }
+        static double Luma(SD.Color c) { return (0.2126 * c.R + 0.7152 * c.G + 0.0722 * c.B) / 255.0; }
+        static double Lin(int v) { double s = v / 255.0; return s <= 0.03928 ? s / 12.92 : Math.Pow((s + 0.055) / 1.055, 2.4); }
+        static double Contrast(SD.Color a, SD.Color b)
+        {
+            double la = 0.2126 * Lin(a.R) + 0.7152 * Lin(a.G) + 0.0722 * Lin(a.B), lb = 0.2126 * Lin(b.R) + 0.7152 * Lin(b.G) + 0.0722 * Lin(b.B);
+            return (Math.Max(la, lb) + 0.05) / (Math.Min(la, lb) + 0.05);
+        }
+        // A see-through fill (hover, separator) as it comes out on a background.
+        static SD.Color Over(SD.Color bg, SD.Color fill)
+        {
+            double a = fill.A / 255.0;
+            return SD.Color.FromArgb((int)Math.Round(bg.R + (fill.R - bg.R) * a), (int)Math.Round(bg.G + (fill.G - bg.G) * a), (int)Math.Round(bg.B + (fill.B - bg.B) * a));
+        }
+
+        // For the self-tests: every text colour of the menu against every background it can sit on (top and foot of the
+        // wash, with and without the hover fill), in light and dark, with accents from pale to deep. Text needs 4.5 to 1,
+        // the arrow and check glyphs 3 to 1 (WCAG). Returns what falls short.
+        public static List<string> ContrastProblems()
+        {
+            var bad = new List<string>();
+            bool keepDark = dark; SD.Color keepTop = washTop, keepBg = washBg;
+            try
+            {
+                foreach (bool d in new[] { false, true })
+                    foreach (var hex in new[] { "3B6CF6", "D98E04", "FFD400", "E5484D", "0B1A5C", "FFFFFF", "000000", "2E9E62", "C95FD0", "20B8A0" })
+                    {
+                        dark = d;
+                        Wash(SD.Color.FromArgb(Convert.ToInt32(hex, 16) | unchecked((int)0xFF000000)));
+                        foreach (var bg in new[] { washTop, washBg, Over(washTop, Hot), Over(washBg, Hot), Over(washTop, Down) })
+                        {
+                            double t = Contrast(Fg, bg), s = Contrast(Sub, bg);
+                            if (t < 4.5) bad.Add((d ? "dark" : "light") + " #" + hex + ": menu text " + t.ToString("0.00") + " to 1");
+                            if (s < 3.0) bad.Add((d ? "dark" : "light") + " #" + hex + ": menu arrow " + s.ToString("0.00") + " to 1");
+                        }
+                    }
+            }
+            finally { dark = keepDark; washTop = keepTop; washBg = keepBg; }
+            return bad;
         }
 
         // ---- tooltips: drawn here in Windows 11's own tooltip look (WinForms would show the old yellow box)
@@ -3097,19 +3198,25 @@ namespace LeanbackMode
             }
         }
 
-        // Windows 11 menu colours (the solid surface its menus fall back to), in light and dark.
-        static SD.Color Bg { get { return dark ? SD.Color.FromArgb(0x2C, 0x2C, 0x2C) : SD.Color.FromArgb(0xF9, 0xF9, 0xF9); } }
+        // The menu's surface is the toolkit's wash (see Wash); hover, press and separators are Windows 11's own
+        // see-through fills over it, so they sit as lightly on any accent as they do on Windows' plain grey.
+        static SD.Color Bg { get { return washBg; } }
         static SD.Color Fg { get { return dark ? SD.Color.White : SD.Color.FromArgb(0x1B, 0x1B, 0x1B); } }
         static SD.Color Dim { get { return dark ? SD.Color.FromArgb(0x79, 0x79, 0x79) : SD.Color.FromArgb(0x9F, 0x9F, 0x9F); } }
         static SD.Color Sub { get { return dark ? SD.Color.FromArgb(0xC5, 0xC5, 0xC5) : SD.Color.FromArgb(0x5F, 0x5F, 0x5F); } }
-        static SD.Color Hot { get { return dark ? SD.Color.FromArgb(0x39, 0x39, 0x39) : SD.Color.FromArgb(0xF0, 0xF0, 0xF0); } }
-        static SD.Color Down { get { return dark ? SD.Color.FromArgb(0x35, 0x35, 0x35) : SD.Color.FromArgb(0xF3, 0xF3, 0xF3); } }
-        static SD.Color Line { get { return dark ? SD.Color.FromArgb(0x3E, 0x3E, 0x3E) : SD.Color.FromArgb(0xEA, 0xEA, 0xEA); } }
+        static SD.Color Hot { get { return dark ? SD.Color.FromArgb(0x0F, 255, 255, 255) : SD.Color.FromArgb(0x0A, 0, 0, 0); } }
+        static SD.Color Down { get { return dark ? SD.Color.FromArgb(0x0B, 255, 255, 255) : SD.Color.FromArgb(0x06, 0, 0, 0); } }
+        static SD.Color Line { get { return dark ? SD.Color.FromArgb(0x16, 255, 255, 255) : SD.Color.FromArgb(0x0F, 0, 0, 0); } }
         static SD.Color Border { get { return dark ? SD.Color.FromArgb(0x1C, 0x1C, 0x1C) : SD.Color.FromArgb(0xE0, 0xE0, 0xE0); } }
 
         static SD.Color AccentNow()
         {
             if (AccentSource != null) try { return AccentSource(); } catch { }
+            return WindowsAccent();
+        }
+
+        static SD.Color WindowsAccent()
+        {
             try
             {
                 using (var k = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\DWM"))
@@ -3134,17 +3241,29 @@ namespace LeanbackMode
             return p;
         }
 
+        // The glyph is drawn smoothed, and the setting is put back afterwards: TextRenderer takes its font quality from
+        // the Graphics it draws on, so a row's words drawn after its glyph came out in plain grey smoothing instead of
+        // ClearType (blocky, heavier letters on every row with an icon; rows without one, like a submenu's, were crisp).
         static void Glyph(SD.Graphics g, string glyph, SD.Font font, SD.Color c, SD.RectangleF r)
         {
+            var was = g.TextRenderingHint;
             g.TextRenderingHint = SD.Text.TextRenderingHint.AntiAliasGridFit;
-            using (var b = new SD.SolidBrush(c))
-            using (var sf = new SD.StringFormat(SD.StringFormat.GenericTypographic) { Alignment = SD.StringAlignment.Center, LineAlignment = SD.StringAlignment.Center })
-                g.DrawString(glyph, font, b, r, sf);
+            try
+            {
+                using (var b = new SD.SolidBrush(c))
+                using (var sf = new SD.StringFormat(SD.StringFormat.GenericTypographic) { Alignment = SD.StringAlignment.Center, LineAlignment = SD.StringAlignment.Center })
+                    g.DrawString(glyph, font, b, r, sf);
+            }
+            finally { g.TextRenderingHint = was; }
         }
 
         protected override void OnRenderToolStripBackground(WF.ToolStripRenderEventArgs e)
         {
-            using (var b = new SD.SolidBrush(Bg)) e.Graphics.FillRectangle(b, e.AffectedBounds);
+            // One gradient for the whole menu, however much of it is being repainted, so a hovered row never shows a seam.
+            var strip = e.ToolStrip;
+            var full = new SD.Rectangle(0, -1, Math.Max(1, strip.Width), Math.Max(1, strip.Height) + 2);
+            using (var b = new SD.Drawing2D.LinearGradientBrush(full, washTop, washBg, SD.Drawing2D.LinearGradientMode.Vertical))
+                e.Graphics.FillRectangle(b, e.AffectedBounds);
         }
 
         // Windows 11 draws the rounded border itself. Older Windows gets a plain hairline.
@@ -3191,6 +3310,8 @@ namespace LeanbackMode
             if (it is WF.ToolStripSeparator) return;
             int left = TextLeft(it.Owner);
             var r = new SD.Rectangle(left, 0, it.Width - left - Px(12), it.Height - Px(1));
+            // Windows' own text smoothing (ClearType where it's on), like Windows' menus, on every row.
+            e.Graphics.TextRenderingHint = SD.Text.TextRenderingHint.SystemDefault;
             WF.TextRenderer.DrawText(e.Graphics, it.Text ?? "", it.Font, r, it.Enabled ? Fg : Dim,
                 WF.TextFormatFlags.Left | WF.TextFormatFlags.VerticalCenter | WF.TextFormatFlags.SingleLine | WF.TextFormatFlags.NoPadding | WF.TextFormatFlags.HidePrefix);
         }
@@ -5052,13 +5173,14 @@ static class OysterGlyphs
             { "autozoom", new object[] { new int[] { 0xFFE7A3, 0xFFB938, 0xE8710C, 0xFFE7A3 }, new string[] { "d|M15.2 13.4L21.6 19.8C22.4 20.6 22.4 21.8 21.6 22.6C20.8 23.4 19.6 23.4 18.8 22.6L12.4 16.2Z", "m|O 9.8 9.8 8.2", "l|O 9.8 9.8 5.6", "d|M8.8 6.8H10.8V8.8H12.8V10.8H10.8V12.8H8.8V10.8H6.8V8.8H8.8Z" } } },
             { "startupminimizer", new object[] { new int[] { 0xA6F0D0, 0x2FC98E, 0x0C8C7C, 0xA6F0D0 }, new string[] { "m|M2 5C2 3.9 2.9 3 4 3H20C21.1 3 22 3.9 22 5V14.6C22 15.7 21.1 16.6 20 16.6H4C2.9 16.6 2 15.7 2 14.6Z", "d|M2 5C2 3.9 2.9 3 4 3H20C21.1 3 22 3.9 22 5V6.8H2Z", "l|M8.4 9.4H15.6C16.3 9.4 16.7 10.2 16.2 10.7L12.6 14C12.3 14.3 11.7 14.3 11.4 14L7.8 10.7C7.3 10.2 7.7 9.4 8.4 9.4Z", "d|M5.5 18.6H18.5C19.3 18.6 19.9 19.2 19.9 20C19.9 20.8 19.3 21.4 18.5 21.4H5.5C4.7 21.4 4.1 20.8 4.1 20C4.1 19.2 4.7 18.6 5.5 18.6Z" } } },
             { "focusguard", new object[] { new int[] { 0xB5F0FB, 0x22C3E6, 0x2B6FE0, 0xB5F0FB }, new string[] { "d|M12 1.8L4.2 4.8C3.6 5 3.2 5.6 3.2 6.2V11.2C3.2 16.2 6.8 20.2 12 22.4Z", "m|M12 1.8L19.8 4.8C20.4 5 20.8 5.6 20.8 6.2V11.2C20.8 16.2 17.2 20.2 12 22.4Z", "l|P 8.2 12.2 11 15 16 9.6 2.4" } } },
-            { "soundmixer", new object[] { new int[] { 0x8FF2E2, 0x2DD4BF, 0x0E8A9E, 0x8FF2E2 }, new string[] {  } } },
+            { "soundmixer", new object[] { new int[] { 0xB4F8CB, 0x2BEA6A, 0x12A150, 0xB4F8CB }, new string[] {  } } },
             { "windowtabs", new object[] { new int[] { 0xCDD2FF, 0x7C8CFF, 0x4747D6, 0xCDD2FF }, new string[] { "l|M12.4 7.6V5.4C12.4 4.6 13 4 13.8 4H19.6C20.4 4 21 4.6 21 5.4V7.6Z", "d|M3 8.2V5.4C3 4.6 3.6 4 4.4 4H10.2C11 4 11.6 4.6 11.6 5.4V8.2Z", "m|M3 8H21V18.6C21 19.7 20.1 20.6 19 20.6H5C3.9 20.6 3 19.7 3 18.6Z", "l|M3 8H11.6V9.8H3Z" } } },
             { "gamemode", new object[] { new int[] { 0xDDF59A, 0xA3D93B, 0x3E9B2A, 0xDDF59A }, new string[] { "d|M14.2 1.6L4.1 13.2C3.7 13.7 4 14.4 4.7 14.4H10.9L13.2 10.2Z", "m|M10.9 14.4L9.6 22.4L19.9 10.8C20.3 10.3 20 9.6 19.3 9.6H13.2L14.2 1.6L13.2 10.2Z" } } },
             { "alltools", new object[] { new int[] { 0x86D9EA, 0x1FA2C4, 0x2459E0, 0x86D9EA }, new string[] { "d|M5.2 3H8.8C10.015 3 11 3.985 11 5.2V8.8C11 10.015 10.015 11 8.8 11H5.2C3.985 11 3 10.015 3 8.8V5.2C3 3.985 3.985 3 5.2 3Z", "m|M15.2 3H18.8C20.015 3 21 3.985 21 5.2V8.8C21 10.015 20.015 11 18.8 11H15.2C13.985 11 13 10.015 13 8.8V5.2C13 3.985 13.985 3 15.2 3Z", "m|M5.2 13H8.8C10.015 13 11 13.985 11 15.2V18.8C11 20.015 10.015 21 8.8 21H5.2C3.985 21 3 20.015 3 18.8V15.2C3 13.985 3.985 13 5.2 13Z", "l|M15.2 13H18.8C20.015 13 21 13.985 21 15.2V18.8C21 20.015 20.015 21 18.8 21H15.2C13.985 21 13 20.015 13 18.8V15.2C13 13.985 13.985 13 15.2 13Z" } } },
             { "profiles", new object[] { new int[] { 0xD8C4FF, 0xB07CFF, 0x7342E0, 0xD8C4FF }, new string[] { "d|M3.2 15.6L12 20.4L20.8 15.6L17.6 13.8L12 16.9L6.4 13.8Z", "m|M3.2 11.6L12 16.4L20.8 11.6L17.6 9.8L12 12.9L6.4 9.8Z", "l|M12 3L20.8 7.8L12 12.6L3.2 7.8Z" } } },
             { "appearance", new object[] { new int[] { 0xFFD0EA, 0xFF7AC6, 0xD63A9A, 0xFFD0EA }, new string[] { "m|M12 2.5C6.5 2.5 2.5 6.6 2.5 11.8C2.5 17.3 6.8 21.5 12 21.5C13.4 21.5 14.2 20.6 14.2 19.5C14.2 18.2 13.1 17.8 13.1 16.6C13.1 15.6 13.9 14.9 15 14.9H16.8C19.6 14.9 21.5 12.9 21.5 10.3C21.5 5.8 17.3 2.5 12 2.5Z", "w|O 7.4 11.2 1.6", "d|O 10.2 6.9 1.6", "l|O 15.2 7 1.6" } } },
             { "about", new object[] { new int[] { 0xDCE1EA, 0x98A2B5, 0x5D6679, 0xDCE1EA }, new string[] { "m|O 12 12 9.5", "w|O 12 7.6 1.4", "w|M12 10.2H12C12.663 10.2 13.2 10.737 13.2 11.4V16.6C13.2 17.263 12.663 17.8 12 17.8H12C11.337 17.8 10.8 17.263 10.8 16.6V11.4C10.8 10.737 11.337 10.2 12 10.2Z" } } },
+            { "help", new object[] { new int[] { 0xC4E4FF, 0x4BA3F2, 0x1F66C9, 0xC4E4FF }, new string[] { "m|O 12 12 9.5", "w|P 9.1 9.5 9.5 8.2 10.5 7.2 12 6.9 13.5 7.2 14.6 8.2 14.9 9.5 14.4 10.8 13.2 11.7 12.3 12.5 12 13.6 12 14.2 2.3", "w|O 12 17.4 1.4" } } },
             { "mic", new object[] { new int[] { 0xFFC4CA, 0xFF5E6C, 0xC9264F, 0xFFC4CA }, new string[] { "d|M5 10.6H7C7 13.9 9.2 16.2 12 16.2C14.8 16.2 17 13.9 17 10.6H19C19 14.6 16.3 17.6 13 18.1V20H16C16.6 20 17 20.4 17 21C17 21.6 16.6 22 16 22H8C7.4 22 7 21.6 7 21C7 20.4 7.4 20 8 20H11V18.1C7.7 17.6 5 14.6 5 10.6Z", "m|M12 2H12C13.988 2 15.6 3.612 15.6 5.6V10.4C15.6 12.388 13.988 14 12 14H12C10.012 14 8.4 12.388 8.4 10.4V5.6C8.4 3.612 10.012 2 12 2Z", "l|M11.1 4.2H11.1C11.597 4.2 12 4.603 12 5.1V8.3C12 8.797 11.597 9.2 11.1 9.2H11.1C10.603 9.2 10.2 8.797 10.2 8.3V5.1C10.2 4.603 10.603 4.2 11.1 4.2Z" } } },
             { "micon", new object[] { new int[] { 0xB6F2C4, 0x34C759, 0x1E8E3E, 0xB6F2C4 }, new string[] { "d|M5 10.6H7C7 13.9 9.2 16.2 12 16.2C14.8 16.2 17 13.9 17 10.6H19C19 14.6 16.3 17.6 13 18.1V20H16C16.6 20 17 20.4 17 21C17 21.6 16.6 22 16 22H8C7.4 22 7 21.6 7 21C7 20.4 7.4 20 8 20H11V18.1C7.7 17.6 5 14.6 5 10.6Z", "m|M12 2H12C13.988 2 15.6 3.612 15.6 5.6V10.4C15.6 12.388 13.988 14 12 14H12C10.012 14 8.4 12.388 8.4 10.4V5.6C8.4 3.612 10.012 2 12 2Z", "l|M11.1 4.2H11.1C11.597 4.2 12 4.603 12 5.1V8.3C12 8.797 11.597 9.2 11.1 9.2H11.1C10.603 9.2 10.2 8.797 10.2 8.3V5.1C10.2 4.603 10.603 4.2 11.1 4.2Z" } } },
             { "micoff", new object[] { new int[] { 0xFFC4CA, 0xFF5E6C, 0xC9264F, 0xFFC4CA }, new string[] { "d|M5 10.6H7C7 13.9 9.2 16.2 12 16.2C14.8 16.2 17 13.9 17 10.6H19C19 14.6 16.3 17.6 13 18.1V20H16C16.6 20 17 20.4 17 21C17 21.6 16.6 22 16 22H8C7.4 22 7 21.6 7 21C7 20.4 7.4 20 8 20H11V18.1C7.7 17.6 5 14.6 5 10.6Z", "m|M12 2H12C13.988 2 15.6 3.612 15.6 5.6V10.4C15.6 12.388 13.988 14 12 14H12C10.012 14 8.4 12.388 8.4 10.4V5.6C8.4 3.612 10.012 2 12 2Z", "l|M11.1 4.2H11.1C11.597 4.2 12 4.603 12 5.1V8.3C12 8.797 11.597 9.2 11.1 9.2H11.1C10.603 9.2 10.2 8.797 10.2 8.3V5.1C10.2 4.603 10.603 4.2 11.1 4.2Z", "w|P 3.8 3.4 20.2 20.6 4.8", "d|P 3.8 3.4 20.2 20.6 2.4" } } },
@@ -5291,58 +5413,65 @@ static class OysterGlyphs
         g.Restore(state);
     }
 
-    // Sound Mixer: three faders whose knobs follow the volume, staggered like a real mixer. Solid, thick
-    // tracks in the taskbar's ink and big two-tone knobs, so it reads from across the room. Muted, a small
-    // x badge sits in the bottom-right corner, cut out of the faders so it stands clear of them.
-    // Tracks and the x land on whole pixels, so they stay sharp at every scale.
+    // Sound Mixer's shape on the 24 grid (from MIXER in scripts/icons.py): x0, x1, line, slider y, speaker y,
+    // knob radius, knob gap, speaker x, box w, box h, cone w, cone h, wave width, wave radii (2), muted x half, x width.
+    public static readonly float[] MixerShape = { 2.2f, 21.8f, 2.4f, 6.6f, 16.6f, 4.1f, 0.9f, 8.4f, 2.4f, 3.6f, 3.4f, 8.4f, 2.2f, 3.4f, 6.4f, 2.0f, 1.8f };
+
+    // Sound Mixer: a slider above a speaker. The lines are in the taskbar's ink (white on a dark taskbar); the
+    // knob, speaker and sound waves are green. The knob slides along the top line with the volume, with a clear
+    // gap either side so it stands out. Muted, an x takes the place of the waves, like Windows' own speaker.
+    // Lines land on whole pixels, so they stay sharp at every scale.
     public static void PaintMixer(System.Drawing.Graphics g, float s, float vol, bool muted, bool darkTaskbar)
     {
         var t = Tones("soundmixer");
         var ink = darkTaskbar ? System.Drawing.Color.White : System.Drawing.Color.FromArgb(0x1B, 0x1B, 0x21);
-        var outer = darkTaskbar ? t[1] : t[2];
-        var inner = darkTaskbar ? t[0] : t[1];
-        float[] xs = { 5f, 12f, 19f };
-        float[] offsets = { 0.18f, -0.12f, 0.06f };
-        float top = 5.6f, bottom = 18.4f;
-        float tw = Whole(2.6f * s);
-        // The badge: an x of whole pixels, and a clear ring around it where the faders stop.
-        float xw = Whole(1.9f * s);
-        float half = (float)System.Math.Max(1, System.Math.Round(3.2f * s));
-        float bx = SnapLine(18.5f * s, 2 * half), by = SnapLine(18.5f * s, 2 * half), ring = 6.2f * s;
-        var state = g.Save();
-        if (muted)
-            using (var hole = new System.Drawing.Drawing2D.GraphicsPath())
-            {
-                hole.AddEllipse(bx - ring, by - ring, 2 * ring, 2 * ring);
-                using (var cut = new System.Drawing.Region(hole)) g.ExcludeClip(cut);
-            }
-        using (var track = new System.Drawing.Pen(ink, tw))
-        using (var ob = new System.Drawing.SolidBrush(outer))
-        using (var ib = new System.Drawing.SolidBrush(inner))
+        var green = darkTaskbar ? t[1] : t[2];
+        var m = MixerShape;
+        float x0 = m[0], x1 = m[1], kr = m[5], gap = m[6], sx = m[7];
+        vol = System.Math.Max(0, System.Math.Min(1, vol));
+        float kx = x0 + kr + vol * (x1 - x0 - 2 * kr);
+        float lw = Whole(m[2] * s);
+        float ty = SnapLine(m[3] * s, lw), by = SnapLine(m[4] * s, lw);
+        float bw = m[8], bh = m[9], cw = m[10], ch = m[11];
+        float mouth = sx + bw + cw;
+        using (var line = new System.Drawing.Pen(ink, lw))
+        using (var fill = new System.Drawing.SolidBrush(green))
         {
-            track.StartCap = track.EndCap = System.Drawing.Drawing2D.LineCap.Round;
-            for (int i = 0; i < 3; i++)
+            line.StartCap = line.EndCap = System.Drawing.Drawing2D.LineCap.Round;
+            System.Action<float, float, float> bar = (xa, xb, y) =>
             {
-                float x = SnapLine(xs[i] * s, tw);
-                g.DrawLine(track, x, 3.6f * s, x, 20.4f * s);
-            }
-            for (int i = 0; i < 3; i++)
-            {
-                float x = SnapLine(xs[i] * s, tw);
-                float level = System.Math.Max(0, System.Math.Min(1, vol + offsets[i] * (vol > 0.005f ? 1 : 0)));
-                float y = bottom - level * (bottom - top);
-                g.FillEllipse(ob, x - 3.9f * s, (y - 3.9f) * s, 7.8f * s, 7.8f * s);
-                g.FillEllipse(ib, x - 1.7f * s, (y - 1.7f) * s, 3.4f * s, 3.4f * s);
-            }
+                float a = xa * s + lw / 2, b = xb * s - lw / 2;
+                if (b > a) g.DrawLine(line, a, y, b, y);
+            };
+            bar(x0, kx - kr - gap, ty);
+            bar(kx + kr + gap, x1, ty);
+            bar(x0, sx - 1.4f, by);
+            g.FillEllipse(fill, (kx - kr) * s, ty - kr * s, 2 * kr * s, 2 * kr * s);
+            float c = by / s;
+            g.FillPolygon(fill, new[] {
+                new System.Drawing.PointF(sx * s, (c - bh / 2) * s), new System.Drawing.PointF((sx + bw) * s, (c - bh / 2) * s),
+                new System.Drawing.PointF(mouth * s, (c - ch / 2) * s), new System.Drawing.PointF(mouth * s, (c + ch / 2) * s),
+                new System.Drawing.PointF((sx + bw) * s, (c + bh / 2) * s), new System.Drawing.PointF(sx * s, (c + bh / 2) * s) });
+            if (muted)
+                using (var cross = new System.Drawing.Pen(green, Whole(m[16] * s)))
+                {
+                    cross.StartCap = cross.EndCap = System.Drawing.Drawing2D.LineCap.Round;
+                    float h = m[15] * s, mx = (mouth + 3.2f) * s;
+                    g.DrawLine(cross, mx - h, by - h, mx + h, by + h);
+                    g.DrawLine(cross, mx + h, by - h, mx - h, by + h);
+                }
+            else
+                using (var wave = new System.Drawing.Pen(green, Whole(m[12] * s)))
+                {
+                    wave.StartCap = wave.EndCap = System.Drawing.Drawing2D.LineCap.Round;
+                    float wx = (mouth - 0.6f) * s;
+                    for (int i = 13; i <= 14; i++)
+                    {
+                        float r = m[i] * s - wave.Width / 2;
+                        g.DrawArc(wave, wx - r, by - r, 2 * r, 2 * r, -48, 96);
+                    }
+                }
         }
-        g.Restore(state);
-        if (muted)
-            using (var cross = new System.Drawing.Pen(ink, xw))
-            {
-                cross.StartCap = cross.EndCap = System.Drawing.Drawing2D.LineCap.Round;
-                g.DrawLine(cross, bx - half, by - half, bx + half, by + half);
-                g.DrawLine(cross, bx + half, by - half, bx - half, by + half);
-            }
     }
 
     // A pen width in whole pixels (at least one).

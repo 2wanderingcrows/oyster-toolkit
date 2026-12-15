@@ -36,8 +36,9 @@ INSTALL
 
 It starts automatically each time you sign in.
 
-Its tray icon is three little mixer faders, so you can tell it apart from
-Windows' speaker. On Windows 11 it stays on the taskbar next to the wifi and
+Its tray icon is a slider above a speaker, with a green knob and a green
+speaker, so you can tell it apart from Windows' own. The knob slides along
+with your volume. On Windows 11 it stays on the taskbar next to the wifi and
 sound button: Windows sometimes tucks new tray icons under the ^ arrow (for
 example after an update), and Sound Mixer puts its icon back each time. Turn
 that off with "Keep icon next to the clock" on the Sound page of the tray app.
@@ -66,13 +67,23 @@ Click the Sound Mixer icon in the tray. At the top is where sound plays right no
 and its volume. Click the device name to see every output, and click one to
 switch everything to it.
 
-When something is playing, a media card sits above the mixer, like the one in
-Windows 11's volume flyout: the song or video, its picture, the app, and
-previous, play or pause, and next. It follows what's playing: start a song
-somewhere else and the card switches to it. With more than one player, the
-arrows at its top right switch between them. Click the card itself to go straight to the
-browser tab or window that's playing. A soft glow lights up around it while
-your pointer is on it (it stays off over the buttons).
+When something is playing, media cards sit above the mixer, in the style of
+the media player on Android phones. The song or video's picture fills the card,
+with the app's icon at the top left, the title and artist, a round play or pause
+button, and previous and next. Where the player has them (Spotify, YouTube Music,
+YouTube, Pandora, Deezer, TIDAL, SoundCloud), like and dislike buttons sit at the
+top right and show whether you've already liked the song. The bar under the title shows how far along it
+is; drag it to jump to another spot (when the player allows it, as Spotify and
+YouTube do). The button at the top right shows where it's playing: click it to
+send that app to other speakers or headphones, or to cast to a TV or speaker.
+
+With more than one player, the others wait as slim cards on each side. Click
+one, swipe the card sideways (drag it, or swipe with two fingers on a
+touchpad), or scroll the mouse wheel over it to bring another to the middle.
+The cards follow what's playing: start a song somewhere else and its card comes
+to the middle. Click the card itself to go straight to the browser tab or window
+that's playing. A soft glow lights up around it while your pointer is anywhere on
+it, buttons included.
 
 Below that is every app that's using sound. A green dot means it's playing
 right now. For each app:
@@ -80,8 +91,10 @@ right now. For each app:
 - Drag its slider, or scroll on it, to set its volume. The brighter part of
   the slider moves with the sound, so you can see which app is making noise.
 - Click its icon to mute or unmute it.
-- Click the small "Default" label to send it to another output, for example
-  music to your headphones and a game to the speakers.
+- Click the small output icon (a headset, speakers or a screen: the kind of
+  device the app plays on) to send it to another output, for example music to
+  your headphones and a game to the speakers. Grey means it follows Windows'
+  default; in colour, you picked one for it.
 
 Shortcuts (work anywhere):
 
@@ -130,10 +143,23 @@ browser. That window keeps its own sign-in and settings, so sign in there once;
 your browser's extensions aren't in it. Right-click its row and choose "Move
 back into Google Chrome" to undo it.
 
+To split every installed web app at once, turn on Split all installed web apps
+under Advanced on Sound Mixer's page in the toolkit's settings. It's off unless
+you turn it on. Each web app then opens in its own copy of its browser the next
+time you start it, so you sign in to each one once, and each copy uses more
+memory while it's open. Web apps you install later are split within a minute.
+Turning the switch off moves them back into their browser (and signs them out
+of the separate copies); ones you split yourself stay split.
+
 Hide an app you never adjust: right-click it in the mixer and choose Hide
 from mixer. It keeps playing at the volume it has; it just isn't listed. To
 bring it back, right-click any app and choose Show with its name, or press
 Show beside it under Hidden apps on the toolkit's Sound page.
+
+Hide an output you never use (Steam's virtual speakers, for example): right-click
+it in the outputs list, or under an app's output pill, and choose Hide this output.
+It leaves every list in Sound Mixer. Right-click any output and choose Show with
+its name to bring it back. Windows' default output always shows.
 
 On the tray icon: scroll to change the volume, middle-click to mute, right-click
 for Windows' sound settings.
@@ -205,7 +231,13 @@ WHAT IT DOES (AND DOESN'T DO)
   mixer never waits on it, and if a player stops answering only the card
   hides. When you click the card it reads your browser's tab titles with UI
   Automation (the Windows feature screen readers use) to find the tab that's
-  playing. No browser extension, and nothing is sent anywhere. The card needs
+  playing. No browser extension, and nothing is sent anywhere.
+- Like and dislike work the same way: while the mixer is open, the card reads
+  the player's own like buttons with UI Automation and presses them for you,
+  without bringing the window forward. Nothing goes online from Sound Mixer;
+  the like is the app's own. A player in a browser tab that's behind another
+  tab can't be read, so its card shows no like buttons until that tab is in
+  front. The card needs
   Windows 10 (October 2018 update) or newer; on older PCs it doesn't show.
 - The microphone switch only turns microphones off and on in Windows. It never
   records or listens. The level on the microphone's slider is read only while

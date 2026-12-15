@@ -25,6 +25,38 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
+# Started from inside an MSIX-packaged app (Claude desktop, some terminals), AppData is redirected
+# into that app's package folder and Windows never sees the install. Run this script again outside
+# the package (Win32_Process.Create starts it unpackaged) and wait for it. Same guard as the tray app's.
+if ($env:OYSTER_UNPACKAGED -ne '1' -and $MyInvocation.MyCommand.Path) {
+    $packaged = $false
+    try {
+        if (-not ('OysterPkg' -as [type])) {
+            Add-Type -TypeDefinition 'using System; using System.Text; using System.Runtime.InteropServices; public static class OysterPkg { [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern int GetCurrentPackageFullName(ref int len, StringBuilder name); public static int Check() { int n = 0; return GetCurrentPackageFullName(ref n, null); } }'
+        }
+        $packaged = ([OysterPkg]::Check() -ne 15700)
+    } catch { }
+    if ($packaged) {
+        try {
+            $winPS = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+            $sets = "`$env:OYSTER_UNPACKAGED='1'; "
+            foreach ($n in 'OYSTER_MODE', 'OYSTER_TOOLS', 'OYSTER_QUIET') {
+                $v = [Environment]::GetEnvironmentVariable($n)
+                if ($v) { $sets += "`$env:$n='" + $v.Replace("'", "''") + "'; " }
+            }
+            $inner = $sets + "& '" + $MyInvocation.MyCommand.Path.Replace("'", "''") + "'" + $(if ($NoStart) { ' -NoStart' } else { '' })
+            $cmdLine = '"' + $winPS + '" -NoProfile -ExecutionPolicy Bypass -Command "' + $inner.Replace('"', '\"') + '"'
+            $r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = $cmdLine; CurrentDirectory = (Split-Path -Parent $MyInvocation.MyCommand.Path) }
+            if ($r.ReturnValue -eq 0) {
+                $code = 0
+                try { $p = Get-Process -Id $r.ProcessId -ErrorAction Stop; $null = $p.Handle; $p.WaitForExit(); $code = $p.ExitCode }
+                catch { Wait-Process -Id $r.ProcessId -ErrorAction SilentlyContinue }
+                exit $code
+            }
+        } catch { }
+    }
+}
+
 $here       = $PSScriptRoot
 $local      = $env:LOCALAPPDATA
 $amxExe     = Join-Path $env:ProgramFiles 'AntiMicroX\bin\antimicrox.exe'
@@ -126,11 +158,27 @@ try {
     New-Item -ItemType Directory -Force -Path (Join-Path $appDir 'src') | Out-Null
     $srcCopy = Join-Path $appDir 'src\LeanbackMode.cs'
     Copy-Item -LiteralPath (Join-Path $here 'LeanbackMode.cs') -Destination $srcCopy -Force
-    $buildOutput = & $csc /nologo /target:winexe /optimize+ /r:System.Windows.Forms.dll /r:System.Drawing.dll "/out:$appExe" $srcCopy 2>&1
+    $cscArgs = @('/nologo', '/target:winexe', '/optimize+', '/r:System.Windows.Forms.dll', '/r:System.Drawing.dll')
+    # Built twice: first plain, to draw the controller icon (--make-icon), then with that icon inside, so the
+    # Start menu, Windows search and Task Manager show the controller instead of a blank program icon.
+    $plainExe = Join-Path $appDir 'src\LeanbackMode-noicon.exe'
+    $ico = Join-Path $appDir 'src\leanback.ico'
+    $buildOutput = & $csc @cscArgs "/out:$plainExe" $srcCopy 2>&1
     if ($LASTEXITCODE -ne 0) {
         $buildOutput | Where-Object { $_ -match 'error' } | ForEach-Object { Write-Host "    $_" -ForegroundColor Red }
         throw 'Building LeanbackMode.exe failed (see errors above).'
     }
+    $iconArg = @()
+    Remove-Item -LiteralPath $ico -Force -ErrorAction SilentlyContinue
+    $p = Start-Process -FilePath $plainExe -ArgumentList '--make-icon', "`"$ico`"" -Wait -PassThru -WindowStyle Hidden
+    if ($p.ExitCode -eq 0 -and (Test-Path -LiteralPath $ico)) { $iconArg = @("/win32icon:$ico") }
+    else { Write-Info 'could not draw the app icon; using the plain one' }
+    $buildOutput = & $csc @cscArgs @iconArg "/out:$appExe" $srcCopy 2>&1
+    if ($LASTEXITCODE -ne 0) {
+        $buildOutput | Where-Object { $_ -match 'error' } | ForEach-Object { Write-Host "    $_" -ForegroundColor Red }
+        throw 'Building LeanbackMode.exe failed (see errors above).'
+    }
+    Remove-Item -LiteralPath $plainExe -Force -ErrorAction SilentlyContinue
     Write-Info "built $appExe"
 
     # Upgrade from Controller TV Mode: keep its settings and current mode, then remove it.
@@ -169,6 +217,9 @@ try {
     # Start menu entry, so you can find it in Windows search. Opening it also brings the controller mouse back if it was quit.
     $programs = [Environment]::GetFolderPath('Programs')
     New-Shortcut (Join-Path $programs $leanLnk) $appExe '--open' 'Leanback Mode: couch-friendly mode for a game controller'
+    # Windows keeps the old blank icon in its icon cache until told to look again.
+    $ie4 = Join-Path $env:WINDIR 'System32\ie4uinit.exe'
+    if (Test-Path -LiteralPath $ie4) { try { Start-Process -FilePath $ie4 -ArgumentList '-show' -WindowStyle Hidden -Wait } catch { } }
     if ($amxOff) { Write-Info 'the controller mouse is turned off in the toolkit, so it stays off' }
     if ($leanOff) { Write-Info 'Leanback Mode is turned off in the toolkit, so it stays off' }
 

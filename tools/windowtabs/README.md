@@ -26,7 +26,10 @@ It starts automatically each time you sign in.
 
 USE
 ---
-Make tabs: drag a window by its title bar onto the title bar of another window.
+Make tabs: hold Shift and drag a window by its title bar onto the title bar of
+another window. (Without Shift, windows move as usual, so you never make tabs
+by accident. The first time Window Tabs runs, a small card reminds you. To group
+without Shift, turn off "Only while holding Shift" in the toolkit tray app.)
 After a moment the title bar lights up and says "Let go to add as a tab". Let
 go, and the two windows are now tabs. To add more windows to a group, drop them
 on its row of tabs. (A group's own title bar doesn't take drops, so you can drag
@@ -85,8 +88,8 @@ Snapped windows: a window snapped to a half, third or quarter of the screen has
 no room above it, so its tabs tuck into a small bar on its top edge. Point at the
 bar and the tabs slide down; move away and they tuck back up. To add a window,
 drag it over the bar: the tabs open and light up, and letting go adds it in the
-snapped spot. Turn on Compact
-tabs in the toolkit to use that bar on every window. Tuck tabs away after, on
+snapped spot. Every window uses that bar by default (Compact tabs); turn
+Compact tabs off in the toolkit to keep the full row above unsnapped windows. Tuck tabs away after, on
 the same page, sets how long the tabs stay down once the pointer leaves.
 
 Full titles: point at a tab whose title is cut off and the full title appears
@@ -108,7 +111,7 @@ Right-click a tab for more:
 - Ungroup these tabs: every tab becomes its own window again.
 
 In the toolkit tray app (Window Tabs page) you can open or delete saved groups,
-change the shortcuts, require Shift while dropping, change how long a window has
+change the shortcuts, choose whether Shift has to be held while dropping, change how long a window has
 to hover before it can be dropped, and pick light or dark tabs.
 
 
@@ -144,9 +147,10 @@ themselves.
 - A window doesn't light up when I drag it. Windows that run as administrator
   and small dialog boxes can't be tabs. Store apps like Clock and Calculator can
   (since 1.20), but not while they are still showing their splash screen.
-  Also check that Drag to group is on and that you aren't required to hold Shift.
-- It groups windows when I don't want it to. Turn on Hold Shift to group in the
-  tray app, or make the wait longer.
+  Also check that Drag to group is on, and hold Shift while you drag (or turn
+  off "Only while holding Shift" in the tray app).
+- It groups windows when I don't want it to. Check that "Only while holding
+  Shift" is on in the tray app, or make the wait longer.
 - An app doesn't behave well as a tab. Add a line Exclude=<program name> to
   settings.ini, for example Exclude=Teams.
 - The shortcuts don't work. Another app may already use them. The tray app

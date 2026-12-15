@@ -37,6 +37,7 @@
 //   SliderStyle=Standard          Standard, or AppColors: thick pill sliders, each app in its icon's colour
 //   GlassPanel=false              a frosted glass background with soft pools of colour behind the rows
 //   HiddenApps=                   apps left out of the list (right-click an app, Hide from mixer): key>name>path, joined with |
+//   HiddenOutputs=                outputs left out of every list (right-click an output, Hide this output): id>name>, joined with |
 //   PreferredOutputs=             pinned outputs, best first (device ids joined with |)
 //   MicHotkey=Ctrl+Alt+M          mute or unmute every microphone (empty = no shortcut)
 //   MicMode=Toggle|HoldToTalk     press to mute and unmute, or stay muted except while you hold the shortcut
@@ -56,6 +57,8 @@
 //   GlowColor=#3B6CF6             the colour GlowStyle=Accent uses
 //   GlowBrightness=100            10 to 150 (percent)
 //   GlowSize=100                  50 to 200 (percent)
+//   SplitWebApps=false            give every web app installed in Chrome, Edge or Brave its own slider (each runs in a
+//                                 separate copy of its browser: sign in there once; uses more memory). Off moves them back.
 // WebApps\<id>\: a web app with its own slider (app.ini, its icon, and the browser profile it runs in).
 // volumes.ini: the volume each app had last time (RememberVolumes). status.ini: written for the toolkit tray app.
 // mic-changes.txt: the microphone level history (MicLog), newest last.
@@ -333,6 +336,20 @@ namespace SoundMixer
                             object v = k.GetValue("IsPromoted");
                             int cur = 0;
                             try { if (v != null) cur = Convert.ToInt32(v, CultureInfo.InvariantCulture); } catch { }
+                            // The microphone's own icon ("Microphone on/off") stays where you put it: under the ^ arrow
+                            // unless you drag it out. Before 1.54 it was pinned along with the speaker, so it is put
+                            // back under the arrow once.
+                            string tip = k.GetValue("InitialTooltip") as string ?? "";
+                            if (tip.StartsWith("Microphone", StringComparison.OrdinalIgnoreCase))
+                            {
+                                if (cur == 1 && !MicUnpinnedOnce())
+                                {
+                                    k.SetValue("IsPromoted", 0, RegistryValueKind.DWord);
+                                    if (log != null) log("Put the microphone tray icon back under the ^ arrow (once; drag it out to keep it by the clock).");
+                                    n++;
+                                }
+                                continue;
+                            }
                             if (cur == 1) continue;
                             k.SetValue("IsPromoted", 1, RegistryValueKind.DWord);
                             n++;
@@ -341,6 +358,19 @@ namespace SoundMixer
             }
             catch (Exception ex) { if (log != null) log("Couldn't keep the tray icon next to the clock: " + ex.Message); }
             return n;
+        }
+
+        // Remembers that the microphone icon was put back under the arrow, so it's done only once.
+        static bool MicUnpinnedOnce()
+        {
+            try
+            {
+                string f = Path.Combine(Program.Dir ?? "", "mic-icon-unpinned.txt");
+                if (File.Exists(f)) return true;
+                File.WriteAllText(f, "The microphone tray icon was moved back under the ^ arrow once (Sound Mixer 1.54).");
+            }
+            catch { }
+            return false;
         }
 
         static int Build()
@@ -373,11 +403,16 @@ namespace SoundMixer
         public string MicLockDevice = "", MicLogClearedAt = "";
         // The media card and its glow.
         public bool MediaCard = true, MediaGlow = true;
+        public bool SplitWebApps;
         public string GlowStyle = "Shift", GlowColor = "";
         public int GlowBrightness = 100, GlowSize = 100;
         // Apps hidden from the list: each is { key, name, path }. Their volume isn't touched.
         public List<string[]> HiddenApps = new List<string[]>();
         public HashSet<string> HiddenKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        // Outputs left out of every list (Steam's virtual speakers, say): each is { id, name, "" }. Windows' default
+        // output always shows.
+        public List<string[]> HiddenOutputs = new List<string[]>();
+        public HashSet<string> HiddenOutputIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         public static string PathOf { get { return Path.Combine(Program.Dir, "settings.ini"); } }
 
@@ -424,8 +459,11 @@ namespace SoundMixer
             s.GlowColor = Ini.Get(d, "GlowColor", "");
             s.GlowBrightness = Ini.Int(d, "GlowBrightness", 100, 10, 150);
             s.GlowSize = Ini.Int(d, "GlowSize", 100, 50, 200);
+            s.SplitWebApps = Ini.Bool(d, "SplitWebApps", false);
             s.HiddenApps = ParseHidden(Ini.Get(d, "HiddenApps", ""));
             foreach (var h in s.HiddenApps) s.HiddenKeys.Add(h[0]);
+            s.HiddenOutputs = ParseHidden(Ini.Get(d, "HiddenOutputs", ""));
+            foreach (var h in s.HiddenOutputs) s.HiddenOutputIds.Add(h[0]);
             return s;
         }
 
@@ -563,7 +601,10 @@ namespace SoundMixer
             for (int i = 0; i < keys.Length; i++) r[keys[i]] = Brush(Parse(dark ? darkc[i] : light[i], Colors.Magenta));
             // Muted and accent-coloured text read on every surface they sit on (the soft grey of chips, cards, the
             // panel, and the glass look's tinted panel), in both themes and with any accent.
-            Color[] surfaces = { Parse(dark ? darkc[0] : light[0], Colors.White), Parse(dark ? darkc[1] : light[1], Colors.White), Parse(dark ? darkc[6] : light[6], Colors.White) };
+            // The last is the header under its accent wash at full strength, as the glass look shows it over its own
+            // pools of colour (the wash now always starts at the panel's top, so the header text sits on its deepest part).
+            Color[] surfaces = { Parse(dark ? darkc[0] : light[0], Colors.White), Parse(dark ? darkc[1] : light[1], Colors.White), Parse(dark ? darkc[6] : light[6], Colors.White),
+                                 Mix(accent, Parse(dark ? darkc[0] : light[0], Colors.White), dark ? 0.70 : 0.75) };
             Func<Color, Color> legible = delegate(Color c) { foreach (var bgc in surfaces) c = Readable(c, bgc, 5.0); return c; };
             r["Mut"] = Brush(legible(((SolidColorBrush)r["Mut"]).Color));
             r["Ink2"] = Brush(legible(((SolidColorBrush)r["Ink2"]).Color));
@@ -579,10 +620,13 @@ namespace SoundMixer
             r["Accent"] = Brush(accent);
             r["AccentSoft"] = Brush(Mix(accent, bg, dark ? 0.55 : 0.62));
             r["AccentInk"] = Brush(Luma(accent) > 0.62 ? Color.FromRgb(0x1B, 0x1B, 0x21) : Colors.White);
-            // A wash of the accent behind the output, fading into the panel. With the media card showing, the wash
-            // starts at the top of the card instead and runs down through both, so the two read as one.
+            // A wash of the accent behind the output, fading into the panel. It always starts at the top of the mixer
+            // panel: the media cards show their own artwork now, so the wash no longer runs down through them.
             // The toolkit's tray panel draws the same wash (Theme.FlyoutWash in OysterToolkit.cs): keep the numbers in step.
             heroTop = Mix(accent, bg, dark ? 0.80 : 0.88);
+            // Right-click menus wear the same wash (ModernMenuRenderer.Wash), following this app's mode and accent.
+            ModernMenuRenderer.DarkSource = delegate { return Dark; };
+            ModernMenuRenderer.WashSource = delegate { return SD.Color.FromArgb(Accent.R, Accent.G, Accent.B); };
             Bg = bg;
             HeroSpan(heroSpan, false);
             r["TipBg"] = Brush(Parse(dark ? "#2C2C2C" : "#F9F9F9", Colors.White));   // Windows 11's own tooltip colours
@@ -613,9 +657,9 @@ namespace SoundMixer
         public static void HeroSpan(double share, bool animate)
         {
             heroSpan = share;
-            bool card = share > 0;
-            Color mid = card ? Mix(heroTop, Bg, Math.Max(0.2, Math.Min(0.85, share))) : heroTop;
-            var target = new[] { card ? heroTop : Bg, card ? mid : Bg, mid };
+            // The panel's wash starts at its top whether or not the media card shows (it used to start up at the
+            // card and reach the panel half faded). A card with no picture gets a little wash of its own.
+            var target = new[] { heroTop, Mix(heroTop, Bg, 0.5), heroTop };
             if (washTimer != null) washTimer.Stop();
             if (!animate || !Motion || washNow == null) { PaintWash(target); return; }
             washFrom = washNow; washTo = target; washStart = DateTime.UtcNow;
@@ -929,6 +973,10 @@ namespace SoundMixer
         public static readonly Geometry Other = G(Spk + W1 + W2);
         public static readonly Geometry Follow = G("M 12,3.5 A 8.5,8.5 0 1 0 12,20.5 A 8.5,8.5 0 1 0 12,3.5 Z M 12,9.5 A 2.5,2.5 0 1 0 12,14.5 A 2.5,2.5 0 1 0 12,9.5 Z");
         public static readonly Geometry Down = G("M 6,9 L 12,15 L 18,9");
+        // Like and dislike on the media card: a heart where the app keeps liked songs, thumbs where it rates them.
+        public static readonly Geometry Heart = G("M 12,20 C 12,20 3.5,14.8 3.5,9 A 4.5,4.5 0 0 1 12,6.8 A 4.5,4.5 0 0 1 20.5,9 C 20.5,14.8 12,20 12,20 Z");
+        public static readonly Geometry ThumbUp = G("M 7.5,10.5 V 20 H 5 A 1.5,1.5 0 0 1 3.5,18.5 V 12 A 1.5,1.5 0 0 1 5,10.5 Z M 7.5,10.5 L 11,3.5 A 2.2,2.2 0 0 1 14.2,5.8 L 13.4,9.5 H 18.6 A 2,2 0 0 1 20.5,12 L 18.9,18.4 A 2,2 0 0 1 17,20 H 7.5 Z");
+        public static readonly Geometry ThumbDown = G("M 7.5,13.5 V 4 H 5 A 1.5,1.5 0 0 0 3.5,5.5 V 12 A 1.5,1.5 0 0 0 5,13.5 Z M 7.5,13.5 L 11,20.5 A 2.2,2.2 0 0 0 14.2,18.2 L 13.4,14.5 H 18.6 A 2,2 0 0 0 20.5,12 L 18.9,5.6 A 2,2 0 0 0 17,4 H 7.5 Z");
         public static readonly Geometry Up = G("M 6,15 L 12,9 L 18,15");
 
         public static Geometry Kind(DeviceKind k)
@@ -950,7 +998,7 @@ namespace SoundMixer
             return volume < 50 ? Speaker1 : Speaker2;
         }
 
-        static readonly string[] Tints = { "#3B6CF6", "#16A37B", "#D98E04", "#E5487A", "#7C5CFF", "#0E8FA3", "#F2643D", "#4B5563" };
+        static readonly string[] Tints = { "#3B6CF6", "#16A37B", "#B87503", "#E5487A", "#7C5CFF", "#0E8FA3", "#F2643D", "#4B5563" };
         public static Brush Tint(string key)
         {
             int h = 0;
@@ -1156,6 +1204,22 @@ namespace SoundMixer
 
         public bool IsDefault { get { return isDefault; } set { if (isDefault == value) return; isDefault = value; Raise("IsDefault"); } }
 
+        // The name to show on its own (the panel's header, the master volume card): outputs that share a name
+        // ("Speakers") go by their hardware ("PRO X 2 LIGHTSPEED"), as the card's output menu does.
+        string label;
+        public string Label { get { return string.IsNullOrEmpty(label) ? Name : label; } }
+        public void SetLabel(string text) { if (label == text) return; label = text; Raise("Label"); }
+
+        public static string LabelFor(DeviceVm d, IList<DeviceVm> all)
+        {
+            if (d == null) return "";
+            bool shared = all.Count(x => string.Equals(x.Name, d.Name, StringComparison.OrdinalIgnoreCase)) > 1;
+            if (!shared || string.IsNullOrEmpty(d.Detail) || d.Detail == d.Name) return d.Name;
+            bool detailShared = all.Count(x => x != d && string.Equals(x.Name, d.Name, StringComparison.OrdinalIgnoreCase) &&
+                                               string.Equals(x.Detail, d.Detail, StringComparison.OrdinalIgnoreCase)) > 0;
+            return detailShared ? d.Name + " (" + d.Detail + ")" : d.Detail;
+        }
+
         public bool Preferred
         {
             get { return preferred; }
@@ -1315,6 +1379,9 @@ namespace SoundMixer
         {
             cfg = s;
             Raise("ShortcutText"); Raise("ShortcutChip"); Raise("Hold"); Raise("Press"); Raise("Pill"); Raise("Sound"); Raise("TrayIcon"); Raise("OptionsTip");
+            // The history switch shows or hides the list under the slider at once.
+            if (logOn != s.MicLog) { logOn = s.MicLog; Raise("HasChanges"); }
+            Raise("History");
         }
 
         string Combo { get { return (cfg.MicHotkey ?? "").Trim(); } }
@@ -1326,6 +1393,8 @@ namespace SoundMixer
         public bool Pill { get { return cfg.MicPill; } set { Save("MicIndicator", value ? "true" : "false"); } }
         public bool Sound { get { return cfg.MicSound; } set { Save("MicSound", value ? "true" : "false"); } }
         public bool TrayIcon { get { return cfg.MicTray; } set { Save("MicTrayIcon", value ? "true" : "false"); } }
+        // The list of recent level changes under the slider (MicLog). Off: hidden, and nothing new is kept.
+        public bool History { get { return cfg.MicLog; } set { Save("MicLog", value ? "true" : "false"); } }
 
         void Save(string key, string value)
         {
@@ -1377,6 +1446,10 @@ namespace SoundMixer
         // A browser's row can go by the web app it's playing for a while (null: its own name and icon again).
         string ownName, shownAs;
         ImageSource ownIcon;
+        string splitHint = "";
+        public string SplitHint { get { return splitHint; } set { value = value ?? ""; if (splitHint == value) return; splitHint = value; Raise("SplitHint"); Raise("HasSplitHint"); } }
+        public bool HasSplitHint { get { return splitHint.Length > 0; } }
+
         public void ShowAs(string name, ImageSource img)
         {
             if (shownAs == name) return;
@@ -1409,7 +1482,7 @@ namespace SoundMixer
         public string RouteId
         {
             get { return routeId; }
-            set { if (routeId == value) return; routeId = value ?? ""; Raise("RouteText"); Raise("RouteInk"); Raise("RouteTip"); }
+            set { if (routeId == value) return; routeId = value ?? ""; Raise("RouteText"); Raise("RouteInk"); Raise("RouteTip"); Raise("RouteGlyph"); }
         }
 
         public string RouteText
@@ -1422,7 +1495,26 @@ namespace SoundMixer
             }
         }
         public Brush RouteInk { get { return (Brush)Application.Current.Resources[routeId.Length == 0 ? "Mut" : "AccentText"]; } }
-        public string RouteTip { get { return Name + " plays on " + (routeId.Length == 0 ? "the default output" : RouteText) + ". Change"; } }
+        public string RouteTip
+        {
+            get
+            {
+                if (routeId.Length > 0) return Name + " plays on " + RouteText + ". Click to change";
+                var d = routeDevices.FirstOrDefault(x => x.IsDefault);
+                return Name + " plays on " + (d != null ? d.Name + ", the default output" : "the default output") + ". Click to change";
+            }
+        }
+        // The chip shows the kind of output the app plays on (headset, speakers, screen) instead of its name: the
+        // default output's while it follows the default, in grey; the chosen one's in the accent colour.
+        List<DeviceVm> routeDevices = new List<DeviceVm>();
+        public Geometry RouteGlyph
+        {
+            get
+            {
+                var d = routeId.Length == 0 ? routeDevices.FirstOrDefault(x => x.IsDefault) : routeDevices.FirstOrDefault(x => x.Id == routeId);
+                return d != null ? d.KindGlyph : routeId.Length == 0 ? Glyphs.Follow : Glyphs.Other;
+            }
+        }
         public string RouteHeading { get { return "Play " + Name + " on"; } }
 
         public void BuildRoutes(List<DeviceVm> devices)
@@ -1434,8 +1526,11 @@ namespace SoundMixer
             foreach (var d in devices) { int n; count.TryGetValue(d.Name ?? "", out n); count[d.Name ?? ""] = n + 1; }
             Func<DeviceVm, string> detail = d => count[d.Name ?? ""] > 1 && !string.IsNullOrEmpty(d.Detail) && d.Detail != d.Name ? d.Detail : "";
             string defDetail = "";
-            foreach (var d in devices) if (d.IsDefault) { def = d.Name; defDetail = detail(d); }
-            list.Add(new RouteVm { Name = "Default" + (def.Length > 0 ? " (" + def + ")" : ""), Detail = defDetail, Id = "", Selected = routeId.Length == 0, Glyph = Glyphs.Follow, Pick = new Cmd(delegate { Pick(""); }) });
+            Geometry defGlyph = Glyphs.Follow;
+            foreach (var d in devices) if (d.IsDefault) { def = d.Name; defDetail = detail(d); defGlyph = d.KindGlyph; }
+            routeDevices = devices.ToList();
+            Raise("RouteGlyph"); Raise("RouteTip");
+            list.Add(new RouteVm { Name = "Default" + (def.Length > 0 ? " (" + def + ")" : ""), Detail = defDetail, Id = "", Selected = routeId.Length == 0, Glyph = defGlyph, Pick = new Cmd(delegate { Pick(""); }) });
             foreach (var d in devices)
             {
                 string id = d.Id;
@@ -1456,7 +1551,8 @@ namespace SoundMixer
 
         protected override void ApplyVolume(double v01)
         {
-            foreach (var s in Sessions) { try { Guid g = Audio.Context; s.Simple.SetMasterVolume((float)v01, ref g); s.Volume = (float)v01; } catch { } }
+            foreach (var s in Sessions) s.Volume = (float)v01;
+            SessionWriter.Set(Key, Sessions.Select(s => s.DeviceId + "|" + s.Instance).ToArray(), v01);
         }
 
         protected override void ApplyMute(bool on)
@@ -1519,7 +1615,7 @@ namespace SoundMixer
                 return Devices.Count > 1 ? "Output, " + Devices.Count + " available" : "Output";
             }
         }
-        public string DevicesTip { get { return "Output: " + output.Name + ". Choose where sound plays"; } }
+        public string DevicesTip { get { return "Output: " + output.Label + ". Choose where sound plays"; } }
 
         bool showMic = true, hasMic;
         public bool ShowMic { get { return showMic && hasMic; } }
@@ -1648,10 +1744,12 @@ namespace SoundMixer
             Vm.OpenSettings = new Cmd(OpenToolkit);
             panel = BuildPanel();
             StartMedia();
-            // Web apps with their own slider: point shortcuts the browser wrote again back at them.
-            var tidy = new Thread(delegate() { WebApps.Tidy(); });
+            // Web apps with their own slider: point shortcuts the browser wrote again back at them, then keep
+            // "Split all installed web apps" in line (new web apps get split while it's on).
+            var tidy = new Thread(WebAppWorker);
             tidy.IsBackground = true;
             tidy.SetApartmentState(ApartmentState.STA);
+            tidy.Name = "Sound Mixer web apps";
             tidy.Start();
             osd = new Osd();
             tray = new Tray(this);
@@ -1726,7 +1824,13 @@ namespace SoundMixer
         // Reading Windows' media controls happens on a thread of its own; the mixer only gets finished lists.
         void StartMedia()
         {
-            Vm.Media.Send = delegate(MediaItem item, string what) { NowPlaying.Command(item.Id, what); };
+            Vm.Media.Send = delegate(MediaItem item, string what)
+            {
+                NowPlaying.Command(item.Id, what);
+                if (what == "toggle" && item.Playing) ListenAfterPlay(item.Id);   // the card has already flipped to Playing
+            };
+            Vm.Media.Changed = LabelOutput;
+            Vm.Media.OpenOutputs = ShowCardOutputs;
             Vm.Media.Enabled = cfg.MediaCard && NowPlaying.Built;
             NowPlaying.SetEnabled(cfg.MediaCard);
             var d = Dispatcher.CurrentDispatcher;
@@ -1747,6 +1851,10 @@ namespace SoundMixer
             });
         }
 
+        Carousel carousel;
+        FrameworkElement glowBack, glowFront, mediaList;
+        public Carousel MediaCarousel { get { return carousel; } }
+
         void WireMedia(Window w)
         {
             try
@@ -1758,25 +1866,305 @@ namespace SoundMixer
                 appScroll = w.FindName("AppScroll") as FrameworkElement;
                 panelBox = w.FindName("Panel") as FrameworkElement;
                 panelBody = w.FindName("PanelBody") as FrameworkElement;
-                if (card == null) return;
+                glowBack = w.FindName("GlowBack") as FrameworkElement;
+                glowFront = w.FindName("GlowFront") as FrameworkElement;
+                mediaList = w.FindName("MediaList") as FrameworkElement;
+                if (card == null || mediaList == null) return;
                 glow = new MediaGlow(card, (FrameworkElement)w.FindName("GlowHalo"), (Border)w.FindName("GlowBloom"), (Border)w.FindName("GlowCore"),
                                      (FrameworkElement)w.FindName("GlowRim"), (FrameworkElement)w.FindName("GlowSpec"), (FrameworkElement)w.FindName("MediaShade"));
                 ConfigureGlow();
-                if (demo) return;
-                bool pressed = false;
-                Func<object, bool> onButton = src => FindParent<ButtonBase>(src as DependencyObject) != null;
-                card.MouseEnter += delegate { glow.Enter(); };
-                card.MouseLeave += delegate { pressed = false; glow.Leave(); };
-                card.MouseMove += delegate(object s, MouseEventArgs e) { glow.Move(e, onButton(e.OriginalSource)); };
-                card.PreviewMouseLeftButtonDown += delegate(object s, MouseButtonEventArgs e) { pressed = !onButton(e.OriginalSource); };
-                card.PreviewMouseLeftButtonUp += delegate(object s, MouseButtonEventArgs e)
+                // The carousel is the list's panel: it exists once the list has drawn.
+                // (Each panel built, for the self-test's pictures too, hooks its own carousel.)
+                carousel = null;
+                var list = mediaList;
+                EventHandler hook = null;
+                hook = delegate
                 {
-                    if (!pressed || onButton(e.OriginalSource)) { pressed = false; return; }
-                    pressed = false;
-                    JumpToMedia();
+                    var c = FindChild<Carousel>(list);
+                    if (c == null) return;
+                    list.LayoutUpdated -= hook;
+                    HookCarousel(c);
+                };
+                list.LayoutUpdated += hook;
+                if (demo) return;
+                bool inside = false;
+                // The glow lights the card in the middle only, not the side cards.
+                mediaList.MouseMove += delegate(object s, MouseEventArgs e)
+                {
+                    var at = e.GetPosition(card);
+                    bool over = at.X >= 0 && at.Y >= 0 && at.X <= card.ActualWidth && at.Y <= card.ActualHeight;
+                    if (over && !inside) { inside = true; glow.Enter(); }
+                    else if (!over && inside) { inside = false; glow.Leave(); }
+                    // The glow stays on over the card's buttons too, as long as the pointer is on the card.
+                    if (over) glow.Move(e, false);
+                };
+                mediaList.MouseLeave += delegate { if (inside) { inside = false; glow.Leave(); } };
+                // A touchpad's sideways swipe (and a mouse's tilt wheel) comes as WM_MOUSEHWHEEL, which WPF doesn't pass on.
+                w.SourceInitialized += delegate
+                {
+                    var src = HwndSource.FromHwnd(new WindowInteropHelper(w).Handle);
+                    if (src == null) return;
+                    src.AddHook(delegate(IntPtr hwnd, int msg, IntPtr wp, IntPtr lp, ref bool handled)
+                    {
+                        if (msg == 0x020E && carousel != null && mediaList.IsMouseOver)
+                        {
+                            int delta = (short)(((long)wp >> 16) & 0xFFFF);
+                            try { carousel.Wheel(delta, true); } catch { }
+                            handled = true;
+                        }
+                        return IntPtr.Zero;
+                    });
                 };
             }
             catch (Exception ex) { Program.Log("Media card: couldn't set up the card (" + ex.Message + ")."); }
+        }
+
+        void HookCarousel(Carousel c)
+        {
+            if (c == null || carousel == c) return;
+            carousel = c;
+            c.ActiveMoved += PlaceGlow;
+            c.InvalidateArrange();   // places the glow now, not at the next change
+            if (!demo) c.Clicked += delegate { JumpToMedia(); };
+            c.PreviewMouseRightButtonUp += delegate(object s, MouseButtonEventArgs e)
+            {
+                var d = e.OriginalSource as DependencyObject;
+                CardVm card = null;
+                while (d != null && card == null)
+                {
+                    var fe = d as FrameworkElement;
+                    if (fe != null) card = fe.DataContext as CardVm;
+                    d = d is Visual ? VisualTreeHelper.GetParent(d) : LogicalTreeHelper.GetParent(d);
+                }
+                if (card == null) return;
+                e.Handled = true;
+                ShowCardMenu(card);
+            };
+        }
+
+        // Right-click a card: take that player out of the lineup (it comes back when it next starts playing).
+        void ShowCardMenu(CardVm card)
+        {
+            if (panel == null) return;
+            if (rowMenu != null && !rowMenu.Visible) { rowMenu.Dispose(); rowMenu = null; }
+            if (rowMenu != null) return;
+            var m = new WF.ContextMenuStrip();
+            string who = card.AppName.Length > 0 ? card.AppName : "this player";
+            m.Items.Add(new WF.ToolStripMenuItem("Remove from lineup", null, delegate { Vm.Media.Dismiss(card); })
+                { Tag = "\uE711", ToolTipText = who + " comes back the next time it starts playing." });
+            ModernMenuRenderer.Style(m, true);
+            bool picked = false;
+            m.ItemClicked += delegate { picked = true; };
+            m.Closed += delegate
+            {
+                panel.Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(delegate
+                {
+                    rowMenuUp = false;
+                    if (rowMenu == m) rowMenu = null;
+                    if (panel.IsVisible && !panel.IsActive)
+                    {
+                        if (picked) panel.Activate();
+                        else Hide();
+                    }
+                }));
+            };
+            rowMenu = m;
+            rowMenuUp = true;
+            ModernMenuRenderer.ShowAt(m, WF.Cursor.Position);
+        }
+
+        // The glow (and the hover shade) follow the card in the middle as the cards move.
+        void PlaceGlow(Rect r)
+        {
+            foreach (var g in new[] { glowBack, glowFront })
+            {
+                if (g == null) continue;
+                var m = new Thickness(r.X, r.Y, 0, 0);
+                if (g.Margin != m) g.Margin = m;
+                if (Math.Abs(g.Width - r.Width) > 0.01 || double.IsNaN(g.Width)) g.Width = r.Width;
+                if (Math.Abs(g.Height - r.Height) > 0.01 || double.IsNaN(g.Height)) g.Height = r.Height;
+            }
+        }
+
+        static T FindChild<T>(DependencyObject d) where T : DependencyObject
+        {
+            if (d == null) return null;
+            int n = VisualTreeHelper.GetChildrenCount(d);
+            for (int i = 0; i < n; i++)
+            {
+                var c = VisualTreeHelper.GetChild(d, i);
+                var t = c as T;
+                if (t != null) return t;
+                t = FindChild<T>(c);
+                if (t != null) return t;
+            }
+            return null;
+        }
+
+        // ---- the output button on a card (Android's output switcher, top right)
+
+        // The mixer row a player belongs to, to move just that app to other speakers (null: none to move).
+        // After a play press, listens to the player's own audio. A web page Edge or Chrome let go quiet in the
+        // background (YouTube Music after a long pause, minimized) can report Playing to Windows and still put out
+        // no sound until its window is shown. Silence the whole time from 1.5 to 3.1 s after the press, while
+        // Windows still says it's playing, means just that: its window comes forward to wake it, and it's asked to
+        // play again. A quiet moment in a song rarely lasts that long right at a resume, and every step is logged.
+        void ListenAfterPlay(string id)
+        {
+            int gen = NowPlaying.Presses(id);
+            int samples = 0;
+            float loudest = 0;
+            var t = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1500) };
+            t.Tick += delegate
+            {
+                t.Interval = TimeSpan.FromMilliseconds(200);
+                var card = Vm.Media.Cards.FirstOrDefault(c => c.Id == id);
+                if (card == null || !card.Item.Playing) { t.Stop(); return; }   // paused again, or gone: the play check handles "said yes, stayed paused"
+                if (!NowPlaying.StillWanted(id, gen)) { t.Stop(); return; }     // pressed again: that press starts its own listening
+                var app = AppFor(card.Item);
+                var meters = app == null ? new List<IAudioMeterInformation>() : app.Sessions.Where(x => x.Meter != null).Select(x => x.Meter).ToList();
+                if (meters.Count == 0) { t.Stop(); Program.Log("Media card: play: " + id + " has no sound session to listen to yet."); return; }
+                foreach (var m in meters) loudest = Math.Max(loudest, Audio.Peak(m));
+                if (loudest > 0.0005f) { t.Stop(); return; }
+                if (++samples < 9) return;
+                t.Stop();
+                Program.Log("Media card: play: " + id + " says it's playing but no sound is coming out; waking its window.");
+                NowPlaying.Command(id, "wake:" + gen);
+            };
+            t.Start();
+        }
+
+        AppVm AppFor(MediaItem i)
+        {
+            if (i == null) return null;
+            var rows = Vm.Apps.Where(a => !a.Leaving).ToList();
+            if (WebApps.IsSeparate(i))
+                return rows.FirstOrDefault(a => a.Key.StartsWith("web:", StringComparison.Ordinal) && string.Equals(a.Name, i.AppName, StringComparison.OrdinalIgnoreCase));
+            if (i.Process.Length == 0) return null;
+            var mine = rows.Where(a => !a.Key.StartsWith("web:", StringComparison.Ordinal) && a.Path.Length > 0 &&
+                                       string.Equals(Path.GetFileNameWithoutExtension(a.Path), i.Process, StringComparison.OrdinalIgnoreCase)).ToList();
+            return mine.FirstOrDefault(a => a.Playing) ?? mine.FirstOrDefault();
+        }
+
+        static string KindGlyph(DeviceKind k)
+        {
+            switch (k)
+            {
+                case DeviceKind.Headphones: return "\uE7F6";
+                case DeviceKind.Screen: return "\uE7F4";
+                default: return "\uE7F5";
+            }
+        }
+
+        // Several outputs are often all called "Speakers" (a USB headset, the motherboard, a screen); those go by
+        // their hardware ("PRO X 2 LIGHTSPEED") so they can be told apart, as the mixer's output list does.
+        string OutLabel(DeviceVm d) { return DeviceVm.LabelFor(d, Vm.Devices); }
+
+        // Where a player's sound really goes: the output its app's playing session is on, else the app's chosen
+        // output, else Windows' default.
+        DeviceVm PlaysOn(AppVm app)
+        {
+            if (app != null && app.Sessions != null)
+            {
+                var live = app.Sessions.Where(s => s.Active).Select(s => s.DeviceId).Distinct().ToList();
+                if (live.Count == 1) { var d = Vm.Devices.FirstOrDefault(x => x.Id == live[0]); if (d != null) return d; }
+            }
+            string id = app != null ? app.RouteId : "";
+            return id.Length > 0 ? Vm.Devices.FirstOrDefault(d => d.Id == id) : Vm.Devices.FirstOrDefault(d => d.IsDefault);
+        }
+
+        void LabelOutput(CardVm card)
+        {
+            if (card == null) return;
+            var dev = PlaysOn(AppFor(card.Item));
+            if (dev == null || dev.Id.Length == 0) { card.SetOutput("", "\uE7F5", ""); return; }
+            string who = card.AppName.Length > 0 ? card.AppName : "It";
+            string name = OutLabel(dev);
+            card.SetOutput(name, KindGlyph(dev.Kind), who + " plays on " + name + ". Click to change");
+        }
+
+        public void LabelOutputs() { foreach (var c in Vm.Media.Cards) LabelOutput(c); }
+
+        // Lists the outputs: picking one moves just this app there (or, if it can't be moved on its own, changes
+        // the default output). At the bottom, Cast opens Windows' own Cast panel (Win+K) for TVs and speakers.
+        void ShowCardOutputs(CardVm card)
+        {
+            if (card == null || panel == null) return;
+            if (rowMenu != null && !rowMenu.Visible) { rowMenu.Dispose(); rowMenu = null; }
+            if (rowMenu != null) return;
+            var app = AppFor(card.Item);
+            bool perApp = app != null && Routing.Available && Vm.Devices.Count > 1;
+            var m = new WF.ContextMenuStrip();
+            var def = Vm.Devices.FirstOrDefault(d => d.IsDefault);
+            if (perApp)
+            {
+                string cur = app.RouteId;
+                var item = new WF.ToolStripMenuItem("Default" + (def != null ? " (" + OutLabel(def) + ")" : ""), null, delegate { Route(app, ""); LabelOutputs(); })
+                    { Tag = def != null ? KindGlyph(def.Kind) : "\uE7F5", Checked = cur.Length == 0, ToolTipText = app.Name + " follows Windows' default output." };
+                m.Items.Add(item);
+                foreach (var d in Vm.Devices.ToList())
+                {
+                    string id = d.Id;
+                    m.Items.Add(new WF.ToolStripMenuItem(OutLabel(d), null, delegate { Route(app, id); LabelOutputs(); })
+                        { Tag = KindGlyph(d.Kind), Checked = cur == id, ToolTipText = OutLabel(d) != d.Name ? d.Name + " on " + d.Detail : "" });
+                }
+            }
+            else
+            {
+                var on = PlaysOn(app);
+                foreach (var d in Vm.Devices.ToList())
+                {
+                    string id = d.Id;
+                    string label = OutLabel(d);
+                    m.Items.Add(new WF.ToolStripMenuItem(label, null, delegate { UseOutput(id); LabelOutputs(); })
+                        { Tag = KindGlyph(d.Kind), Checked = on != null ? d == on : d.IsDefault, ToolTipText = "Everything plays on " + (label != d.Name ? d.Name + " (" + d.Detail + ")" : d.Name) + "." });
+                }
+            }
+            if (m.Items.Count > 0) m.Items.Add(new WF.ToolStripSeparator());
+            m.Items.Add(new WF.ToolStripMenuItem("Cast to a device", null, delegate { castAfter = true; })
+                { Tag = "\uEC15", ToolTipText = "Opens Windows' Cast panel, for TVs and wireless speakers nearby." });
+            ModernMenuRenderer.Style(m, true);
+            bool picked = false;
+            m.ItemClicked += delegate { picked = true; };
+            m.Closed += delegate
+            {
+                panel.Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(delegate
+                {
+                    rowMenuUp = false;
+                    if (rowMenu == m) rowMenu = null;
+                    if (castAfter) { castAfter = false; Hide(); OpenCast(); return; }
+                    if (panel.IsVisible && !panel.IsActive)
+                    {
+                        if (picked) panel.Activate();
+                        else Hide();
+                    }
+                }));
+            };
+            rowMenu = m;
+            rowMenuUp = true;
+            ModernMenuRenderer.ShowAt(m, WF.Cursor.Position);
+        }
+        bool castAfter;
+
+        [DllImport("user32.dll")] static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
+
+        // Win+K: Windows' Cast panel (Quick Settings on Windows 11, Connect on Windows 10).
+        static void OpenCast()
+        {
+            var t = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(180) };
+            t.Tick += delegate
+            {
+                t.Stop();
+                try
+                {
+                    keybd_event(0x5B, 0, 0, UIntPtr.Zero);
+                    keybd_event(0x4B, 0, 0, UIntPtr.Zero);
+                    keybd_event(0x4B, 0, 2, UIntPtr.Zero);
+                    keybd_event(0x5B, 0, 2, UIntPtr.Zero);
+                }
+                catch (Exception ex) { Program.Log("Couldn't open Cast: " + ex.Message); }
+            };
+            t.Start();
         }
 
         void ConfigureGlow()
@@ -1810,6 +2198,9 @@ namespace SoundMixer
             {
                 if (s == null) throw new FileNotFoundException("Sound Mixer was built without Mixer.xaml.");
                 Tips.Defaults();
+                // The carousel's attached properties must exist before the XAML names them.
+                System.Runtime.CompilerServices.RuntimeHelpers.RunClassConstructor(typeof(Carousel).TypeHandle);
+                System.Runtime.CompilerServices.RuntimeHelpers.RunClassConstructor(typeof(Morph).TypeHandle);
                 w = (Window)XamlReader.Load(s);
             }
             Tips.Place(w.Resources[typeof(ToolTip)] as Style);
@@ -1817,7 +2208,31 @@ namespace SoundMixer
             w.DataContext = Vm;
             WireMedia(w);
             if (demo) return w;
-            w.Deactivated += delegate { if (!rowMenuUp) Hide(); };
+            w.Deactivated += delegate
+            {
+                if (rowMenuUp) return;
+                // Pressing a player's like button can pull its window forward for a moment (the browser focuses the
+                // button it clicks); the press puts the mixer back in front, so it stays open.
+                if ((DateTime.UtcNow - Likes.LastPress).TotalSeconds < 2) return;
+                Hide();
+            };
+            // Right-click an output, in the outputs list or under an app's pill, for Hide this output.
+            w.PreviewMouseRightButtonUp += delegate(object s, MouseButtonEventArgs e)
+            {
+                // Only a row of a list of outputs (not the master volume card, which shows the default output too).
+                FrameworkElement outRow = null;
+                for (var up = e.OriginalSource as DependencyObject; up != null && up != w; up = up is Visual ? VisualTreeHelper.GetParent(up) : null)
+                    if (up is ContentPresenter && ItemsControl.ItemsControlFromItemContainer(up) != null) { outRow = (FrameworkElement)up; break; }
+                if (outRow == null) return;
+                var outRoute = outRow.DataContext as RouteVm;
+                var outDev = outRow.DataContext as DeviceVm;
+                string outId = outRoute != null ? outRoute.Id : outDev != null ? outDev.Id : null;
+                if (string.IsNullOrEmpty(outId)) return;   // not an output (or the "Default" row under a pill)
+                var outVm = Vm.Devices.FirstOrDefault(x => x.Id == outId);
+                if (outVm == null) return;
+                e.Handled = true;
+                ShowOutputMenu(outVm, WF.Cursor.Position);
+            };
             // Right-click an app (or press the menu key on it) for Hide from mixer.
             var appList = w.FindName("AppList") as UIElement;
             if (appList != null)
@@ -1928,7 +2343,101 @@ namespace SoundMixer
             ModernMenuRenderer.ShowAt(m, at);
         }
 
+        void ShowOutputMenu(DeviceVm d, SD.Point at)
+        {
+            if (rowMenu != null && !rowMenu.Visible) { rowMenu.Dispose(); rowMenu = null; }
+            if (rowMenu != null) return;
+            var m = new WF.ContextMenuStrip();
+            string id = d.Id, name = OutLabel(d);
+            if (d.IsDefault)
+                m.Items.Add(new WF.ToolStripMenuItem("Hide this output", null, (EventHandler)null)
+                    { Tag = "\uED1A", Enabled = false, ToolTipText = "It's Windows' default output. Pick another one first to hide it." });
+            else
+                m.Items.Add(new WF.ToolStripMenuItem("Hide this output", null, delegate { HideOutput(id, name); })
+                    { Tag = "\uED1A", ToolTipText = name + " leaves every list in Sound Mixer. Apps already playing on it keep playing there." });
+            if (cfg.HiddenOutputs.Count > 0)
+            {
+                m.Items.Add(new WF.ToolStripSeparator());
+                foreach (var h in cfg.HiddenOutputs.Take(8))
+                {
+                    string hid = h[0];
+                    m.Items.Add(new WF.ToolStripMenuItem("Show " + h[1], null, delegate { ShowHiddenOutput(hid); }) { Tag = "\uE890" });
+                }
+            }
+            ModernMenuRenderer.Style(m, true);
+            bool picked = false;
+            m.ItemClicked += delegate { picked = true; };
+            m.Closed += delegate
+            {
+                panel.Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(delegate
+                {
+                    rowMenuUp = false;
+                    if (rowMenu == m) rowMenu = null;
+                    if (panel.IsVisible && !panel.IsActive)
+                    {
+                        if (picked) panel.Activate();
+                        else Hide();
+                    }
+                }));
+            };
+            rowMenu = m;
+            rowMenuUp = true;
+            ModernMenuRenderer.ShowAt(m, at);
+        }
+
+        public void HideOutput(string id, string name)
+        {
+            var list = new List<string[]>(cfg.HiddenOutputs);
+            list.RemoveAll(h => string.Equals(h[0], id, StringComparison.OrdinalIgnoreCase));
+            list.Add(new[] { id, name, "" });
+            Program.Log("Hid the output " + name + " (" + id + ").");
+            SaveSettings(new Dictionary<string, string> { { "HiddenOutputs", Settings.JoinHidden(list) } });
+            if (panel != null && panel.IsVisible) Refresh(true);
+        }
+
+        public void ShowHiddenOutput(string id)
+        {
+            var list = new List<string[]>(cfg.HiddenOutputs);
+            if (list.RemoveAll(h => string.Equals(h[0], id, StringComparison.OrdinalIgnoreCase)) == 0) return;
+            Program.Log("Showing the output " + id + " again.");
+            SaveSettings(new Dictionary<string, string> { { "HiddenOutputs", Settings.JoinHidden(list) } });
+            if (panel != null && panel.IsVisible) Refresh(true);
+        }
+
         // ---- web apps with a slider of their own
+
+        // One thread does all the automatic web app work, a pass at a time, so turning the switch off and on
+        // quickly never runs two passes at once: each pass does what the switch says when it starts, and a change
+        // during a pass just makes another pass follow. While on, it looks for newly installed web apps each minute.
+        readonly AutoResetEvent webAppWake = new AutoResetEvent(false);
+
+        void WebAppWorker()
+        {
+            try { WebApps.Tidy(); } catch (Exception ex) { Program.Log("Web apps: " + ex.Message); }
+            bool? last = null;
+            var d = panel != null ? panel.Dispatcher : null;
+            while (true)
+            {
+                bool on = cfg.SplitWebApps;
+                if (on || last == true || (last == null && WebApps.All().Any(a => a.Auto)))
+                {
+                    int n = 0;
+                    try { n = WebApps.SplitAll(on); }
+                    catch (Exception ex) { Program.Log("Split all web apps: " + ex.Message); }
+                    if (n > 0)
+                    {
+                        Program.Log((on ? "Gave " + n + " web app(s) their own slider." : "Moved " + n + " web app(s) back into their browser."));
+                        if (d != null) d.BeginInvoke(new Action(delegate
+                        {
+                            if (statusOutputs != null) WriteStatus(statusOutputs);
+                            if (panel != null && panel.IsVisible) Refresh(true);
+                        }));
+                    }
+                }
+                last = on;
+                webAppWake.WaitOne(on ? 60000 : Timeout.Infinite);
+            }
+        }
 
         // Reads the browser's files and starts the app's own window off the mixer's thread; a note says how it went.
         void SeparateWebApp(WebApps.Installed i)
@@ -2047,6 +2556,7 @@ namespace SoundMixer
             }
             foreach (var d in Vm.Devices) d.LoadPreferred(cfg.Preferred.Contains(d.Id));
             if (!hiddenBefore.SetEquals(cfg.HiddenKeys)) ApplyHidden(hiddenBefore);
+            webAppWake.Set();
             if (!force) Program.Log("Settings changed.");
         }
 
@@ -2253,21 +2763,23 @@ namespace SoundMixer
         // The media card's whole height with its margins, from the last time it showed fully open.
         double MediaRoom()
         {
-            if (mediaWrap != null && mediaCard != null && mediaWrap.Visibility == Visibility.Visible
-                && double.IsPositiveInfinity(mediaWrap.MaxHeight) && mediaCard.ActualHeight > 0)
-                mediaFull = mediaCard.ActualHeight + mediaWrap.Margin.Top + mediaWrap.Margin.Bottom;
+            // The carousel's own height (the cards' glow layer only follows it after it has drawn).
+            if (mediaWrap != null && mediaList != null && mediaWrap.Visibility == Visibility.Visible
+                && double.IsPositiveInfinity(mediaWrap.MaxHeight) && mediaList.ActualHeight > 0)
+                mediaFull = mediaList.ActualHeight + mediaWrap.Margin.Top + mediaWrap.Margin.Bottom;
             return mediaFull;
         }
         double mediaFull = 178;
         FrameworkElement appScroll, panelBox, panelBody;
 
-        // The accent wash starts at the top of the media card when it shows, else at the top of the panel.
+        // How much of the height the media card takes (kept for the glide; the panel's wash itself always starts
+        // at the panel's top, see Look.HeroSpan).
         void SpanHero()
         {
             double share = -1;
             if (Vm.Media.Show && mediaCard != null && heroBox != null)
             {
-                double card = mediaCard.ActualHeight > 0 ? mediaCard.ActualHeight : 160;
+                double card = mediaList != null && mediaList.ActualHeight > 0 ? mediaList.ActualHeight : 170;
                 double head = heroBox.ActualHeight > 0 ? heroBox.ActualHeight : 64;
                 share = (card + 14) / (card + 14 + head);
                 share = Math.Round(share * 20) / 20; // small size changes don't restart the glide
@@ -2314,7 +2826,10 @@ namespace SoundMixer
             bool alive = !NowPlaying.Stuck;
             if (Vm.Media.Alive != alive) { Vm.Media.Alive = alive; if (open) Place(); }
             // The panel refreshes every second; closed, it looks every two (for memory and pinned outputs).
-            if (open || tickCount % 2 == 0) Refresh(open);
+            // Not while a slider is being dragged: re-reading every app and output takes a moment on this thread,
+            // and the drag would stutter. The next tick catches up.
+            if (open && panel.IsMouseCaptureWithin) { }
+            else if (open || tickCount % 2 == 0) Refresh(open);
             else ReadMaster();
             if (tickCount % 2 == 0 && tray != null) tray.UpdateRect();
         }
@@ -2358,12 +2873,23 @@ namespace SoundMixer
                     // Many notes arrive while a slider moves: read Windows once for the lot.
                     if (masterPending) return;
                     masterPending = true;
-                    ui.BeginInvoke(new Action(delegate { masterPending = false; ReadMaster(); }));
+                    ui.BeginInvoke(new Action(delegate { masterPending = false; ReadMaster(); ShowMasterNow(); }));
                 };
                 masterWatchPtr = Marshal.GetComInterfaceForObject(masterWatch, typeof(IAudioEndpointVolumeCallback));
                 if (master.RegisterControlChangeNotify(masterWatchPtr) != 0) { Marshal.Release(masterWatchPtr); masterWatchPtr = IntPtr.Zero; }
             }
             catch (Exception ex) { Program.Log("Output volume: couldn't listen for changes (" + ex.Message + "); checking every two seconds instead."); masterWatchPtr = IntPtr.Zero; }
+        }
+
+        // A change from outside (a mouse wheel over the taskbar icon, volume keys, another app) shows on the open
+        // panel's output slider straight away, notch by notch. Before, the slider only caught up at the panel's next
+        // once-a-second refresh, so it trailed behind the wheel. A slider the user is moving here is left alone
+        // (Load skips one touched in the last 0.7 s).
+        void ShowMasterNow()
+        {
+            if (masterVol < 0 || !panel.IsVisible) return;
+            foreach (var d in Vm.Devices)
+                if (d.Id == masterId) d.Load(masterVol, masterMuted);
         }
 
         void UnwatchMaster()
@@ -2405,8 +2931,13 @@ namespace SoundMixer
             WriteStatus(outputs);
         }
 
+        // Hidden outputs stay out of every list; Windows' default output always shows, so the header can name it.
+        bool OutputHidden(DeviceInfo d) { return !d.IsDefault && cfg.HiddenOutputIds.Contains(d.Id); }
+
         void ShowOutputs(List<DeviceInfo> outputs)
         {
+            foreach (var d in outputs.Where(OutputHidden)) { Audio.Release(d.Endpoint); Audio.Release(d.Meter); d.Endpoint = null; d.Meter = null; }
+            outputs = outputs.Where(d => !OutputHidden(d)).ToList();
             var old = Vm.Devices.ToList();
             bool same = old.Count == outputs.Count;
             for (int i = 0; same && i < outputs.Count; i++) same = old[i].Id == outputs[i].Id;
@@ -2426,10 +2957,12 @@ namespace SoundMixer
                 vm.LoadPreferred(cfg.Preferred.Contains(info.Id));
                 vm.Load(info.Volume, info.Muted);
             }
+            foreach (var vm in Vm.Devices) vm.SetLabel(DeviceVm.LabelFor(vm, Vm.Devices));
             var def = Vm.Devices.FirstOrDefault(d => d.IsDefault);
             if (def == null) def = new DeviceVm(null);
             if (Vm.Output != def) Vm.Output = def;
             Vm.AppsChanged();
+            LabelOutputs();
         }
 
         void ShowApps(List<SessionInfo> sessions)
@@ -2468,7 +3001,7 @@ namespace SoundMixer
                 }
                 app.Sessions = kv.Value;
                 app.Playing = kv.Value.Any(s => s.Active);
-                app.Load(kv.Value.Max(s => s.Volume), kv.Value.All(s => s.Muted));
+                if (!SessionWriter.Busy(app.Key)) app.Load(kv.Value.Max(s => s.Volume), kv.Value.All(s => s.Muted));
                 app.CanRoute = route && !first.System;
                 if (app.CanRoute)
                 {
@@ -2494,6 +3027,11 @@ namespace SoundMixer
                 var only = cfg.MediaCard ? WebApps.OnlyWebApp(a.Key, media) : null;
                 if (only != null && only.AppName.Length > 0) a.ShowAs(only.AppName, only.Icon);
                 else a.ShowAs(null, null);
+                // While a web app plays through the browser's stream, a small "i" says it can have a slider of its own.
+                var web = a.Playing ? WebApps.SharedWebApp(a.Key, media) : null;
+                a.SplitHint = web == null ? "" : "To set " + web.AppName + "'s volume apart from your other tabs, right-click here and choose \"Give " +
+                    web.AppName + " its own slider\". It then opens in its own window, where you sign in once." +
+                    " To split every web app at once, see Advanced on Sound Mixer's settings page.";
             }
         }
 
@@ -2730,9 +3268,10 @@ namespace SoundMixer
             sb.AppendLine("Volume=" + Math.Round(MasterVolume * 100).ToString(CultureInfo.InvariantCulture));
             sb.AppendLine("Muted=" + (masterMuted ? "true" : "false"));
             sb.AppendLine("PerAppOutput=" + (Routing.Available ? "true" : "false"));
-            sb.AppendLine("Outputs=" + outputs.Count);
-            for (int i = 0; i < outputs.Count; i++)
-                sb.AppendLine("Output" + (i + 1) + "=" + outputs[i].Id + "|" + outputs[i].Name.Replace("|", "/") + "|" + outputs[i].Kind + (outputs[i].IsDefault ? "|default" : ""));
+            var listed = outputs.Where(d => !OutputHidden(d)).ToList();
+            sb.AppendLine("Outputs=" + listed.Count);
+            for (int i = 0; i < listed.Count; i++)
+                sb.AppendLine("Output" + (i + 1) + "=" + listed[i].Id + "|" + listed[i].Name.Replace("|", "/") + "|" + listed[i].Kind + (listed[i].IsDefault ? "|default" : ""));
             sb.AppendLine("IconProblem=" + SystemIcon.Problem);
             sb.AppendLine("CanReplaceIcon=" + (SystemIcon.Supported ? "true" : "false"));
             sb.AppendLine("TakenHotkeys=" + (keys == null ? "" : string.Join(",", keys.Taken.ToArray())));
@@ -2749,6 +3288,8 @@ namespace SoundMixer
                 var recent = guard.Entries.AsEnumerable().Reverse().Take(5).ToList();
                 for (int i = 0; i < recent.Count; i++) sb.AppendLine("MicChange" + (i + 1) + "=" + recent[i].Line());
             }
+            var webs = WebApps.All();
+            sb.AppendLine("WebApps=" + webs.Count.ToString(CultureInfo.InvariantCulture) + "|" + webs.Count(w => w.Auto).ToString(CultureInfo.InvariantCulture));
             sb.AppendLine("MicHotkeyOk=" + (cfg.MicHold || keys == null || !keys.Taken.Contains(cfg.MicHotkey) ? "true" : "false"));
             string text = sb.ToString();
             if (text == lastStatus) return;
@@ -3392,6 +3933,136 @@ namespace SoundMixer
     // listens for it. Writing every step of a slider drag on the window's thread froze the mixer and flooded the
     // device, so the whole pointer stuttered. Now only the newest level is written, at most every 40 ms, and
     // the window never waits for it.
+    // App volumes, like LevelWriter does for outputs: a slider drag only records the newest level, and a
+    // background thread sets it on the app's sessions at most every 30 ms. Setting a session's volume asks the
+    // audio service across processes (a browser can have a dozen sessions), so doing it on the window's thread
+    // for every pixel of a drag made app sliders lag and jump.
+    static class SessionWriter
+    {
+        const int Gap = 30;
+        static readonly object gate = new object();
+        static readonly Dictionary<string, KeyValuePair<string[], double>> want = new Dictionary<string, KeyValuePair<string[], double>>();
+        static readonly Dictionary<string, DateTime> lastWrite = new Dictionary<string, DateTime>();
+        static readonly AutoResetEvent wake = new AutoResetEvent(false);
+        static Thread worker;
+
+        // The self-test catches the levels here instead of writing them.
+        public static Action<string, double> Test;
+
+        // targets: "<device id>|<session instance id>" for each of the app's sessions.
+        public static void Set(string key, string[] targets, double v01)
+        {
+            if (string.IsNullOrEmpty(key) || targets == null || targets.Length == 0) return;
+            v01 = Math.Max(0, Math.Min(1, v01));
+            var t = Test;
+            if (t != null) { t(key, v01); return; }
+            lock (gate)
+            {
+                want[key] = new KeyValuePair<string[], double>(targets, v01);
+                lastWrite[key] = DateTime.UtcNow;
+                if (worker == null)
+                {
+                    worker = new Thread(Run);
+                    worker.IsBackground = true;
+                    worker.Name = "Sound Mixer app levels";
+                    worker.SetApartmentState(ApartmentState.MTA);
+                    worker.Start();
+                }
+            }
+            wake.Set();
+        }
+
+        // A level for this app is still on its way, or was set a moment ago (Windows may not report it yet).
+        public static bool Busy(string key)
+        {
+            if (string.IsNullOrEmpty(key)) return false;
+            lock (gate)
+            {
+                DateTime t;
+                return want.ContainsKey(key) || (lastWrite.TryGetValue(key, out t) && (DateTime.UtcNow - t).TotalMilliseconds < 500);
+            }
+        }
+
+        static readonly Guid IID_Manager2 = new Guid("77AA99A0-1BD6-484F-8BC7-2C654C9A9B6F");
+
+        static void Run()
+        {
+            var en = (IMMDeviceEnumerator)new MMDeviceEnumeratorCom();
+            var cache = new Dictionary<string, ISimpleAudioVolume>();
+            while (true)
+            {
+                wake.WaitOne(2000);
+                while (true)
+                {
+                    string key; KeyValuePair<string[], double> job;
+                    lock (gate)
+                    {
+                        if (want.Count == 0) break;
+                        var first = want.First();
+                        key = first.Key; job = first.Value;
+                        want.Remove(key);
+                    }
+                    var sw = Stopwatch.StartNew();
+                    foreach (var target in job.Key)
+                    {
+                        ISimpleAudioVolume sv;
+                        if (!cache.TryGetValue(target, out sv) || sv == null)
+                        {
+                            Find(en, target, cache);
+                            cache.TryGetValue(target, out sv);
+                        }
+                        if (sv == null) continue;
+                        try
+                        {
+                            Guid g = Audio.Context;
+                            if (sv.SetMasterVolume((float)job.Value, ref g) != 0) { cache.Remove(target); Audio.Release(sv); }
+                        }
+                        catch { cache.Remove(target); Audio.Release(sv); }
+                    }
+                    lock (gate) { lastWrite[key] = DateTime.UtcNow; }
+                    long ms = sw.ElapsedMilliseconds;
+                    if (ms < Gap) Thread.Sleep((int)(Gap - ms));
+                }
+            }
+        }
+
+        // Reads every session on the target's output into the cache (sessions come and go; old ones are dropped).
+        static void Find(IMMDeviceEnumerator en, string target, Dictionary<string, ISimpleAudioVolume> cache)
+        {
+            int bar = target.IndexOf('|');
+            if (bar <= 0) return;
+            string devId = target.Substring(0, bar);
+            foreach (var k in cache.Keys.Where(k => k.StartsWith(devId + "|", StringComparison.Ordinal)).ToList()) { Audio.Release(cache[k]); cache.Remove(k); }
+            IMMDevice dev = null; IAudioSessionManager2 mgr = null; IAudioSessionEnumerator list = null;
+            try
+            {
+                if (en.GetDevice(devId, out dev) != 0 || dev == null) return;
+                object o; Guid iid = IID_Manager2;
+                if (dev.Activate(ref iid, 23, IntPtr.Zero, out o) != 0 || o == null) return;
+                mgr = (IAudioSessionManager2)o;
+                if (mgr.GetSessionEnumerator(out list) != 0 || list == null) return;
+                int n; list.GetCount(out n);
+                for (int i = 0; i < n; i++)
+                {
+                    IAudioSessionControl2 c;
+                    if (list.GetSession(i, out c) != 0 || c == null) continue;
+                    bool keep = false;
+                    try
+                    {
+                        string inst;
+                        c.GetSessionInstanceIdentifier(out inst);
+                        string k = devId + "|" + (inst ?? "");
+                        if (!string.IsNullOrEmpty(inst) && !cache.ContainsKey(k)) { cache[k] = (ISimpleAudioVolume)c; keep = true; }
+                    }
+                    catch { }
+                    finally { if (!keep) Audio.Release(c); }
+                }
+            }
+            catch (Exception ex) { Program.Log("Couldn't find an app's sound to change its volume: " + ex.Message); }
+            finally { Audio.Release(list); Audio.Release(mgr); Audio.Release(dev); }
+        }
+    }
+
     static class LevelWriter
     {
         const int Gap = 40;
@@ -3794,7 +4465,8 @@ namespace SoundMixer
     //   - solid surface, 8 px rounded corners with Windows' own border and shadow
     //   - 32 px rows, 16 px Segoe Fluent glyphs in a 40 px gutter, 14 px Segoe UI Variable text
     //   - a soft rounded hover fill inset 4 px, full-width hairline separators
-    //   - colours follow the taskbar's light or dark mode, as Windows' menus do
+    //   - the same background as the toolkit's panels and Sound Mixer: the app's light or dark mode, with the
+    //     chosen accent washed in from the top (solid, never see-through), so every tool's menus match
     //   - opens centred over the clicked icon, 12 px above the taskbar, rising and fading in
     // Every size is in 96-dpi pixels, scaled to the screen's DPI, and the menu is always kept on screen.
     // ======================================================================
@@ -3822,6 +4494,38 @@ namespace SoundMixer
                 new System.Windows.Input.KeyboardFocusChangedEventHandler(OnPreviewFocus), true);
             System.Windows.EventManager.RegisterClassHandler(typeof(System.Windows.Window), System.Windows.FrameworkElement.LoadedEvent,
                 new System.Windows.RoutedEventHandler(OnWindowLoaded), true);
+            HookKeys();
+        }
+
+        // Every key this thread's windows get, whatever has the focus (even nothing), and even if a control handles it.
+        static readonly System.Collections.Generic.HashSet<System.Windows.Threading.Dispatcher> keysHooked = new System.Collections.Generic.HashSet<System.Windows.Threading.Dispatcher>();
+        static void HookKeys()
+        {
+            lock (keysHooked) if (!keysHooked.Add(System.Windows.Threading.Dispatcher.CurrentDispatcher)) return;
+            System.Windows.Input.InputManager.Current.PreNotifyInput += delegate(object s, System.Windows.Input.NotifyInputEventArgs e)
+            {
+                var k = e.StagingItem.Input as System.Windows.Input.KeyEventArgs;
+                if (k != null && k.RoutedEvent == System.Windows.Input.Keyboard.PreviewKeyDownEvent) OnKey(k);
+            };
+        }
+
+        // Whether the last key pressed in this app moves around (Tab, arrows, an access key...). Alt, Ctrl, Shift and
+        // the Windows key alone don't: they're also tapped on the way to other apps.
+        static bool navKey;
+
+        static void OnKey(System.Windows.Input.KeyEventArgs e)
+        {
+            var k = e.Key == System.Windows.Input.Key.System ? e.SystemKey : e.Key;
+            navKey = k != System.Windows.Input.Key.LeftAlt && k != System.Windows.Input.Key.RightAlt
+                && k != System.Windows.Input.Key.LeftCtrl && k != System.Windows.Input.Key.RightCtrl
+                && k != System.Windows.Input.Key.LeftShift && k != System.Windows.Input.Key.RightShift
+                && k != System.Windows.Input.Key.LWin && k != System.Windows.Input.Key.RWin && k != System.Windows.Input.Key.None;
+        }
+
+        // The keyboard is moving the focus right now: the last thing the person did in this app was a key that moves.
+        static bool FromKeyboard()
+        {
+            return navKey && System.Windows.Input.InputManager.Current.MostRecentInputDevice is System.Windows.Input.KeyboardDevice;
         }
 
         // Controls whose pressed or hovered look is all they need from the pointer. Anything else (text boxes, lists,
@@ -3842,14 +4546,29 @@ namespace SoundMixer
                 || System.Windows.Input.Mouse.MiddleButton == System.Windows.Input.MouseButtonState.Pressed;
         }
 
+        // A button, slider or scroll bar takes the keyboard focus only from the keyboard. Any other way (a mouse press,
+        // Windows handing the focus back when the window comes to the front again, code) is refused, so the ring that
+        // marks the keyboard's place can't show after a click. Before tray 2.10 and Sound Mixer 1.55 only a press was refused: WPF still
+        // remembered the pressed button as the window's focus and gave it back, ring and all, when a click had sent
+        // the front to another app and it came back (Sound Mixer's like button, whose press pokes the browser).
         static void OnPreviewFocus(object sender, System.Windows.Input.KeyboardFocusChangedEventArgs e)
         {
             // The event tunnels from the window down to the control: act once, at the control itself.
-            if (!ReferenceEquals(sender, e.NewFocus) || !PointerOnly(e.NewFocus) || !PointerPressed()) return;
-            e.Handled = true;   // the control doesn't take the focus, so it can't show (or later get back) the ring
-            var w = System.Windows.Window.GetWindow((System.Windows.DependencyObject)e.NewFocus);
+            if (!ReferenceEquals(sender, e.NewFocus) || !PointerOnly(e.NewFocus) || FromKeyboard()) return;
+            e.Handled = true;   // the control doesn't take the focus, so it can't show the ring
+            var el = (System.Windows.DependencyObject)e.NewFocus;
+            var w = System.Windows.Window.GetWindow(el);
             var old = e.OldFocus as System.Windows.DependencyObject;
-            if (w == null || old == null || old == w) return;
+            bool press = PointerPressed();
+            // When the keyboard focus is refused, Focus() remembers the control as its window's focus instead, to give it
+            // back later. Forget it, just after (Focus() is still running now).
+            el.Dispatcher.BeginInvoke(new Action(delegate
+            {
+                var scope = System.Windows.Input.FocusManager.GetFocusScope(el);
+                if (scope != null && ReferenceEquals(System.Windows.Input.FocusManager.GetFocusedElement(scope), el))
+                    System.Windows.Input.FocusManager.SetFocusedElement(scope, null);
+            }), System.Windows.Threading.DispatcherPriority.Send);
+            if (!press || w == null || old == null || old == w) return;
             // Whatever had the focus before (a text box, or a button reached with Tab) gives it up, as on Windows:
             // the text box saves what was typed, and the ring goes away. Just after this press, not during it.
             w.Dispatcher.BeginInvoke(new Action(delegate
@@ -3863,6 +4582,7 @@ namespace SoundMixer
         {
             var w = sender as System.Windows.Window;
             if (w == null || (bool)w.GetValue(HookedProperty)) return;
+            HookKeys();   // a window on another thread of the app
             w.SetValue(HookedProperty, true);
             w.IsVisibleChanged += delegate
             {
@@ -3880,8 +4600,9 @@ namespace SoundMixer
         // For the self-test. Really presses the mouse on every button in a window that's on screen, and lets go away
         // from it (so nothing is clicked), then hides the window and shows it again, the way a click that opens
         // another app or closes the panel does. No control may have the keyboard focus afterwards, and every one must
-        // look exactly as it did before it was touched: no ring, border or hover shade left behind. Then Tab must
-        // still give a control the focus, for the keyboard.
+        // look exactly as it did before it was touched: no ring, border or hover shade left behind. Before
+        // that, another window takes the front and gives it back, without hiding: nothing may get the focus back. Then
+        // Tab must still give a control the focus, for the keyboard.
         // ------------------------------------------------------------------
         public static bool SelfTest(System.Windows.Window w, string name, System.Text.StringBuilder report, int limit, Func<System.Windows.Controls.Primitives.ButtonBase, bool> skip)
         {
@@ -3928,6 +4649,36 @@ namespace SoundMixer
                         report.AppendLine("FAILED: " + name + ": " + Describe(b) + " took the keyboard focus from a mouse press");
                     }
                 }
+
+                // The click that hands the press on to another app (a browser's like button, Windows' own mixer): the
+                // window loses the front and gets it back without hiding. Windows then gives the keyboard focus back to
+                // whatever the window remembers, so a press must leave nothing remembered (Sound Mixer 1.54's like button).
+                var other = new System.Windows.Window { Width = 160, Height = 90, Left = 8, Top = screen.Bottom - 140, ShowInTaskbar = false,
+                    WindowStyle = System.Windows.WindowStyle.ToolWindow, Topmost = true, ShowActivated = true, Title = "away" };
+                other.Show();
+                other.Activate();
+                Pump(300);
+                bool away = !w.IsActive;
+                Back(w);
+                Pump(400);
+                var back = System.Windows.Input.Keyboard.FocusedElement as System.Windows.DependencyObject;
+                if (back != null && back != w && PointerOnly(back))
+                {
+                    ok = false;
+                    report.AppendLine("FAILED: " + name + ": " + Describe(back) + " got the keyboard focus (and its ring) back when the window came to the front again");
+                }
+                for (int i = 0; i < all.Count; i++)
+                {
+                    var b = all[i];
+                    if (b.IsVisible && b.IsKeyboardFocusWithin && b != back)
+                    {
+                        ok = false;
+                        report.AppendLine("FAILED: " + name + ": " + Describe(b) + " has the keyboard focus after the window came to the front again");
+                    }
+                }
+                if (!away) report.AppendLine("focus ring " + name + ": note: the other window didn't take the front, so coming back wasn't tested");
+                other.Close();
+                Pump(100);
 
                 // The click that opens another app or hides the panel, then opening it again.
                 w.Hide();
@@ -4081,6 +4832,17 @@ namespace SoundMixer
             catch { }
         }
 
+        // Back to the front from another window of this app (no key tap: that would count as keyboard use).
+        static void Back(System.Windows.Window w)
+        {
+            try
+            {
+                SetForegroundWindow(new System.Windows.Interop.WindowInteropHelper(w).Handle);
+                w.Activate();
+            }
+            catch { }
+        }
+
         static void Pump(int ms)
         {
             var frame = new System.Windows.Threading.DispatcherFrame();
@@ -4143,6 +4905,10 @@ namespace SoundMixer
         public static bool Motion = true;
         // The colour of the "update ready" dot. Apps with their own accent colour set this.
         public static Func<SD.Color> AccentSource = null;
+        // The app's own light or dark mode and accent, for the menu's background. Left unset (Leanback), the menu
+        // reads the toolkit's Theme and Accent settings itself, the way Sound Mixer does, so every tool matches.
+        public static Func<bool> DarkSource = null;
+        public static Func<SD.Color> WashSource = null;
 
         static bool dark;
         static float scale = 1f;
@@ -4215,17 +4981,13 @@ namespace SoundMixer
 
         static void ReadLook()
         {
-            // Windows' tray menus follow the taskbar ("Choose your default Windows mode"), not the app mode.
-            dark = false;
-            try
-            {
-                using (var k = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"))
-                {
-                    object v = k == null ? null : k.GetValue("SystemUsesLightTheme");
-                    dark = v is int && (int)v == 0;
-                }
-            }
-            catch { }
+            // The menus wear the toolkit's own background (its panels and Sound Mixer's), so they follow the app's
+            // light or dark mode and the chosen accent rather than the taskbar.
+            SD.Color accent;
+            ToolkitLook(out dark, out accent);
+            if (DarkSource != null) try { dark = DarkSource(); } catch { }
+            if (WashSource != null) try { accent = WashSource(); } catch { }
+            Wash(accent);
             try { using (var g = SD.Graphics.FromHwnd(IntPtr.Zero)) scale = Math.Max(1f, g.DpiX / 96f); } catch { scale = 1f; }
             if (textFont == null || fontScale != scale)
             {
@@ -4240,6 +5002,98 @@ namespace SoundMixer
                 iconFont = new SD.Font(icons, 12f);
                 arrowFont = new SD.Font(icons, 9f);
             }
+        }
+
+        // The toolkit's Theme (System, Light, Dark) and Accent (Windows or #RRGGBB), read as Sound Mixer reads them.
+        static void ToolkitLook(out bool isDark, out SD.Color accent)
+        {
+            string mode = "System", key = "Windows";
+            try
+            {
+                string ini = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "OysterToolkit", "settings.ini");
+                if (System.IO.File.Exists(ini))
+                    foreach (var raw in System.IO.File.ReadAllLines(ini))
+                    {
+                        string line = raw.Trim();
+                        int eq = line.IndexOf('=');
+                        if (eq <= 0) continue;
+                        string k = line.Substring(0, eq).Trim(), v = line.Substring(eq + 1).Trim();
+                        if (k.Equals("Theme", StringComparison.OrdinalIgnoreCase)) mode = v;
+                        else if (k.Equals("Accent", StringComparison.OrdinalIgnoreCase)) key = v;
+                    }
+            }
+            catch { }
+            isDark = mode == "Dark";
+            if (mode != "Dark" && mode != "Light")
+            {
+                try
+                {
+                    using (var k = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"))
+                    {
+                        object v = k == null ? null : k.GetValue("AppsUseLightTheme");
+                        isDark = v is int && (int)v == 0;
+                    }
+                }
+                catch { }
+            }
+            accent = SD.Color.Empty;
+            if (key.StartsWith("#") && key.Length == 7)
+                try { accent = SD.Color.FromArgb(Convert.ToInt32(key.Substring(1, 2), 16), Convert.ToInt32(key.Substring(3, 2), 16), Convert.ToInt32(key.Substring(5, 2), 16)); } catch { }
+            if (accent.IsEmpty) accent = WindowsAccent();
+        }
+
+        // Sound Mixer's panel colour, with a wash of the accent at the top fading into it down the menu (Look.Apply in
+        // SoundMixer.cs and Theme.FlyoutWash / MenuWash in OysterToolkit.cs use the same numbers: keep them in step).
+        static SD.Color washTop = SD.Color.FromArgb(0xF9, 0xF9, 0xF9), washBg = SD.Color.FromArgb(0xF9, 0xF9, 0xF9);
+        static void Wash(SD.Color accent)
+        {
+            if (dark && Luma(accent) < 0.18) accent = Mix(accent, SD.Color.White, 0.3);
+            washBg = dark ? SD.Color.FromArgb(0x23, 0x23, 0x29) : SD.Color.FromArgb(0xFB, 0xFB, 0xFD);
+            washTop = Mix(accent, washBg, dark ? 0.80 : 0.88);
+        }
+
+        static SD.Color Mix(SD.Color a, SD.Color b, double t)
+        {
+            return SD.Color.FromArgb((int)(a.R + (b.R - a.R) * t), (int)(a.G + (b.G - a.G) * t), (int)(a.B + (b.B - a.B) * t));
+        }
+        static double Luma(SD.Color c) { return (0.2126 * c.R + 0.7152 * c.G + 0.0722 * c.B) / 255.0; }
+        static double Lin(int v) { double s = v / 255.0; return s <= 0.03928 ? s / 12.92 : Math.Pow((s + 0.055) / 1.055, 2.4); }
+        static double Contrast(SD.Color a, SD.Color b)
+        {
+            double la = 0.2126 * Lin(a.R) + 0.7152 * Lin(a.G) + 0.0722 * Lin(a.B), lb = 0.2126 * Lin(b.R) + 0.7152 * Lin(b.G) + 0.0722 * Lin(b.B);
+            return (Math.Max(la, lb) + 0.05) / (Math.Min(la, lb) + 0.05);
+        }
+        // A see-through fill (hover, separator) as it comes out on a background.
+        static SD.Color Over(SD.Color bg, SD.Color fill)
+        {
+            double a = fill.A / 255.0;
+            return SD.Color.FromArgb((int)Math.Round(bg.R + (fill.R - bg.R) * a), (int)Math.Round(bg.G + (fill.G - bg.G) * a), (int)Math.Round(bg.B + (fill.B - bg.B) * a));
+        }
+
+        // For the self-tests: every text colour of the menu against every background it can sit on (top and foot of the
+        // wash, with and without the hover fill), in light and dark, with accents from pale to deep. Text needs 4.5 to 1,
+        // the arrow and check glyphs 3 to 1 (WCAG). Returns what falls short.
+        public static List<string> ContrastProblems()
+        {
+            var bad = new List<string>();
+            bool keepDark = dark; SD.Color keepTop = washTop, keepBg = washBg;
+            try
+            {
+                foreach (bool d in new[] { false, true })
+                    foreach (var hex in new[] { "3B6CF6", "D98E04", "FFD400", "E5484D", "0B1A5C", "FFFFFF", "000000", "2E9E62", "C95FD0", "20B8A0" })
+                    {
+                        dark = d;
+                        Wash(SD.Color.FromArgb(Convert.ToInt32(hex, 16) | unchecked((int)0xFF000000)));
+                        foreach (var bg in new[] { washTop, washBg, Over(washTop, Hot), Over(washBg, Hot), Over(washTop, Down) })
+                        {
+                            double t = Contrast(Fg, bg), s = Contrast(Sub, bg);
+                            if (t < 4.5) bad.Add((d ? "dark" : "light") + " #" + hex + ": menu text " + t.ToString("0.00") + " to 1");
+                            if (s < 3.0) bad.Add((d ? "dark" : "light") + " #" + hex + ": menu arrow " + s.ToString("0.00") + " to 1");
+                        }
+                    }
+            }
+            finally { dark = keepDark; washTop = keepTop; washBg = keepBg; }
+            return bad;
         }
 
         // ---- tooltips: drawn here in Windows 11's own tooltip look (WinForms would show the old yellow box)
@@ -4447,19 +5301,25 @@ namespace SoundMixer
             }
         }
 
-        // Windows 11 menu colours (the solid surface its menus fall back to), in light and dark.
-        static SD.Color Bg { get { return dark ? SD.Color.FromArgb(0x2C, 0x2C, 0x2C) : SD.Color.FromArgb(0xF9, 0xF9, 0xF9); } }
+        // The menu's surface is the toolkit's wash (see Wash); hover, press and separators are Windows 11's own
+        // see-through fills over it, so they sit as lightly on any accent as they do on Windows' plain grey.
+        static SD.Color Bg { get { return washBg; } }
         static SD.Color Fg { get { return dark ? SD.Color.White : SD.Color.FromArgb(0x1B, 0x1B, 0x1B); } }
         static SD.Color Dim { get { return dark ? SD.Color.FromArgb(0x79, 0x79, 0x79) : SD.Color.FromArgb(0x9F, 0x9F, 0x9F); } }
         static SD.Color Sub { get { return dark ? SD.Color.FromArgb(0xC5, 0xC5, 0xC5) : SD.Color.FromArgb(0x5F, 0x5F, 0x5F); } }
-        static SD.Color Hot { get { return dark ? SD.Color.FromArgb(0x39, 0x39, 0x39) : SD.Color.FromArgb(0xF0, 0xF0, 0xF0); } }
-        static SD.Color Down { get { return dark ? SD.Color.FromArgb(0x35, 0x35, 0x35) : SD.Color.FromArgb(0xF3, 0xF3, 0xF3); } }
-        static SD.Color Line { get { return dark ? SD.Color.FromArgb(0x3E, 0x3E, 0x3E) : SD.Color.FromArgb(0xEA, 0xEA, 0xEA); } }
+        static SD.Color Hot { get { return dark ? SD.Color.FromArgb(0x0F, 255, 255, 255) : SD.Color.FromArgb(0x0A, 0, 0, 0); } }
+        static SD.Color Down { get { return dark ? SD.Color.FromArgb(0x0B, 255, 255, 255) : SD.Color.FromArgb(0x06, 0, 0, 0); } }
+        static SD.Color Line { get { return dark ? SD.Color.FromArgb(0x16, 255, 255, 255) : SD.Color.FromArgb(0x0F, 0, 0, 0); } }
         static SD.Color Border { get { return dark ? SD.Color.FromArgb(0x1C, 0x1C, 0x1C) : SD.Color.FromArgb(0xE0, 0xE0, 0xE0); } }
 
         static SD.Color AccentNow()
         {
             if (AccentSource != null) try { return AccentSource(); } catch { }
+            return WindowsAccent();
+        }
+
+        static SD.Color WindowsAccent()
+        {
             try
             {
                 using (var k = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\DWM"))
@@ -4484,17 +5344,29 @@ namespace SoundMixer
             return p;
         }
 
+        // The glyph is drawn smoothed, and the setting is put back afterwards: TextRenderer takes its font quality from
+        // the Graphics it draws on, so a row's words drawn after its glyph came out in plain grey smoothing instead of
+        // ClearType (blocky, heavier letters on every row with an icon; rows without one, like a submenu's, were crisp).
         static void Glyph(SD.Graphics g, string glyph, SD.Font font, SD.Color c, SD.RectangleF r)
         {
+            var was = g.TextRenderingHint;
             g.TextRenderingHint = SD.Text.TextRenderingHint.AntiAliasGridFit;
-            using (var b = new SD.SolidBrush(c))
-            using (var sf = new SD.StringFormat(SD.StringFormat.GenericTypographic) { Alignment = SD.StringAlignment.Center, LineAlignment = SD.StringAlignment.Center })
-                g.DrawString(glyph, font, b, r, sf);
+            try
+            {
+                using (var b = new SD.SolidBrush(c))
+                using (var sf = new SD.StringFormat(SD.StringFormat.GenericTypographic) { Alignment = SD.StringAlignment.Center, LineAlignment = SD.StringAlignment.Center })
+                    g.DrawString(glyph, font, b, r, sf);
+            }
+            finally { g.TextRenderingHint = was; }
         }
 
         protected override void OnRenderToolStripBackground(WF.ToolStripRenderEventArgs e)
         {
-            using (var b = new SD.SolidBrush(Bg)) e.Graphics.FillRectangle(b, e.AffectedBounds);
+            // One gradient for the whole menu, however much of it is being repainted, so a hovered row never shows a seam.
+            var strip = e.ToolStrip;
+            var full = new SD.Rectangle(0, -1, Math.Max(1, strip.Width), Math.Max(1, strip.Height) + 2);
+            using (var b = new SD.Drawing2D.LinearGradientBrush(full, washTop, washBg, SD.Drawing2D.LinearGradientMode.Vertical))
+                e.Graphics.FillRectangle(b, e.AffectedBounds);
         }
 
         // Windows 11 draws the rounded border itself. Older Windows gets a plain hairline.
@@ -4541,6 +5413,8 @@ namespace SoundMixer
             if (it is WF.ToolStripSeparator) return;
             int left = TextLeft(it.Owner);
             var r = new SD.Rectangle(left, 0, it.Width - left - Px(12), it.Height - Px(1));
+            // Windows' own text smoothing (ClearType where it's on), like Windows' menus, on every row.
+            e.Graphics.TextRenderingHint = SD.Text.TextRenderingHint.SystemDefault;
             WF.TextRenderer.DrawText(e.Graphics, it.Text ?? "", it.Font, r, it.Enabled ? Fg : Dim,
                 WF.TextFormatFlags.Left | WF.TextFormatFlags.VerticalCenter | WF.TextFormatFlags.SingleLine | WF.TextFormatFlags.NoPadding | WF.TextFormatFlags.HidePrefix);
         }
@@ -4682,7 +5556,8 @@ namespace SoundMixer
             var menu = new WF.ContextMenuStrip();
             menu.Items.Add(new WF.ToolStripMenuItem("Open Sound Mixer", null, delegate { owner.Show(); }) { Tag = "\uE767" });
             menu.Items.Add(new WF.ToolStripSeparator());
-            menu.Items.Add(new WF.ToolStripMenuItem("Sound settings", null, delegate { MixerVm.Open("ms-settings:sound", "mmsys.cpl"); }) { Tag = "\uE713" });
+            menu.Items.Add(new WF.ToolStripMenuItem("Sound Mixer settings", null, delegate { owner.OpenToolkit(); }) { Tag = "\uE713" });
+            menu.Items.Add(new WF.ToolStripMenuItem("Windows sound settings", null, delegate { MixerVm.Open("ms-settings:sound", "mmsys.cpl"); }) { Tag = "\uE7F5" });
             menu.Items.Add(new WF.ToolStripMenuItem("Windows volume mixer", null, delegate { MixerVm.Open("ms-settings:apps-volume", "sndvol.exe"); }) { Tag = "\uE8D6" });
             menu.Items.Add(new WF.ToolStripSeparator());
             menu.Items.Add(new WF.ToolStripMenuItem("Check for updates", null, delegate { OysterUpdates.Open(); }) { Tag = "\uE895" });
@@ -4725,14 +5600,14 @@ namespace SoundMixer
             if (old != null) { DestroyIcon(old.Handle); old.Dispose(); }
         }
 
-        // Next to Windows' own speaker the icon is three mixer faders with teal knobs, so the two are easy
+        // Next to Windows' own speaker the icon is a green slider above a green speaker, so the two are easy
         // to tell apart. Standing in for Windows' icon, it is the familiar speaker instead.
         public static SD.Icon DrawMixer(int size, float vol, bool muted, bool darkTaskbar)
         {
             using (var bmp = PaintMixer(size, vol, muted, darkTaskbar)) return SD.Icon.FromHandle(bmp.GetHicon());
         }
 
-        // Muted, a small x sits beside the faders, like Windows' own speaker.
+        // Muted, an x takes the place of the sound waves, like Windows' own speaker.
         public static SD.Bitmap PaintMixer(int size, float vol, bool muted, bool darkTaskbar)
         {
             return OysterGlyphs.DrawMixer(size, vol, muted, darkTaskbar);
@@ -5535,6 +6410,7 @@ namespace SoundMixer
         static bool MenuTipCheck(string outDir, StringBuilder report)
         {
             var fails = new List<string>();
+            bool lookDark = Look.Dark; Color lookAccent = Look.Accent;
             const string themes = @"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
             object before = null;
             try { using (var k = Registry.CurrentUser.OpenSubKey(themes)) before = k == null ? null : k.GetValue("SystemUsesLightTheme"); } catch { }
@@ -5544,6 +6420,8 @@ namespace SoundMixer
                 {
                     string mode = dark ? "dark" : "light";
                     try { using (var k = Registry.CurrentUser.CreateSubKey(themes)) k.SetValue("SystemUsesLightTheme", dark ? 0 : 1, RegistryValueKind.DWord); } catch { }
+                    // The menu wears the app's own mode and wash (ModernMenuRenderer.Wash), so switch the app too.
+                    Look.Apply(dark, Color.FromRgb(0x3B, 0x6C, 0xF6));
                     var w = new Window
                     {
                         Width = 360, Height = 260, Left = 40, Top = 40, WindowStartupLocation = WindowStartupLocation.Manual,
@@ -5618,6 +6496,7 @@ namespace SoundMixer
             catch (Exception ex) { fails.Add("crashed: " + ex.Message); }
             finally
             {
+                Look.Apply(lookDark, lookAccent);
                 try
                 {
                     using (var k = Registry.CurrentUser.CreateSubKey(themes))
@@ -5752,6 +6631,7 @@ namespace SoundMixer
                 var vm = mixer.Vm;
                 Sample(mixer);
                 vm.Media.Sample();
+                mixer.LabelOutputs();
                 Look.HeroSpan(0.72, false);
                 var root = Detach(mixer.BuildPanel());
                 Save(root, W, Path.Combine(outDir, "mixer.png"), report);
@@ -5761,6 +6641,32 @@ namespace SoundMixer
                 mixer.Glow.ShowStill(new Point(90, 40));
                 Save(root, W, Path.Combine(outDir, "mixer-media-glow.png"), report);
                 mixer.Glow.Reset();
+
+                // The carousel: three players, the one in the middle full width with a pill on each side; a swipe
+                // (a tilt of the wheel here) moves to the next; dragging the bar seeks.
+                if (!CarouselCheck(mixer, root, outDir, report)) rc = 1;
+
+                // Hidden outputs: device ids (braces, dots, #) survive the settings line.
+                {
+                    string oid = "{0.0.0.00000000}.{a1b2c3d4-0000-4000-8000-000000000001}";
+                    var back = Settings.ParseHidden(Settings.JoinHidden(new List<string[]> { new[] { oid, "Speakers (Steam Streaming Speakers)", "" } }));
+                    bool hidOk = back.Count == 1 && back[0][0] == oid && back[0][1] == "Speakers (Steam Streaming Speakers)";
+                    report.AppendLine(hidOk ? "hidden outputs: saved and read back, OK" : "FAILED: hidden outputs: a device id didn't survive settings.ini");
+                    if (!hidOk) rc = 1;
+                }
+
+                // Play, pause, play, pause in quick succession: only the last press may still act. A play check from an
+                // earlier press waking the player's window would close the mixer (Max, 1.54).
+                {
+                    string pid = "selftest.fast-toggle";
+                    var gens = new List<int>();
+                    for (int k = 0; k < 6; k++) gens.Add(NowPlaying.Pressed(pid));
+                    bool fastOk = NowPlaying.StillWanted(pid, gens[5]);
+                    for (int k = 0; k < 5; k++) if (NowPlaying.StillWanted(pid, gens[k])) fastOk = false;
+                    report.AppendLine(fastOk ? "fast play/pause: only the last of 6 quick presses may check or wake its player, OK"
+                                             : "FAILED: fast play/pause: an earlier press could still wake its player (and close the mixer)");
+                    if (!fastOk) rc = 1;
+                }
 
                 vm.ShowDevices = true;
                 vm.Apps[1].Expanded = true;
@@ -5842,8 +6748,8 @@ namespace SoundMixer
                 foreach (var v in new[] { 0f, 0.5f, 1f })
                     using (var bmp = Tray.PaintMixer(64, v, false, true)) bmp.Save(Path.Combine(outDir, "tray-mixer-" + (int)(v * 100) + ".png"));
                 using (var bmp = Tray.PaintMixer(64, 0.5f, true, false)) bmp.Save(Path.Combine(outDir, "tray-mixer-muted-light.png"));
-                // Muted: an x badge in the bottom-right corner, with a clear gap around it, at every tray size
-                // (100% to 200%). The badge's centre is inked, and the corner looks different from unmuted.
+                // Muted: an x where the sound waves were, at every tray size (100% to 200%). The x's centre is
+                // inked, and the bottom-right quarter looks different from unmuted.
                 bool xOk = true;
                 foreach (var px in new[] { 16, 20, 24, 32 })
                     foreach (var dark in new[] { false, true })
@@ -5851,16 +6757,55 @@ namespace SoundMixer
                         using (var plain = Tray.PaintMixer(px, 0.5f, false, dark))
                         {
                             bmp.Save(Path.Combine(outDir, "tray-mixer-muted-" + px + (dark ? "-dark" : "-light") + ".png"));
-                            int c = (int)(18.5f * px / 24f);
-                            bool inked = bmp.GetPixel(c, c).A > 100 || bmp.GetPixel(c - 1, c - 1).A > 100;
+                            var sh = OysterGlyphs.MixerShape;
+                            int cx = (int)((sh[7] + sh[8] + sh[10] + 3.2f) * px / 24f), cy = (int)(sh[4] * px / 24f);
+                            bool inked = bmp.GetPixel(cx, cy).A > 100 || bmp.GetPixel(cx - 1, cy).A > 100 || bmp.GetPixel(cx, cy - 1).A > 100;
                             int diff = 0;
                             for (int y = px / 2; y < px; y++)
                                 for (int x = px / 2; x < px; x++)
                                     if (Math.Abs(bmp.GetPixel(x, y).A - plain.GetPixel(x, y).A) > 60) diff++;
-                            if (!inked || diff < 4) { xOk = false; report.AppendLine("muted tray icon " + px + "px: no x badge in the corner"); }
+                            if (!inked || diff < 4) { xOk = false; report.AppendLine("muted tray icon " + px + "px: no x where the sound waves were"); }
                         }
                 report.AppendLine("muted tray icon x " + (xOk ? "OK" : "FAILED"));
                 if (!xOk) rc = 1;
+
+                // The knob slides with the volume and is green at every size; a sheet of all sizes on a dark and a
+                // light taskbar, 4x, for checking by eye.
+                bool knobOk = true;
+                var knobShape = OysterGlyphs.MixerShape;
+                foreach (var px in new[] { 16, 20, 24, 32 })
+                    foreach (var dark in new[] { false, true })
+                        foreach (var v in new[] { 0f, 1f })
+                            using (var bmp = Tray.PaintMixer(px, v, false, dark))
+                            {
+                                float kx = v == 0 ? knobShape[0] + knobShape[5] : knobShape[1] - knobShape[5];
+                                var kc = bmp.GetPixel((int)(kx * px / 24f), (int)(knobShape[3] * px / 24f));
+                                if (kc.A < 200 || kc.G < kc.R + 50 || kc.G < kc.B + 30) { knobOk = false; report.AppendLine("tray icon " + px + "px " + (dark ? "dark" : "light") + " at " + v + ": knob not green where expected"); }
+                            }
+                report.AppendLine("tray icon knob " + (knobOk ? "OK" : "FAILED"));
+                if (!knobOk) rc = 1;
+                using (var sheet = new SD.Bitmap(4 * (16 + 20 + 24 + 32 + 5 * 8) * 2, 4 * (32 + 16) * 2))
+                {
+                    using (var sg = SD.Graphics.FromImage(sheet))
+                    {
+                        sg.InterpolationMode = SD.Drawing2D.InterpolationMode.NearestNeighbor;
+                        sg.PixelOffsetMode = SD.Drawing2D.PixelOffsetMode.Half;
+                        for (int row = 0; row < 2; row++)
+                        {
+                            bool dark = row == 0;
+                            sg.FillRectangle(new SD.SolidBrush(dark ? SD.Color.FromArgb(0x1C, 0x1C, 0x1C) : SD.Color.FromArgb(0xEE, 0xEE, 0xEE)), 0, row * sheet.Height / 2, sheet.Width, sheet.Height / 2);
+                            int sx = 32;
+                            for (int half = 0; half < 2; half++)
+                                foreach (var px in new[] { 16, 20, 24, 32 })
+                                    using (var bmp = Tray.PaintMixer(px, 0.6f, half == 1, dark))
+                                    {
+                                        sg.DrawImage(bmp, sx, row * sheet.Height / 2 + 32, px * 4, px * 4);
+                                        sx += px * 4 + 32;
+                                    }
+                        }
+                    }
+                    sheet.Save(Path.Combine(outDir, "tray-mixer-sizes.png"));
+                }
 
                 uint mods, vk;
                 bool ok = Hotkeys.Parse("Ctrl+Alt+PageUp", out mods, out vk) && mods == 3 && vk == 0x21;
@@ -5890,6 +6835,46 @@ namespace SoundMixer
                     if (MediaVm.Follow(new List<MediaItem> { mk("A", false), mk("B", true) }, "A", new HashSet<string> { "B" }, false, false) != "B") fails.Add("paused on the card while another plays: stayed");
                     if (MediaVm.Follow(new List<MediaItem> { mk("A", true), mk("B", true) }, "A", new HashSet<string> { "A" }, false, false) != "B") fails.Add("second player started: not shown");
                     if (MediaVm.Follow(new List<MediaItem> { mk("A", true), mk("B", true) }, "A", new HashSet<string> { "A", "B" }, false, false) != "A") fails.Add("both playing: jumped");
+
+                    // Remove from lineup: blips and drop-outs keep a player out; a real pause and play brings it back.
+                    {
+                        var lineupDm = new Dictionary<string, MediaVm.Dismissal>();
+                        var lineupT0 = new DateTime(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc);
+                        Func<double, DateTime> lineupAt = lsec => lineupT0.AddSeconds(lsec);
+                        Func<bool, double, bool> lineupShown = (lon, lsec) => MediaVm.Lineup(new List<MediaItem> { mk("A", lon), mk("B", true) }, lineupDm, lineupAt(lsec), null).Any(lmi => lmi.Id == "A");
+                        Func<double, bool> lineupGone = lsec => MediaVm.Lineup(new List<MediaItem> { mk("B", true) }, lineupDm, lineupAt(lsec), null).Any(lmi => lmi.Id == "A");
+                        lineupDm["A"] = new MediaVm.Dismissal();                                    // removed while playing
+                        if (lineupShown(true, 0) || lineupShown(true, 5)) fails.Add("lineup: removed player came back while still playing");
+                        if (lineupShown(false, 6) || lineupShown(true, 7) || lineupShown(true, 9)) fails.Add("lineup: a one-second pause brought it back");
+                        lineupGone(10); lineupGone(30);                                               // drops off Windows' list for a while
+                        if (lineupShown(true, 31) || lineupShown(true, 33)) fails.Add("lineup: dropping off the list for a moment brought it back");
+                        if (lineupShown(false, 34) || lineupShown(false, 38)) fails.Add("lineup: shown while paused");
+                        if (lineupShown(true, 39)) fails.Add("lineup: back before playing steadily");
+                        if (!lineupShown(true, 40.5)) fails.Add("lineup: didn't come back after a real pause and play");
+                        lineupDm.Clear(); lineupDm["A"] = new MediaVm.Dismissal { QuietSince = lineupAt(100) };  // removed while paused
+                        if (lineupShown(true, 101) || lineupShown(false, 101.5) || lineupShown(true, 102) || lineupShown(true, 104)) fails.Add("lineup: a playing blip right after removing it brought it back");
+                        lineupGone(110); lineupGone(171);
+                        if (lineupDm.ContainsKey("A")) fails.Add("lineup: a player gone for a minute wasn't forgotten");
+                    }
+
+                    // A card keeps its place when its player drops off Windows' list for a moment (changing song).
+                    {
+                        var hm = new Dictionary<string, DateTime>();
+                        var h0 = new DateTime(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc);
+                        var shown = new List<MediaItem> { mk("A", true), mk("B", false), mk("C", false) };
+                        var got = MediaVm.Hold(new List<MediaItem> { mk("B", false), mk("C", false) }, shown, hm, new string[0], h0);
+                        if (string.Join("", got.Select(x => x.Id)) != "ABC") fails.Add("hold: a player changing song lost its place (" + string.Join("", got.Select(x => x.Id)) + ")");
+                        got = MediaVm.Hold(new List<MediaItem> { mk("B", false), mk("C", false) }, shown, hm, new string[0], h0.AddSeconds(5));
+                        if (got.Any(x => x.Id == "A")) fails.Add("hold: a closed player's card stayed");
+                        got = MediaVm.Hold(new List<MediaItem> { mk("B", false), mk("C", false) }, shown, hm, new[] { "A" }, h0);
+                        if (got.Any(x => x.Id == "A")) fails.Add("hold: a player removed from the lineup stayed");
+                        var sl = new Dictionary<string, KeyValuePair<int, DateTime>>();
+                        sl["A"] = new KeyValuePair<int, DateTime>(0, h0);
+                        if (MediaVm.SlotFor("A", 2, sl, h0.AddSeconds(10)) != 0) fails.Add("slot: a returning player went to the end");
+                        if (MediaVm.SlotFor("D", 2, sl, h0) != 2) fails.Add("slot: a new player didn't join at the end");
+                        sl["A"] = new KeyValuePair<int, DateTime>(0, h0);
+                        if (MediaVm.SlotFor("A", 2, sl, h0.AddMinutes(5)) != 2) fails.Add("slot: an old place was kept");
+                    }
 
                     string ytId = WebApps.AppIdOf("https://music.youtube.com/?source=pwa");
                     if (ytId != "hdlinipmgijhmcflchogagdngjpcmmhp") fails.Add("web app id: " + ytId);
@@ -5934,6 +6919,15 @@ namespace SoundMixer
                     report.AppendLine("media card follows playing + web app pieces: " + (fails.Count == 0 ? "ok" : "FAILED: " + string.Join("; ", fails.ToArray())));
                     if (fails.Count > 0) rc = 1;
                     report.AppendLine("web app in a browser copy of its own: " + WebAppCheck());
+                    string jump = TabJumpCheck();
+                    report.AppendLine("card opens the paused tab behind a newer one: " + jump);
+                    if (jump.StartsWith("FAILED")) rc = 1;
+                    string likes = LikeCheck();
+                    report.AppendLine("like buttons read and pressed in a minimized page: " + likes);
+                    if (likes.StartsWith("FAILED")) rc = 1;
+                    string split = SplitAllCheck();
+                    report.AppendLine("split all installed web apps: " + split);
+                    if (split.StartsWith("FAILED")) rc = 1;
                 }
 
                 // Windows can tell Sound Mixer about level changes the moment they happen, and the mic lock answers them.
@@ -5967,6 +6961,8 @@ namespace SoundMixer
                 rc = 1;
             }
             report.AppendLine("legibility: checked " + Legibility.Checked + " pieces of text in light and dark");
+            // Right-click menus: their text against the accent wash behind it, in both modes and with pale to deep accents.
+            foreach (var line in ModernMenuRenderer.ContrastProblems()) Legibility.Problems.Add("menu: " + line);
             if (Legibility.Problems.Count > 0)
             {
                 report.AppendLine("FAILED: text that's hard to read against what's behind it:");
@@ -5986,6 +6982,26 @@ namespace SoundMixer
 
         // With Chrome or Edge on this PC: starts a separate copy the way a web app with its own slider runs, and
         // checks that its helper processes (the audio one among them) are recognised, and what its window is called.
+        static string LikeCheck()
+        {
+            foreach (var c in new[] {
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), @"Google\Chrome\Application\chrome.exe"),
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), @"Google\Chrome\Application\chrome.exe"),
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), @"Microsoft\Edge\Application\msedge.exe") })
+                if (File.Exists(c)) return TabJump.LikeSelfCheck(c);
+            return "no Chrome or Edge here, skipped";
+        }
+
+        static string TabJumpCheck()
+        {
+            foreach (var c in new[] {
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), @"Google\Chrome\Application\chrome.exe"),
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), @"Google\Chrome\Application\chrome.exe"),
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), @"Microsoft\Edge\Application\msedge.exe") })
+                if (File.Exists(c)) return TabJump.SelfCheck(c);
+            return "no Chrome or Edge here, skipped";
+        }
+
         static string WebAppCheck()
         {
             string exe = "";
@@ -6038,6 +7054,61 @@ namespace SoundMixer
             return sb.ToString();
         }
 
+        // "Split all installed web apps": a web app's Start menu shortcut is pointed at a copy of its own when the
+        // switch is on (without opening it), and put back as it was, with the copy gone, when it's turned off.
+        static string SplitAllCheck()
+        {
+            string exe = "";
+            foreach (var c in new[] {
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), @"Google\Chrome\Application\chrome.exe"),
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), @"Google\Chrome\Application\chrome.exe"),
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), @"Microsoft\Edge\Application\msedge.exe") })
+                if (File.Exists(c)) { exe = c; break; }
+            if (exe.Length == 0) return "no Chrome or Edge here, skipped";
+            string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), "Sound Mixer self-test apps");
+            string lnk = Path.Combine(dir, "Spotify.lnk");
+            const string id = "pjibgclleladliembfgfagdaldikeohf";
+            string args = "--profile-directory=Default --app-id=" + id;
+            var fails = new List<string>();
+            var before = new HashSet<string>(WebApps.All().Select(a => a.Id), StringComparer.OrdinalIgnoreCase);
+            try
+            {
+                Directory.CreateDirectory(dir);
+                if (!Shortcut.Write(lnk, exe, args, "", exe, 0)) return "FAILED: couldn't write a test shortcut";
+                WebApps.Reset();
+                if (!WebApps.AllInstalled().Any(i => i.AppId == id)) fails.Add("the test web app wasn't found");
+                int n = WebApps.SplitAll(true);
+                var made = WebApps.All().FirstOrDefault(a => a.AppId == id);
+                if (made == null) fails.Add("on: no copy of its own (" + n + " split)");
+                else
+                {
+                    if (!made.Auto) fails.Add("on: not marked as split by the switch");
+                    if (made.Url != "https://open.spotify.com/") fails.Add("on: address " + made.Url);
+                    var l = Shortcut.Read(lnk);
+                    if (l == null || l.Args.IndexOf(made.Profile, StringComparison.OrdinalIgnoreCase) < 0) fails.Add("on: shortcut not pointed at the copy: " + (l == null ? "null" : l.Args));
+                    foreach (var p in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(exe)))
+                        try { if (Procs.CommandLine((uint)p.Id).IndexOf(made.Profile, StringComparison.OrdinalIgnoreCase) >= 0) { fails.Add("on: it was opened"); break; } } catch { }
+                    if (WebApps.SplitAll(true) != 0) fails.Add("on again: split twice");
+                }
+                WebApps.SplitAll(false);
+                WebApps.Reset();
+                if (WebApps.All().Any(a => a.AppId == id)) fails.Add("off: still has a copy of its own");
+                if (made != null && Directory.Exists(made.Folder)) fails.Add("off: its folder is still there");
+                var back = Shortcut.Read(lnk);
+                if (back == null || back.Args != args || !back.Target.Equals(exe, StringComparison.OrdinalIgnoreCase)) fails.Add("off: shortcut not put back: " + (back == null ? "null" : back.Target + " " + back.Args));
+                // Ones split by hand stay when the switch goes off.
+                foreach (var a in WebApps.All()) if (!before.Contains(a.Id)) fails.Add("off: left " + a.Id);
+            }
+            catch (Exception ex) { fails.Add("error: " + ex.Message); }
+            finally
+            {
+                foreach (var a in WebApps.All()) if (!before.Contains(a.Id)) WebApps.Merge(a);
+                try { Directory.Delete(dir, true); } catch { }
+                WebApps.Reset();
+            }
+            return fails.Count == 0 ? "ok" : "FAILED: " + string.Join("; ", fails.ToArray());
+        }
+
         const double W = 436;   // the window: the panel plus room for the media card's glow
 
         static void Sample(Mixer mixer)
@@ -6081,6 +7152,7 @@ namespace SoundMixer
                 row.CanRoute = (string)a[0] != "#system";
                 row.RouteId = (string)a[6];
                 row.BuildRoutes(vm.Devices.ToList());
+                if ((string)a[0] == "chrome.exe") row.SplitHint = "To set YouTube Music's volume apart from your other tabs, right-click here and choose \"Give YouTube Music its own slider\".";
                 vm.Apps.Add(row);
             }
             vm.Mic.Name = "Microphone \u00B7 HyperX Cloud III Wireless";
@@ -6094,6 +7166,73 @@ namespace SoundMixer
                 new MicChange { At = today.AddHours(10).AddMinutes(41), From = 85, To = 30, Who = "3CXSoftphone;Microsoft Edge", Blocked = true, Count = 3 },
             });
             vm.AppsChanged();
+        }
+
+        static List<T> FindAll<T>(DependencyObject d) where T : DependencyObject
+        {
+            var list = new List<T>();
+            int n = VisualTreeHelper.GetChildrenCount(d);
+            for (int i = 0; i < n; i++)
+            {
+                var c = VisualTreeHelper.GetChild(d, i);
+                if (c is T) list.Add((T)c);
+                list.AddRange(FindAll<T>(c));
+            }
+            return list;
+        }
+
+        static bool CarouselCheck(Mixer mixer, FrameworkElement root, string outDir, StringBuilder report)
+        {
+            bool ok = true;
+            var vm = mixer.Vm;
+            var car = mixer.MediaCarousel;
+            if (car == null) { report.AppendLine("media carousel: FAILED: no carousel in the card"); return false; }
+            var ws = car.SettledWidths();
+            report.AppendLine("media carousel: " + ws.Length + " cards, widths " + string.Join(", ", ws.Select(x => x.ToString("0.#", CultureInfo.InvariantCulture)).ToArray()) + ", middle " + car.Index);
+            if (ws.Length != 3 || car.Index != 1 || ws[1] < 250 || Math.Abs(ws[0] - Carousel.Pill) > 0.5 || Math.Abs(ws[2] - Carousel.Pill) > 0.5)
+            { report.AppendLine("media carousel: FAILED: expected a full card between two pills"); ok = false; }
+
+            // Light: the card without a picture; then scrubbing (the times show where previous and next were).
+            string first = vm.Media.Current.Id;
+            vm.Media.SampleNoArt();
+            Save(root, W, Path.Combine(outDir, "mixer-media-noart.png"), report);
+            var ac = vm.Media.ActiveCard;
+            string sent = null;
+            var oldSend = vm.Media.Send;
+            vm.Media.Send = delegate(MediaItem it, string what) { sent = it.Id + " " + what; };
+            ac.BeginScrub(0.5);
+            foreach (var sq in FindAll<Squiggle>(root)) sq.Wake();
+            Save(root, W, Path.Combine(outDir, "mixer-media-scrub.png"), report);
+            ac.EndScrub(true);
+            string want = first + " seek:" + TimeSpan.FromSeconds(121.5).Ticks;
+            report.AppendLine("media seek: sent \"" + sent + "\"");
+            if (sent != want) { report.AppendLine("media seek: FAILED: expected \"" + want + "\""); ok = false; }
+            vm.Media.Send = oldSend;
+
+            // A tilt of the wheel to the right brings the next player to the middle.
+            car.Wheel(120, true);
+            report.AppendLine("media swipe: middle now " + (vm.Media.Current == null ? "none" : vm.Media.Current.Id));
+            if (vm.Media.Current == null || vm.Media.Current.Id != "Chrome") { report.AppendLine("media swipe: FAILED: expected Chrome"); ok = false; }
+            vm.Media.ActiveIndex = 0;
+            Save(root, W, Path.Combine(outDir, "mixer-media-first.png"), report);
+            // The first card: both pills sit to its right, as on Android.
+            var w0 = car.SettledWidths();
+            report.AppendLine("media carousel first: widths " + string.Join(", ", w0.Select(x => x.ToString("0.#", CultureInfo.InvariantCulture)).ToArray()));
+            if (w0.Length != 3 || w0[0] < 250 || Math.Abs(w0[1] - Carousel.Pill) > 0.5 || Math.Abs(w0[2] - Carousel.Pill) > 0.5)
+            { report.AppendLine("media carousel first: FAILED: expected the full card then two pills"); ok = false; }
+
+            // Dark, with pictures.
+            Look.Apply(true, Color.FromRgb(0x7C, 0x5C, 0xFF));
+            vm.Media.Sample();
+            mixer.LabelOutputs();
+            var dark = Detach(mixer.BuildPanel());
+            Save(dark, W, Path.Combine(outDir, "mixer-media-dark.png"), report);
+            vm.Media.SampleNoArt();
+            Save(dark, W, Path.Combine(outDir, "mixer-media-noart-dark.png"), report);
+            Look.Apply(false, Color.FromRgb(0x3B, 0x6C, 0xF6));
+            vm.Media.Sample();
+            mixer.LabelOutputs();
+            return ok;
         }
 
         static FrameworkElement Detach(Window w)
@@ -6542,7 +7681,7 @@ namespace SoundMixer
 
     class DeviceInfo
     {
-        public string Id = "", Name = "", Short = "";
+        public string Id = "", Name = "", Short = "", Container = "";
         public DeviceKind Kind;
         public bool IsDefault;
         public float Volume;
@@ -6677,7 +7816,66 @@ namespace SoundMixer
             }
             catch (Exception ex) { Program.Log("Couldn't list audio devices: " + ex.Message); }
             finally { Release(col); }
+            if (flow == Render) MarkHeadsets(list);
             return list;
+        }
+
+        // Many headsets (Logitech's PRO X 2, for one) call their output plain speakers. A headset is one piece of
+        // hardware with both an output and a microphone, so an output whose device also has a microphone is a
+        // headset. Not the PC's own sound chip (its built-in speakers and mic share the computer's own container),
+        // and not a screen.
+        const string ComputerContainer = "{00000000-0000-0000-ffff-ffffffffffff}";
+        static HashSet<string> micContainers;
+        static DateTime micContainersAt;
+
+        static void MarkHeadsets(List<DeviceInfo> outputs)
+        {
+            if (!outputs.Any(d => d.Kind == DeviceKind.Speakers || d.Kind == DeviceKind.Other)) return;
+            if (micContainers == null || (DateTime.UtcNow - micContainersAt).TotalSeconds > 10)
+            {
+                var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                IMMDeviceCollection col = null;
+                try
+                {
+                    if (En.EnumAudioEndpoints(Capture, DEVICE_STATE_ACTIVE, out col) == 0 && col != null)
+                    {
+                        int n; col.GetCount(out n);
+                        for (int i = 0; i < n; i++)
+                        {
+                            IMMDevice dev;
+                            if (col.Item(i, out dev) != 0 || dev == null) continue;
+                            IPropertyStore store = null;
+                            try { if (dev.OpenPropertyStore(STGM_READ, out store) == 0 && store != null) { string c = ReadGuid(store, ContainerId); if (c.Length > 0) set.Add(c); } }
+                            catch { }
+                            finally { Release(store); Release(dev); }
+                        }
+                    }
+                }
+                catch { }
+                finally { Release(col); }
+                micContainers = set; micContainersAt = DateTime.UtcNow;
+            }
+            foreach (var d in outputs)
+                if ((d.Kind == DeviceKind.Speakers || d.Kind == DeviceKind.Other) && d.Container.Length > 0 &&
+                    !string.Equals(d.Container, ComputerContainer, StringComparison.OrdinalIgnoreCase) && micContainers.Contains(d.Container))
+                    d.Kind = DeviceKind.Headphones;
+        }
+
+        static readonly PropKey ContainerId = new PropKey("8c7ed206-3f8a-4827-b3ab-ae9e1faefc6c", 2);
+        const ushort VT_CLSID = 72;
+
+        static string ReadGuid(IPropertyStore store, PropKey key)
+        {
+            var pv = new PropVariant();
+            try
+            {
+                if (store.GetValue(ref key, out pv) != 0) return "";
+                if (pv.Vt != VT_CLSID || pv.Ptr == IntPtr.Zero) return "";
+                var g = (Guid)Marshal.PtrToStructure(pv.Ptr, typeof(Guid));
+                return g.ToString("B").ToLowerInvariant();
+            }
+            catch { return ""; }
+            finally { try { PropVariantClear(ref pv); } catch { } }
         }
 
         static void ReadNames(IMMDevice dev, DeviceInfo info, int flow)
@@ -6688,6 +7886,7 @@ namespace SoundMixer
                 if (dev.OpenPropertyStore(STGM_READ, out store) != 0 || store == null) return;
                 info.Name = ReadString(store, FriendlyName);
                 info.Short = ReadString(store, DeviceDesc);
+                info.Container = ReadGuid(store, ContainerId);
                 uint ff = ReadUInt(store, FormFactor, 10);
                 if (flow == Capture) info.Kind = DeviceKind.Mic;
                 else if (ff == 3 || ff == 5 || ff == 6) info.Kind = DeviceKind.Headphones;
@@ -7145,6 +8344,7 @@ namespace SoundMixer
         public class App
         {
             public string Id = "", Name = "", Url = "", Browser = "", Icon = "", AppId = "", Aumid = "";
+            public bool Auto;   // split by "Split all installed web apps": moved back when that's turned off
             public List<string> Links = new List<string>();   // path>target>args>aumid>icon, as each shortcut was
             public string Folder { get { return Path.Combine(Root, Id); } }
             // The browser names its windows on the taskbar after this folder's name, so it's the app's own id.
@@ -7190,7 +8390,8 @@ namespace SoundMixer
                             var a = new App
                             {
                                 Id = Path.GetFileName(dir), Name = Ini.Get(d, "Name", ""), Url = Ini.Get(d, "Url", ""), Browser = Ini.Get(d, "Browser", ""),
-                                Icon = Ini.Get(d, "Icon", ""), AppId = Ini.Get(d, "AppId", ""), Aumid = Ini.Get(d, "Aumid", "")
+                                Icon = Ini.Get(d, "Icon", ""), AppId = Ini.Get(d, "AppId", ""), Aumid = Ini.Get(d, "Aumid", ""),
+                                Auto = Ini.Bool(d, "Auto", false)
                             };
                             for (int i = 0; i < 16; i++) { string l = Ini.Get(d, "Link" + i, ""); if (l.Length > 0) a.Links.Add(l); }
                             if (a.Name.Length > 0 && a.Url.Length > 0) list.Add(a);
@@ -7210,6 +8411,7 @@ namespace SoundMixer
                 "# A web app with its own slider in Sound Mixer. Delete this folder (with the app closed) to forget it.",
                 "Name=" + a.Name, "Url=" + a.Url, "Browser=" + a.Browser, "Icon=" + a.Icon, "AppId=" + a.AppId, "Aumid=" + a.Aumid
             };
+            if (a.Auto) lines.Add("Auto=true");
             for (int i = 0; i < a.Links.Count; i++) lines.Add("Link" + i + "=" + a.Links[i]);
             Directory.CreateDirectory(a.Folder);
             File.WriteAllLines(Path.Combine(a.Folder, "app.ini"), lines.ToArray());
@@ -7572,12 +8774,14 @@ namespace SoundMixer
         // ---- giving a web app its own slider, and taking it back
 
         // Runs on a thread of its own (it reads files and waits for the window). Returns a problem to show, or null.
-        public static string Separate(Installed i, out App made)
+        // auto: split by the "Split all installed web apps" switch; it isn't started (it opens the next time you
+        // start it from its shortcut) and goes back when the switch is turned off.
+        public static string Separate(Installed i, out App made, bool auto = false)
         {
             made = null;
             string url = FindUrl(i);
             if (url == null) return "Couldn't find " + i.Name + "'s web address";
-            var a = new App { Name = i.Name, Url = url, Browser = i.Browser, AppId = i.AppId };
+            var a = new App { Name = i.Name, Url = url, Browser = i.Browser, AppId = i.AppId, Auto = auto };
             string baseId = new string(i.Name.ToLowerInvariant().Where(char.IsLetterOrDigit).Take(24).ToArray());
             if (baseId.Length == 0) baseId = "webapp";
             a.Id = baseId;
@@ -7614,9 +8818,58 @@ namespace SoundMixer
             }
             Program.Log("Gave " + a.Name + " (" + a.Url + ") its own slider: it runs in " + a.Folder + ".");
             lock (gate) found = null;
-            Launch(a);
+            if (!auto) Launch(a);
             made = a;
             return null;
+        }
+
+        // ---- "Split all installed web apps"
+
+        // Installed web apps whose address couldn't be found: not tried again until Sound Mixer restarts.
+        static readonly HashSet<string> missed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        // Every web app installed in a browser that doesn't have its own slider yet.
+        public static List<Installed> AllInstalled()
+        {
+            var list = new List<Installed>();
+            foreach (var b in Browsers) list.AddRange(InstalledIn(b));
+            return list;
+        }
+
+        // Brings things in line with the switch. On: every installed web app gets its own slider (without opening
+        // it), and those split before learn their taskbar id once their window is up. Off: the ones the switch split
+        // go back into their browser; ones you split yourself stay. Runs on the web app worker only, one pass at a time.
+        public static int SplitAll(bool on)
+        {
+            int changed = 0;
+            if (on)
+            {
+                foreach (var i in AllInstalled())
+                {
+                    lock (missed) if (missed.Contains(i.AppId)) continue;
+                    App made;
+                    string problem = null;
+                    try { problem = Separate(i, out made, true); }
+                    catch (Exception ex) { made = null; problem = ex.Message; }
+                    if (made != null) { changed++; continue; }
+                    lock (missed) missed.Add(i.AppId);
+                    Program.Log("Split all web apps: skipped " + i.Name + " (" + problem + ").");
+                }
+                foreach (var a in All().Where(x => x.Aumid.Length == 0))
+                {
+                    string id = WindowAumid(a);
+                    if (id.Length == 0) continue;
+                    a.Aumid = id;
+                    foreach (var x in a.Links) Shortcut.Write(x.Split('>')[0], a.Browser, a.Args, a.Aumid, a.Icon, 0);
+                    try { Save(a); } catch { }
+                    Program.Log(a.Name + " is " + a.Aumid + " on the taskbar.");
+                }
+            }
+            else
+            {
+                foreach (var a in All().Where(x => x.Auto).ToList()) { Merge(a); changed++; }
+            }
+            return changed;
         }
 
         // Points the browser's shortcuts for the web app at the separate copy, keeping how each was.
@@ -7816,6 +9069,15 @@ namespace SoundMixer
             if (pool.Select(i => i.Id.ToLowerInvariant()).Distinct().Count() != 1) return null;
             return pool[0];
         }
+
+        // A web app (YouTube Music, say) playing through this browser's shared stream, even beside other tabs.
+        public static MediaItem SharedWebApp(string browserKey, List<MediaItem> media)
+        {
+            if (media == null) return null;
+            string proc = Path.GetFileNameWithoutExtension(browserKey ?? "");
+            return media.FirstOrDefault(i => i.Playing && IsWebAppPlayer(i) && !IsSeparate(i) && i.AppName.Length > 0 &&
+                (i.Process.Equals(proc, StringComparison.OrdinalIgnoreCase) || string.Equals(PackagedBrowser(i.Id), browserKey, StringComparison.OrdinalIgnoreCase)));
+        }
     }
 
     // A shortcut (.lnk) file: read and write its program, arguments, icon and taskbar app id; and a window's app id.
@@ -7960,8 +9222,323 @@ namespace SoundMixer
     class MediaItem
     {
         public string Id = "", AppName = "", Title = "", Artist = "", Process = "";
+        // Like and dislike, read from the player's own buttons (Likes): "" none, "heart" or "thumbs".
+        public string LikeKind = "";
+        public bool CanLike, CanDislike, Liked, Disliked, LikeLocked;
         public ImageSource Icon, Thumb;
-        public bool Playing, CanPrev, CanNext, CanToggle;
+        public bool Playing, CanPrev, CanNext, CanToggle, CanSeek;
+        // Where the player is, as Windows last heard it (Updated, UTC). Duration zero: the player doesn't say.
+        public TimeSpan Position, Duration;
+        public DateTime Updated;
+    }
+
+    // One card in the carousel: one player. Kept while the player stays, so its card doesn't redraw when the list
+    // changes; only Update copies the new details in.
+    class CardVm : Obs
+    {
+        readonly MediaVm owner;
+        MediaItem item;
+        bool active, scrubbing;
+        double scrubAt;
+        // A seek just sent: the bar holds it until Windows' timeline catches up (or a few seconds pass).
+        TimeSpan heldAt; DateTime heldUntil = DateTime.MinValue;
+        string outputText = "", outputGlyph = "", outputTip = "";
+
+        public CardVm(MediaVm owner, MediaItem item)
+        {
+            this.owner = owner;
+            this.item = item;
+            Prev = new Cmd(delegate { owner.Do(this, "prev"); });
+            Next = new Cmd(delegate { owner.Do(this, "next"); });
+            Toggle = new Cmd(delegate
+            {
+                if (!this.item.CanToggle) return;
+                // Shows at once; the next look at Windows confirms it. The bar freezes where it is.
+                var now = DateTime.UtcNow;
+                if (this.item.Playing && HasTimeline) { this.item.Position = PositionAt(now); this.item.Updated = now; }
+                else if (!this.item.Playing) this.item.Updated = now;
+                this.item.Playing = !this.item.Playing;
+                owner.Touch();
+                Raise("Playing"); Raise("PlayGlyph"); Raise("PlayTip");
+                owner.Do(this, "toggle");
+            });
+            Pick = new Cmd(delegate { owner.PickCard(this); });
+            Outputs = new Cmd(delegate { var h = owner.OpenOutputs; if (h != null) h(this); });
+            Like = new Cmd(delegate { Rate(false); });
+            Dislike = new Cmd(delegate { Rate(true); });
+        }
+
+        // Like or dislike: shows at once, then the player's own button is pressed (Likes.Press), and the next look
+        // at the player confirms it.
+        void Rate(bool dislike)
+        {
+            if (dislike ? !item.CanDislike : (!item.CanLike || item.LikeLocked)) return;
+            owner.Touch();
+            if (dislike) { item.Disliked = !item.Disliked; if (item.Disliked) item.Liked = false; }
+            else { item.Liked = !item.Liked; if (item.Liked) item.Disliked = false; }
+            RaiseAll();
+            Likes.Press(item, dislike);
+        }
+        public ICommand Like { get; private set; }
+        public ICommand Dislike { get; private set; }
+        public bool HasLike { get { return item.CanLike && item.LikeKind.Length > 0; } }
+        public bool HasDislike { get { return item.CanDislike && item.LikeKind.Length > 0; } }
+        public bool Liked { get { return item.Liked; } }
+        public bool Disliked { get { return item.Disliked; } }
+        public bool LikeEnabled { get { return !item.LikeLocked; } }
+        public Geometry LikeGlyph { get { return item.LikeKind == "heart" ? Glyphs.Heart : Glyphs.ThumbUp; } }
+        public Geometry DislikeGlyph { get { return Glyphs.ThumbDown; } }
+        public string LikeTip
+        {
+            get
+            {
+                bool heart = item.LikeKind == "heart";
+                if (item.LikeLocked) return "In your liked songs. Remove it in " + (item.AppName.Length > 0 ? item.AppName : "the app");
+                if (item.Liked) return heart ? "Remove from liked songs" : "Liked. Click to undo";
+                return heart ? "Add to liked songs" : "Like";
+            }
+        }
+        public string DislikeTip { get { return item.Disliked ? "Disliked. Click to undo" : "Dislike"; } }
+
+        public MediaItem Item { get { return item; } }
+        public string Id { get { return item.Id; } }
+
+        public void Update(MediaItem now)
+        {
+            // While a seek is held, a timeline from before it doesn't move the bar back.
+            if (DateTime.UtcNow < heldUntil && now.Updated < heldUntil.AddSeconds(-4)) { now.Position = heldAt; now.Updated = item.Updated; }
+            item = now;
+            RaiseAll();
+        }
+
+        public ICommand Prev { get; private set; }
+        public ICommand Next { get; private set; }
+        public ICommand Toggle { get; private set; }
+        public ICommand Pick { get; private set; }
+        public ICommand Outputs { get; private set; }
+
+        double open = 1, full = 300;
+        // Set by the carousel: 1 while this is the full card, 0 once it's a side card; and its full width.
+        public double Open { get { return open; } set { if (Math.Abs(open - value) < 0.001) return; open = value; Raise("Open"); } }
+        public double Full { get { return full; } set { if (Math.Abs(full - value) < 0.5) return; full = value; Raise("Full"); } }
+
+        public bool IsActive { get { return active; } set { if (active == value) return; active = value; Raise("IsActive"); Raise("Tip"); } }
+        public string Title { get { return item.Title; } }
+        public string Artist { get { return item.Artist; } }
+        public bool HasArtist { get { return item.Artist.Length > 0; } }
+        public string AppName { get { return item.AppName; } }
+        public ImageSource Icon { get { return item.Icon; } }
+        public bool HasIcon { get { return item.Icon != null; } }
+        public bool NoIcon { get { return item.Icon == null; } }
+        public string Initial { get { string n = item.AppName; return n.Length > 0 ? n.Substring(0, 1).ToUpperInvariant() : "?"; } }
+        public Brush Tint { get { return Glyphs.Tint(item.Id); } }
+        public ImageSource Thumb { get { return item.Thumb; } }
+        // The picture as the card's background (made here: a brush bound inside a template loses its data).
+        ImageSource artFor; Brush art;
+        public Brush Art
+        {
+            get
+            {
+                if (item.Thumb == null) return null;
+                if (artFor != item.Thumb)
+                {
+                    // Shown as sharp as the player sends it, scaled smoothly. Chrome and Edge only hand Windows a picture
+                    // of about 150 px; only a really tiny one (under 120 px) is softened rather than shown blocky.
+                    var bs = item.Thumb as BitmapSource;
+                    ImageSource pic = item.Thumb;
+                    if (bs != null && bs.PixelWidth > 0 && bs.PixelWidth < 120) { var soft = Soften(bs); if (soft != null) pic = soft; }
+                    else if (bs != null && Math.Min(bs.PixelWidth, bs.PixelHeight) < Enlarged) { var big = Enlarge(bs); if (big != null) pic = big; }
+                    var b = new ImageBrush(pic) { Stretch = Stretch.UniformToFill };
+                    RenderOptions.SetBitmapScalingMode(b, BitmapScalingMode.HighQuality);
+                    b.Freeze();
+                    art = b; artFor = item.Thumb;
+                }
+                return art;
+            }
+        }
+        public bool HasThumb { get { return item.Thumb != null; } }
+        public bool NoThumb { get { return item.Thumb == null; } }
+        public bool Playing { get { return item.Playing; } }
+        public bool CanPrev { get { return item.CanPrev; } }
+        public bool CanNext { get { return item.CanNext; } }
+        public bool CanToggle { get { return item.CanToggle; } }
+        public bool CanSeek { get { return item.CanSeek && HasTimeline; } }
+        // Segoe Fluent Icons (Segoe MDL2 Assets on Windows 10): the same pictures Windows' own card uses.
+        public string PlayGlyph { get { return item.Playing ? "" : ""; } }
+        public string PlayTip { get { return item.Playing ? "Pause" : "Play"; } }
+        public string Tip
+        {
+            get
+            {
+                if (active) return item.AppName.Length > 0 ? "Go to " + item.AppName : "Go to what's playing";
+                return (item.AppName.Length > 0 ? item.AppName + ": " : "") + item.Title;
+            }
+        }
+
+        // The bar under the title: only when the player says how long it is (up to a day; live streams say 0).
+        public bool HasTimeline { get { return item.Duration.TotalSeconds >= 1 && item.Duration.TotalHours <= 24; } }
+        public bool NoTimeline { get { return !HasTimeline; } }
+
+        public TimeSpan PositionAt(DateTime utcNow)
+        {
+            var p = item.Position;
+            if (item.Playing && item.Updated > DateTime.MinValue)
+            {
+                var since = utcNow - item.Updated;
+                if (since > TimeSpan.Zero && since.TotalHours < 24) p += since;
+            }
+            if (p < TimeSpan.Zero) p = TimeSpan.Zero;
+            if (p > item.Duration) p = item.Duration;
+            return p;
+        }
+
+        // 0 to 1, now (the bar asks every frame while it plays, so it moves smoothly).
+        public double ProgressAt(DateTime utcNow)
+        {
+            if (scrubbing) return scrubAt;
+            if (!HasTimeline) return 0;
+            return Math.Max(0, Math.Min(1, PositionAt(utcNow).TotalSeconds / item.Duration.TotalSeconds));
+        }
+
+        // A browser's picture is about 150 px wide, and a video's only about 84 px tall: the card and its pills show it
+        // two to three times larger on a high-DPI screen, and Windows' own scaling leaves stair-stepped edges. So a
+        // small picture is enlarged once here with a Lanczos filter (what photo editors use), short side to 480 px,
+        // which keeps edges clean. It can't add detail the picture doesn't have.
+        public const int Enlarged = 300;
+        public static BitmapSource Enlarge(BitmapSource src)
+        {
+            try
+            {
+                var conv = new FormatConvertedBitmap(src, PixelFormats.Pbgra32, null, 0);
+                int sw = conv.PixelWidth, sh = conv.PixelHeight;
+                if (sw < 2 || sh < 2) return null;
+                double f = 480.0 / Math.Min(sw, sh);
+                int dw = Math.Max(1, (int)Math.Round(sw * f)), dh = Math.Max(1, (int)Math.Round(sh * f));
+                var px = new byte[sw * sh * 4];
+                conv.CopyPixels(px, sw * 4, 0);
+                var mid = Resample(px, sw, sh, dw, true);            // across
+                var outPx = Resample(mid, dw, sh, dh, false);        // down
+                var bmp = BitmapSource.Create(dw, dh, 96, 96, PixelFormats.Pbgra32, null, outPx, dw * 4);
+                bmp.Freeze();
+                return bmp;
+            }
+            catch { return null; }
+        }
+
+        static double Lanczos(double x)
+        {
+            x = Math.Abs(x);
+            if (x < 1e-9) return 1;
+            if (x >= 3) return 0;
+            double px = Math.PI * x;
+            return 3 * Math.Sin(px) * Math.Sin(px / 3) / (px * px);
+        }
+
+        // One pass of a separable Lanczos-3 resize, along rows (across) or columns. Pixels are premultiplied BGRA.
+        static byte[] Resample(byte[] src, int w, int h, int to, bool across)
+        {
+            int from = across ? w : h, ow = across ? to : w, oh = across ? h : to;
+            var dst = new byte[ow * oh * 4];
+            double scale = (double)from / to;
+            var taps = new int[to][]; var wts = new double[to][];
+            for (int o = 0; o < to; o++)
+            {
+                double c = (o + 0.5) * scale - 0.5;
+                int a = (int)Math.Floor(c) - 2, n = 6;
+                taps[o] = new int[n]; wts[o] = new double[n];
+                double sum = 0;
+                for (int k = 0; k < n; k++)
+                {
+                    int i = a + k;
+                    double wt = Lanczos(c - i);
+                    taps[o][k] = Math.Max(0, Math.Min(from - 1, i));
+                    wts[o][k] = wt; sum += wt;
+                }
+                for (int k = 0; k < n; k++) wts[o][k] /= sum;
+            }
+            for (int y = 0; y < oh; y++)
+                for (int x = 0; x < ow; x++)
+                {
+                    int o = across ? x : y;
+                    var t = taps[o]; var wt = wts[o];
+                    double b = 0, g = 0, r = 0, al = 0;
+                    for (int k = 0; k < t.Length; k++)
+                    {
+                        int si = across ? (y * w + t[k]) * 4 : (t[k] * w + x) * 4;
+                        b += src[si] * wt[k]; g += src[si + 1] * wt[k]; r += src[si + 2] * wt[k]; al += src[si + 3] * wt[k];
+                    }
+                    int A = Clip(al);
+                    int di = (y * ow + x) * 4;
+                    dst[di] = (byte)Math.Min(A, Clip(b)); dst[di + 1] = (byte)Math.Min(A, Clip(g)); dst[di + 2] = (byte)Math.Min(A, Clip(r)); dst[di + 3] = (byte)A;
+                }
+            return dst;
+        }
+        static int Clip(double v) { return v <= 0 ? 0 : v >= 255 ? 255 : (int)(v + 0.5); }
+
+        static ImageSource Soften(BitmapSource src)
+        {
+            try
+            {
+                int w = 480, h = Math.Max(1, (int)Math.Round(480.0 * src.PixelHeight / src.PixelWidth));
+                // Drawn a little larger than the frame, so the blur's soft edges fall outside it.
+                var img = new Image { Source = src, Stretch = Stretch.Fill, Width = w * 1.1, Height = h * 1.1, Effect = new System.Windows.Media.Effects.BlurEffect { Radius = 7 } };
+                RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.HighQuality);
+                var host = new Canvas { Width = w, Height = h, ClipToBounds = true };
+                Canvas.SetLeft(img, -w * 0.05); Canvas.SetTop(img, -h * 0.05);
+                host.Children.Add(img);
+                host.Measure(new Size(w, h));
+                host.Arrange(new Rect(0, 0, w, h));
+                var rtb = new RenderTargetBitmap(w, h, 96, 96, PixelFormats.Pbgra32);
+                rtb.Render(host);
+                rtb.Freeze();
+                return rtb;
+            }
+            catch { return null; }
+        }
+
+        // ---- dragging the bar (scrubbing): the times show where previous and next were, like on Android.
+        public bool Scrubbing { get { return scrubbing; } }
+        public bool NotScrubbing { get { return !scrubbing; } }
+        public void BeginScrub(double at) { scrubbing = true; scrubAt = Clamp(at); owner.Touch(); Raise("Scrubbing"); Raise("NotScrubbing"); Raise("Elapsed"); Raise("Total"); }
+        public void ScrubTo(double at) { scrubAt = Clamp(at); Raise("Elapsed"); }
+        public void EndScrub(bool apply)
+        {
+            if (!scrubbing) return;
+            scrubbing = false;
+            if (apply && CanSeek)
+            {
+                var to = TimeSpan.FromTicks((long)(item.Duration.Ticks * scrubAt));
+                item.Position = to; item.Updated = DateTime.UtcNow;
+                heldAt = to; heldUntil = DateTime.UtcNow.AddSeconds(4);
+                owner.Seek(this, to);
+            }
+            owner.Touch();
+            Raise("Scrubbing"); Raise("NotScrubbing");
+        }
+        static double Clamp(double v) { return Math.Max(0, Math.Min(1, v)); }
+
+        public string Elapsed
+        {
+            get { return Clock(scrubbing ? TimeSpan.FromTicks((long)(item.Duration.Ticks * scrubAt)) : PositionAt(DateTime.UtcNow)); }
+        }
+        public string Total { get { return Clock(item.Duration); } }
+        string Clock(TimeSpan t)
+        {
+            bool hours = item.Duration.TotalHours >= 1;
+            return hours ? string.Format("{0}:{1:00}:{2:00}", (int)t.TotalHours, t.Minutes, t.Seconds) : string.Format("{0}:{1:00}", (int)t.TotalMinutes, t.Seconds);
+        }
+
+        // ---- the output button, top right (what Android shows as the cast / output switcher)
+        public string OutputText { get { return outputText; } }
+        public string OutputGlyph { get { return outputGlyph; } }
+        public string OutputTip { get { return outputTip; } }
+        public bool HasOutput { get { return outputText.Length > 0; } }
+        public void SetOutput(string text, string glyph, string tip)
+        {
+            if (text == outputText && glyph == outputGlyph && tip == outputTip) return;
+            outputText = text ?? ""; outputGlyph = glyph ?? ""; outputTip = tip ?? "";
+            Raise("OutputText"); Raise("OutputGlyph"); Raise("OutputTip"); Raise("HasOutput");
+        }
     }
 
     class MediaVm : Obs
@@ -7969,66 +9546,207 @@ namespace SoundMixer
         List<MediaItem> items = new List<MediaItem>();
         string pickedId = "";
         bool enabled = true, alive = true, loaded;
+        int activeIndex;
         // What was playing at the last look, to see what has just started.
         HashSet<string> wasPlaying = new HashSet<string>();
-        // When you last picked a player with the arrows or pressed play/pause on the card.
+        // When you last picked a player or pressed something on the card.
         DateTime touched = DateTime.MinValue;
-        public Action<MediaItem, string> Send;   // (player, "toggle" | "prev" | "next")
+        public Action<MediaItem, string> Send;   // (player, "toggle" | "prev" | "next" | "seek:<ticks>")
+        public Action<CardVm> Changed;           // a card's player changed (the mixer labels its output)
+        public Action<CardVm> OpenOutputs;       // the output button on a card
 
         public MediaVm()
         {
-            Prev = new Cmd(delegate { Do("prev"); });
-            Next = new Cmd(delegate { Do("next"); });
-            Toggle = new Cmd(delegate
+            Cards = new ObservableCollection<CardVm>();
+        }
+
+        // Every player, in Windows' order (the one Windows calls current first). The carousel shows them all.
+        public ObservableCollection<CardVm> Cards { get; private set; }
+
+        public void Do(CardVm card, string what)
+        {
+            if (card != null && Send != null) try { Send(card.Item, what); } catch { }
+        }
+        public void Seek(CardVm card, TimeSpan to) { Do(card, "seek:" + to.Ticks); }
+        public void Touch() { touched = DateTime.UtcNow; }
+
+        // The card in the middle of the carousel. Set by a swipe, a click on a side card, or the media card following
+        // what's playing.
+        public int ActiveIndex
+        {
+            get { return activeIndex; }
+            set
             {
-                var c = Current;
-                if (c == null || !c.CanToggle) return;
-                c.Playing = !c.Playing;   // shows at once; the next look at Windows confirms it
+                if (Cards.Count == 0) return;
+                int v = Math.Max(0, Math.Min(Cards.Count - 1, value));
                 touched = DateTime.UtcNow;
-                Raise("PlayGlyph"); Raise("PlayTip");
-                Do("toggle");
-            });
-            PrevSession = new Cmd(delegate { Step(-1); });
-            NextSession = new Cmd(delegate { Step(+1); });
+                if (Cards[v].Id == pickedId && v == activeIndex) return;
+                pickedId = Cards[v].Id;
+                Mark();
+            }
         }
 
-        public ICommand Prev { get; private set; }
-        public ICommand Next { get; private set; }
-        public ICommand Toggle { get; private set; }
-        public ICommand PrevSession { get; private set; }
-        public ICommand NextSession { get; private set; }
+        public void PickCard(CardVm c) { int i = Cards.IndexOf(c); if (i >= 0) ActiveIndex = i; }
 
-        void Do(string what)
-        {
-            var c = Current;
-            if (c != null && Send != null) try { Send(c, what); } catch { }
-        }
+        public void Step(int dir) { ActiveIndex = activeIndex + dir; }
 
-        void Step(int dir)
+        void Mark()
         {
-            if (items.Count < 2) return;
-            int at = Math.Max(0, items.FindIndex(i => i.Id == pickedId));
-            at = (at + dir + items.Count) % items.Count;
-            pickedId = items[at].Id;
-            touched = DateTime.UtcNow;
-            RaiseAll();
+            int at = Math.Max(0, Cards.ToList().FindIndex(c => c.Id == pickedId));
+            for (int i = 0; i < Cards.Count; i++) Cards[i].IsActive = i == at;
+            bool moved = at != activeIndex;
+            activeIndex = at;
+            if (moved) Raise("ActiveIndex");
+            Raise("CardTip"); Raise("AppName");
         }
 
         // A new list from the background thread. The card follows what's playing: a player that has just started
-        // is shown at once, and when the one on the card isn't playing but another is, the card moves to that one
-        // (Windows puts the player it calls current first). A player you picked with the arrows, or just paused or
-        // played on the card, stays for a few seconds, so the card doesn't jump away under your pointer.
+        // is shown at once, and when the one in the middle isn't playing but another is, the carousel moves to that
+        // one (Windows puts the player it calls current first). A player you picked, or just paused or played on the
+        // card, stays for a few seconds, so the card doesn't move away under your pointer.
         public void Load(List<MediaItem> list)
         {
             bool had = Show;
-            string before = Signature;
-            items = list ?? new List<MediaItem>();
-            string pick = Follow(items, pickedId, wasPlaying, !loaded, (DateTime.UtcNow - touched).TotalSeconds < 8);
+            raw = list ?? new List<MediaItem>();
+            items = Lineup(raw);
+            items = Hold(items, Cards.Select(c => c.Item).ToList(), missing, dismissed.Keys, DateTime.UtcNow);
+            bool scrubbing = Cards.Any(c => c.Scrubbing);
+            string pick = Follow(items, pickedId, wasPlaying, !loaded, scrubbing || (DateTime.UtcNow - touched).TotalSeconds < 8);
             if (pick != null) pickedId = pick;
             wasPlaying = new HashSet<string>(items.Where(i => i.Playing).Select(i => i.Id));
             loaded = true;
-            if (Signature == before && had == Show) return;
-            RaiseAll();
+            Sync();
+            Mark();
+            if (had != Show) RaiseAll();
+        }
+
+        // Players taken out of the lineup (right-click a card). One comes back only when it truly starts playing again:
+        // it has been paused or stopped for a few seconds, then plays steadily. Players that flicker between playing
+        // and paused (a browser loading the next video, a page with looping clips, a tab Windows briefly reports as
+        // paused) stay out. A player that drops off Windows' list for a moment (no title while a page loads, a
+        // browser re-creating its media session, a look at Windows that failed) keeps its place out of the lineup;
+        // it is forgotten only once it has been gone for a minute.
+        public class Dismissal { public DateTime Gone = DateTime.MinValue, QuietSince = DateTime.MinValue, PlayingSince = DateTime.MinValue; }
+        public static readonly TimeSpan DismissQuiet = TimeSpan.FromSeconds(3), DismissSteady = TimeSpan.FromSeconds(1), DismissForget = TimeSpan.FromSeconds(60);
+        readonly Dictionary<string, Dismissal> dismissed = new Dictionary<string, Dismissal>();
+        List<MediaItem> raw = new List<MediaItem>();
+
+        List<MediaItem> Lineup(List<MediaItem> list)
+        {
+            var back = new List<string>();
+            var keep = Lineup(list, dismissed, DateTime.UtcNow, back);
+            foreach (var id in back) Program.Log("Media card: " + id + " is back in the lineup (it started playing again).");
+            return keep;
+        }
+
+        // Kept apart from the card, with the clock passed in, so the self-test can check it.
+        public static List<MediaItem> Lineup(List<MediaItem> list, Dictionary<string, Dismissal> dismissed, DateTime now, List<string> back)
+        {
+            foreach (var id in dismissed.Keys.ToList())
+            {
+                var d = dismissed[id];
+                if (list.Any(i => i.Id == id)) { d.Gone = DateTime.MinValue; continue; }
+                if (d.Gone == DateTime.MinValue) d.Gone = now;
+                else if (now - d.Gone >= DismissForget) dismissed.Remove(id);
+            }
+            var keep = new List<MediaItem>();
+            foreach (var i in list)
+            {
+                Dismissal d;
+                if (!dismissed.TryGetValue(i.Id, out d)) { keep.Add(i); continue; }
+                if (!i.Playing)
+                {
+                    if (d.QuietSince == DateTime.MinValue || d.PlayingSince != DateTime.MinValue) d.QuietSince = now;
+                    d.PlayingSince = DateTime.MinValue;
+                    continue;
+                }
+                if (d.PlayingSince == DateTime.MinValue)
+                {
+                    // Only a real pause counts: a short one is a blip, and the player stays out.
+                    if (d.QuietSince == DateTime.MinValue || now - d.QuietSince < DismissQuiet) { d.QuietSince = DateTime.MinValue; continue; }
+                    d.PlayingSince = now;
+                }
+                if (now - d.PlayingSince < DismissSteady) continue;
+                dismissed.Remove(i.Id);
+                keep.Add(i);
+                if (back != null) back.Add(i.Id);
+            }
+            return keep;
+        }
+
+        public void Dismiss(CardVm card)
+        {
+            if (card == null) return;
+            var d = new Dismissal();
+            if (!card.Item.Playing) d.QuietSince = DateTime.UtcNow;
+            dismissed[card.Id] = d;
+            touched = DateTime.MinValue;
+            Load(raw);
+        }
+
+        // A player that drops off Windows' list for a moment (YouTube Music going to the previous song has no title
+        // for a beat, a browser re-creating its media session) keeps its card, as it last was, for a few seconds, so
+        // the carousel doesn't lose it and slide it back in at the far end. Players removed from the lineup on purpose
+        // go at once. Kept apart from the card, with the clock passed in, so the self-test can check it.
+        public static readonly TimeSpan HoldGone = TimeSpan.FromSeconds(4), SlotKept = TimeSpan.FromSeconds(60);
+        readonly Dictionary<string, DateTime> missing = new Dictionary<string, DateTime>();
+        readonly Dictionary<string, KeyValuePair<int, DateTime>> slots = new Dictionary<string, KeyValuePair<int, DateTime>>();
+
+        public static List<MediaItem> Hold(List<MediaItem> items, List<MediaItem> shown, Dictionary<string, DateTime> missing, ICollection<string> skip, DateTime now)
+        {
+            var list = new List<MediaItem>(items);
+            foreach (var id in missing.Keys.ToList())
+                if (items.Any(i => i.Id == id) || !shown.Any(i => i.Id == id)) missing.Remove(id);
+            for (int n = 0; n < shown.Count; n++)
+            {
+                var c = shown[n];
+                if (items.Any(i => i.Id == c.Id) || skip.Contains(c.Id)) continue;
+                DateTime since;
+                if (!missing.TryGetValue(c.Id, out since)) missing[c.Id] = since = now;
+                if (now - since >= HoldGone) continue;
+                list.Insert(Math.Min(n, list.Count), c);
+            }
+            return list;
+        }
+
+        // Where a card that left should come back: the place it had, if it left in the last minute (a player closed
+        // and opened again, or gone longer than the hold above); otherwise the end.
+        public static int SlotFor(string id, int count, Dictionary<string, KeyValuePair<int, DateTime>> slots, DateTime now)
+        {
+            KeyValuePair<int, DateTime> s;
+            if (!slots.TryGetValue(id, out s)) return count;
+            slots.Remove(id);
+            return now - s.Value < SlotKept ? Math.Min(s.Key, count) : count;
+        }
+
+        // Brings Cards in line with the list, keeping each player's card where it is, so the cards never shuffle
+        // under you when Windows changes which player it calls current or a player changes song. A new player's
+        // card joins at the end; one that was here a moment ago returns to its place.
+        void Sync()
+        {
+            var now = DateTime.UtcNow;
+            for (int i = Cards.Count - 1; i >= 0; i--)
+                if (!items.Any(x => x.Id == Cards[i].Id))
+                {
+                    if (!dismissed.ContainsKey(Cards[i].Id)) slots[Cards[i].Id] = new KeyValuePair<int, DateTime>(i, now);
+                    Cards.RemoveAt(i);
+                }
+            foreach (var it in items)
+            {
+                var card = Cards.FirstOrDefault(c => c.Id == it.Id);
+                if (card == null) { card = new CardVm(this, it); Cards.Insert(SlotFor(it.Id, Cards.Count, slots, now), card); }
+                else if (!Same(card.Item, it)) card.Update(it);
+                var h = Changed;
+                if (h != null) try { h(card); } catch { }
+            }
+        }
+
+        static bool Same(MediaItem a, MediaItem b)
+        {
+            return a.Title == b.Title && a.Artist == b.Artist && a.AppName == b.AppName && a.Playing == b.Playing && a.CanPrev == b.CanPrev &&
+                   a.CanNext == b.CanNext && a.CanToggle == b.CanToggle && a.CanSeek == b.CanSeek && a.Thumb == b.Thumb && a.Icon == b.Icon &&
+                   a.Position == b.Position && a.Duration == b.Duration && a.Updated == b.Updated &&
+                   a.LikeKind == b.LikeKind && a.CanLike == b.CanLike && a.CanDislike == b.CanDislike && a.Liked == b.Liked && a.Disliked == b.Disliked && a.LikeLocked == b.LikeLocked;
         }
 
         // Which player the card should show (null: none). Kept apart from the card so the self-test can check it.
@@ -8048,76 +9766,741 @@ namespace SoundMixer
             return cur.Id;
         }
 
-        string Signature
-        {
-            get
-            {
-                var c = Current;
-                return c == null ? "" : c.Id + "|" + c.Title + "|" + c.Artist + "|" + c.Playing + c.CanPrev + c.CanNext + c.CanToggle + "|" +
-                       (c.Thumb == null ? 0 : c.Thumb.GetHashCode()) + "|" + (c.Icon == null ? 0 : c.Icon.GetHashCode()) + "|" + items.Count;
-            }
-        }
-
         public bool Enabled { get { return enabled; } set { if (enabled == value) return; enabled = value; RaiseAll(); } }
         public bool Alive { get { return alive; } set { if (alive == value) return; alive = value; RaiseAll(); } }
 
-        public MediaItem Current
-        {
-            get
-            {
-                if (items.Count == 0) return null;
-                return items.FirstOrDefault(i => i.Id == pickedId) ?? items[0];
-            }
-        }
+        public CardVm ActiveCard { get { return activeIndex >= 0 && activeIndex < Cards.Count ? Cards[activeIndex] : null; } }
+        public MediaItem Current { get { var c = ActiveCard; return c == null ? null : c.Item; } }
 
         public bool Show { get { return Wanted && !squeezed; } }
         // It would show, but the screen is too short for it and the apps (Mixer.Fit).
-        public bool Wanted { get { return enabled && alive && Current != null; } }
+        public bool Wanted { get { return enabled && alive && Cards.Count > 0; } }
         bool squeezed;
         public bool Squeezed { get { return squeezed; } set { if (squeezed == value) return; squeezed = value; RaiseAll(); } }
-        public bool Multiple { get { return items.Count > 1; } }
-        public string Title { get { var c = Current; return c == null ? "" : c.Title; } }
-        public string Artist { get { var c = Current; return c == null ? "" : c.Artist; } }
-        public bool HasArtist { get { return Artist.Length > 0; } }
+        public bool Multiple { get { return Cards.Count > 1; } }
         public string AppName { get { var c = Current; return c == null ? "" : c.AppName; } }
-        public ImageSource Icon { get { var c = Current; return c == null ? null : c.Icon; } }
-        public bool HasIcon { get { return Icon != null; } }
-        public bool NoIcon { get { return Icon == null; } }
-        public string Initial { get { string n = AppName; return n.Length > 0 ? n.Substring(0, 1).ToUpperInvariant() : "?"; } }
-        public Brush Tint { get { var c = Current; return Glyphs.Tint(c == null ? "?" : c.Id); } }
-        public ImageSource Thumb { get { var c = Current; return c == null ? null : c.Thumb; } }
-        public bool HasThumb { get { return Thumb != null; } }
-        public bool NoThumb { get { return Thumb == null; } }
-        public bool Playing { get { var c = Current; return c != null && c.Playing; } }
-        public bool CanPrev { get { var c = Current; return c != null && c.CanPrev; } }
-        public bool CanNext { get { var c = Current; return c != null && c.CanNext; } }
-        public bool CanToggle { get { var c = Current; return c != null && c.CanToggle; } }
-        // Segoe Fluent Icons (Segoe MDL2 Assets on Windows 10): the same pictures Windows' own card uses.
-        public string PlayGlyph { get { return Playing ? "" : ""; } }
-        public string PlayTip { get { return Playing ? "Pause" : "Play"; } }
         public string CardTip { get { return AppName.Length > 0 ? "Go to " + AppName : "Go to what's playing"; } }
-        public string SessionText
+
+        // For the self-test: three players, the middle one in the carousel's middle.
+        public void Sample()
         {
-            get
+            var now = DateTime.UtcNow;
+            var a = new MediaItem { Id = "MSEdge", AppName = "Microsoft Edge", Title = "How the James Webb telescope sees the early universe", Artist = "Science Channel", CanToggle = true, CanNext = true, CanSeek = true,
+                                    Duration = TimeSpan.FromMinutes(14.5), Position = TimeSpan.FromMinutes(3.2), Updated = now };
+            var b = new MediaItem { Id = "Spotify.exe", AppName = "Spotify", Title = "Midnight City (Extended Mix, Remastered Edition 2024)", Artist = "M83", Playing = true, CanPrev = true, CanNext = true, CanToggle = true, CanSeek = true,
+                                    Duration = TimeSpan.FromSeconds(243), Position = TimeSpan.FromSeconds(84), Updated = now };
+            var c = new MediaItem { Id = "Chrome", AppName = "Google Chrome", Title = "Lo-fi beats to study to", Artist = "Lofi Girl", CanToggle = true };
+            // Like buttons as a player that has them shows them: Spotify's heart (liked), YouTube's thumbs.
+            b.LikeKind = "heart"; b.CanLike = true; b.Liked = true;
+            a.LikeKind = "thumbs"; a.CanLike = a.CanDislike = true;
+            // A small video still, as browsers often send: the card softens it.
+            a.Thumb = Small(SampleArt(Color.FromRgb(0x1E, 0x3A, 0x8A), Color.FromRgb(0x0E, 0xA5, 0xE9), true), 192, 108);
+            b.Thumb = SampleArt(Color.FromRgb(0xFF, 0x8A, 0x5B), Color.FromRgb(0x7B, 0x4D, 0xFF), false);
+            c.Thumb = SampleArt(Color.FromRgb(0x14, 0x53, 0x2D), Color.FromRgb(0xA3, 0xE6, 0x35), false);
+            pickedId = ""; loaded = false; touched = DateTime.MinValue;
+            Load(new List<MediaItem> { a, b, c });
+            pickedId = b.Id;
+            Mark();
+        }
+
+        // The middle card without its picture (a player that sends none).
+        public void SampleNoArt()
+        {
+            var c = ActiveCard;
+            if (c == null) return;
+            var i = c.Item;
+            var copy = new MediaItem { Id = i.Id, AppName = i.AppName, Title = i.Title, Artist = i.Artist, Playing = i.Playing, CanPrev = i.CanPrev, CanNext = i.CanNext,
+                                       CanToggle = i.CanToggle, CanSeek = i.CanSeek, Position = i.Position, Duration = i.Duration, Updated = i.Updated, Icon = i.Icon };
+            c.Update(copy);
+        }
+
+        static ImageSource Small(ImageSource art, int w, int h)
+        {
+            var dv = new DrawingVisual();
+            using (var dc = dv.RenderOpen()) dc.DrawImage(art, new Rect(0, 0, w, h));
+            var rtb = new RenderTargetBitmap(w, h, 96, 96, PixelFormats.Pbgra32);
+            rtb.Render(dv);
+            rtb.Freeze();
+            return rtb;
+        }
+
+        static ImageSource SampleArt(Color from, Color to, bool wide)
+        {
+            double w = wide ? 640 : 400, h = wide ? 360 : 400;
+            var g = new DrawingGroup();
+            g.Children.Add(new GeometryDrawing(new LinearGradientBrush(from, to, 45), null, new RectangleGeometry(new Rect(0, 0, w, h))));
+            g.Children.Add(new GeometryDrawing(new SolidColorBrush(Color.FromArgb(0x55, 0xFF, 0xFF, 0xFF)), null, new EllipseGeometry(new Point(w * 0.62, h * 0.45), h * 0.26, h * 0.26)));
+            g.Children.Add(new GeometryDrawing(new SolidColorBrush(Color.FromArgb(0x33, 0x00, 0x00, 0x00)), null, new EllipseGeometry(new Point(w * 0.3, h * 0.8), h * 0.4, h * 0.22)));
+            g.ClipGeometry = new RectangleGeometry(new Rect(0, 0, w, h));
+            var img = new DrawingImage(g);
+            img.Freeze();
+            return img;
+        }
+    }
+
+    // ======================================================================
+    // The media carousel, after Android 17's (QPR1): the player in the middle is a full card, the others shrink
+    // into slim pill cards on each side. Swipe (drag, touchpad, mouse wheel) or click a side card to bring it to
+    // the middle; the cards morph between the two sizes on a spring, as Material 3 Expressive's motion does.
+    // ======================================================================
+    public class Carousel : Panel
+    {
+        // The full card's content width when that card is in the middle: set on each card, inherited by what's in it,
+        // so text keeps its width (and doesn't rewrap) while the card grows or shrinks.
+        public static readonly DependencyProperty FullProperty = DependencyProperty.RegisterAttached("Full", typeof(double), typeof(Carousel),
+            new FrameworkPropertyMetadata(300.0, FrameworkPropertyMetadataOptions.Inherits));
+        public static double GetFull(DependencyObject d) { return (double)d.GetValue(FullProperty); }
+        public static void SetFull(DependencyObject d, double v) { d.SetValue(FullProperty, v); }
+
+        // 1 for the card in the middle, 0 once it's a side card: what's on the card fades with it.
+        public static readonly DependencyProperty OpenProperty = DependencyProperty.RegisterAttached("Open", typeof(double), typeof(Carousel),
+            new FrameworkPropertyMetadata(1.0, FrameworkPropertyMetadataOptions.Inherits));
+        public static double GetOpen(DependencyObject d) { return (double)d.GetValue(OpenProperty); }
+        public static void SetOpen(DependencyObject d, double v) { d.SetValue(OpenProperty, v); }
+
+        public static readonly DependencyProperty IndexProperty = DependencyProperty.Register("Index", typeof(int), typeof(Carousel),
+            new FrameworkPropertyMetadata(0, FrameworkPropertyMetadataOptions.BindsTwoWayByDefault, (d, e) => ((Carousel)d).IndexChanged()));
+        public int Index { get { return (int)GetValue(IndexProperty); } set { SetValue(IndexProperty, value); } }
+
+        // Sizes, in device-independent pixels: a pill is 36 wide, 6 apart, as tall as the full card (about the share of the
+        // width Android 17 gives them). Wide enough that its 16 px rounded corners fit on both sides.
+        public const double Pill = 36, Gap = 6;
+        // Material 3 Expressive's default spatial spring (stiffness 700, damping ratio 0.9).
+        const double Stiffness = 700, Damping = 0.9;
+
+        double pos, vel, target;
+        bool running, settled = true;
+        DateTime lastFrame;
+
+        public event Action<Rect> ActiveMoved;     // where the middle card is, for the glow
+        public event Action<FrameworkElement> Clicked;
+
+        public Carousel()
+        {
+            ClipToBounds = false;
+            Unloaded += delegate { Stop(); };
+            IsVisibleChanged += delegate { if (!IsVisible) Snap(); };
+        }
+
+        public double Position { get { return pos; } }
+
+        UIElement lastChild;
+        int lastIndex;
+
+        // Reading InternalChildren makes an items panel build its cards at once, which WPF forbids while the list
+        // is still putting its template together. So nothing touches them before the first layout.
+        bool ready;
+
+        void IndexChanged()
+        {
+            if (!ready) { pos = target = Index; vel = 0; lastIndex = Index; return; }
+            int n = InternalChildren.Count;
+            var child = Index >= 0 && Index < n ? InternalChildren[Index] : null;
+            // The same card at a new place (one before it went away): move with it rather than sliding.
+            if (child != null && child == lastChild && Index != lastIndex) { pos += Index - lastIndex; target = Index; lastIndex = Index; InvalidateMeasure(); return; }
+            lastChild = child; lastIndex = Index;
+            target = Index;
+            if (dragging) return;
+            if (!CanAnimate) { Snap(); return; }
+            Start();
+        }
+
+        bool CanAnimate { get { return Look.Motion && IsVisible && PresentationSource.FromVisual(this) != null; } }
+
+        public void Snap()
+        {
+            Stop(); pos = target = Index; vel = 0; lastIndex = Index;
+            if (!ready) return;
+            lastChild = Index >= 0 && Index < InternalChildren.Count ? InternalChildren[Index] : null;
+            InvalidateMeasure();
+        }
+
+        void Start()
+        {
+            settled = false;
+            if (running) return;
+            running = true;
+            lastFrame = DateTime.UtcNow;
+            CompositionTarget.Rendering += Frame;
+        }
+
+        void Stop()
+        {
+            if (!running) return;
+            running = false;
+            CompositionTarget.Rendering -= Frame;
+        }
+
+        void Frame(object s, EventArgs e)
+        {
+            var now = DateTime.UtcNow;
+            double dt = Math.Min(1 / 30.0, Math.Max(0.001, (now - lastFrame).TotalSeconds));
+            lastFrame = now;
+            if (dragging || wheeling) { InvalidateMeasure(); return; }
+            // A damped spring, stepped in small slices so it stays steady at any frame rate.
+            double c = 2 * Damping * Math.Sqrt(Stiffness);
+            for (int i = 0; i < 4; i++)
             {
-                int at = items.FindIndex(i => i.Id == pickedId);
-                return items.Count < 2 ? "" : (Math.Max(0, at) + 1) + " of " + items.Count;
+                double h = dt / 4;
+                double a = -Stiffness * (pos - target) - c * vel;
+                vel += a * h;
+                pos += vel * h;
+            }
+            if (Math.Abs(pos - target) < 0.0008 && Math.Abs(vel) < 0.002) { pos = target; vel = 0; settled = true; Stop(); }
+            InvalidateMeasure();
+        }
+
+        // ---- layout
+
+        // Which cards show with card a in the middle: it and two more, as on Android. The first card's pills both sit
+        // to its right, the last card's to its left, and any other has one on each side.
+        static void Shown(int a, int n, out int lo, out int hi)
+        {
+            lo = hi = a;
+            if (n <= 1) return;
+            if (a <= 0) { lo = 0; hi = Math.Min(n - 1, 2); }
+            else if (a >= n - 1) { hi = n - 1; lo = Math.Max(0, n - 3); }
+            else { lo = a - 1; hi = a + 1; }
+        }
+
+        // The settled layout with card a full: the pills a fixed width, the full card takes the rest.
+        double[] Layout(double width, int a, out double[] gaps)
+        {
+            int n = InternalChildren.Count;
+            var w = new double[n];
+            gaps = new double[n];
+            if (n == 0) return w;
+            a = Math.Max(0, Math.Min(n - 1, a));
+            int lo, hi;
+            Shown(a, n, out lo, out hi);
+            int pills = hi - lo;
+            double full = Math.Max(0, width - pills * (Pill + Gap));
+            for (int k = lo; k <= hi; k++) { w[k] = k == a ? full : Pill; gaps[k] = k < hi ? Gap : 0; }
+            return w;
+        }
+
+        // Every card's width (and the gap after it) with the carousel at position p: between two settled layouts,
+        // a blend of them, so one card narrows into a pill as the next widens into the full card.
+        double[] Widths(double width, double p, out double[] gaps)
+        {
+            int n = InternalChildren.Count;
+            p = Math.Max(0, Math.Min(Math.Max(0, n - 1), p));
+            int a = (int)Math.Floor(p), b = Math.Min(n - 1, a + 1);
+            double f = p - a;
+            double[] ga, gb;
+            var wa = Layout(width, a, out ga);
+            if (f < 1e-6 || b == a) { gaps = ga; return wa; }
+            var wb = Layout(width, b, out gb);
+            gaps = new double[n];
+            var w = new double[n];
+            for (int k = 0; k < n; k++) { w[k] = wa[k] + (wb[k] - wa[k]) * f; gaps[k] = ga[k] + (gb[k] - ga[k]) * f; }
+            return w;
+        }
+
+        protected override Size MeasureOverride(Size avail)
+        {
+            ready = true;
+            double width = double.IsInfinity(avail.Width) ? 360 : avail.Width;
+            double h = 0;
+            int n = InternalChildren.Count;
+            // Each card is measured at the width it has now, not its full width: a card bigger than its slot would be
+            // laid out full size and cut off, so a pill lost its right-hand rounded corners and anything centred on it.
+            // (The words inside keep the full card's width, so they don't rewrap as it shrinks.)
+            double[] nowGaps;
+            var now = Widths(width, pos, out nowGaps);
+            for (int k = 0; k < n; k++)
+            {
+                var child = InternalChildren[k];
+                double[] g;
+                double full = Layout(width, k, out g)[k];
+                if (Math.Abs(GetFull(child) - full) > 0.5) SetFull(child, full);
+                var cv = VmOf(child);
+                if (cv != null) cv.Full = full;
+                child.Measure(new Size(Math.Max(0, k < now.Length ? now[k] : full), double.PositiveInfinity));
+                h = Math.Max(h, child.DesiredSize.Height);
+            }
+            return new Size(width, h);
+        }
+
+        protected override Size ArrangeOverride(Size size)
+        {
+            int n = InternalChildren.Count;
+            if (n == 0) return size;
+            if (pos > n - 1 || target > n - 1) { target = Math.Min(target, n - 1); pos = Math.Min(pos, n - 1); }
+            double[] gaps;
+            var w = Widths(size.Width, pos, out gaps);
+            double x = 0;
+            Rect active = Rect.Empty;
+            int mid = (int)Math.Round(Math.Max(0, Math.Min(n - 1, pos)));
+            for (int k = 0; k < n; k++)
+            {
+                var child = InternalChildren[k];
+                double d = Math.Abs(k - pos);
+                double inset = 0;
+                var r = new Rect(x, inset, Math.Max(0, w[k]), Math.Max(0, size.Height - 2 * inset));
+                child.Arrange(r);
+                // What's on the card shows only once it's nearly full size, and goes first when it shrinks.
+                double open = Math.Max(0, Math.Min(1, 1 - d * 2.2));
+                if (Math.Abs(GetOpen(child) - open) > 0.001) SetOpen(child, open);
+                var cv = VmOf(child);
+                if (cv != null) cv.Open = open;
+                double shown = w[k] < 0.5 ? 0 : 1;
+                if (child.Opacity != shown) child.Opacity = shown;
+                if (k == mid) active = r;
+                x += w[k] + gaps[k];
+            }
+            var h = ActiveMoved;
+            if (h != null && !active.IsEmpty) h(active);
+            return size;
+        }
+
+        // The card's own data: what's on it reads its size and openness from there (XAML in a template can't name
+        // the carousel's attached properties).
+        static CardVm VmOf(UIElement child)
+        {
+            var fe = child as FrameworkElement;
+            return fe == null ? null : fe.DataContext as CardVm;
+        }
+
+        // ---- swiping
+
+        Point downAt;
+        double downPos;
+        bool pressed, dragging, wheeling;
+        FrameworkElement pressedCard;
+        readonly List<KeyValuePair<DateTime, double>> trail = new List<KeyValuePair<DateTime, double>>();
+        double wheelSum;
+        DateTime wheelStep = DateTime.MinValue;
+        DispatcherTimer wheelSettle;
+
+        // The width one card step takes under the pointer.
+        double StepWidth { get { return Math.Max(120, ActualWidth - 2 * (Pill + Gap)); } }
+
+        static bool OnControl(object src)
+        {
+            var d = src as DependencyObject;
+            while (d != null)
+            {
+                if (d is ButtonBase || d is Squiggle) return true;
+                if (d is Carousel) return false;
+                d = d is Visual || d is System.Windows.Media.Media3D.Visual3D ? VisualTreeHelper.GetParent(d) : LogicalTreeHelper.GetParent(d);
+            }
+            return false;
+        }
+
+        FrameworkElement CardOf(object src)
+        {
+            var d = src as DependencyObject;
+            while (d != null)
+            {
+                var parent = d is Visual ? VisualTreeHelper.GetParent(d) : LogicalTreeHelper.GetParent(d);
+                if (parent == this) return d as FrameworkElement;
+                d = parent;
+            }
+            return null;
+        }
+
+        protected override void OnPreviewMouseLeftButtonDown(MouseButtonEventArgs e)
+        {
+            base.OnPreviewMouseLeftButtonDown(e);
+            if (!ready) return;
+            var card = CardOf(e.OriginalSource);
+            // A button gets its click (a side card's only one is its small play/pause; the rest of the pill is one target).
+            bool control = OnControl(e.OriginalSource) && card != null;
+            if (control) return;
+            pressed = true; dragging = false;
+            pressedCard = card;
+            downAt = e.GetPosition(this);
+            downPos = running ? pos : Index;
+            trail.Clear();
+        }
+
+        protected override void OnPreviewMouseMove(MouseEventArgs e)
+        {
+            base.OnPreviewMouseMove(e);
+            if (!pressed) return;
+            if (e.LeftButton != MouseButtonState.Pressed) { pressed = false; EndDrag(false); return; }
+            double dx = e.GetPosition(this).X - downAt.X;
+            if (!dragging)
+            {
+                if (Math.Abs(dx) < 6 || InternalChildren.Count < 2) return;
+                dragging = true;
+                CaptureMouse();
+                Start();
+            }
+            int n = InternalChildren.Count;
+            double p = downPos - dx / StepWidth;
+            // Past the first or last card it gives, but only a little (like Android's overscroll).
+            if (p < 0) p = -Rubber(-p);
+            if (p > n - 1) p = n - 1 + Rubber(p - (n - 1));
+            pos = p;
+            trail.Add(new KeyValuePair<DateTime, double>(DateTime.UtcNow, p));
+            if (trail.Count > 6) trail.RemoveAt(0);
+            InvalidateMeasure();
+            e.Handled = true;
+        }
+
+        static double Rubber(double over) { return 0.3 * (1 - Math.Exp(-over * 3)); }
+
+        protected override void OnPreviewMouseLeftButtonUp(MouseButtonEventArgs e)
+        {
+            base.OnPreviewMouseLeftButtonUp(e);
+            if (!pressed) return;
+            pressed = false;
+            if (dragging) { EndDrag(true); e.Handled = true; return; }
+            var card = CardOf(e.OriginalSource);
+            if (card != null && card == pressedCard)
+            {
+                int i = InternalChildren.IndexOf(card);
+                if (i != Index) { Index = i; e.Handled = true; }
+                else { var h = Clicked; if (h != null) h(card); }
             }
         }
 
-        // For the self-test.
-        public void Sample()
+        protected override void OnLostMouseCapture(MouseEventArgs e)
         {
-            var a = new MediaItem { Id = "Spotify.exe", AppName = "Spotify", Title = "Midnight City (Extended Mix, Remastered Edition 2024)", Artist = "M83", Playing = true, CanPrev = true, CanNext = true, CanToggle = true };
-            var b = new MediaItem { Id = "MSEdge", AppName = "Microsoft Edge", Title = "How the James Webb telescope sees the early universe", Artist = "Science Channel", CanToggle = true, CanNext = true };
-            // A little picture for the album art.
-            var g = new DrawingGroup();
-            g.Children.Add(new GeometryDrawing(new LinearGradientBrush(Color.FromRgb(0xFF, 0x8A, 0x5B), Color.FromRgb(0x7B, 0x4D, 0xFF), 45), null, new RectangleGeometry(new Rect(0, 0, 72, 72))));
-            g.Children.Add(new GeometryDrawing(new SolidColorBrush(Color.FromArgb(0x55, 0xFF, 0xFF, 0xFF)), null, new EllipseGeometry(new Point(36, 36), 18, 18)));
-            var img = new DrawingImage(g);
-            img.Freeze();
-            a.Thumb = img;
-            Load(new List<MediaItem> { a, b });
+            base.OnLostMouseCapture(e);
+            if (dragging) { pressed = false; EndDrag(true); }
+        }
+
+        void EndDrag(bool apply)
+        {
+            if (!dragging) return;
+            dragging = false;
+            if (IsMouseCaptured) ReleaseMouseCapture();
+            int n = InternalChildren.Count;
+            // Speed over the last moments of the drag, in cards per second.
+            double v = 0;
+            if (trail.Count >= 2)
+            {
+                var a = trail[0]; var b = trail[trail.Count - 1];
+                double t = (b.Key - a.Key).TotalSeconds;
+                if (t > 0.005) v = (b.Value - a.Value) / t;
+            }
+            int to = (int)Math.Round(pos + v * 0.12);
+            // A deliberate swipe always moves at least one card.
+            if (apply && Math.Abs(pos - downPos) > 0.18 && to == (int)Math.Round(downPos)) to += pos > downPos ? 1 : -1;
+            to = Math.Max(0, Math.Min(n - 1, to));
+            vel = Math.Max(-12, Math.Min(12, v));
+            target = to;
+            if (Index != to) Index = to; else IndexChanged();
+            Start();
+        }
+
+        // A mouse wheel notch moves one card. A touchpad's horizontal swipe moves the cards with your fingers, and
+        // they settle on the nearest card when you lift them.
+        public void Wheel(int delta, bool horizontal)
+        {
+            if (!ready) return;
+            int n = InternalChildren.Count;
+            if (n < 2) return;
+            if (horizontal && Math.Abs(delta) < 120)
+            {
+                if (!wheeling) { wheeling = true; downPos = running ? pos : Index; wheelSum = 0; Start(); }
+                wheelSum += delta;
+                double p = downPos + wheelSum / 600.0;
+                if (p < 0) p = -Rubber(-p);
+                if (p > n - 1) p = n - 1 + Rubber(p - (n - 1));
+                pos = p;
+                if (wheelSettle == null)
+                {
+                    wheelSettle = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(140) };
+                    wheelSettle.Tick += delegate
+                    {
+                        wheelSettle.Stop();
+                        wheeling = false;
+                        int to = (int)Math.Round(pos);
+                        if (Math.Abs(pos - downPos) > 0.18 && to == (int)Math.Round(downPos)) to += pos > downPos ? 1 : -1;
+                        to = Math.Max(0, Math.Min(InternalChildren.Count - 1, to));
+                        target = to;
+                        if (Index != to) Index = to; else IndexChanged();
+                        Start();
+                    };
+                }
+                wheelSettle.Stop(); wheelSettle.Start();
+                InvalidateMeasure();
+                return;
+            }
+            // Mouse notches (and vertical touchpad scrolling, added up): one card per notch, not too fast.
+            if ((DateTime.UtcNow - wheelStep).TotalMilliseconds > 600) wheelSum = 0;
+            wheelSum += delta;
+            if (Math.Abs(wheelSum) < 120) return;
+            if ((DateTime.UtcNow - wheelStep).TotalMilliseconds < 220) { wheelSum = 0; return; }
+            int dir = wheelSum > 0 ? 1 : -1;
+            wheelSum = 0;
+            wheelStep = DateTime.UtcNow;
+            // Horizontal: right is forward. Vertical: down (a negative delta) is forward, like a list.
+            int step = horizontal ? dir : -dir;
+            int next = Math.Max(0, Math.Min(n - 1, Index + step));
+            if (next != Index) Index = next;
+        }
+
+        protected override void OnPreviewMouseWheel(MouseWheelEventArgs e)
+        {
+            base.OnPreviewMouseWheel(e);
+            if (!ready || InternalChildren.Count < 2) return;
+            Wheel(e.Delta, false);
+            e.Handled = true;
+        }
+
+        // For the self-test: the settled widths of the cards.
+        public double[] SettledWidths() { double[] g; return Layout(ActualWidth, Index, out g); }
+    }
+
+    // The bar under the title, after Android's media seek bar: the played part is a gentle wave that drifts while
+    // it plays and flattens when it pauses or while you drag it; the rest is a thin faint line; a slim upright
+    // handle marks the spot when the player lets you move it. The numbers are Android's (SystemUI's SeekBarTrack):
+    // a 20 px wave, 3 px high, drifting 8 px a second, 2 px lines, a 4 x 16 handle.
+    public class Squiggle : FrameworkElement
+    {
+        public static readonly DependencyProperty InkProperty = DependencyProperty.Register("Ink", typeof(Brush), typeof(Squiggle),
+            new FrameworkPropertyMetadata(Brushes.White, FrameworkPropertyMetadataOptions.AffectsRender, (d, e) => ((Squiggle)d).pens = null));
+        public Brush Ink { get { return (Brush)GetValue(InkProperty); } set { SetValue(InkProperty, value); } }
+
+        public static readonly DependencyProperty PlayingProperty = DependencyProperty.Register("Playing", typeof(bool), typeof(Squiggle),
+            new FrameworkPropertyMetadata(false, (d, e) => ((Squiggle)d).Wake()));
+        public bool Playing { get { return (bool)GetValue(PlayingProperty); } set { SetValue(PlayingProperty, value); } }
+
+        public static readonly DependencyProperty SeekableProperty = DependencyProperty.Register("Seekable", typeof(bool), typeof(Squiggle),
+            new FrameworkPropertyMetadata(false, FrameworkPropertyMetadataOptions.AffectsRender));
+        public bool Seekable { get { return (bool)GetValue(SeekableProperty); } set { SetValue(SeekableProperty, value); } }
+
+        const double WaveLength = 20, Amplitude = 3, Speed = 8, Line = 2, ThumbW = 4, ThumbH = 16, HeadGap = 4;
+        double amp, phase;
+        bool running;
+        DateTime last;
+        Pen[] pens;
+        DispatcherTimer slow;
+
+        public Squiggle()
+        {
+            Height = 24;
+            SnapsToDevicePixels = false;
+            Focusable = false;
+            IsVisibleChanged += delegate { Wake(); };
+            Loaded += delegate { Wake(); };
+            Unloaded += delegate { Halt(); if (slow != null) slow.Stop(); };
+            DataContextChanged += delegate { InvalidateVisual(); Wake(); };
+        }
+
+        internal CardVm Card { get { return DataContext as CardVm; } }
+        bool Wavy { get { var c = Card; return Playing && (c == null || !c.Scrubbing); } }
+
+        // Draws every frame only while it moves (playing, or the wave growing or flattening) and can be seen.
+        public void Wake()
+        {
+            bool live = IsVisible && Look.Motion && PresentationSource.FromVisual(this) != null;
+            if (!live)
+            {
+                amp = Wavy && Look.Motion ? Amplitude : 0; Halt(); InvalidateVisual();
+                // Without animations the bar still moves along while it plays, a step a second.
+                bool tick = IsVisible && Playing && PresentationSource.FromVisual(this) != null;
+                if (tick && slow == null) { slow = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) }; slow.Tick += delegate { InvalidateVisual(); }; }
+                if (slow != null) { if (tick) slow.Start(); else slow.Stop(); }
+                return;
+            }
+            if (slow != null) slow.Stop();
+            if (Wavy || amp > 0.01) Run(); else { Halt(); InvalidateVisual(); }
+        }
+
+        void Run()
+        {
+            if (running) return;
+            running = true;
+            last = DateTime.UtcNow;
+            CompositionTarget.Rendering += Frame;
+        }
+
+        void Halt()
+        {
+            if (!running) return;
+            running = false;
+            CompositionTarget.Rendering -= Frame;
+        }
+
+        void Frame(object s, EventArgs e)
+        {
+            var now = DateTime.UtcNow;
+            double dt = Math.Min(0.05, Math.Max(0, (now - last).TotalSeconds));
+            last = now;
+            // Grows over about 0.8 s when it starts playing, flattens in about 0.55 s.
+            double goal = Wavy ? Amplitude : 0;
+            double rate = goal > amp ? Amplitude / 0.8 : Amplitude / 0.55;
+            amp = goal > amp ? Math.Min(goal, amp + rate * dt) : Math.Max(goal, amp - rate * dt);
+            phase = (phase + Speed * dt) % WaveLength;
+            InvalidateVisual();
+            if (!Wavy && amp <= 0.001) Halt();
+        }
+
+        protected override void OnRender(DrawingContext dc)
+        {
+            double w = ActualWidth, h = ActualHeight;
+            if (w < 4) return;
+            // Hit area: the whole strip.
+            dc.DrawRectangle(Brushes.Transparent, null, new Rect(0, 0, w, h));
+            var c = Card;
+            double p = c == null ? 0 : c.ProgressAt(DateTime.UtcNow);
+            double y = Math.Round(h / 2) ;
+            if (pens == null)
+            {
+                var ink = Ink as SolidColorBrush;
+                Color col = ink != null ? ink.Color : Colors.White;
+                var on = new SolidColorBrush(col); on.Freeze();
+                var off = new SolidColorBrush(Color.FromArgb((byte)(col.A * 0.3), col.R, col.G, col.B)); off.Freeze();
+                var a = new Pen(on, Line) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round, LineJoin = PenLineJoin.Round }; a.Freeze();
+                var b = new Pen(off, Line) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round }; b.Freeze();
+                pens = new[] { a, b };
+            }
+            bool thumb = Seekable;
+            double pad = thumb ? ThumbW / 2 : Line / 2;
+            double x0 = pad, x1 = w - pad;
+            double head = x0 + (x1 - x0) * p;
+            double gap = thumb ? HeadGap + ThumbW / 2 : 0;
+
+            // The rest of the track, faint and flat.
+            if (x1 - (head + gap) > 0.5) dc.DrawLine(pens[1], new Point(head + gap, y), new Point(x1, y));
+
+            // The played part: a wave whose height tapers to flat over the last wavelength before the handle.
+            double end = head - gap;
+            if (end - x0 > 0.5)
+            {
+                if (amp < 0.05) dc.DrawLine(pens[0], new Point(x0, y), new Point(end, y));
+                else
+                {
+                    var g = new StreamGeometry();
+                    using (var ctx = g.Open())
+                    {
+                        ctx.BeginFigure(new Point(x0, y + Wave(x0, end)), false, false);
+                        var pts = new List<Point>();
+                        for (double x = x0 + 1; x < end; x += 1) pts.Add(new Point(x, y + Wave(x, end)));
+                        pts.Add(new Point(end, y + Wave(end, end)));
+                        ctx.PolyLineTo(pts, true, true);
+                    }
+                    g.Freeze();
+                    dc.DrawGeometry(null, pens[0], g);
+                }
+            }
+
+            if (thumb)
+            {
+                double tx = Math.Round(head - ThumbW / 2);
+                dc.DrawRoundedRectangle(pens[0].Brush, null, new Rect(tx, y - ThumbH / 2, ThumbW, ThumbH), ThumbW / 2, ThumbW / 2);
+            }
+        }
+
+        double Wave(double x, double end)
+        {
+            double taper = Math.Max(0, Math.Min(1, (end - x) / WaveLength));
+            return -amp * taper * Math.Sin((x - phase) * 2 * Math.PI / WaveLength);
+        }
+
+        // ---- dragging (scrubbing)
+
+        protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e)
+        {
+            base.OnMouseLeftButtonDown(e);
+            var c = Card;
+            if (c == null || !c.CanSeek || !c.IsActive) return;
+            CaptureMouse();
+            c.BeginScrub(At(e));
+            Wake();
+            InvalidateVisual();
+            e.Handled = true;
+        }
+
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            base.OnMouseMove(e);
+            var c = Card;
+            if (c == null || !c.Scrubbing || !IsMouseCaptured) return;
+            c.ScrubTo(At(e));
+            InvalidateVisual();
+        }
+
+        protected override void OnMouseLeftButtonUp(MouseButtonEventArgs e)
+        {
+            base.OnMouseLeftButtonUp(e);
+            var c = Card;
+            if (c == null || !c.Scrubbing) return;
+            c.ScrubTo(At(e));
+            if (IsMouseCaptured) ReleaseMouseCapture();
+            else Finish(true);
+            e.Handled = true;
+        }
+
+        protected override void OnLostMouseCapture(MouseEventArgs e)
+        {
+            base.OnLostMouseCapture(e);
+            Finish(true);
+        }
+
+        void Finish(bool apply)
+        {
+            var c = Card;
+            if (c == null || !c.Scrubbing) return;
+            c.EndScrub(apply);
+            Wake();
+            InvalidateVisual();
+        }
+
+        double At(MouseEventArgs e)
+        {
+            double pad = ThumbW / 2;
+            double w = Math.Max(1, ActualWidth - 2 * pad);
+            return Math.Max(0, Math.Min(1, (e.GetPosition(this).X - pad) / w));
+        }
+
+        // Paused (or not drawing every frame): still redraw now and then so the bar follows a seek from elsewhere.
+        public void Nudge() { if (!running) InvalidateVisual(); }
+    }
+
+    // Small sums for the card's XAML: "minus:2" (a width less the card's border), "fade:0.45" (up to 0.45 as a card
+    // closes), "lerp:0.5:1" (0.5 for a pill, 1 for the full card).
+    public class Calc : System.Windows.Data.IValueConverter
+    {
+        public object Convert(object value, Type type, object param, CultureInfo culture)
+        {
+            double v = value is double ? (double)value : 0;
+            string[] p = (param as string ?? "").Split(':');
+            double n = 0;
+            if (p.Length > 1) double.TryParse(p[1], NumberStyles.Float, CultureInfo.InvariantCulture, out n);
+            switch (p[0])
+            {
+                case "minus": return Math.Max(0, v - n);
+                case "fade": return n * Math.Max(0, Math.Min(1, 1 - v));
+                case "below": return n <= 0 ? 0 : Math.Max(0, Math.Min(1, 1 - v / n));   // 1 when closed, gone by v = n
+                case "lerp":
+                {
+                    double m = 1;
+                    if (p.Length > 2) double.TryParse(p[2], NumberStyles.Float, CultureInfo.InvariantCulture, out m);
+                    return n + (m - n) * Math.Max(0, Math.Min(1, v));
+                }
+                default: return v;
+            }
+        }
+        public object ConvertBack(object value, Type type, object param, CultureInfo culture) { return System.Windows.Data.Binding.DoNothing; }
+    }
+
+    // A rounded corner that glides to a new radius: the play button is a rounded square while playing and a circle
+    // while paused, as on Android 16 and later.
+    public static class Morph
+    {
+        public static readonly DependencyProperty RadiusProperty = DependencyProperty.RegisterAttached("Radius", typeof(double), typeof(Morph),
+            new PropertyMetadata(-1.0, RadiusChanged));
+        public static double GetRadius(DependencyObject d) { return (double)d.GetValue(RadiusProperty); }
+        public static void SetRadius(DependencyObject d, double v) { d.SetValue(RadiusProperty, v); }
+
+        static readonly DependencyProperty NowProperty = DependencyProperty.RegisterAttached("Now", typeof(double), typeof(Morph),
+            new PropertyMetadata(0.0, (d, e) => { var b = d as Border; if (b != null) b.CornerRadius = new CornerRadius((double)e.NewValue); }));
+
+        static void RadiusChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
+        {
+            var b = d as Border;
+            if (b == null) return;
+            double to = (double)e.NewValue;
+            if ((double)e.OldValue < 0 || !Look.Motion || !b.IsVisible) { b.BeginAnimation(NowProperty, null); b.SetValue(NowProperty, to); return; }
+            var a = new DoubleAnimation(to, TimeSpan.FromMilliseconds(350)) { EasingFunction = new BackEase { Amplitude = 0.25, EasingMode = EasingMode.EaseOut } };
+            b.BeginAnimation(NowProperty, a);
         }
     }
 
@@ -8159,8 +10542,19 @@ namespace SoundMixer
         public static void SetOpen(bool v) { open = v; if (v) wake.Set(); }
         public static void SetEnabled(bool v) { if (on == v) return; on = v; wake.Set(); }
 
+        // Play/pause presses per player. A check started by one press (is it really playing?) gives up as soon as the
+        // player is pressed again: quick play, pause, play must never end with Sound Mixer pulling the player's window
+        // forward (which closes the mixer) or overriding the last press. Up to 1.54 a pause pressed within 1.5 s of a
+        // play looked like "said yes but stayed paused", so the browser came forward and was told to play again.
+        static readonly Dictionary<string, int> presses = new Dictionary<string, int>();
+        public static int Pressed(string id) { lock (presses) { int n; presses.TryGetValue(id, out n); presses[id] = ++n; return n; } }
+        public static int Presses(string id) { lock (presses) { int n; presses.TryGetValue(id, out n); return n; } }
+        // True while no other press of this player came after press number gen.
+        public static bool StillWanted(string id, int gen) { return Presses(id) == gen; }
+
         public static void Command(string id, string what)
         {
+            if (what == "toggle") what = "toggle:" + Pressed(id);   // the press's number goes with it, for its play check
             lock (commands) { commands.Enqueue(new KeyValuePair<string, string>(id, what)); if (commands.Count > 8) commands.Dequeue(); }
             wake.Set();
         }
@@ -8258,6 +10652,40 @@ namespace SoundMixer
             return default(T);
         }
 
+        // A player can say yes to Play and still not play: a browser page Edge or Chrome put to sleep (or
+        // froze while minimized) keeps its place in Windows' media list, but the press never reaches it. So a
+        // second and a half later, if it still isn't playing, its window comes forward (which wakes the page)
+        // and it's asked again. Each step goes in the log.
+        static void CheckPlayed(global::Windows.Media.Control.GlobalSystemMediaTransportControlsSession s, string id, int gen)
+        {
+            try
+            {
+                var t = new Thread(delegate()
+                {
+                    try
+                    {
+                        Thread.Sleep(1500);
+                        if (IsPlaying(s)) { Program.Log("Media card: play: " + id + " is playing."); return; }
+                        if (!StillWanted(id, gen)) { Program.Log("Media card: play: " + id + " was pressed again; not checked."); return; }
+                        var known = lastList;
+                        MediaItem item = known == null ? null : known.FirstOrDefault(i => i.Id == id);
+                        string jumped = item != null ? "jumped: " + TabJump.GoNow(item) : "player not in the list.";
+                        Thread.Sleep(800);
+                        if (!StillWanted(id, gen)) { Program.Log("Media card: play: " + id + " said yes but stayed paused; " + jumped + " Pressed again since, so not asked again."); return; }
+                        bool again = Wait(s.TryPlayAsync(), 1500);
+                        Thread.Sleep(1200);
+                        Program.Log("Media card: play: " + id + " said yes but stayed paused; " + jumped + " Asked again (" + (again ? "accepted" : "refused") + "): " + (IsPlaying(s) ? "now playing." : "still paused."));
+                    }
+                    catch (Exception ex) { try { Program.Log("Media card: play check failed (" + ex.Message + ")."); } catch { } }
+                });
+                t.IsBackground = true;
+                t.Name = "Sound Mixer play check";
+                t.SetApartmentState(ApartmentState.MTA);
+                t.Start();
+            }
+            catch { }
+        }
+
         static void RunCommands()
         {
             while (true)
@@ -8267,7 +10695,63 @@ namespace SoundMixer
                 foreach (var s in manager.GetSessions())
                 {
                     if (!string.Equals(s.SourceAppUserModelId ?? "", c.Key, StringComparison.Ordinal)) continue;
-                    if (c.Value == "toggle") { Wait(s.TryTogglePlayPauseAsync(), 1500); break; }
+                    if (c.Value.StartsWith("toggle:", StringComparison.Ordinal))
+                    {
+                        int tgen;
+                        int.TryParse(c.Value.Substring(7), out tgen);
+                        // Ask for play or pause by name: browsers (YouTube Music and other web apps in Chrome or Edge)
+                        // only offer Play and Pause to Windows, not the combined toggle, so a toggle alone could do
+                        // nothing until their window was brought forward. The toggle stays as the fallback.
+                        bool playing = false, canPlay = true, canPause = true;
+                        try
+                        {
+                            var info = s.GetPlaybackInfo();
+                            playing = info.PlaybackStatus == global::Windows.Media.Control.GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing;
+                            canPlay = info.Controls.IsPlayEnabled; canPause = info.Controls.IsPauseEnabled;
+                        }
+                        catch { }
+                        bool done = playing ? (canPause && Wait(s.TryPauseAsync(), 1500)) : (canPlay && Wait(s.TryPlayAsync(), 1500));
+                        if (!done) done = Wait(s.TryTogglePlayPauseAsync(), 1500);
+                        if (!done) Program.Log("A player didn't take " + (playing ? "pause" : "play") + ": " + c.Key);
+                        else if (!playing) CheckPlayed(s, c.Key, tgen);
+                        break;
+                    }
+                    if (c.Value.StartsWith("wake:", StringComparison.Ordinal))
+                    {
+                        int wgen;
+                        if (!int.TryParse(c.Value.Substring(5), out wgen) || !StillWanted(c.Key, wgen)) { Program.Log("Media card: play: " + c.Key + " was pressed again; not woken."); break; }
+                        var known0 = lastList;
+                        MediaItem woke = known0 == null ? null : known0.FirstOrDefault(i => i.Id == c.Key);
+                        var ses = s;
+                        var w = new Thread(delegate()
+                        {
+                            try
+                            {
+                                string jumped = woke != null ? TabJump.GoNow(woke) : "player not in the list.";
+                                Thread.Sleep(800);
+                                if (!StillWanted(c.Key, wgen)) { Program.Log("Media card: play: woke " + c.Key + " (" + jumped + "); pressed again since, so not asked to play."); return; }
+                                bool again = Wait(ses.TryPlayAsync(), 1500);
+                                Program.Log("Media card: play: woke " + c.Key + " (" + jumped + ") and asked it to play again (" + (again ? "accepted" : "refused") + ").");
+                            }
+                            catch (Exception ex) { try { Program.Log("Media card: wake failed (" + ex.Message + ")."); } catch { } }
+                        });
+                        w.IsBackground = true;
+                        w.Name = "Sound Mixer wake player";
+                        w.SetApartmentState(ApartmentState.MTA);
+                        w.Start();
+                        break;
+                    }
+                    if (c.Value.StartsWith("seek:", StringComparison.Ordinal))
+                    {
+                        long ticks;
+                        if (long.TryParse(c.Value.Substring(5), out ticks))
+                        {
+                            // Windows counts from the timeline's start (nearly always zero).
+                            try { var tl = s.GetTimelineProperties(); if (tl != null) ticks += tl.StartTime.Ticks; } catch { }
+                            Wait(s.TryChangePlaybackPositionAsync(Math.Max(0, ticks)), 1500);
+                        }
+                        break;
+                    }
                     bool next = c.Value == "next";
                     bool native = false;
                     try
@@ -8306,13 +10790,26 @@ namespace SoundMixer
             var list = new List<MediaItem>();
             var sig = new StringBuilder();
             var seen = new HashSet<string>();
-            int n = 0;
+            // A browser can hold more than one session under the same id (one per tab or window, as Aloha does). Use
+            // the one that's playing, so the card doesn't flip between a paused and a playing tab from look to look.
+            var pick = new Dictionary<string, WMC.GlobalSystemMediaTransportControlsSession>();
+            var order = new List<string>();
             foreach (var s in sessions)
+            {
+                string id = s.SourceAppUserModelId ?? "";
+                if (id.Length == 0) continue;
+                WMC.GlobalSystemMediaTransportControlsSession had;
+                if (!pick.TryGetValue(id, out had)) { pick[id] = s; order.Add(id); continue; }
+                if (!IsPlaying(had) && IsPlaying(s)) pick[id] = s;
+            }
+            int n = 0;
+            foreach (var oid in order)
             {
                 if (++n > 8) break;
                 Beat();
-                string id = s.SourceAppUserModelId ?? "";
-                if (id.Length == 0 || !seen.Add(id)) continue;
+                var s = pick[oid];
+                string id = oid;
+                if (!seen.Add(id)) continue;
                 var item = new MediaItem { Id = id };
                 try
                 {
@@ -8326,6 +10823,7 @@ namespace SoundMixer
                             item.CanPrev = c.IsPreviousEnabled;
                             item.CanNext = c.IsNextEnabled;
                             item.CanToggle = c.IsPlayPauseToggleEnabled || c.IsPlayEnabled || c.IsPauseEnabled;
+                            item.CanSeek = c.IsPlaybackPositionEnabled;
                         }
                     }
                 }
@@ -8339,8 +10837,28 @@ namespace SoundMixer
                     if (item.Artist.Length == 0) item.Artist = (props.AlbumArtist ?? "").Trim();
                 }
                 if (item.Title.Length == 0 && item.Artist.Length == 0) continue;   // Windows doesn't show these either
+                // Where it is in the song or video, for the bar under the title.
+                try
+                {
+                    var tl = s.GetTimelineProperties();
+                    if (tl != null)
+                    {
+                        var len = tl.EndTime - tl.StartTime;
+                        if (len > TimeSpan.Zero)
+                        {
+                            item.Duration = len;
+                            item.Position = tl.Position - tl.StartTime;
+                            item.Updated = tl.LastUpdatedTime.UtcDateTime;
+                            if (item.Updated > DateTime.UtcNow) item.Updated = DateTime.UtcNow;
+                        }
+                    }
+                }
+                catch { }
                 var app = MediaApps.Get(id);
-                item.AppName = app.Name; item.Icon = app.Icon; item.Process = app.Process;
+                // A web app given its own slider has a Start menu shortcut named "... (own slider)"; the card just says its name.
+                item.AppName = app.Name.EndsWith(" (own slider)") ? app.Name.Substring(0, app.Name.Length - 13) : app.Name;
+                item.Icon = app.Icon; item.Process = app.Process;
+                Likes.Apply(item, open);
                 // Some pages (YouTube with a queue, say) don't tell Windows they can skip. While the playing tab is
                 // the one showing in its browser window, the card can press the page's own buttons instead.
                 if (open && item.CanToggle && (!item.CanPrev || !item.CanNext) && TabJump.ShowingInFront(item))
@@ -8352,22 +10870,47 @@ namespace SoundMixer
                 if (thumbs.TryGetValue(id, out t) && t.Key == key) item.Thumb = t.Value;
                 else if (open && props != null)
                 {
-                    item.Thumb = ReadThumb(props.Thumbnail);
-                    thumbs[id] = new KeyValuePair<string, ImageSource>(key, item.Thumb);
+                    int srcW, srcH;
+                    item.Thumb = ReadThumb(props.Thumbnail, out srcW, out srcH);
+                    // A page often names the song a moment before its picture arrives: no picture yet is asked again,
+                    // a few times.
+                    int tries;
+                    string tryKey = id + "|" + key;
+                    thumbTries.TryGetValue(tryKey, out tries);
+                    thumbTries[tryKey] = ++tries;
+                    if (thumbTries.Count > 200) thumbTries.Clear();
+                    if (item.Thumb != null || tries >= 4) thumbs[id] = new KeyValuePair<string, ImageSource>(key, item.Thumb);
+                    if (item.Thumb != null)
+                    {
+                        string sizeKey = id + " " + srcW + "x" + srcH;
+                        if (!loggedArt.Contains(sizeKey)) { if (loggedArt.Count > 300) loggedArt.Clear(); loggedArt.Add(sizeKey); Program.Log("Media card: " + id + " sends its picture at " + srcW + " x " + srcH + " px."); }
+                    }
                 }
                 if (id == current) list.Insert(0, item); else list.Add(item);
             }
             foreach (var old in thumbs.Keys.ToList()) if (!seen.Contains(old)) thumbs.Remove(old);
             foreach (var i in list)
                 sig.Append(i.Id).Append('\u0001').Append(i.Title).Append('\u0001').Append(i.Artist).Append('\u0001')
-                   .Append(i.Playing).Append(i.CanPrev).Append(i.CanNext).Append(i.CanToggle).Append(i.Thumb != null ? i.Thumb.GetHashCode() : 0).Append('\u0002');
+                   .Append(i.Playing).Append(i.CanPrev).Append(i.CanNext).Append(i.CanToggle).Append(i.CanSeek).Append(i.Thumb != null ? i.Thumb.GetHashCode() : 0)
+                   .Append('\u0001').Append(i.Duration.Ticks).Append('\u0001').Append(i.Updated.Ticks).Append('\u0001').Append(i.Position.Ticks)
+                   .Append('\u0001').Append(i.LikeKind).Append(i.CanLike).Append(i.CanDislike).Append(i.Liked).Append(i.Disliked).Append(i.LikeLocked).Append('\u0002');
             lastList = list;
             Post(list, sig.ToString());
         }
         static volatile List<MediaItem> lastList;
 
-        static ImageSource ReadThumb(global::Windows.Storage.Streams.IRandomAccessStreamReference reference)
+        static bool IsPlaying(WMC.GlobalSystemMediaTransportControlsSession s)
         {
+            try { var info = s.GetPlaybackInfo(); return info != null && info.PlaybackStatus == WMC.GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing; }
+            catch { return false; }
+        }
+
+        static readonly HashSet<string> loggedArt = new HashSet<string>();
+        static readonly Dictionary<string, int> thumbTries = new Dictionary<string, int>();
+
+        static ImageSource ReadThumb(global::Windows.Storage.Streams.IRandomAccessStreamReference reference, out int srcW, out int srcH)
+        {
+            srcW = srcH = 0;
             if (reference == null) return null;
             global::Windows.Storage.Streams.IRandomAccessStreamWithContentType stream = null;
             global::Windows.Storage.Streams.DataReader reader = null;
@@ -8382,11 +10925,20 @@ namespace SoundMixer
                 if (got == 0) return null;
                 var bytes = new byte[got];
                 reader.ReadBytes(bytes);
+                // Kept at the picture's full size up to what the widest card needs on a 4K screen at 200%; never
+                // made bigger here (the card scales it smoothly as it draws).
+                int px = 1200;
+                try
+                {
+                    var dec = BitmapDecoder.Create(new MemoryStream(bytes), BitmapCreateOptions.IgnoreColorProfile | BitmapCreateOptions.DelayCreation, BitmapCacheOption.None);
+                    if (dec.Frames.Count > 0 && dec.Frames[0].PixelWidth > 0) { srcW = dec.Frames[0].PixelWidth; srcH = dec.Frames[0].PixelHeight; px = Math.Min(1200, srcW); }
+                }
+                catch { }
                 var img = new BitmapImage();
                 img.BeginInit();
                 img.CacheOption = BitmapCacheOption.OnLoad;
                 img.CreateOptions = BitmapCreateOptions.IgnoreColorProfile;
-                img.DecodePixelWidth = 160;
+                img.DecodePixelWidth = px;
                 img.StreamSource = new MemoryStream(bytes);
                 img.EndInit();
                 img.Freeze();
@@ -8861,11 +11413,119 @@ namespace SoundMixer
     [ComImport, Guid("fb377fbe-8ea6-46d5-9c73-6499642d3059"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     interface IUIAutomationInvokePattern { void Invoke(); }
 
+    [ComImport, Guid("94cf8058-9b8d-4ab9-8bfd-4cd0a33c8c70"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IUIAutomationTogglePattern { void Toggle(); }
+
     [ComImport, Guid("828055ad-355b-4435-86d5-3b51c14a9b1b"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     interface IUIAutomationLegacyIAccessiblePattern
     {
         void Select(int flagsSelect);
         void DoDefaultAction();
+    }
+
+    // Like and dislike for the media cards: the player's own buttons, read in the background while the mixer is
+    // open (TabJump.ReadLikes), at most once every few seconds per player and again when the song changes.
+    static class Likes
+    {
+        // Held: what a press on the card set, kept until a read agrees. A minimized browser takes the press but
+        // doesn't update what UI Automation sees until it's back on screen (checked in the self-test), so a read in
+        // the meantime would flip the card back. Kept for the same song, for up to two minutes.
+        class Entry { public string Key = ""; public DateTime At = DateTime.MinValue; public TabJump.LikeInfo Info; public bool HeldLike, HeldDislike; public DateTime HeldUntil = DateTime.MinValue; }
+        static readonly Dictionary<string, Entry> cache = new Dictionary<string, Entry>();
+        static readonly Queue<MediaItem> queue = new Queue<MediaItem>();
+        static readonly HashSet<string> queued = new HashSet<string>();
+        static readonly object gate = new object();
+        static Thread worker;
+        static readonly TimeSpan Fresh = TimeSpan.FromSeconds(6);
+
+        static string KeyOf(MediaItem i) { return i.Title + "|" + i.Artist; }
+        public static DateTime LastPress = DateTime.MinValue;
+
+        // On the media thread: fill in what's known, and ask for a fresh look if it's due.
+        public static void Apply(MediaItem item, bool open)
+        {
+            Entry e;
+            lock (gate)
+            {
+                cache.TryGetValue(item.Id, out e);
+                var info = e == null ? null : e.Info;
+                if (info != null)
+                {
+                    // A new song keeps the buttons in place (no jump), unliked until the player is read again.
+                    bool same = e.Key == KeyOf(item);
+                    item.LikeKind = info.Kind; item.CanLike = info.CanLike; item.CanDislike = info.CanDislike;
+                    item.Liked = same && info.Liked; item.Disliked = same && info.Disliked; item.LikeLocked = same && info.Locked;
+                }
+                if (!open || queued.Contains(item.Id)) return;
+                if (e != null && e.Key == KeyOf(item) && DateTime.UtcNow - e.At < Fresh) return;
+                queued.Add(item.Id);
+                queue.Enqueue(new MediaItem { Id = item.Id, Title = item.Title, Artist = item.Artist, Process = item.Process, AppName = item.AppName });
+                if (worker == null)
+                {
+                    worker = new Thread(Work) { IsBackground = true, Name = "Sound Mixer likes" };
+                    worker.SetApartmentState(ApartmentState.MTA);
+                    worker.Start();
+                }
+                Monitor.PulseAll(gate);
+            }
+        }
+
+        static void Work()
+        {
+            while (true)
+            {
+                MediaItem item;
+                lock (gate)
+                {
+                    while (queue.Count == 0) Monitor.Wait(gate);
+                    item = queue.Dequeue();
+                }
+                TabJump.LikeInfo info = null;
+                try { info = TabJump.ReadLikes(item); } catch { }
+                lock (gate)
+                {
+                    Entry e;
+                    if (!cache.TryGetValue(item.Id, out e)) cache[item.Id] = e = new Entry();
+                    bool firstTime = e.Info == null && info != null;
+                    if (DateTime.UtcNow < e.HeldUntil && e.Key == KeyOf(item) && info != null)
+                    {
+                        if (info.Liked == e.HeldLike && info.Disliked == e.HeldDislike) e.HeldUntil = DateTime.MinValue;
+                        else { info.Liked = e.HeldLike; info.Disliked = e.HeldDislike; }
+                    }
+                    e.Key = KeyOf(item); e.At = DateTime.UtcNow; e.Info = info;
+                    queued.Remove(item.Id);
+                    if (cache.Count > 50) cache.Clear();
+                    if (firstTime) Program.Log("Media card: " + item.Id + " has " + info.Service + " like buttons (" + (info.CanDislike ? "like and dislike" : "like") + ").");
+                }
+            }
+        }
+
+        // From the card: press the player's button off the UI thread. What the card shows is kept until the
+        // player is read again a moment later, so it doesn't flick back.
+        public static void Press(MediaItem item, bool dislike)
+        {
+            var copy = new MediaItem { Id = item.Id, Title = item.Title, Artist = item.Artist, Process = item.Process, AppName = item.AppName };
+            LastPress = DateTime.UtcNow;
+            lock (gate)
+            {
+                Entry e;
+                if (cache.TryGetValue(item.Id, out e) && e.Info != null)
+                {
+                    e.Info.Liked = item.Liked; e.Info.Disliked = item.Disliked;
+                    e.HeldLike = item.Liked; e.HeldDislike = item.Disliked; e.HeldUntil = DateTime.UtcNow.AddMinutes(2);
+                    e.At = DateTime.UtcNow - Fresh + TimeSpan.FromSeconds(1.5);
+                }
+            }
+            var t = new Thread(delegate()
+            {
+                try { LastPress = DateTime.UtcNow; Program.Log("Media card: " + (dislike ? "dislike" : "like") + ": " + TabJump.PressLike(copy, dislike)); LastPress = DateTime.UtcNow; }
+                catch (Exception ex) { try { Program.Log("Media card: like failed (" + ex.Message + ")."); } catch { } }
+            });
+            t.IsBackground = true;
+            t.Name = "Sound Mixer like";
+            t.SetApartmentState(ApartmentState.MTA);
+            t.Start();
+        }
     }
 
     static class TabJump
@@ -9051,11 +11711,32 @@ namespace SoundMixer
             catch { Interlocked.Exchange(ref busy, 0); }
         }
 
-        static string Go(MediaItem item)
+        // The same jump, on the caller's thread, unless one is already running.
+        internal static string GoNow(MediaItem item)
+        {
+            if (item == null) return "no player.";
+            if (Interlocked.Exchange(ref busy, 1) == 1) return "a jump was already running.";
+            try { return Go(item); }
+            finally { Interlocked.Exchange(ref busy, 0); }
+        }
+
+        internal static string Go(MediaItem item)
         {
             var timer = Stopwatch.StartNew();
             string process = (item.Process ?? "").ToLowerInvariant();
             bool browser = Browsers.Contains(process);
+            // The windows that carry the player's app id. For a web app in its own window or a Store app that's
+            // the player's own window. Matching by the song's title only works while it plays (paused, the window
+            // just says "YouTube Music"), and then the browser's main window came forward instead.
+            // A browser's ordinary windows carry its app id too ("MSEdge", "Chrome", one per profile), so for a
+            // browser these windows only narrow the search: the tab still has to be found and selected, or a
+            // paused video behind a New Tab page brought the window forward on the New Tab page.
+            var own = new List<IntPtr>();
+            if (!string.IsNullOrEmpty(item.Id))
+                foreach (var w in AllWindows())
+                    if (string.Equals(Shortcut.WindowAumid(w), item.Id, StringComparison.OrdinalIgnoreCase)) own.Add(w);
+            if (own.Count > 0 && !browser)
+                return "brought the player's own window forward: " + (BringToFront(own[0]) ?? "Windows refused") + ".";
             if (!browser)
             {
                 // Any other app: bring its window forward.
@@ -9066,21 +11747,30 @@ namespace SoundMixer
                 return "brought the player's window forward: " + (BringToFront(wins[0]) ?? "Windows refused") + ".";
             }
 
+            // The player's own windows first (its profile, or its web app window), then the browser's others.
             var windows = BrowserWindows(process);
-            if (windows.Count == 0) return "no open " + process + " windows.";
+            var first = windows.Where(w => own.Contains(w)).ToList();
+            foreach (var w in own) if (!first.Contains(w)) first.Add(w);
+            var rest = windows.Where(w => !first.Contains(w)).ToList();
+            if (first.Count + rest.Count == 0) return "no open " + process + " windows.";
+            IntPtr fallback = first.Count > 0 ? first[0] : rest[0];
             string title = Normalize(item.Title);
             if (title.Length >= 6)
-                foreach (var w in windows)
+                foreach (var w in first.Concat(rest))
                     if (Normalize(Title(w)).Contains(title))
                         return "the tab was already in front in its window; " + (BringToFront(w) ?? "Windows refused to bring it forward") + ".";
 
             if (automation == null) automation = CreateAutomation();
-            if (automation == null) { BringToFront(windows[0]); return "UI Automation isn't available; brought the browser forward."; }
-            int seen;
-            Tab best = FindTab(item, windows, out seen);
+            if (automation == null) { BringToFront(fallback); return "UI Automation isn't available; brought the browser forward."; }
+            int seen = 0, more;
+            Tab best = first.Count > 0 ? FindTab(item, first, out seen) : null;
+            // The player's own windows have no tabs at all: a web app in its own window. That's the place.
+            if (best == null && first.Count > 0 && seen == 0)
+                return "brought the player's own window forward: " + (BringToFront(first[0]) ?? "Windows refused") + ".";
+            if (best == null && rest.Count > 0) { best = FindTab(item, rest, out more); seen += more; }
             if (best == null)
             {
-                BringToFront(windows[0]);
+                BringToFront(fallback);
                 return "none of " + seen + " tabs matched, so the browser was brought forward.";
             }
             string raised = BringToFront(best.Window);
@@ -9089,7 +11779,402 @@ namespace SoundMixer
             return "switched to the playing tab (" + (raised ?? "window not raised") + ", " + how + ", " + seen + " tabs, " + timer.ElapsedMilliseconds + " ms).";
         }
 
+        // When the browser never shows a window: what its processes are doing, and the end of its own log
+        // (chrome_debug.log in the profile folder, from --enable-logging), so the cause can be read from the report.
+        static string StartupClues(string process, string dir)
+        {
+            var sb = new StringBuilder();
+            try
+            {
+                foreach (var p in Process.GetProcessesByName(process))
+                {
+                    try
+                    {
+                        string cl = Procs.CommandLine((uint)p.Id);
+                        int t = cl.IndexOf("--type=", StringComparison.OrdinalIgnoreCase);
+                        string type = t < 0 ? "browser" : cl.Substring(t + 7).Split(' ')[0];
+                        bool ours = cl.IndexOf(dir, StringComparison.OrdinalIgnoreCase) >= 0;
+                        int waiting = 0, running = 0;
+                        foreach (ProcessThread th in p.Threads) { if (th.ThreadState == System.Diagnostics.ThreadState.Wait) waiting++; else running++; }
+                        sb.Append("\n    pid " + p.Id + " " + type + (ours ? " (test profile)" : "") + ", started " + p.StartTime.ToString("HH:mm:ss.fff")
+                            + ", cpu " + Math.Round(p.TotalProcessorTime.TotalMilliseconds) + " ms, threads " + running + " running/" + waiting + " waiting, responding " + p.Responding);
+                    }
+                    catch (Exception ex) { sb.Append("\n    pid " + p.Id + ": " + ex.Message); }
+                }
+                string log = Path.Combine(Path.Combine(dir, "profile"), "chrome_debug.log");
+                if (File.Exists(log))
+                {
+                    string[] lines;
+                    using (var fs = new FileStream(log, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                    using (var rd = new StreamReader(fs)) lines = rd.ReadToEnd().Split('\n');
+                    sb.Append("\n    chrome_debug.log (" + lines.Length + " lines), last ones:");
+                    for (int i = Math.Max(0, lines.Length - 40); i < lines.Length; i++) if (lines[i].Trim().Length > 0) sb.Append("\n      " + lines[i].TrimEnd());
+                }
+                else sb.Append("\n    no chrome_debug.log");
+            }
+            catch (Exception ex) { sb.Append("\n    (couldn't look: " + ex.Message + ")"); }
+            return sb.ToString();
+        }
+
         class Tab { public IUIAutomationElement Element; public string Name = ""; public IntPtr Window; public int Score; }
+
+        // ---- like and dislike, with the player's own buttons
+        // Windows' media controls carry no like or dislike, so the card reads the app's own buttons with UI
+        // Automation (the way a screen reader does), shows whether the song is liked, and presses them without
+        // bringing the window forward. Each service is matched by name, and only its exact button names count, so a
+        // button elsewhere on the page ("Like this comment") is never pressed. The last match in page order wins: the
+        // player bar comes after the lists in these apps. A browser only shows the tab in front, so a player in a
+        // background tab gets no buttons.
+        const int TogglePattern = 10015, ToggleStateProperty = 30086;
+        internal class LikeRule
+        {
+            public string Service, Kind;
+            public string[] Match, Processes, Like, Liked, Dislike, Disliked, LockedWhenOn;
+            public bool Prefix;
+        }
+        internal static readonly LikeRule[] LikeRules = {
+            new LikeRule { Service = "YouTube Music", Kind = "thumbs", Match = new[] { "youtube music", "music.youtube" }, Processes = new string[0],
+                           Like = new[] { "like" }, Liked = new string[0], Dislike = new[] { "dislike" }, Disliked = new string[0], LockedWhenOn = new string[0] },
+            new LikeRule { Service = "YouTube", Kind = "thumbs", Match = new[] { "- youtube" }, Processes = new string[0], Prefix = true,
+                           Like = new[] { "like this video" }, Liked = new string[0], Dislike = new[] { "dislike this video" }, Disliked = new string[0], LockedWhenOn = new string[0] },
+            new LikeRule { Service = "Spotify", Kind = "heart", Match = new[] { "spotify" }, Processes = new[] { "spotify" },
+                           Like = new[] { "add to liked songs", "save to your liked songs" }, Liked = new[] { "remove from liked songs", "remove from your liked songs" },
+                           Dislike = new string[0], Disliked = new string[0], LockedWhenOn = new[] { "add to playlist" } },
+            new LikeRule { Service = "Pandora", Kind = "thumbs", Match = new[] { "pandora" }, Processes = new[] { "pandora" },
+                           Like = new[] { "thumb up" }, Liked = new string[0], Dislike = new[] { "thumb down" }, Disliked = new string[0], LockedWhenOn = new string[0] },
+            new LikeRule { Service = "Deezer", Kind = "heart", Match = new[] { "deezer" }, Processes = new[] { "deezer" },
+                           Like = new[] { "add to favourite tracks", "add to favorite tracks" }, Liked = new[] { "remove from favourite tracks", "remove from favorite tracks" },
+                           Dislike = new string[0], Disliked = new string[0], LockedWhenOn = new string[0] },
+            new LikeRule { Service = "TIDAL", Kind = "heart", Match = new[] { "tidal" }, Processes = new[] { "tidal" },
+                           Like = new[] { "add to my collection", "add to favorites" }, Liked = new[] { "remove from my collection", "remove from favorites" },
+                           Dislike = new string[0], Disliked = new string[0], LockedWhenOn = new string[0] },
+            new LikeRule { Service = "SoundCloud", Kind = "heart", Match = new[] { "soundcloud" }, Processes = new string[0],
+                           Like = new[] { "like" }, Liked = new[] { "liked", "unlike" }, Dislike = new string[0], Disliked = new string[0], LockedWhenOn = new string[0] },
+        };
+
+        internal class LikeInfo { public string Kind = "", Service = ""; public bool CanLike, CanDislike, Liked, Disliked, Locked; }
+
+        // The window the player's buttons are in, and its title (for telling the service).
+        static IntPtr PlayerWindow(MediaItem item)
+        {
+            string process = (item.Process ?? "").ToLowerInvariant();
+            bool browser = Browsers.Contains(process);
+            if (browser)
+            {
+                IntPtr w = FrontWindow(item);
+                if (w != IntPtr.Zero) return w;
+                // A web app in a window of its own carries an app id of its own (not the browser's plain one).
+                string id = item.Id ?? "";
+                if (id.IndexOf('_') < 0 && id.IndexOf('!') < 0) return IntPtr.Zero;
+                foreach (var x in BrowserWindows(process))
+                    if (string.Equals(Shortcut.WindowAumid(x), id, StringComparison.OrdinalIgnoreCase)) return x;
+                return IntPtr.Zero;
+            }
+            if (!string.IsNullOrEmpty(item.Id))
+                foreach (var x in AllWindows())
+                    if (string.Equals(Shortcut.WindowAumid(x), item.Id, StringComparison.OrdinalIgnoreCase)) return x;
+            return process.Length > 0 ? BrowserWindows(process).FirstOrDefault() : IntPtr.Zero;
+        }
+
+        internal static LikeRule RuleFor(MediaItem item, string windowTitle)
+        {
+            string process = (item.Process ?? "").ToLowerInvariant();
+            string text = ((windowTitle ?? "") + " | " + (item.AppName ?? "") + " | " + (item.Id ?? "")).ToLowerInvariant();
+            foreach (var r in LikeRules)
+                if (r.Processes.Contains(process) || r.Match.Any(m => m == "- youtube" ? (windowTitle ?? "").ToLowerInvariant().Contains(m) && !text.Contains("youtube music") : text.Contains(m)))
+                    return r;
+            return null;
+        }
+
+        static bool NameIs(string name, string[] list, bool prefix)
+        {
+            foreach (var n in list) if (prefix ? name.StartsWith(n, StringComparison.Ordinal) : name == n) return true;
+            return false;
+        }
+
+        class Found { public IUIAutomationElement Element; public string Name = ""; public bool On, Dislike; }
+
+        // Walks the window, page included, in page order, and keeps the last like-family and dislike-family button.
+        static void FindLikeButtons(IUIAutomation ua, IntPtr window, LikeRule r, out Found like, out Found dislike)
+        {
+            like = dislike = null;
+            var req = ua.CreateCacheRequest();
+            req.AddProperty(NameProperty);
+            req.AddProperty(ControlTypeProperty);
+            req.AddProperty(EnabledProperty);
+            req.AddProperty(AriaProperty);
+            req.AddProperty(ToggleStateProperty);
+            req.put_TreeScope(1 | 2);
+            // True page order (depth first, each element looked at when it is reached): a browser leaves plain
+            // containers out of the tree, so buttons in an unnamed <div> sit higher up than ones in a list, and looking
+            // at all of an element's children before going deeper would put them out of order.
+            var stack = new Stack<IUIAutomationElement>();
+            stack.Push(null);
+            var root = ua.ElementFromHandle(window);
+            int looked = 0;
+            var buttons = new List<string>();
+            var t = Stopwatch.StartNew();
+            bool first = true;
+            while (stack.Count > 0 && looked < 12000 && t.ElapsedMilliseconds < 2500)
+            {
+                var el = stack.Pop();
+                if (!first)
+                {
+                    try
+                    {
+                        object ty = el.GetCachedPropertyValue(ControlTypeProperty);
+                        int type = ty is int ? (int)ty : 0;
+                        if (type == TButton || type == TCheckBox || type == THyperlink)
+                        {
+                            string name = (el.GetCachedPropertyValue(NameProperty) as string ?? "").Trim().ToLowerInvariant();
+                            object st = el.GetCachedPropertyValue(ToggleStateProperty);
+                            string aria = (el.GetCachedPropertyValue(AriaProperty) as string ?? "").ToLowerInvariant();
+                            bool on = (st is int && (int)st == 1) || aria.Contains("pressed=true") || aria.Contains("checked=true");
+                            if (buttons.Count < 16) buttons.Add(name + (on ? "*" : ""));
+                            bool isLike = NameIs(name, r.Like, r.Prefix) || NameIs(name, r.Liked, r.Prefix) || NameIs(name, r.LockedWhenOn, false);
+                            bool isDislike = !isLike && (NameIs(name, r.Dislike, r.Prefix) || NameIs(name, r.Disliked, r.Prefix));
+                            if (isLike || isDislike)
+                            {
+                                object en = el.GetCachedPropertyValue(EnabledProperty);
+                                if (en is bool && !(bool)en) continue;
+                                // "Add to playlist" only says liked when it's switched on (Spotify, once a song is saved).
+                                if (NameIs(name, r.LockedWhenOn, false) && !on) continue;
+                                var f = new Found { Element = el, Name = name, On = on, Dislike = isDislike };
+                                if (isDislike) dislike = f; else like = f;
+                            }
+                            continue;
+                        }
+                        if (type == TText || type == TImage || type == TEdit || type == TSlider || type == TScrollBar || type == TProgressBar) continue;
+                    }
+                    catch { continue; }
+                }
+                IUIAutomationElementArray kids;
+                try { kids = (first ? root : el).BuildUpdatedCache(req).GetCachedChildren(); } catch { first = false; continue; }
+                first = false;
+                if (kids == null) continue;
+                int count = 0;
+                try { count = kids.get_Length(); } catch { }
+                looked += count;
+                for (int i = count - 1; i >= 0; i--)
+                    try { stack.Push(kids.GetElement(i)); } catch { }
+            }
+            LastWalk = looked + " elements in " + t.ElapsedMilliseconds + " ms; buttons: " + string.Join(", ", buttons.ToArray());
+        }
+        internal static string LastWalk = "";
+
+        static readonly object likeLock = new object();
+        static IUIAutomation likeAutomation;
+
+        // What the player's own like and dislike buttons say right now (null: none reachable).
+        internal static LikeInfo ReadLikes(MediaItem item)
+        {
+            IntPtr w = PlayerWindow(item);
+            if (w == IntPtr.Zero) return null;
+            var r = RuleFor(item, Title(w));
+            if (r == null) return null;
+            lock (likeLock)
+            {
+                if (likeAutomation == null) likeAutomation = CreateAutomation();
+                if (likeAutomation == null) return null;
+                Found like, dislike;
+                FindLikeButtons(likeAutomation, w, r, out like, out dislike);
+                if (like == null && dislike == null) return null;
+                var info = new LikeInfo { Kind = r.Kind, Service = r.Service };
+                if (like != null)
+                {
+                    info.CanLike = true;
+                    info.Locked = NameIs(like.Name, r.LockedWhenOn, false);
+                    info.Liked = info.Locked || NameIs(like.Name, r.Liked, r.Prefix) || like.On;
+                }
+                if (dislike != null)
+                {
+                    info.CanDislike = true;
+                    info.Disliked = NameIs(dislike.Name, r.Disliked, r.Prefix) || dislike.On;
+                }
+                return info;
+            }
+        }
+
+        // Presses the player's own like (or dislike) button.
+        internal static string PressLike(MediaItem item, bool dislike)
+        {
+            IntPtr w = PlayerWindow(item);
+            if (w == IntPtr.Zero) return "the player's window (or its tab) isn't reachable.";
+            var r = RuleFor(item, Title(w));
+            if (r == null) return "no like buttons known for this player.";
+            lock (likeLock)
+            {
+                if (likeAutomation == null) likeAutomation = CreateAutomation();
+                if (likeAutomation == null) return "UI Automation isn't available.";
+                Found like, dis;
+                FindLikeButtons(likeAutomation, w, r, out like, out dis);
+                var b = dislike ? dis : like;
+                if (b == null) return "the " + r.Service + " " + (dislike ? "dislike" : "like") + " button wasn't found.";
+                if (!dislike && NameIs(b.Name, r.LockedWhenOn, false)) return "already in liked songs; " + r.Service + " removes it only from its own window.";
+                IntPtr front = GetForegroundWindow();
+                try { return PressFound(b, r) + KeepFront(front); }
+                catch (Exception ex) { return "the button didn't work (" + ex.Message + ")." + KeepFront(front); }
+            }
+        }
+
+        // A browser may bring its window forward when its button is pressed; put back whatever was in front (the
+        // mixer), so the mixer stays open.
+        static string KeepFront(IntPtr front)
+        {
+            if (front == IntPtr.Zero) return "";
+            for (int i = 0; i < 6; i++)
+            {
+                Thread.Sleep(50);
+                if (GetForegroundWindow() != front) return " It pulled its window forward; the mixer was put back in front (" + (BringToFront(front) ?? "Windows refused") + ").";
+            }
+            return "";
+        }
+
+        static string PressFound(Found b, LikeRule r)
+        {
+            {
+                var inv = b.Element.GetCurrentPattern(InvokePattern) as IUIAutomationInvokePattern;
+                if (inv != null) { inv.Invoke(); return "pressed " + r.Service + "'s \"" + b.Name + "\" button."; }
+                var tog = b.Element.GetCurrentPattern(TogglePattern) as IUIAutomationTogglePattern;
+                if (tog != null) { tog.Toggle(); return "toggled " + r.Service + "'s \"" + b.Name + "\" button."; }
+                var legacy = b.Element.GetCurrentPattern(LegacyPattern) as IUIAutomationLegacyIAccessiblePattern;
+                if (legacy != null) { legacy.DoDefaultAction(); return "pressed " + r.Service + "'s \"" + b.Name + "\" button (default action)."; }
+                return "the button couldn't be pressed.";
+            }
+        }
+
+        // Self-test: a page with YouTube Music's player bar buttons (and a liked "Like" in a list above it, which
+        // must be ignored). The card must read "not liked", press Like, and then read "liked", all with the window
+        // minimized.
+        internal static string LikeSelfCheck(string exe)
+        {
+            string dir = Path.Combine(Path.GetTempPath(), "oyster-like-test");
+            string process = Path.GetFileNameWithoutExtension(exe).ToLowerInvariant();
+            var sb = new StringBuilder();
+            try
+            {
+                Directory.CreateDirectory(dir);
+                string a = Path.Combine(dir, "ytm.html");
+                const string tg = "onclick=\"this.setAttribute('aria-pressed', this.getAttribute('aria-pressed')=='true'?'false':'true')\"";
+                File.WriteAllText(a, "<!doctype html><title>Like Sample Song - YouTube Music</title>" +
+                    "<ul><li>Older song <button aria-label=\"Like\" aria-pressed=\"true\">+</button></li></ul>" +
+                    "<p>Comment <button aria-label=\"Like this comment\">+</button></p>" +
+                    "<div id=player-bar><button aria-label=\"Dislike\" aria-pressed=\"false\" " + tg + ">-</button>" +
+                    "<button aria-label=\"Like\" aria-pressed=\"false\" " + tg + ">+</button></div>");
+                string common = "--user-data-dir=\"" + Path.Combine(dir, "profile") + "\" --no-first-run --no-default-browser-check --new-window ";
+                Process.Start(exe, common + "\"" + new Uri(a).AbsoluteUri + "\"");
+                IntPtr win = IntPtr.Zero;
+                var wait = Stopwatch.StartNew();
+                while (win == IntPtr.Zero && wait.ElapsedMilliseconds < 20000)
+                {
+                    Thread.Sleep(500);
+                    foreach (var w in BrowserWindows(process))
+                        if (Title(w).IndexOf("Like Sample Song", StringComparison.OrdinalIgnoreCase) >= 0) { win = w; break; }
+                }
+                if (win == IntPtr.Zero) return "FAILED: test window not found";
+                Thread.Sleep(1200);
+                var item = new MediaItem { Process = process, Id = Shortcut.WindowAumid(win), Title = "Like Sample Song", AppName = "Browser" };
+                Func<LikeInfo, string> d = i => i == null ? "nothing" : i.Service + " " + i.Kind + (i.CanLike ? " like" : "") + (i.CanDislike ? " dislike" : "") + (i.Liked ? " LIKED" : "") + (i.Disliked ? " DISLIKED" : "");
+                // Open on screen: read, press Like, read again. Then minimized: press Dislike, read again.
+                LikeInfo before = null, after = null, minBefore = null, minAfter = null, restored = null; string said = "", said2 = "", walk1 = "", walk2 = "";
+                var t = new Thread(delegate()
+                {
+                    try
+                    {
+                        // The browser builds its page tree for UI Automation on the first look: give it a moment.
+                        for (int i = 0; i < 10 && before == null; i++) { before = ReadLikes(item); if (before == null) Thread.Sleep(400); }
+                        walk1 = LastWalk;
+                        said = PressLike(item, false);
+                        for (int i = 0; i < 10 && (after == null || !after.Liked); i++) { Thread.Sleep(300); after = ReadLikes(item); }
+                        ShowWindow(win, 6); // minimize
+                        Thread.Sleep(1500);
+                        minBefore = ReadLikes(item);
+                        said2 = PressLike(item, true);
+                        for (int i = 0; i < 10 && (minAfter == null || !minAfter.Disliked); i++) { Thread.Sleep(300); minAfter = ReadLikes(item); }
+                        walk2 = LastWalk;
+                        // Did the press land? A minimized browser may not update what it shows UI Automation until
+                        // it's back on screen, so look again once it is.
+                        ShowWindow(win, 9);
+                        for (int i = 0; i < 10 && (restored == null || !restored.Disliked); i++) { Thread.Sleep(300); restored = ReadLikes(item); }
+                    }
+                    catch (Exception ex) { said = "error " + ex.Message; }
+                });
+                t.SetApartmentState(ApartmentState.MTA);
+                t.Start();
+                t.Join(45000);
+                bool ok = before != null && before.Service == "YouTube Music" && before.CanLike && before.CanDislike && !before.Liked && after != null && after.Liked && !after.Disliked;
+                // The test page doesn't clear Like when Dislike is pressed (YouTube Music does), so only Dislike is checked.
+                bool okMin = minBefore != null && minBefore.Liked && restored != null && restored.Disliked;
+                sb.Append((ok && okMin ? "ok" : "FAILED") + " (on screen: " + d(before) + "; " + said + " then " + d(after) + " [" + walk1 + "]; minimized: " + d(minBefore) + "; " + said2 + " then " + d(minAfter) + " while minimized, " + d(restored) + " back on screen [" + walk2 + "])");
+            }
+            catch (Exception ex) { sb.Append("FAILED: " + ex.Message); }
+            finally
+            {
+                foreach (var p in Process.GetProcessesByName(process))
+                    try { if (Procs.CommandLine((uint)p.Id).IndexOf(dir, StringComparison.OrdinalIgnoreCase) >= 0) p.Kill(); } catch { }
+                Thread.Sleep(1500);
+                try { Directory.Delete(dir, true); } catch { }
+            }
+            return sb.ToString();
+        }
+
+        // Self-test: a real browser window with a paused "video" tab behind a newer tab, minimized. Clicking the
+        // card must bring the window back on the video's tab, not on the newer one (the window carries the same
+        // app id Windows' media controls report for the browser, so it used to count as "the player's own window").
+        internal static string SelfCheck(string exe)
+        {
+            string dir = Path.Combine(Path.GetTempPath(), "oyster-tabjump-test");
+            string process = Path.GetFileNameWithoutExtension(exe).ToLowerInvariant();
+            var sb = new StringBuilder();
+            try
+            {
+                Directory.CreateDirectory(dir);
+                string a = Path.Combine(dir, "video.html"), b = Path.Combine(dir, "other.html");
+                File.WriteAllText(a, "<!doctype html><title>Owner Video Sample Title - YouTube</title><p>video");
+                File.WriteAllText(b, "<!doctype html><title>Some Other Page</title><p>other");
+                string common = "--user-data-dir=\"" + Path.Combine(dir, "profile") + "\" --no-first-run --no-default-browser-check --disable-features=msEdgeTabPreview --enable-logging --v=1 ";
+                // One window, two tabs: the browser shows the first address it's given, the video waits behind it.
+                Process.Start(exe, common + "\"" + new Uri(b).AbsoluteUri + "\" \"" + new Uri(a).AbsoluteUri + "\"");
+                IntPtr win = IntPtr.Zero;
+                var wait = Stopwatch.StartNew();
+                string titles = "";
+                while (win == IntPtr.Zero && wait.ElapsedMilliseconds < 20000)
+                {
+                    Thread.Sleep(500);
+                    titles = "";
+                    foreach (var w in BrowserWindows(process))
+                    {
+                        string tt = Title(w);
+                        titles += "[" + tt + "] ";
+                        if (tt.IndexOf("Some Other Page", StringComparison.OrdinalIgnoreCase) >= 0) { win = w; break; }
+                    }
+                }
+                if (win == IntPtr.Zero) return "FAILED: test window not found; " + process + " windows: " + titles + StartupClues(process, dir);
+                Thread.Sleep(1500); // let the second tab finish loading
+                ShowWindow(win, 6); // minimize
+                Thread.Sleep(800);
+                string id = Shortcut.WindowAumid(win);
+                var item = new MediaItem { Process = process, Id = id, Title = "Owner Video Sample Title", AppName = "Browser" };
+                string said = "";
+                var t = new Thread(delegate() { try { said = Go(item); } catch (Exception ex) { said = "error " + ex.Message; } });
+                t.SetApartmentState(ApartmentState.MTA);
+                t.Start();
+                t.Join(15000);
+                Thread.Sleep(1000);
+                string now = Title(win);
+                bool ok = now.IndexOf("Owner Video Sample Title", StringComparison.OrdinalIgnoreCase) >= 0 && !IsIconic(win);
+                sb.Append((ok ? "ok" : "FAILED") + " (window app id \"" + id + "\", " + said + " window now: " + now + (IsIconic(win) ? ", still minimized" : "") + ")");
+            }
+            catch (Exception ex) { sb.Append("FAILED: " + ex.Message); }
+            finally
+            {
+                foreach (var p in Process.GetProcessesByName(process))
+                    try { if (Procs.CommandLine((uint)p.Id).IndexOf(dir, StringComparison.OrdinalIgnoreCase) >= 0) p.Kill(); } catch { }
+                Thread.Sleep(1500);
+                try { Directory.Delete(dir, true); } catch { }
+            }
+            return sb.ToString();
+        }
 
         static IUIAutomation CreateAutomation()
         {
@@ -9468,13 +12553,14 @@ static class OysterGlyphs
             { "autozoom", new object[] { new int[] { 0xFFE7A3, 0xFFB938, 0xE8710C, 0xFFE7A3 }, new string[] { "d|M15.2 13.4L21.6 19.8C22.4 20.6 22.4 21.8 21.6 22.6C20.8 23.4 19.6 23.4 18.8 22.6L12.4 16.2Z", "m|O 9.8 9.8 8.2", "l|O 9.8 9.8 5.6", "d|M8.8 6.8H10.8V8.8H12.8V10.8H10.8V12.8H8.8V10.8H6.8V8.8H8.8Z" } } },
             { "startupminimizer", new object[] { new int[] { 0xA6F0D0, 0x2FC98E, 0x0C8C7C, 0xA6F0D0 }, new string[] { "m|M2 5C2 3.9 2.9 3 4 3H20C21.1 3 22 3.9 22 5V14.6C22 15.7 21.1 16.6 20 16.6H4C2.9 16.6 2 15.7 2 14.6Z", "d|M2 5C2 3.9 2.9 3 4 3H20C21.1 3 22 3.9 22 5V6.8H2Z", "l|M8.4 9.4H15.6C16.3 9.4 16.7 10.2 16.2 10.7L12.6 14C12.3 14.3 11.7 14.3 11.4 14L7.8 10.7C7.3 10.2 7.7 9.4 8.4 9.4Z", "d|M5.5 18.6H18.5C19.3 18.6 19.9 19.2 19.9 20C19.9 20.8 19.3 21.4 18.5 21.4H5.5C4.7 21.4 4.1 20.8 4.1 20C4.1 19.2 4.7 18.6 5.5 18.6Z" } } },
             { "focusguard", new object[] { new int[] { 0xB5F0FB, 0x22C3E6, 0x2B6FE0, 0xB5F0FB }, new string[] { "d|M12 1.8L4.2 4.8C3.6 5 3.2 5.6 3.2 6.2V11.2C3.2 16.2 6.8 20.2 12 22.4Z", "m|M12 1.8L19.8 4.8C20.4 5 20.8 5.6 20.8 6.2V11.2C20.8 16.2 17.2 20.2 12 22.4Z", "l|P 8.2 12.2 11 15 16 9.6 2.4" } } },
-            { "soundmixer", new object[] { new int[] { 0x8FF2E2, 0x2DD4BF, 0x0E8A9E, 0x8FF2E2 }, new string[] {  } } },
+            { "soundmixer", new object[] { new int[] { 0xB4F8CB, 0x2BEA6A, 0x12A150, 0xB4F8CB }, new string[] {  } } },
             { "windowtabs", new object[] { new int[] { 0xCDD2FF, 0x7C8CFF, 0x4747D6, 0xCDD2FF }, new string[] { "l|M12.4 7.6V5.4C12.4 4.6 13 4 13.8 4H19.6C20.4 4 21 4.6 21 5.4V7.6Z", "d|M3 8.2V5.4C3 4.6 3.6 4 4.4 4H10.2C11 4 11.6 4.6 11.6 5.4V8.2Z", "m|M3 8H21V18.6C21 19.7 20.1 20.6 19 20.6H5C3.9 20.6 3 19.7 3 18.6Z", "l|M3 8H11.6V9.8H3Z" } } },
             { "gamemode", new object[] { new int[] { 0xDDF59A, 0xA3D93B, 0x3E9B2A, 0xDDF59A }, new string[] { "d|M14.2 1.6L4.1 13.2C3.7 13.7 4 14.4 4.7 14.4H10.9L13.2 10.2Z", "m|M10.9 14.4L9.6 22.4L19.9 10.8C20.3 10.3 20 9.6 19.3 9.6H13.2L14.2 1.6L13.2 10.2Z" } } },
             { "alltools", new object[] { new int[] { 0x86D9EA, 0x1FA2C4, 0x2459E0, 0x86D9EA }, new string[] { "d|M5.2 3H8.8C10.015 3 11 3.985 11 5.2V8.8C11 10.015 10.015 11 8.8 11H5.2C3.985 11 3 10.015 3 8.8V5.2C3 3.985 3.985 3 5.2 3Z", "m|M15.2 3H18.8C20.015 3 21 3.985 21 5.2V8.8C21 10.015 20.015 11 18.8 11H15.2C13.985 11 13 10.015 13 8.8V5.2C13 3.985 13.985 3 15.2 3Z", "m|M5.2 13H8.8C10.015 13 11 13.985 11 15.2V18.8C11 20.015 10.015 21 8.8 21H5.2C3.985 21 3 20.015 3 18.8V15.2C3 13.985 3.985 13 5.2 13Z", "l|M15.2 13H18.8C20.015 13 21 13.985 21 15.2V18.8C21 20.015 20.015 21 18.8 21H15.2C13.985 21 13 20.015 13 18.8V15.2C13 13.985 13.985 13 15.2 13Z" } } },
             { "profiles", new object[] { new int[] { 0xD8C4FF, 0xB07CFF, 0x7342E0, 0xD8C4FF }, new string[] { "d|M3.2 15.6L12 20.4L20.8 15.6L17.6 13.8L12 16.9L6.4 13.8Z", "m|M3.2 11.6L12 16.4L20.8 11.6L17.6 9.8L12 12.9L6.4 9.8Z", "l|M12 3L20.8 7.8L12 12.6L3.2 7.8Z" } } },
             { "appearance", new object[] { new int[] { 0xFFD0EA, 0xFF7AC6, 0xD63A9A, 0xFFD0EA }, new string[] { "m|M12 2.5C6.5 2.5 2.5 6.6 2.5 11.8C2.5 17.3 6.8 21.5 12 21.5C13.4 21.5 14.2 20.6 14.2 19.5C14.2 18.2 13.1 17.8 13.1 16.6C13.1 15.6 13.9 14.9 15 14.9H16.8C19.6 14.9 21.5 12.9 21.5 10.3C21.5 5.8 17.3 2.5 12 2.5Z", "w|O 7.4 11.2 1.6", "d|O 10.2 6.9 1.6", "l|O 15.2 7 1.6" } } },
             { "about", new object[] { new int[] { 0xDCE1EA, 0x98A2B5, 0x5D6679, 0xDCE1EA }, new string[] { "m|O 12 12 9.5", "w|O 12 7.6 1.4", "w|M12 10.2H12C12.663 10.2 13.2 10.737 13.2 11.4V16.6C13.2 17.263 12.663 17.8 12 17.8H12C11.337 17.8 10.8 17.263 10.8 16.6V11.4C10.8 10.737 11.337 10.2 12 10.2Z" } } },
+            { "help", new object[] { new int[] { 0xC4E4FF, 0x4BA3F2, 0x1F66C9, 0xC4E4FF }, new string[] { "m|O 12 12 9.5", "w|P 9.1 9.5 9.5 8.2 10.5 7.2 12 6.9 13.5 7.2 14.6 8.2 14.9 9.5 14.4 10.8 13.2 11.7 12.3 12.5 12 13.6 12 14.2 2.3", "w|O 12 17.4 1.4" } } },
             { "mic", new object[] { new int[] { 0xFFC4CA, 0xFF5E6C, 0xC9264F, 0xFFC4CA }, new string[] { "d|M5 10.6H7C7 13.9 9.2 16.2 12 16.2C14.8 16.2 17 13.9 17 10.6H19C19 14.6 16.3 17.6 13 18.1V20H16C16.6 20 17 20.4 17 21C17 21.6 16.6 22 16 22H8C7.4 22 7 21.6 7 21C7 20.4 7.4 20 8 20H11V18.1C7.7 17.6 5 14.6 5 10.6Z", "m|M12 2H12C13.988 2 15.6 3.612 15.6 5.6V10.4C15.6 12.388 13.988 14 12 14H12C10.012 14 8.4 12.388 8.4 10.4V5.6C8.4 3.612 10.012 2 12 2Z", "l|M11.1 4.2H11.1C11.597 4.2 12 4.603 12 5.1V8.3C12 8.797 11.597 9.2 11.1 9.2H11.1C10.603 9.2 10.2 8.797 10.2 8.3V5.1C10.2 4.603 10.603 4.2 11.1 4.2Z" } } },
             { "micon", new object[] { new int[] { 0xB6F2C4, 0x34C759, 0x1E8E3E, 0xB6F2C4 }, new string[] { "d|M5 10.6H7C7 13.9 9.2 16.2 12 16.2C14.8 16.2 17 13.9 17 10.6H19C19 14.6 16.3 17.6 13 18.1V20H16C16.6 20 17 20.4 17 21C17 21.6 16.6 22 16 22H8C7.4 22 7 21.6 7 21C7 20.4 7.4 20 8 20H11V18.1C7.7 17.6 5 14.6 5 10.6Z", "m|M12 2H12C13.988 2 15.6 3.612 15.6 5.6V10.4C15.6 12.388 13.988 14 12 14H12C10.012 14 8.4 12.388 8.4 10.4V5.6C8.4 3.612 10.012 2 12 2Z", "l|M11.1 4.2H11.1C11.597 4.2 12 4.603 12 5.1V8.3C12 8.797 11.597 9.2 11.1 9.2H11.1C10.603 9.2 10.2 8.797 10.2 8.3V5.1C10.2 4.603 10.603 4.2 11.1 4.2Z" } } },
             { "micoff", new object[] { new int[] { 0xFFC4CA, 0xFF5E6C, 0xC9264F, 0xFFC4CA }, new string[] { "d|M5 10.6H7C7 13.9 9.2 16.2 12 16.2C14.8 16.2 17 13.9 17 10.6H19C19 14.6 16.3 17.6 13 18.1V20H16C16.6 20 17 20.4 17 21C17 21.6 16.6 22 16 22H8C7.4 22 7 21.6 7 21C7 20.4 7.4 20 8 20H11V18.1C7.7 17.6 5 14.6 5 10.6Z", "m|M12 2H12C13.988 2 15.6 3.612 15.6 5.6V10.4C15.6 12.388 13.988 14 12 14H12C10.012 14 8.4 12.388 8.4 10.4V5.6C8.4 3.612 10.012 2 12 2Z", "l|M11.1 4.2H11.1C11.597 4.2 12 4.603 12 5.1V8.3C12 8.797 11.597 9.2 11.1 9.2H11.1C10.603 9.2 10.2 8.797 10.2 8.3V5.1C10.2 4.603 10.603 4.2 11.1 4.2Z", "w|P 3.8 3.4 20.2 20.6 4.8", "d|P 3.8 3.4 20.2 20.6 2.4" } } },
@@ -9707,58 +12793,65 @@ static class OysterGlyphs
         g.Restore(state);
     }
 
-    // Sound Mixer: three faders whose knobs follow the volume, staggered like a real mixer. Solid, thick
-    // tracks in the taskbar's ink and big two-tone knobs, so it reads from across the room. Muted, a small
-    // x badge sits in the bottom-right corner, cut out of the faders so it stands clear of them.
-    // Tracks and the x land on whole pixels, so they stay sharp at every scale.
+    // Sound Mixer's shape on the 24 grid (from MIXER in scripts/icons.py): x0, x1, line, slider y, speaker y,
+    // knob radius, knob gap, speaker x, box w, box h, cone w, cone h, wave width, wave radii (2), muted x half, x width.
+    public static readonly float[] MixerShape = { 2.2f, 21.8f, 2.4f, 6.6f, 16.6f, 4.1f, 0.9f, 8.4f, 2.4f, 3.6f, 3.4f, 8.4f, 2.2f, 3.4f, 6.4f, 2.0f, 1.8f };
+
+    // Sound Mixer: a slider above a speaker. The lines are in the taskbar's ink (white on a dark taskbar); the
+    // knob, speaker and sound waves are green. The knob slides along the top line with the volume, with a clear
+    // gap either side so it stands out. Muted, an x takes the place of the waves, like Windows' own speaker.
+    // Lines land on whole pixels, so they stay sharp at every scale.
     public static void PaintMixer(System.Drawing.Graphics g, float s, float vol, bool muted, bool darkTaskbar)
     {
         var t = Tones("soundmixer");
         var ink = darkTaskbar ? System.Drawing.Color.White : System.Drawing.Color.FromArgb(0x1B, 0x1B, 0x21);
-        var outer = darkTaskbar ? t[1] : t[2];
-        var inner = darkTaskbar ? t[0] : t[1];
-        float[] xs = { 5f, 12f, 19f };
-        float[] offsets = { 0.18f, -0.12f, 0.06f };
-        float top = 5.6f, bottom = 18.4f;
-        float tw = Whole(2.6f * s);
-        // The badge: an x of whole pixels, and a clear ring around it where the faders stop.
-        float xw = Whole(1.9f * s);
-        float half = (float)System.Math.Max(1, System.Math.Round(3.2f * s));
-        float bx = SnapLine(18.5f * s, 2 * half), by = SnapLine(18.5f * s, 2 * half), ring = 6.2f * s;
-        var state = g.Save();
-        if (muted)
-            using (var hole = new System.Drawing.Drawing2D.GraphicsPath())
-            {
-                hole.AddEllipse(bx - ring, by - ring, 2 * ring, 2 * ring);
-                using (var cut = new System.Drawing.Region(hole)) g.ExcludeClip(cut);
-            }
-        using (var track = new System.Drawing.Pen(ink, tw))
-        using (var ob = new System.Drawing.SolidBrush(outer))
-        using (var ib = new System.Drawing.SolidBrush(inner))
+        var green = darkTaskbar ? t[1] : t[2];
+        var m = MixerShape;
+        float x0 = m[0], x1 = m[1], kr = m[5], gap = m[6], sx = m[7];
+        vol = System.Math.Max(0, System.Math.Min(1, vol));
+        float kx = x0 + kr + vol * (x1 - x0 - 2 * kr);
+        float lw = Whole(m[2] * s);
+        float ty = SnapLine(m[3] * s, lw), by = SnapLine(m[4] * s, lw);
+        float bw = m[8], bh = m[9], cw = m[10], ch = m[11];
+        float mouth = sx + bw + cw;
+        using (var line = new System.Drawing.Pen(ink, lw))
+        using (var fill = new System.Drawing.SolidBrush(green))
         {
-            track.StartCap = track.EndCap = System.Drawing.Drawing2D.LineCap.Round;
-            for (int i = 0; i < 3; i++)
+            line.StartCap = line.EndCap = System.Drawing.Drawing2D.LineCap.Round;
+            System.Action<float, float, float> bar = (xa, xb, y) =>
             {
-                float x = SnapLine(xs[i] * s, tw);
-                g.DrawLine(track, x, 3.6f * s, x, 20.4f * s);
-            }
-            for (int i = 0; i < 3; i++)
-            {
-                float x = SnapLine(xs[i] * s, tw);
-                float level = System.Math.Max(0, System.Math.Min(1, vol + offsets[i] * (vol > 0.005f ? 1 : 0)));
-                float y = bottom - level * (bottom - top);
-                g.FillEllipse(ob, x - 3.9f * s, (y - 3.9f) * s, 7.8f * s, 7.8f * s);
-                g.FillEllipse(ib, x - 1.7f * s, (y - 1.7f) * s, 3.4f * s, 3.4f * s);
-            }
+                float a = xa * s + lw / 2, b = xb * s - lw / 2;
+                if (b > a) g.DrawLine(line, a, y, b, y);
+            };
+            bar(x0, kx - kr - gap, ty);
+            bar(kx + kr + gap, x1, ty);
+            bar(x0, sx - 1.4f, by);
+            g.FillEllipse(fill, (kx - kr) * s, ty - kr * s, 2 * kr * s, 2 * kr * s);
+            float c = by / s;
+            g.FillPolygon(fill, new[] {
+                new System.Drawing.PointF(sx * s, (c - bh / 2) * s), new System.Drawing.PointF((sx + bw) * s, (c - bh / 2) * s),
+                new System.Drawing.PointF(mouth * s, (c - ch / 2) * s), new System.Drawing.PointF(mouth * s, (c + ch / 2) * s),
+                new System.Drawing.PointF((sx + bw) * s, (c + bh / 2) * s), new System.Drawing.PointF(sx * s, (c + bh / 2) * s) });
+            if (muted)
+                using (var cross = new System.Drawing.Pen(green, Whole(m[16] * s)))
+                {
+                    cross.StartCap = cross.EndCap = System.Drawing.Drawing2D.LineCap.Round;
+                    float h = m[15] * s, mx = (mouth + 3.2f) * s;
+                    g.DrawLine(cross, mx - h, by - h, mx + h, by + h);
+                    g.DrawLine(cross, mx + h, by - h, mx - h, by + h);
+                }
+            else
+                using (var wave = new System.Drawing.Pen(green, Whole(m[12] * s)))
+                {
+                    wave.StartCap = wave.EndCap = System.Drawing.Drawing2D.LineCap.Round;
+                    float wx = (mouth - 0.6f) * s;
+                    for (int i = 13; i <= 14; i++)
+                    {
+                        float r = m[i] * s - wave.Width / 2;
+                        g.DrawArc(wave, wx - r, by - r, 2 * r, 2 * r, -48, 96);
+                    }
+                }
         }
-        g.Restore(state);
-        if (muted)
-            using (var cross = new System.Drawing.Pen(ink, xw))
-            {
-                cross.StartCap = cross.EndCap = System.Drawing.Drawing2D.LineCap.Round;
-                g.DrawLine(cross, bx - half, by - half, bx + half, by + half);
-                g.DrawLine(cross, bx + half, by - half, bx - half, by + half);
-            }
     }
 
     // A pen width in whole pixels (at least one).

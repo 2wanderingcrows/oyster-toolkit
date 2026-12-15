@@ -1,5 +1,75 @@
 # Sound Mixer changelog
 
+## 1.55
+- The microphone's options button is now just a settings icon; the shortcut shows inside the options.
+- No tooltips on the Ko-fi and settings buttons.
+- Hide outputs you never use, like Steam's virtual speakers: right-click one in the outputs list or under an app's output pill and choose Hide this output. It leaves every list in Sound Mixer, including the media card's output menu. Right-click any output and choose Show with its name to bring it back.
+- Pressing play and pause on a card a few times in quick succession no longer closes Sound Mixer. A check meant for a player that ignores play (it brings the player's window forward to wake it) mistook your own pause for that and pulled the browser to the front. Only the last press is checked now, and it never undoes a pause.
+- A button you click no longer keeps a coloured ring around it afterwards. Pressing like or dislike on the media card left a ring on it, because the player's window took the front for a moment and Windows handed the button the keyboard's focus when Sound Mixer came back. Buttons now take the focus (and show the ring) only when you move to them with the keyboard.
+- The small play and pause button on each slim side card now looks like the big one: a solid round button inside a see-through ring.
+- No more tooltips on the mute buttons (apps, microphone and master volume) or on play, pause, previous and next.
+
+## 1.54
+- Like and dislike on the media card for Spotify, YouTube Music, YouTube, Pandora, Deezer, TIDAL and SoundCloud. The buttons show whether the song is already liked and press the app's own button without bringing its window forward. They only appear where the app's buttons can actually be reached.
+- A new play and pause button: a round white button inside a see-through frosted ring, so it covers much less of the artwork.
+- Cards keep their place in the carousel. Going to the previous song in YouTube Music no longer moves its card to the far end.
+- The slim side cards show their app's icon at the top.
+- Small pictures (browsers send about 150 px, and only about 84 px tall for videos) are enlarged with a sharper filter, so the card and side cards look cleaner. Detail the picture doesn't have can't be added.
+- Each app's output label is now an icon of the device it plays on (headset, speakers, screen) instead of the word "Default". The "Default" row in the output menu shows the default device's own icon too.
+- Web apps with their own slider no longer say "(own slider)" in the card's tooltip.
+- The microphone's own tray icon is no longer forced next to the clock. It stays under the ^ arrow unless you drag it out; if Sound Mixer had pinned it, it goes back under the arrow once. The speaker icon still stays by the clock.
+- Pressing like or dislike keeps Sound Mixer open, even when the player's window pulls itself forward.
+- The like, dislike and output buttons on the card, and the output icon above each app's slider, no longer show tooltips.
+- A "Level change history" switch in the microphone options shows or hides the list of recent level changes under the microphone slider.
+
+## 1.53
+- Right-click menu text is crisper and lighter: rows with an icon now use Windows' own ClearType text instead of plain grey smoothing.
+- Changing the volume from outside the mixer (a mouse wheel, volume keys, another app) moves the mixer's output slider straight away, notch by notch. Before, the slider only caught up once a second, so it trailed behind the wheel.
+- The background gradient now starts at the top of the mixer panel (the output name and sliders), now that the media cards show their own artwork. Before, it started up behind the media card and reached the panel already half faded.
+- Right-click menus wear the same background as the panel: your accent colour washed in from the top. They follow the toolkit's light or dark mode instead of the taskbar's.
+
+## 1.52
+- Clicking the card for a browser tab now always opens that tab, even when the video is paused, another tab is in front in that window, or the window is minimized. Before, it could bring the browser back on whatever tab was showing, such as a New Tab page.
+- The output name at the top of the mixer and on the Master volume card shows the headset or speaker's own name (such as PRO X 2 LIGHTSPEED) when several outputs are all called Speakers.
+- The output button at the top right of the media card is now just the output's icon (headset, speakers or screen), in a small circle that mirrors the app icon on the left. Point at it to see the device's name; click it to change where the player's sound goes.
+- If you press play on the card and the player doesn't really start, or says it's playing but no sound comes out (a browser web app like YouTube Music that went quiet after a long pause while minimized), Sound Mixer brings its window forward to wake it and asks it to play again. Play presses and what happened go in the log.
+- Media card pictures are shown as sharp as the player sends them: no more blurring of mid-size pictures, full size kept up to 1200 px, and a picture that arrives a moment after the song's name is picked up. Chrome and Edge only give Windows a small picture (about 150 px) for web players, so those stay softer than desktop apps like Spotify.
+
+## 1.51
+- A player you take out of the lineup (right-click, Remove from lineup) stays out until it truly starts playing again: it has to be paused for a few seconds and then play. Players that flicker between playing and paused, or that briefly drop off Windows' list (such as a tab in Aloha or another browser loading its next video), no longer pop straight back.
+- When a browser has several tabs with media, the card follows the one that's playing instead of switching between tabs.
+
+## 1.50
+- New advanced setting, Split all installed web apps (off unless you turn it on): every web app installed in Chrome, Edge or Brave, like YouTube Music or Spotify, gets a slider of its own, and ones you install later are split within a minute. Each opens in a separate copy of its browser, so you sign in to each once, and it uses more memory while open. Turning it off moves them back; ones you split yourself from the mixer stay split.
+- The small play/pause on each slim side card sits on the same line as the full card's previous, bar and next buttons.
+- The small i beside a browser's name now also points to that setting.
+
+## 1.49
+- Clicking the card of a web app in its own window (like YouTube Music) opens that window even while it's paused, instead of the browser's main window.
+- Right-click a card or side card and choose Remove from lineup to take that player out of the carousel. It comes back the next time it starts playing.
+- A long title wraps onto as many lines as it needs instead of losing its end.
+- Dragging the bar no longer nudges the card's contents: the times take the buttons' place on the same line.
+- Headsets that call their output plain speakers (such as Logitech's PRO X 2) get the headset icon everywhere outputs are listed: a device with both an output and a microphone counts as a headset.
+- Each slim side card has a small play/pause button at its foot, so every player can be paused or resumed without bringing it to the middle.
+- The tray icon's menu has Sound Mixer settings, which opens its page in the toolkit's settings. Windows' own page is now called Windows sound settings, in the menu and at the foot of the mixer.
+- Play and pause on the card work for web apps like YouTube Music while their window is in the background.
+- The slim side cards are wider and fully rounded on both sides (they used to be a cut-off slice of a full card), and the full card is a little narrower, closer to the Pixel's proportions.
+- While a web app like YouTube Music plays through a browser's slider, a small i beside the browser's name explains how to give the web app a slider of its own.
+- App sliders are as smooth as the master volume and microphone sliders: their volume is set in the background with only the newest level sent, and the mixer no longer re-reads every app while you drag, so they don't lag or jump back.
+- The card's "Go to" tip waits a few seconds before showing, so it doesn't pop up while you're just passing over the card.
+- The output button names outputs that share a name (several "Speakers") by their hardware, such as a headset, and ticks the one the player really plays on.
+- The media card is redesigned after the media player on Pixel phones (Android 17). The song or video's picture now fills the whole card, much bigger than before, with the title, artist and a big play or pause button over it.
+- Several players at once become a carousel: the one you're controlling is the full card, and the others wait as slim cards on each side. Click one, drag the card sideways, swipe with two fingers on a touchpad, or scroll the mouse wheel over it to switch. The cards glide between sizes on a soft spring.
+- A bar under the title shows how far along the song or video is. It ripples gently while playing and goes flat when paused. Drag it to jump to another spot, where the player allows it (Spotify, YouTube and most browsers do). While you drag, the times show at each end.
+- The app's icon sits at the top left of the card, and a button at the top right shows where it's playing. Click it to move that app to other speakers or headphones, or choose Cast to a device to open Windows' Cast panel for a TV or speaker.
+- The play button is a capsule while paused and squares off while playing, and it eases between the two.
+- The glow around the card stays on while the pointer is anywhere on it, buttons included.
+- Small pictures, like the video stills browsers send, are softened instead of looking blocky.
+
+## 1.48
+- New tray icon: a slider above a speaker. The lines are white on a dark taskbar (dark on a light one), and the knob, speaker and sound waves are a bright green, so it stands out next to the clock.
+- The knob slides along the line as you change the volume. Muted, an x takes the place of the sound waves.
+
 ## 1.46
 - Right-click an app in the mixer and rest the pointer on Hide from mixer: the menu and its tooltip now stay open until you pick something or click away, like Windows' own menus. Before, the menu closed by itself as soon as the tooltip appeared.
 - The same fix for the tray icon's menu: resting on Support on Ko-fi no longer closes it.

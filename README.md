@@ -74,6 +74,7 @@ One more video, one quick look at chat, and the afternoon is gone. Focus Guard k
 
 - **Focus modes**: click the tray circle for Work, Study or Deep focus, and distractions stay blocked until you switch
 - **Ready-made block lists**: social media, news, video, gaming, shopping, gambling and adult content, or your own
+- Works in **every browser**, private and incognito windows included
 - A built-in **Pomodoro timer**, and **locked** sessions that can't be stopped early
 - Windows that open by themselves **wait behind yours** while you type
 - Never records what you type or where you browse
@@ -108,7 +109,7 @@ The tab jump and media keys are Media Tab Jump, which installs on its own too: [
 
 Chat, music and notes in three windows you keep hunting for. Drag them together and they become tabs, like in a browser.
 
-- **Drag a window onto another's title bar** to make tabs
+- **Hold Shift and drag a window onto another's title bar** to make tabs
 - One window and one taskbar button per group, with a count of its tabs
 - Switch with a click, the scroll wheel or Win+Alt+PageDown
 - **The + button opens any app** straight into the group
