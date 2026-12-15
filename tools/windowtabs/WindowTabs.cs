@@ -31,6 +31,8 @@
 //     TaskbarGroups=true      a group has one taskbar button with a tab-count badge; point at it to
 //                             see a preview of every tab, right-click it for its tabs, Ungroup and Save group
 //     BadgeSize=Medium        Small|Medium|Large: how big the tab count on that button is
+//     BadgeIcons=true         the badge shows the other tabs' app icons (one icon for two tabs, a
+//                             stack of the next two for more); false: the number of tabs
 //     Exclude=<process name>  never tab this app (one line per app)
 //   groups.ini     saved groups ([Name], Color=, Keep=true|false, Tab=<exe path>|<window title>)
 //   state.ini      the groups open right now, so they survive an update (written by this program)
@@ -623,6 +625,7 @@ namespace WindowTabs
         public int HideDelayMs = 700; // tucked-away tabs stay down this long after the pointer leaves or a switch
         public bool IconTabs = false; // TabStyle=Icons: each tab is just its app's icon, like a pinned browser tab
         public int BadgeSize = 1; // the tab count on the taskbar: 0 small, 1 medium, 2 large
+        public bool BadgeIcons = true; // the badge shows the other tabs' app icons instead of a number
         public bool NewTabButton = true; // a "+" at the end of the tab row that opens an app as a new tab
         public string NextTab = "Win+Alt+PageDown", PrevTab = "Win+Alt+PageUp";
         public string Theme = "Auto", Accent = "Auto", TopTabs = "Hover";
@@ -651,6 +654,7 @@ namespace WindowTabs
                     case "badgesize":
                         { string b = v.Trim().ToLowerInvariant(); s.BadgeSize = b == "small" ? 0 : b == "large" ? 2 : 1; break; }
                     case "newtabbutton": s.NewTabButton = Bool(v, true); break;
+                    case "badgeicons": s.BadgeIcons = Bool(v, true); break;
                     case "tabstyle": s.IconTabs = v.Trim().Equals("Icons", StringComparison.OrdinalIgnoreCase); break;
                     case "glass": s.Glass = Math.Max(0, Math.Min(100, Int(v, 60))); break;
                     case "maxtabwidth": s.MaxTabWidth = Math.Max(100, Math.Min(400, Int(v, 220))); break;
@@ -1178,9 +1182,15 @@ namespace WindowTabs
         }
 
         // What the badge would look like now, so it's only redrawn when that changes.
-        public static string BadgeLook() { return BadgeSize + (DarkTaskbar() ? "d" : "l"); }
+        public static string BadgeLook() { return BadgeSize + (DarkTaskbar() ? "d" : "l") + (BadgeIcons ? "i" : "n"); }
 
-        public static void Badge(IntPtr h, int count, Color accent)
+        // Whether the badge shows the other tabs' app icons (from settings); the number is the fallback.
+        public static bool BadgeIcons = true;
+
+        public static void Badge(IntPtr h, int count, Color accent) { Badge(h, count, accent, null); }
+
+        // others: the icons of the other tabs, the next one first (null entries for tabs without an icon).
+        public static void Badge(IntPtr h, int count, Color accent, IList<Bitmap> others)
         {
             var l = List();
             if (l == null) return;
@@ -1200,7 +1210,7 @@ namespace WindowTabs
                         g.PixelOffsetMode = PixelOffsetMode.HighQuality;
                         g.Clear(Color.Transparent);
                         g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
-                        DrawBadge(g, px, count, accent);
+                        if (!DrawIcons(g, px, count, others)) DrawBadge(g, px, count, accent);
                     }
                     icon = bmp.GetHicon();
                 }
@@ -1211,7 +1221,9 @@ namespace WindowTabs
         }
 
         // A picture of the badge on a stand-in app icon, as on the taskbar (self-test).
-        public static Bitmap Sample(int px, int count)
+        public static Bitmap Sample(int px, int count) { return Sample(px, count, null); }
+
+        public static Bitmap Sample(int px, int count, IList<Bitmap> others)
         {
             int icon = px * 2, pad = px / 2;
             var b = new Bitmap(icon + pad * 2, icon + pad * 2, PixelFormat.Format32bppArgb);
@@ -1224,7 +1236,7 @@ namespace WindowTabs
                 using (var br = new SolidBrush(Color.FromArgb(230, 120, 40))) g.FillEllipse(br, pad + icon / 4, pad + icon / 4, icon / 2, icon / 2);
                 var st = g.Save();
                 g.TranslateTransform(pad + icon - px + px / 8f, pad + icon - px + px / 8f);
-                DrawBadge(g, px, count, Color.Empty);
+                if (!DrawIcons(g, px, count, others)) DrawBadge(g, px, count, Color.Empty);
                 g.Restore(st);
             }
             return b;
@@ -1320,6 +1332,77 @@ namespace WindowTabs
                 path.AddString(s, new FontFamily("Segoe UI"), (int)FontStyle.Bold, em, new RectangleF(o, o + 0.03f * d, d, d), sf);
                 g.FillPath(Brushes.White, path);
             }
+        }
+
+        // App icons instead of a number. Two tabs: the other app's icon, filling the whole badge square (a little bigger
+        // than the number's disc). More tabs: the next two apps stacked like cards, the next one in front, so the badge
+        // says "several" without a number too small to read. Each icon wears a thin ring in the taskbar's colour, the
+        // way Windows cuts its own badges out of the app icon under them. False when there's no icon to show.
+        static bool DrawIcons(Graphics g, int px, int count, IList<Bitmap> others)
+        {
+            if (!BadgeIcons || others == null || others.Count == 0 || others[0] == null) return false;
+            float u = px / 16f;
+            Color ring = DarkTaskbar() ? Color.FromArgb(235, 28, 28, 30) : Color.FromArgb(240, 250, 250, 252);
+            var ip = g.InterpolationMode; g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+            try
+            {
+                if (count <= 2 || others.Count < 2 || others[1] == null)
+                {
+                    // Nudged up and right so the ring has room where it meets the app icon (bottom left); on the open
+                    // sides it may run off the square, where it would only sit on the taskbar anyway.
+                    Ringed(g, others[0], new RectangleF(0.6f * u, 0, 15.4f * u, 15.4f * u), ring, 1.1f * u);
+                    return true;
+                }
+                float n = 12f * u;
+                Ringed(g, others[1], new RectangleF(px - n, 0, n, n), ring, 1f * u);
+                Ringed(g, others[0], new RectangleF(0.4f * u, px - n - 0.4f * u, n, n), ring, 1f * u);
+                return true;
+            }
+            catch { return false; }
+            finally { g.InterpolationMode = ip; }
+        }
+
+        // Draws an icon into r, its see-through margins trimmed so the drawing itself fills r, on a ring of colour c.
+        static void Ringed(Graphics g, Bitmap icon, RectangleF r, Color c, float ringW)
+        {
+            Rectangle src = Ink(icon);
+            // Keep it square around the drawing, so wide or tall icons aren't stretched.
+            int side = Math.Max(src.Width, src.Height);
+            side = Math.Min(side, Math.Min(icon.Width, icon.Height));
+            int sx = Math.Max(0, Math.Min(icon.Width - side, src.X + src.Width / 2 - side / 2));
+            int sy = Math.Max(0, Math.Min(icon.Height - side, src.Y + src.Height / 2 - side / 2));
+            src = new Rectangle(sx, sy, side, side);
+            using (var ia = new ImageAttributes())
+            {
+                var cm = new ColorMatrix(new float[][] {
+                    new float[] { 0, 0, 0, 0, 0 }, new float[] { 0, 0, 0, 0, 0 }, new float[] { 0, 0, 0, 0, 0 },
+                    new float[] { 0, 0, 0, c.A / 255f, 0 },
+                    new float[] { c.R / 255f, c.G / 255f, c.B / 255f, 0, 1 } });
+                ia.SetColorMatrix(cm);
+                // The icon's outline in colour c, drawn around it in a circle of small steps: a ring that follows its shape.
+                for (int k = 0; k < 16; k++)
+                {
+                    double a = k * Math.PI / 8;
+                    var d = new RectangleF(r.X + (float)Math.Cos(a) * ringW, r.Y + (float)Math.Sin(a) * ringW, r.Width, r.Height);
+                    g.DrawImage(icon, new[] { d.Location, new PointF(d.Right, d.Top), new PointF(d.Left, d.Bottom) }, src, GraphicsUnit.Pixel, ia);
+                }
+            }
+            using (var ia = new ImageAttributes())
+            {
+                ia.SetWrapMode(WrapMode.TileFlipXY); // no grey fringe at the edges when scaled
+                g.DrawImage(icon, new[] { r.Location, new PointF(r.Right, r.Top), new PointF(r.Left, r.Bottom) }, src, GraphicsUnit.Pixel, ia);
+            }
+        }
+
+        // The part of an icon that isn't see-through (the whole icon if it's empty).
+        static Rectangle Ink(Bitmap b)
+        {
+            int x0 = b.Width, y0 = b.Height, x1 = -1, y1 = -1;
+            for (int y = 0; y < b.Height; y++)
+                for (int x = 0; x < b.Width; x++)
+                    if (b.GetPixel(x, y).A > 24) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+            if (x1 < 0) return new Rectangle(0, 0, b.Width, b.Height);
+            return Rectangle.FromLTRB(x0, y0, x1 + 1, y1 + 1);
         }
 
         static GraphicsPath RoundRect(RectangleF r, float rad)
@@ -4878,6 +4961,7 @@ namespace WindowTabs
                 settingsStamp = st;
                 S = Settings.Load(SettingsPath);
                 Taskbar.BadgeSize = S.BadgeSize;
+                Taskbar.BadgeIcons = S.BadgeIcons;
                 RegisterHotkeys();
                 foreach (var g in Groups) if (g.Strip != null) g.Strip.Redraw();
                 if (!force) Program.Log("Settings reloaded.");
@@ -5132,10 +5216,20 @@ namespace WindowTabs
         {
             var cur = g.Current;
             if (!S.TaskbarGroups || cur == null || cur.AppId == null || !N.IsWindowVisible(cur.H)) return;
-            string bk = cur.H.ToInt64() + "|" + g.Tabs.Count + "|" + Look.Accent(S, g.Color).ToArgb() + "|" + Taskbar.BadgeLook();
-            if (bk == g.BadgeKey) return;
-            Taskbar.Badge(cur.H, g.Tabs.Count, Look.Accent(S, g.Color));
-            g.BadgeKey = bk; g.BadgeAt = DateTime.UtcNow;
+            // The other tabs' icons, starting with the one after the window in front (the badge shows up to two).
+            var others = new List<Bitmap>();
+            var bk = new StringBuilder().Append(cur.H.ToInt64()).Append('|').Append(g.Tabs.Count).Append('|').Append(Look.Accent(S, g.Color).ToArgb()).Append('|').Append(Taskbar.BadgeLook());
+            int at = g.Tabs.IndexOf(cur);
+            for (int i = 1; i < g.Tabs.Count && others.Count < 2; i++)
+            {
+                var t = g.Tabs[(at + i) % g.Tabs.Count];
+                if (t == cur) continue;
+                others.Add(t.Icon);
+                bk.Append('|').Append(t.H.ToInt64()).Append(t.Icon != null ? "i" : "-");
+            }
+            if (bk.ToString() == g.BadgeKey) return;
+            Taskbar.Badge(cur.H, g.Tabs.Count, Look.Accent(S, g.Color), others);
+            g.BadgeKey = bk.ToString(); g.BadgeAt = DateTime.UtcNow;
         }
 
         static string MenuTitle(Tab t)
@@ -7584,6 +7678,39 @@ namespace WindowTabs
                                 }
                             sheet.Save(Path.Combine(dir, "badges.png"), ImageFormat.Png);
                         }
+                        // App icons on the badge: two tabs (the other app's icon) and five (a stack of the next two),
+                        // with stand-in icons that have see-through margins like real ones.
+                        var green = new Bitmap(32, 32); var violet = new Bitmap(32, 32);
+                        using (var gi = Graphics.FromImage(green)) { gi.SmoothingMode = SmoothingMode.AntiAlias; gi.Clear(Color.Transparent); using (var br = new SolidBrush(Color.FromArgb(30, 160, 90))) gi.FillEllipse(br, 3, 3, 26, 26); }
+                        using (var gi = Graphics.FromImage(violet)) { gi.SmoothingMode = SmoothingMode.AntiAlias; gi.Clear(Color.Transparent); using (var br = new SolidBrush(Color.FromArgb(120, 80, 220))) gi.FillRectangle(br, 4, 4, 24, 24); }
+                        try
+                        {
+                            using (var sheet = new Bitmap(cell * 2, cell * 2))
+                            using (var gs = Graphics.FromImage(sheet))
+                            {
+                                int greenInk = 0;
+                                for (int dk = 0; dk < 2; dk++)
+                                    for (int k = 0; k < 2; k++)
+                                    {
+                                        Taskbar.ForceDark = dk == 1; Taskbar.BadgeSize = 1;
+                                        using (var one = Taskbar.Sample(px, k == 0 ? 2 : 5, k == 0 ? new[] { green } : new[] { green, violet }))
+                                        {
+                                            gs.DrawImage(one, k * cell, dk * cell, cell, cell);
+                                            if (k == 0 && dk == 1)
+                                                for (int y = 0; y < one.Height; y++) for (int x = 0; x < one.Width; x++) { var c = one.GetPixel(x, y); if (c.G > 130 && c.R < 70 && c.B < 120) greenInk++; }
+                                        }
+                                    }
+                                sheet.Save(Path.Combine(dir, "badge-icons.png"), ImageFormat.Png);
+                                Program.Log("test: icon badge green pixels " + greenInk + " (a 24 px badge square is " + (px * px) + ")");
+                                Check(greenInk > px * px / 2, "with two tabs the badge shows the other app's icon, filling its square");
+                                Taskbar.BadgeIcons = false;
+                                int left = 0;
+                                using (var one = Taskbar.Sample(px, 2, new[] { green }))
+                                    for (int y = 0; y < one.Height; y++) for (int x = 0; x < one.Width; x++) { var c = one.GetPixel(x, y); if (c.G > 130 && c.R < 70 && c.B < 120) left++; }
+                                Check(left == 0, "with BadgeIcons=false the badge shows the number");
+                            }
+                        }
+                        finally { Taskbar.BadgeIcons = true; green.Dispose(); violet.Dispose(); }
                     }
                     catch (Exception ex) { Program.Log("test: badge picture: " + ex.Message); }
                     finally { Taskbar.ForceDark = null; Taskbar.BadgeSize = 1; }
