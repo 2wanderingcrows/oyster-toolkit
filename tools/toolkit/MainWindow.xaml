@@ -203,7 +203,7 @@
                 </DrawingBrush>
               </Border.Background>
               <DockPanel Margin="30,28,30,28">
-                <StackPanel DockPanel.Dock="Right" VerticalAlignment="Bottom" Orientation="Horizontal">
+                <StackPanel x:Name="HomeHeroButtons" DockPanel.Dock="Right" VerticalAlignment="Bottom" Orientation="Horizontal">
                   <Button Command="{Binding AllOffCommand}" Height="38" Margin="0,0,10,0" AutomationProperties.Name="{Binding AllOffText}" FocusVisualStyle="{x:Null}">
                     <Button.Template>
                       <ControlTemplate TargetType="Button">
@@ -421,8 +421,10 @@
             </StackPanel>
           </Border>
 
-          <Grid>
+          <!-- Side by side, or one above the other in a narrow window (see Responsive in the code). -->
+          <Grid x:Name="LeanColumns">
             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="16"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+            <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
             <Border Grid.Column="0" Style="{StaticResource Card}" VerticalAlignment="Top">
               <StackPanel>
                 <Border Style="{StaticResource RowFirst}" Padding="18,16,18,6">

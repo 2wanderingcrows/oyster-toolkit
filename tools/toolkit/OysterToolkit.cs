@@ -3758,7 +3758,7 @@ namespace OysterToolkit
     // picture steps aside so its title keeps its words whole. Widths are in WPF units, so this holds at any scale.
     static class Responsive
     {
-        public const double CompactBelow = 900, HeroArtBelow = 560;
+        public const double CompactBelow = 900, HeroArtBelow = 560, StackBelow = 760, HeroButtonsBelow = 720;
 
         public static void Wire(Window w)
         {
@@ -3778,6 +3778,46 @@ namespace OysterToolkit
                     Sidebar(side, now);
                 };
                 root.SizeChanged += apply;
+            }
+            // The Leanback page's two columns of cards stack once each would be too narrow for its rows.
+            var cols = w.FindName("LeanColumns") as Grid;
+            if (cols != null && cols.ColumnDefinitions.Count == 3 && cols.RowDefinitions.Count == 2)
+            {
+                bool? stacked = null;
+                cols.SizeChanged += delegate
+                {
+                    bool now = cols.ActualWidth > 0 && cols.ActualWidth < StackBelow;
+                    if (stacked == now) return;
+                    stacked = now;
+                    cols.ColumnDefinitions[1].Width = new GridLength(now ? 0 : 16);
+                    cols.ColumnDefinitions[2].Width = now ? new GridLength(0) : new GridLength(1, GridUnitType.Star);
+                    foreach (UIElement child in cols.Children)
+                    {
+                        var fe = child as FrameworkElement;
+                        if (fe == null) continue;
+                        bool second = fe.Tag as string == "second" || Grid.GetColumn(fe) == 2;
+                        if (!second) continue;
+                        fe.Tag = "second";
+                        Grid.SetColumn(fe, now ? 0 : 2);
+                        Grid.SetRow(fe, now ? 1 : 0);
+                    }
+                };
+            }
+            // The All tools banner: its two buttons move under the greeting instead of squeezing it.
+            var heroButtons = w.FindName("HomeHeroButtons") as FrameworkElement;
+            if (heroButtons != null && heroButtons.Parent is DockPanel)
+            {
+                var dock = (DockPanel)heroButtons.Parent;
+                bool? under = null;
+                dock.SizeChanged += delegate
+                {
+                    bool now = dock.ActualWidth > 0 && dock.ActualWidth < HeroButtonsBelow;
+                    if (under == now) return;
+                    under = now;
+                    DockPanel.SetDock(heroButtons, now ? Dock.Bottom : Dock.Right);
+                    heroButtons.HorizontalAlignment = now ? HorizontalAlignment.Left : HorizontalAlignment.Stretch;
+                    heroButtons.Margin = now ? new Thickness(0, 18, 0, 0) : new Thickness(0);
+                };
             }
             var hero = w.FindName("LeanHero") as Grid;
             var art = w.FindName("LeanHeroArt") as FrameworkElement;
@@ -15127,6 +15167,34 @@ namespace OysterToolkit
             for (int i = 0; i < n; i++) Walk(VisualTreeHelper.GetChild(d, i), picture, seen);
         }
 
+        // How much of the text's width can be seen. Squeezed into less room than it asked for, WPF keeps an element at
+        // its own size and clips it, so ActualWidth alone can't tell: follow each container's clip up the tree.
+        static double Visible(TextBlock tb)
+        {
+            double visible = double.PositiveInfinity;
+            DependencyObject d = tb;
+            for (int depth = 0; d != null && depth < 60; depth++)
+            {
+                var fe = d as FrameworkElement;
+                if (fe != null)
+                {
+                    Geometry clip = null;
+                    try { clip = System.Windows.Controls.Primitives.LayoutInformation.GetLayoutClip(fe); } catch { }
+                    if (clip != null && !clip.Bounds.IsEmpty)
+                    {
+                        try
+                        {
+                            var at = tb.TranslatePoint(new Point(0, 0), fe);
+                            visible = Math.Min(visible, clip.Bounds.Right - at.X);
+                        }
+                        catch { }
+                    }
+                }
+                d = VisualTreeHelper.GetParent(d);
+            }
+            return visible;
+        }
+
         static double Width(TextBlock tb, string text)
         {
             var ft = new FormattedText(text, CultureInfo.CurrentUICulture, tb.FlowDirection,
@@ -15138,7 +15206,7 @@ namespace OysterToolkit
         {
             string text = tb.Text;
             if (string.IsNullOrEmpty(text) || text.Trim().Length == 0 || tb.ActualHeight < 1) return;
-            double room = tb.ActualWidth - tb.Padding.Left - tb.Padding.Right;
+            double room = Math.Min(tb.ActualWidth, Visible(tb)) - tb.Padding.Left - tb.Padding.Right;
             if (room <= 0) return;
             Checked++;
             string problem = null;
