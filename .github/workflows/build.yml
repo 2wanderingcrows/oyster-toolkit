@@ -149,6 +149,13 @@ jobs:
           # A hang fails in 15 minutes with the report so far, instead of running until GitHub cancels the job.
           $hung = -not $p.WaitForExit(900000)
           if ($hung) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue; Write-Host "::error::Sound Mixer self-test hung (stopped after 15 minutes); the report so far:" }
+          # Like Start-Process -Wait, also wait for what the self-test started (the browsers its checks open), so they
+          # can't get in the way of the next step's browser checks.
+          $all = Get-CimInstance Win32_Process
+          $tree = @($p.Id); $grew = $true
+          while ($grew) { $grew = $false; foreach ($q in $all) { if ($tree -contains [int]$q.ParentProcessId -and -not ($tree -contains [int]$q.ProcessId)) { $tree += [int]$q.ProcessId; $grew = $true } } }
+          $left = $tree | Where-Object { $_ -ne $p.Id } | ForEach-Object { Get-Process -Id $_ -ErrorAction SilentlyContinue }
+          if ($left) { $left | Wait-Process -Timeout 120 -ErrorAction SilentlyContinue; $left | Stop-Process -Force -ErrorAction SilentlyContinue }
           Get-Content (Join-Path $shots 'selftest.txt') -ErrorAction SilentlyContinue
           if ($hung) { Get-Content (Join-Path $shots 'selftest-stall.txt') -ErrorAction SilentlyContinue | Select-Object -Last 60 }
           if ($hung) { Get-ChildItem $shots -Filter *.png | Sort-Object LastWriteTime | Select-Object -Last 5 | ForEach-Object { Write-Host "last drawn: $($_.Name)" }; exit 1 }

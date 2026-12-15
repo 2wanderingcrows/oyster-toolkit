@@ -1,6 +1,6 @@
 # Sound Mixer changelog
 
-## 1.58
+## 1.59
 - Everything in the mixer lines up in two columns: the output's tile, every app's icon, the microphone and the master volume's speaker on the left; the settings button, every app's output button, the microphone's settings and lock, and the master volume's percent on the right. The app cards have the same gap on both sides, and the scroll bar no longer pushes them in.
 - Each app's output button now looks like the media card's: a round button with the output's icon, no arrow, and the same soft shade under the pointer. Its tooltip says "Change Output". It opens the outputs menu over the mixer instead of a list between the sliders, and the menu closes when you pick one.
 - The output button on the media card is gone (each app's row has one). In its place, a shuffle button for players that have shuffle: filled while shuffle is on for apps that tell Windows (Spotify), or YouTube Music's own Shuffle button.
@@ -14,18 +14,18 @@
 - When the click or volume sound plays while the output is muted or at 0%, the log says so (at most every 10 minutes), so a silent click can be told apart from a sleeping headset.
 - "Colours" is now spelled "colors" everywhere.
 
-## 1.57
-- The glass background is on by default. Turn it off with Glass background on the Sound Mixer page in the toolkit.
-- The toolkit's Tint setting (Appearance) sets how strong the accent wash at the top of the mixer and its menus is: None takes it away, More makes it richer.
-- The mixer stays open while you use the toolkit's settings window beside it, and shows each change as you make it, including the accent, light or dark, and tint. It closes as usual once you click anywhere else.
-
-## 1.56
+## 1.58
 - In Leanback Mode (or any screen scaled above 125%), the whole mixer shrinks a little so every app's slider shows without scrolling, and nothing is cut off. It never goes below 125% of normal size.
 - The media card is shorter. It had grown far taller than its words: a glow layer behind the card kept the height of the tallest title the card had ever shown, so a card that once had a long title stayed that tall, with an empty band above and below. It now fits what's on it, and its padding is a little slimmer.
 - Rename an output: right-click it in the outputs list (or under an app's output pill) and choose Rename. The name changes in place; Enter keeps it, Esc doesn't. Your name shows everywhere in Sound Mixer, with Windows' own name underneath. Right-click and choose Use Windows' name to go back.
 - Switching outputs (say from speakers to your headset) now moves the sound straight over. Before, an app could stay silent on the new output until you touched its volume: Windows starts the app's sound there at whatever level it last had on that output, which could be muted or 0%, and Sound Mixer sometimes made it worse by handing over a level remembered from a silent leftover stream. The new output now gets the level the app was really playing at, whether or not "Remember volumes" is on.
 - An app's slider shows the level of the sound you're hearing, not a silent leftover stream on another output.
 - Muted is much easier to see on the tray icon: it turns grey with a round red badge and a white x, instead of a small green x.
+
+## 1.57
+- The glass background is on by default. Turn it off with Glass background on the Sound Mixer page in the toolkit.
+- The toolkit's Tint setting (Appearance) sets how strong the accent wash at the top of the mixer and its menus is: None takes it away, More makes it richer.
+- The mixer stays open while you use the toolkit's settings window beside it, and shows each change as you make it, including the accent, light or dark, and tint. It closes as usual once you click anywhere else.
 
 ## 1.55
 - The microphone's options button is now just a settings icon; the shortcut shows inside the options.
