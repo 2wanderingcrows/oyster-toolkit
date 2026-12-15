@@ -13324,7 +13324,12 @@ namespace SoundMixer
             // at all of an element's children before going deeper would put them out of order.
             var stack = new Stack<IUIAutomationElement>();
             stack.Push(null);
-            var root = ua.ElementFromHandle(window);
+            // The first look at a browser window makes it build its page tree for UI Automation, which can take longer
+            // than UI Automation waits (it then throws a timeout): that's "nothing found yet", and the caller looks again.
+            IUIAutomationElement root;
+            try { root = ua.ElementFromHandle(window); }
+            catch (Exception ex) { LastWalk = "window not readable yet (" + ex.Message + ")"; return; }
+            if (root == null) { LastWalk = "window not readable yet"; return; }
             int looked = 0;
             var buttons = new List<string>();
             var t = Stopwatch.StartNew();
