@@ -1,5 +1,8 @@
 # Leanback Mode changelog
 
+## 1.29
+- The Leanback screen submenu in the tray menu opens to the left when there isn't room to the right on the same screen, so it never spills onto a second monitor.
+
 ## 1.28
 - Its menus follow the toolkit's Tint setting: None takes the accent wash away, More makes it richer.
 
