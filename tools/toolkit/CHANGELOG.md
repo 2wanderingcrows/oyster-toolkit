@@ -1,5 +1,12 @@
 # Toolkit tray app changelog
 
+## 2.11
+- The settings window fits a narrow space. Leanback mode makes everything bigger, so a window that was roomy on the desktop can end up small; then the sidebar shows just its icons (point at one for its name), pages use slimmer margins, and the Leanback Mode page's picture steps aside so its title and text keep whole words instead of breaking mid-word.
+- Volume and window switching (hold LT) is on again for everyone, once, including controller layouts kept from before. You can still turn it off.
+- The Select button now jumps back to the last window (Alt+Tab), if it still had its old Refresh action.
+- The quick menu settings list Controller off, the new item that switches the controller off.
+- Help explains what happens when you turn the controller on during a full-screen game, how to switch the controller off, and how to switch windows with the controller.
+
 ## 2.10
 - No tooltips on the Ko-fi and settings buttons.
 - A button you click no longer keeps a ring or border around it afterwards, even when the click opens another app and you come back. Buttons in the settings, the tray panel, the setup app and the updater show the focus ring only when you move to them with the keyboard (Tab or the arrow keys).

@@ -93,8 +93,8 @@
             <!-- Y: hold for fast cursor. 260 = 2.6x requested speed, which with Windows'
                  "Enhance pointer precision" comes out to roughly 3.5x actual speed at full tilt. -->
             <button index="4"><slots><slot><code>260</code><mode>mousespeedmod</mode></slot></slots></button>
-            <!-- Back/Select: browser refresh -->
-            <button index="5"><slots><slot><code>0x1000064</code><mode>keyboard</mode></slot></slots></button>
+            <!-- Back/Select: Alt+Tab (back to the last window) -->
+            <button index="5"><slots><slot><code>0x1000023</code><mode>keyboard</mode></slot><slot><code>0x1000001</code><mode>keyboard</mode></slot></slots></button>
             <!-- Start: Windows key -->
             <button index="7"><slots><slot><code>0x1000022</code><mode>keyboard</mode></slot></slots></button>
             <!-- Left stick click: middle click -->
@@ -166,8 +166,8 @@
             <!-- Y: hold for fast cursor. 260 = 2.6x requested speed, which with Windows'
                  "Enhance pointer precision" comes out to roughly 3.5x actual speed at full tilt. -->
             <button index="4"><slots><slot><code>260</code><mode>mousespeedmod</mode></slot></slots></button>
-            <!-- Back/Select: browser refresh -->
-            <button index="5"><slots><slot><code>0x1000064</code><mode>keyboard</mode></slot></slots></button>
+            <!-- Back/Select: Alt+Tab (back to the last window) -->
+            <button index="5"><slots><slot><code>0x1000023</code><mode>keyboard</mode></slot><slot><code>0x1000001</code><mode>keyboard</mode></slot></slots></button>
             <!-- Start: Windows key -->
             <button index="7"><slots><slot><code>0x1000022</code><mode>keyboard</mode></slot></slots></button>
             <!-- Left stick click: middle click -->
