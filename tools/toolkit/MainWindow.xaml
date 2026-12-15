@@ -2479,6 +2479,12 @@
               </Border>
               <Border Style="{StaticResource Row}">
                 <DockPanel>
+                  <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" IsChecked="{Binding BadgeIcons, Mode=TwoWay}" AutomationProperties.Name="App icons on the badge"/>
+                  <StackPanel Margin="0,0,12,0"><TextBlock Text="App icons on the badge" Style="{StaticResource Label}"/><TextBlock Text="With two tabs, the badge on a group's taskbar button shows the other app's icon. With more, it shows the next two apps stacked like cards. Turn off to show the number of tabs instead." Style="{StaticResource Hint}" TextWrapping="Wrap"/></StackPanel>
+                </DockPanel>
+              </Border>
+              <Border Style="{StaticResource Row}">
+                <DockPanel>
                   <Border DockPanel.Dock="Right" Style="{StaticResource SegmentBox}">
                     <StackPanel Orientation="Horizontal">
                       <RadioButton Style="{StaticResource Seg}" GroupName="WtBadge" Content="Small" IsChecked="{Binding BadgeSmall, Mode=TwoWay}"/>
@@ -2486,7 +2492,7 @@
                       <RadioButton Style="{StaticResource Seg}" GroupName="WtBadge" Content="Large" IsChecked="{Binding BadgeLarge, Mode=TwoWay}"/>
                     </StackPanel>
                   </Border>
-                  <StackPanel Margin="0,0,16,0"><TextBlock Text="Tab count size" Style="{StaticResource Label}"/><TextBlock Text="How big the tab count is on a group's taskbar button." Style="{StaticResource Hint}" TextWrapping="Wrap"/></StackPanel>
+                  <StackPanel Margin="0,0,16,0"><TextBlock Text="Badge size" Style="{StaticResource Label}"/><TextBlock Text="How big the number is on a group's taskbar button. App icons always fill the badge's corner." Style="{StaticResource Hint}" TextWrapping="Wrap"/></StackPanel>
                 </DockPanel>
               </Border>
               <Border Style="{StaticResource Row}">

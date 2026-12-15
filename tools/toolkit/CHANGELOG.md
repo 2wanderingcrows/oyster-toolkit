@@ -6,6 +6,9 @@
 - American spelling everywhere in settings: "App colors", "Glow color", "Accent color" and so on.
 - Help explains Sound Mixer's new Reset button and why a browser tab can close and open in a web app.
 
+## 2.12
+- The Window Tabs page has a new switch, "App icons on the badge", for the badge on a group's taskbar button. "Tab count size" is now called "Badge size".
+
 ## 2.11
 - The settings window fits a narrow space. Leanback mode makes everything bigger, so a window that was roomy on the desktop can end up small; then the sidebar shows just its icons (point at one for its name), pages use slimmer margins, and the Leanback Mode page's picture steps aside so its title and text keep whole words instead of breaking mid-word.
 - Volume and window switching (hold LT) is on again for everyone, once, including controller layouts kept from before. You can still turn it off.

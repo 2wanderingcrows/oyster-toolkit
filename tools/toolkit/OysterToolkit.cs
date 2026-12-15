@@ -9814,7 +9814,7 @@ namespace OysterToolkit
 
     class TabsVm : Obs
     {
-        static readonly string[] Known = { "DragToGroup", "HoldShift", "DropDelayMs", "NextTab", "PrevTab", "TopTabs", "Theme", "Glass", "CompactTabs", "HideDelayMs", "TabStyle", "TaskbarGroups", "BadgeSize", "NewTabButton" };
+        static readonly string[] Known = { "DragToGroup", "HoldShift", "DropDelayMs", "NextTab", "PrevTab", "TopTabs", "Theme", "Glass", "CompactTabs", "HideDelayMs", "TabStyle", "TaskbarGroups", "BadgeSize", "BadgeIcons", "NewTabButton" };
         readonly Shell shell;
         readonly Debounce save;
         readonly List<string> other = new List<string>(); // comments, Exclude= lines and other settings, kept as they are
@@ -10047,6 +10047,12 @@ namespace OysterToolkit
         {
             get { return Ini.Bool(values, "TaskbarGroups", true); }
             set { Put("TaskbarGroups", value ? "true" : "false"); }
+        }
+
+        public bool BadgeIcons
+        {
+            get { return Ini.Bool(values, "BadgeIcons", true); }
+            set { Put("BadgeIcons", value ? "true" : "false"); }
         }
 
         string Badge { get { return Ini.Get(values, "BadgeSize", "Medium"); } }
