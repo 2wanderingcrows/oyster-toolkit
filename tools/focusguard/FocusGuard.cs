@@ -107,6 +107,17 @@ namespace FocusGuard
         [DllImport("kernel32.dll")] public static extern IntPtr OpenProcess(uint access, bool inherit, uint pid);
         [DllImport("kernel32.dll")] public static extern bool CloseHandle(IntPtr h);
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] public static extern bool QueryFullProcessImageName(IntPtr h, uint flags, StringBuilder path, ref uint size);
+        [DllImport("kernel32.dll")] static extern bool GetProcessTimes(IntPtr h, out long created, out long exited, out long kernel, out long user);
+
+        // When a process started (0 if Windows won't say). Windows hands a finished process's id to the next
+        // one soon, so a name remembered by id is only good while the start time still matches.
+        public static long Started(uint pid)
+        {
+            IntPtr h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid);
+            if (h == IntPtr.Zero) return 0;
+            try { long c, e, k, u; return GetProcessTimes(h, out c, out e, out k, out u) ? c : 0; }
+            finally { CloseHandle(h); }
+        }
 
         public delegate bool EnumWindowsProc(IntPtr hwnd, IntPtr lParam);
         [DllImport("user32.dll")] public static extern bool EnumWindows(EnumWindowsProc proc, IntPtr lParam);
@@ -506,17 +517,7 @@ namespace FocusGuard
             return Native.GetForegroundWindow() == target;
         }
 
-        static readonly Dictionary<uint, string> names = new Dictionary<uint, string>();
-        static string ProcName(uint pid)
-        {
-            if (pid == 0) return "";
-            string n;
-            if (names.TryGetValue(pid, out n)) return n;
-            try { using (var p = Process.GetProcessById((int)pid)) n = p.ProcessName; } catch { n = ""; }
-            if (names.Count > 256) names.Clear();
-            names[pid] = n;
-            return n;
-        }
+        static string ProcName(uint pid) { return Program.ProcName(pid); }
 
         static string AppName(uint pid, string proc)
         {
@@ -2313,6 +2314,7 @@ function FindProxyForURL(url, host) { return FocusGuardFind(url, host); }
                         found.Add(new[] { b[0], exe, b[2] });
                         report.AppendLine("      " + b[0] + " counts as a browser: " + Blocker.IsBrowser(b[2]));
                     }
+                    ProcNames();
                     report.AppendLine("      browsers Windows lists as installed: " + string.Join(", ", new List<string>(Blocker.InstalledBrowsers()).ToArray()));
                     // The address bar check, in normal and private windows.
                     foreach (var b in found) { Browser(b[0], b[1], b[2], folder, false); Browser(b[0], b[1], b[2], folder, true); }
@@ -2575,6 +2577,19 @@ function FindProxyForURL(url, host) { return FocusGuardFind(url, host); }
             Check("puts the script back if it's taken away", url == NetBlock.TestUrl);
             Blocker.Current = null;
             NetBlock.Update(null);
+        }
+
+        // Windows soon hands a closed process's id to a new one (in CI a Firefox window once got the id of a Chrome
+        // closed seconds before, and was taken for Chrome). A name remembered for an id that changed hands isn't used.
+        static void ProcNames()
+        {
+            uint me = (uint)Process.GetCurrentProcess().Id;
+            string real = Process.GetCurrentProcess().ProcessName;
+            Check("knows its own process's name", Program.ProcName(me) == real);
+            lock (Program.names) Program.names[me] = new KeyValuePair<long, string>(Native.Started(me) - 1, "chrome");
+            Check("a name remembered for an id from an older process isn't used", Program.ProcName(me) == real);
+            Check("and the right one is remembered instead", Program.names[me].Value == real && Program.names[me].Key == Native.Started(me));
+            Check("a process that's gone has no name", Program.ProcName(0xFFFFFFF0) == "");
         }
 
         static string Title(IntPtr win)
@@ -3624,20 +3639,29 @@ function FindProxyForURL(url, host) { return FocusGuardFind(url, host); }
             }
         }
 
-        static readonly Dictionary<uint, string> names = new Dictionary<uint, string>();
-        // A process's name (without .exe), from any thread.
+        internal static readonly Dictionary<uint, KeyValuePair<long, string>> names = new Dictionary<uint, KeyValuePair<long, string>>();
+        // A process's name (without .exe), from any thread. Remembered by process id together with when the
+        // process started: Windows soon gives a closed process's id to a new one, and a name remembered by id
+        // alone then names the wrong app (a new Firefox window taken for the Chrome that had its id before).
         public static string ProcName(uint pid)
         {
             if (pid == 0) return "";
+            long started = Native.Started(pid);
             lock (names)
             {
-                string n;
-                if (names.TryGetValue(pid, out n)) return n;
-                try { using (var p = Process.GetProcessById((int)pid)) n = p.ProcessName; } catch { n = ""; }
-                if (names.Count > 256) names.Clear();
-                names[pid] = n;
-                return n;
+                KeyValuePair<long, string> known;
+                if (names.TryGetValue(pid, out known) && known.Key == started) return known.Value;
             }
+            string n;
+            try { using (var p = Process.GetProcessById((int)pid)) n = p.ProcessName; } catch { n = ""; }
+            // Started again after reading the name: if the id changed hands in between, don't remember either.
+            if (n.Length > 0 && Native.Started(pid) == started)
+                lock (names)
+                {
+                    if (names.Count > 256) names.Clear();
+                    names[pid] = new KeyValuePair<long, string>(started, n);
+                }
+            return n;
         }
 
         // An app's own name ("Discord", "Microsoft Teams"), or its process name if it has none.

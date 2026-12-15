@@ -439,7 +439,9 @@ namespace MediaTabJump
         private static DateTime lastUnreadableNote = DateTime.MinValue;
         private static DateTime lastOtherWindowNote = DateTime.MinValue;
 
-        private static readonly Dictionary<uint, string> processNames = new Dictionary<uint, string>();
+        // Process names by id, with when each process started: Windows soon gives a closed process's id
+        // to a new one, so a remembered name is only used while the start time still matches.
+        private static readonly Dictionary<uint, KeyValuePair<long, string>> processNames = new Dictionary<uint, KeyValuePair<long, string>>();
 
         // Where each browser window keeps its tabs (its "tab bar"), remembered so that later
         // clicks can read every tab in one quick request instead of searching the window again.
@@ -1921,23 +1923,44 @@ namespace MediaTabJump
 
         private static string ProcessName(uint pid)
         {
-            string name;
+            long started = ProcessStarted(pid);
             lock (processNames)
             {
-                if (processNames.TryGetValue(pid, out name)) return name;
+                KeyValuePair<long, string> known;
+                if (processNames.TryGetValue(pid, out known) && known.Key == started) return known.Value;
             }
-            name = "";
+            string name = "";
             try
             {
                 using (Process p = Process.GetProcessById((int)pid)) name = p.ProcessName;
             }
             catch { }
-            lock (processNames)
+            if (name.Length > 0 && ProcessStarted(pid) == started)
             {
-                if (processNames.Count > 500) processNames.Clear();
-                processNames[pid] = name;
+                lock (processNames)
+                {
+                    if (processNames.Count > 500) processNames.Clear();
+                    processNames[pid] = new KeyValuePair<long, string>(started, name);
+                }
             }
             return name;
+        }
+
+        [DllImport("kernel32.dll")]
+        private static extern IntPtr OpenProcess(uint access, bool inherit, uint pid);
+        [DllImport("kernel32.dll")]
+        private static extern bool CloseHandle(IntPtr h);
+        [DllImport("kernel32.dll")]
+        private static extern bool GetProcessTimes(IntPtr h, out long created, out long exited, out long kernel, out long user);
+
+        // When a process started (0 if Windows won't say).
+        private static long ProcessStarted(uint pid)
+        {
+            if (pid == 0) return 0;
+            IntPtr h = OpenProcess(0x1000, false, pid);
+            if (h == IntPtr.Zero) return 0;
+            try { long c, e, k, u; return GetProcessTimes(h, out c, out e, out k, out u) ? c : 0; }
+            finally { CloseHandle(h); }
         }
 
         private static string ClassOf(IntPtr hwnd)
