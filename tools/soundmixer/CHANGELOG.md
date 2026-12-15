@@ -11,7 +11,8 @@
 - The glass background is now on by default.
 - The "App colors" style shows the live sound level on each slider too, as a slightly deeper shade of the slider's own color, quieter than the standard style's.
 - The microphone's click and the volume sound now play even when nothing has played for a while. A wireless or USB headset goes to sleep when nothing plays, and a short sound was over before it woke up. Now, when nothing has played lately, the sound starts with a short silence for the headset to wake up in.
-- A link to a web app that has its own slider (YouTube Music, say) opened from another app now opens in that web app's window, not in a new browser tab. The browser tab closes, and if the web app was already open, its older window closes, so there's one window playing the link and it stays on its own slider.
+- A link to a web app that has its own slider (YouTube Music, say) opened from another app now opens in that web app's window, not in a new browser tab. The browser tab closes, and if the web app was already open, its older window closes, so there's one window playing the link and it stays on its own slider. Turn off "Open links in their web app" in the toolkit's Sound Mixer settings to keep links in the browser.
+- When the click or volume sound plays while the output is muted or at 0%, the log says so (at most every 10 minutes), so a silent click can be told apart from a sleeping headset.
 - "Colours" is now spelled "colors" everywhere.
 
 ## 1.56

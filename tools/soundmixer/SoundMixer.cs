@@ -60,6 +60,8 @@
 //   GlowSize=100                  50 to 200 (percent)
 //   SplitWebApps=false            give every web app installed in Chrome, Edge or Brave its own slider (each runs in a
 //                                 separate copy of its browser: sign in there once; uses more memory). Off moves them back.
+//   WebAppLinks=true              a link to a web app with its own slider, opened from another app, moves into that web app's
+//                                 window (the browser tab it opened in is closed)
 // WebApps\<id>\: a web app with its own slider (app.ini, its icon, and the browser profile it runs in).
 // volumes.ini: the volume each app had last time (RememberVolumes). status.ini: written for the toolkit tray app.
 // mic-changes.txt: the microphone level history (MicLog), newest last.
@@ -404,7 +406,7 @@ namespace SoundMixer
         public string MicLockDevice = "", MicLogClearedAt = "";
         // The media card and its glow.
         public bool MediaCard = true, MediaGlow = true;
-        public bool SplitWebApps;
+        public bool SplitWebApps, WebAppLinks = true;
         public string GlowStyle = "Shift", GlowColor = "";
         public int GlowBrightness = 100, GlowSize = 100;
         // Apps hidden from the list: each is { key, name, path }. Their volume isn't touched.
@@ -463,6 +465,7 @@ namespace SoundMixer
             s.GlowBrightness = Ini.Int(d, "GlowBrightness", 100, 10, 150);
             s.GlowSize = Ini.Int(d, "GlowSize", 100, 50, 200);
             s.SplitWebApps = Ini.Bool(d, "SplitWebApps", false);
+            s.WebAppLinks = Ini.Bool(d, "WebAppLinks", true);
             s.HiddenApps = ParseHidden(Ini.Get(d, "HiddenApps", ""));
             foreach (var h in s.HiddenApps) s.HiddenKeys.Add(h[0]);
             s.HiddenOutputs = ParseHidden(Ini.Get(d, "HiddenOutputs", ""));
@@ -1930,6 +1933,8 @@ namespace SoundMixer
             Listen("MicUnmute", delegate { mic.Set(false, true); });
             SystemEvents.UserPreferenceChanged += delegate { Look.FromToolkit(); RefreshPills(); tray.Redraw(); };
             // Links to a web app with its own slider open in its own window (see LinkCatcher).
+            OutputWake.OutputSilent = () => MasterMuted || MasterVolume < 0.005f;
+            LinkCatcher.Enabled = cfg.WebAppLinks;
             try { LinkCatcher.Start(); } catch (Exception ex) { Program.Log("Links: couldn't watch for links (" + ex.Message + ")."); }
 
             SlowTick();
@@ -2731,6 +2736,7 @@ namespace SoundMixer
             bool kept = cfg.ShowTray && cfg.KeepInView;
             var hiddenBefore = cfg.HiddenKeys;
             cfg = Settings.Load();
+            LinkCatcher.Enabled = cfg.WebAppLinks;
             if (!force && !kept && cfg.ShowTray && cfg.KeepInView) TrayPin.Soon();
             if (Look.SlidersDiffer(cfg.SliderColors, cfg.SliderGlow)) Look.Sliders(cfg.SliderColors, cfg.SliderGlow, !force);
             Look.Shape(panel, cfg.Pills, cfg.GlassPanel);
@@ -4683,8 +4689,22 @@ namespace SoundMixer
 
         // Plays a WAV once, on the default output, without waiting (Sound Mixer's own sounds aren't in its app list,
         // so they count as sound heard here).
+        // Whether the default output is muted or at 0% (set by the mixer), so a sound nobody heard can be told apart
+        // from one the sleeping output lost.
+        public static Func<bool> OutputSilent;
+        static DateTime toldSilent = DateTime.MinValue;
+
         public static void Play(byte[] wav, int lengthMs)
         {
+            try
+            {
+                if (OutputSilent != null && OutputSilent() && (DateTime.UtcNow - toldSilent).TotalMinutes >= 10)
+                {
+                    toldSilent = DateTime.UtcNow;
+                    Program.Log("Sounds: played a sound while the output is muted or at 0%, so it can't be heard.");
+                }
+            }
+            catch { }
             int lead = LeadMs;
             byte[] data = lead > 0 ? (Pad(wav, lead) ?? wav) : wav;
             Heard(lead + lengthMs);
@@ -11610,6 +11630,8 @@ namespace SoundMixer
         static readonly Queue<Action> work = new Queue<Action>();
         static Thread worker;
         static readonly uint selfPid = (uint)Process.GetCurrentProcess().Id;
+        // WebAppLinks in settings.ini (the toolkit's "Open links in their web app" switch).
+        public static volatile bool Enabled = true;
 
         public static void Start()
         {
@@ -11677,7 +11699,7 @@ namespace SoundMixer
                 GetWindowThreadProcessId(hwnd, out pid);
                 lastFront = hwnd;
                 lastWasBrowser = isBrowser;
-                if (WebApps.All().Count == 0) return;   // no web app has a slider of its own: nothing to catch
+                if (!Enabled || WebApps.All().Count == 0) return;   // switched off, or no web app has a slider of its own
                 // A browser window went to the back: remember what it was showing.
                 if (wasBrowser && was != hwnd) { var w0 = was; Queue(delegate { string a = TabJump.AddressOf(w0); lock (left) left[w0] = a; }); }
                 // A browser came forward from another app (not from another browser window, and not from Sound Mixer).
