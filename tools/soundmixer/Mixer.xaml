@@ -576,7 +576,7 @@
             <RowDefinition Height="Auto"/>
           </Grid.RowDefinitions>
 
-          <Button Grid.RowSpan="2" Style="{StaticResource Round}" Width="40" Height="40" Command="{Binding ToggleMute}" ToolTip="{Binding MuteTip}" AutomationProperties.Name="{Binding MuteTip}" VerticalAlignment="Center">
+          <Button Grid.RowSpan="2" Style="{StaticResource Round}" Width="40" Height="40" Command="{Binding ToggleMute}" AutomationProperties.Name="{Binding MuteTip}" VerticalAlignment="Center">
             <Grid Width="30" Height="30">
               <Border CornerRadius="9" Background="{Binding Tint}" Visibility="{Binding ShowInitial, Converter={StaticResource Vis}}">
                 <TextBlock Text="{Binding Initial}" Foreground="#FFFFFF" FontWeight="SemiBold" FontSize="14" HorizontalAlignment="Center" VerticalAlignment="Center"/>
@@ -847,37 +847,62 @@
             </Image>
           </Grid>
 
-          <!-- A slim side card keeps a small play/pause at its foot, so every player can be paused from here. Its centre
-               lines up with the full card's previous / bar / next row (36 px tall, 10 px above the card's foot). -->
+          <!-- A slim side card keeps a small play/pause at its foot, so every player can be paused from here: the big
+               button made small, a solid circle inside a see-through ring. Its centre lines up with the full card's
+               previous / bar / next row (36 px tall, 10 px above the card's foot). -->
           <Button VerticalAlignment="Bottom" HorizontalAlignment="Center" Margin="0,0,0,15" Width="26" Height="26"
-                  Command="{Binding Toggle}" ToolTip="{Binding PlayTip}" AutomationProperties.Name="{Binding PlayTip}"
+                  Command="{Binding Toggle}" AutomationProperties.Name="{Binding PlayTip}"
                   Opacity="{Binding Open, Converter={StaticResource Calc}, ConverterParameter=below:0.4}">
             <Button.Style>
               <Style TargetType="Button">
                 <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
                 <Setter Property="IsHitTestVisible" Value="False"/>
                 <Setter Property="Focusable" Value="False"/>
+                <Setter Property="Foreground" Value="{DynamicResource Bg}"/>
+                <Setter Property="Background" Value="{DynamicResource Ink}"/>
+                <Setter Property="BorderBrush" Value="{DynamicResource Soft}"/>
+                <Setter Property="RenderTransformOrigin" Value="0.5,0.5"/>
+                <Setter Property="RenderTransform"><Setter.Value><ScaleTransform/></Setter.Value></Setter>
                 <Setter Property="Template">
                   <Setter.Value>
                     <ControlTemplate TargetType="Button">
                       <Grid>
-                        <Border x:Name="Bg" CornerRadius="13" Background="#8C000000"/>
-                        <Border x:Name="Shade" CornerRadius="13" Background="#FFFFFF" Opacity="0"/>
-                        <TextBlock x:Name="Glyph" Text="{Binding PlayGlyph}" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="11" Foreground="#FFFFFF"
+                        <Border x:Name="Halo" CornerRadius="13" Background="{TemplateBinding BorderBrush}"/>
+                        <Border x:Name="HaloEdge" CornerRadius="13" BorderThickness="1" BorderBrush="Transparent"/>
+                        <Grid Width="18" Height="18">
+                          <Border x:Name="Bg" CornerRadius="9" Background="{TemplateBinding Background}"/>
+                          <Border x:Name="Shade" CornerRadius="9" Background="{TemplateBinding Foreground}" Opacity="0"/>
+                        </Grid>
+                        <TextBlock x:Name="Glyph" Text="{Binding PlayGlyph}" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="8" Foreground="{TemplateBinding Foreground}"
                                    HorizontalAlignment="Center" VerticalAlignment="Center"/>
                       </Grid>
                       <ControlTemplate.Triggers>
+                        <DataTrigger Binding="{Binding HasThumb}" Value="True"><Setter TargetName="HaloEdge" Property="BorderBrush" Value="#59FFFFFF"/></DataTrigger>
                         <Trigger Property="IsMouseOver" Value="True">
-                          <Trigger.EnterActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="Shade" Storyboard.TargetProperty="Opacity" To="0.18" Duration="0:0:0.15"/></Storyboard></BeginStoryboard></Trigger.EnterActions>
+                          <Trigger.EnterActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="Shade" Storyboard.TargetProperty="Opacity" To="0.1" Duration="0:0:0.15"/></Storyboard></BeginStoryboard></Trigger.EnterActions>
                           <Trigger.ExitActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="Shade" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.2"/></Storyboard></BeginStoryboard></Trigger.ExitActions>
                         </Trigger>
-                        <Trigger Property="IsPressed" Value="True"><Setter TargetName="Glyph" Property="Opacity" Value="0.7"/></Trigger>
-                        <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Glyph" Property="Opacity" Value="0.4"/></Trigger>
+                        <Trigger Property="IsPressed" Value="True">
+                          <Trigger.EnterActions><BeginStoryboard><Storyboard>
+                            <DoubleAnimation Storyboard.TargetProperty="RenderTransform.ScaleX" To="0.92" Duration="0:0:0.1"/>
+                            <DoubleAnimation Storyboard.TargetProperty="RenderTransform.ScaleY" To="0.92" Duration="0:0:0.1"/>
+                          </Storyboard></BeginStoryboard></Trigger.EnterActions>
+                          <Trigger.ExitActions><BeginStoryboard><Storyboard>
+                            <DoubleAnimation Storyboard.TargetProperty="RenderTransform.ScaleX" To="1" Duration="0:0:0.3" FillBehavior="Stop"><DoubleAnimation.EasingFunction><BackEase Amplitude="0.4" EasingMode="EaseOut"/></DoubleAnimation.EasingFunction></DoubleAnimation>
+                            <DoubleAnimation Storyboard.TargetProperty="RenderTransform.ScaleY" To="1" Duration="0:0:0.3" FillBehavior="Stop"><DoubleAnimation.EasingFunction><BackEase Amplitude="0.4" EasingMode="EaseOut"/></DoubleAnimation.EasingFunction></DoubleAnimation>
+                          </Storyboard></BeginStoryboard></Trigger.ExitActions>
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Glyph" Property="Opacity" Value="0.45"/></Trigger>
                       </ControlTemplate.Triggers>
                     </ControlTemplate>
                   </Setter.Value>
                 </Setter>
                 <Style.Triggers>
+                  <DataTrigger Binding="{Binding HasThumb}" Value="True">
+                    <Setter Property="Background" Value="#FFFFFF"/>
+                    <Setter Property="Foreground" Value="#1C1C1C"/>
+                    <Setter Property="BorderBrush" Value="#38FFFFFF"/>
+                  </DataTrigger>
                   <DataTrigger Binding="{Binding IsActive}" Value="False"><Setter Property="IsHitTestVisible" Value="True"/></DataTrigger>
                   <DataTrigger Binding="{Binding CanToggle}" Value="False"><Setter Property="IsEnabled" Value="False"/></DataTrigger>
                 </Style.Triggers>
@@ -956,14 +981,14 @@
                 <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
                   <!-- With no bar (the player doesn't say how long it is), previous and next sit beside play. -->
                   <StackPanel Orientation="Horizontal" Margin="0,0,6,0" Visibility="{Binding NoTimeline, Converter={StaticResource Vis}}">
-                    <Button Style="{StaticResource CardBtn}" Command="{Binding Prev}" IsEnabled="{Binding CanPrev}" ToolTip="Previous" AutomationProperties.Name="Previous">
+                    <Button Style="{StaticResource CardBtn}" Command="{Binding Prev}" IsEnabled="{Binding CanPrev}" AutomationProperties.Name="Previous">
                       <TextBlock Style="{StaticResource CardIcon}" Text="&#xE892;"/>
                     </Button>
-                    <Button Style="{StaticResource CardBtn}" Command="{Binding Next}" IsEnabled="{Binding CanNext}" ToolTip="Next" AutomationProperties.Name="Next">
+                    <Button Style="{StaticResource CardBtn}" Command="{Binding Next}" IsEnabled="{Binding CanNext}" AutomationProperties.Name="Next">
                       <TextBlock Style="{StaticResource CardIcon}" Text="&#xE893;"/>
                     </Button>
                   </StackPanel>
-                  <Button Style="{StaticResource PlayBtn}" Command="{Binding Toggle}" IsEnabled="{Binding CanToggle}" ToolTip="{Binding PlayTip}" AutomationProperties.Name="{Binding PlayTip}">
+                  <Button Style="{StaticResource PlayBtn}" Command="{Binding Toggle}" IsEnabled="{Binding CanToggle}" AutomationProperties.Name="{Binding PlayTip}">
                     <TextBlock Style="{StaticResource CardIcon}" FontSize="17" Text="{Binding PlayGlyph}"/>
                   </Button>
                 </StackPanel>
@@ -977,7 +1002,7 @@
                   <ColumnDefinition Width="*"/>
                   <ColumnDefinition Width="44"/>
                 </Grid.ColumnDefinitions>
-                <Button Style="{StaticResource CardBtn}" HorizontalAlignment="Left" Command="{Binding Prev}" IsEnabled="{Binding CanPrev}" ToolTip="Previous" AutomationProperties.Name="Previous"
+                <Button Style="{StaticResource CardBtn}" HorizontalAlignment="Left" Command="{Binding Prev}" IsEnabled="{Binding CanPrev}" AutomationProperties.Name="Previous"
                         Visibility="{Binding NotScrubbing, Converter={StaticResource Vis}}">
                   <TextBlock Style="{StaticResource CardIcon}" Text="&#xE892;"/>
                 </Button>
@@ -986,7 +1011,7 @@
                 <sm:Squiggle Grid.Column="1" Style="{StaticResource CardWave}" Margin="6,0" VerticalAlignment="Center"
                              Playing="{Binding Playing}" Seekable="{Binding CanSeek}"
                              AutomationProperties.Name="Position"/>
-                <Button Grid.Column="2" Style="{StaticResource CardBtn}" HorizontalAlignment="Right" Command="{Binding Next}" IsEnabled="{Binding CanNext}" ToolTip="Next" AutomationProperties.Name="Next"
+                <Button Grid.Column="2" Style="{StaticResource CardBtn}" HorizontalAlignment="Right" Command="{Binding Next}" IsEnabled="{Binding CanNext}" AutomationProperties.Name="Next"
                         Visibility="{Binding NotScrubbing, Converter={StaticResource Vis}}">
                   <TextBlock Style="{StaticResource CardIcon}" Text="&#xE893;"/>
                 </Button>
@@ -1049,11 +1074,11 @@
       <Border x:Name="HeroBox" CornerRadius="13,13,0,0" Background="{DynamicResource Hero}" Padding="0,10,0,6">
         <StackPanel DataContext="{Binding Output}">
           <DockPanel Margin="12,0,10,0">
-            <Button DockPanel.Dock="Right" Style="{StaticResource Round}" Command="{Binding DataContext.OpenSettings, ElementName=Panel}" ToolTip="Sound Mixer settings" AutomationProperties.Name="Sound Mixer settings">
+            <Button DockPanel.Dock="Right" Style="{StaticResource Round}" Command="{Binding DataContext.OpenSettings, ElementName=Panel}" AutomationProperties.Name="Sound Mixer settings">
               <Path Width="17" Height="17" Stretch="Uniform" Stroke="{DynamicResource Ink2}" StrokeThickness="1.6" StrokeLineJoin="Round"
                     Data="M 12,9 A 3,3 0 1 0 12,15 A 3,3 0 1 0 12,9 Z M 10.3,2.5 H 13.7 L 14.2,5.1 L 16.4,6.4 L 18.9,5.5 L 20.6,8.4 L 18.6,10.2 V 13.8 L 20.6,15.6 L 18.9,18.5 L 16.4,17.6 L 14.2,18.9 L 13.7,21.5 H 10.3 L 9.8,18.9 L 7.6,17.6 L 5.1,18.5 L 3.4,15.6 L 5.4,13.8 V 10.2 L 3.4,8.4 L 5.1,5.5 L 7.6,6.4 L 9.8,5.1 Z"/>
             </Button>
-            <Button DockPanel.Dock="Right" Style="{StaticResource Round}" Command="{Binding DataContext.OpenKofi, ElementName=Panel}" ToolTip="If you're feeling generous :)" AutomationProperties.Name="Support on Ko-fi">
+            <Button DockPanel.Dock="Right" Style="{StaticResource Round}" Command="{Binding DataContext.OpenKofi, ElementName=Panel}" AutomationProperties.Name="Support on Ko-fi">
               <Path Width="17" Height="17" Stretch="Uniform" StrokeThickness="1.7" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Data="M 4,9.5 H 16.5 V 14.2 A 4.8,4.8 0 0 1 11.7,19 H 8.8 A 4.8,4.8 0 0 1 4,14.2 Z M 16.5,10.8 H 18 A 2.6,2.6 0 0 1 18,16 H 16.2 M 8,3.5 C 8,5 9.2,4.8 9.2,6.3 M 12,3.5 C 12,5 13.2,4.8 13.2,6.3">
                 <Path.Style><Style TargetType="Path"><Setter Property="Stroke" Value="{DynamicResource Ink2}"/><Style.Triggers>
                   <DataTrigger Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType=Button}}" Value="True"><Setter Property="Stroke" Value="#E5568A"/></DataTrigger>
@@ -1136,15 +1161,12 @@
               <RowDefinition Height="Auto"/>
               <RowDefinition Height="Auto"/>
             </Grid.RowDefinitions>
-            <Button Grid.RowSpan="2" Style="{StaticResource MicTile}" Command="{Binding ToggleMute}" ToolTip="{Binding MuteTip}" AutomationProperties.Name="{Binding MuteTip}"/>
+            <Button Grid.RowSpan="2" Style="{StaticResource MicTile}" Command="{Binding ToggleMute}" AutomationProperties.Name="{Binding MuteTip}"/>
             <DockPanel Grid.Column="1" Grid.ColumnSpan="2" Margin="6,4,0,0" LastChildFill="True">
-              <Button DockPanel.Dock="Right" Style="{StaticResource Pill}" Command="{Binding ToggleOptions}" ToolTip="{Binding OptionsTip}" AutomationProperties.Name="{Binding OptionsTip}">
-                <StackPanel Orientation="Horizontal">
-                  <Path Width="11" Height="11" Margin="0,0,5,0" Stretch="Uniform" Stroke="{DynamicResource Mut}" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" VerticalAlignment="Center"
-                        Data="M 3,6.5 H 21 M 3,12 H 21 M 3,17.5 H 21 M 8,4.5 V 8.5 M 16,10 V 14 M 10,15.5 V 19.5"/>
-                  <TextBlock Text="{Binding ShortcutChip}" FontSize="11.5" Foreground="{DynamicResource Ink2}" MaxWidth="120" TextWrapping="Wrap" VerticalAlignment="Center"/>
-                  <Path Width="8" Height="8" Margin="5,1,0,0" Stretch="Uniform" Stroke="{DynamicResource Mut}" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Data="{Binding OptionsChevron}" VerticalAlignment="Center"/>
-                </StackPanel>
+              <!-- The microphone's options: just a settings icon (the shortcut shows inside the options). -->
+              <Button DockPanel.Dock="Right" Style="{StaticResource Round}" Width="30" Height="30" Margin="0,-6,-2,-6" Command="{Binding ToggleOptions}" AutomationProperties.Name="{Binding OptionsTip}">
+                <Path Width="15" Height="15" Stretch="Uniform" Stroke="{DynamicResource Ink2}" StrokeThickness="1.6" StrokeLineJoin="Round"
+                      Data="M 12,9 A 3,3 0 1 0 12,15 A 3,3 0 1 0 12,9 Z M 10.3,2.5 H 13.7 L 14.2,5.1 L 16.4,6.4 L 18.9,5.5 L 20.6,8.4 L 18.6,10.2 V 13.8 L 20.6,15.6 L 18.9,18.5 L 16.4,17.6 L 14.2,18.9 L 13.7,21.5 H 10.3 L 9.8,18.9 L 7.6,17.6 L 5.1,18.5 L 3.4,15.6 L 5.4,13.8 V 10.2 L 3.4,8.4 L 5.1,5.5 L 7.6,6.4 L 9.8,5.1 Z"/>
               </Button>
               <TextBlock FontSize="13.5" TextWrapping="Wrap" Text="{Binding Name}" VerticalAlignment="Center"/>
             </DockPanel>
@@ -1222,7 +1244,7 @@
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
           </Grid.RowDefinitions>
-          <Button Grid.RowSpan="2" Style="{StaticResource Round}" Width="40" Height="40" VerticalAlignment="Center" Command="{Binding ToggleMute}" ToolTip="{Binding MuteTip}" AutomationProperties.Name="{Binding MuteTip}">
+          <Button Grid.RowSpan="2" Style="{StaticResource Round}" Width="40" Height="40" VerticalAlignment="Center" Command="{Binding ToggleMute}" AutomationProperties.Name="{Binding MuteTip}">
             <Viewbox Width="23" Height="23"><Path Width="24" Height="24" Stretch="None" Stroke="{Binding GlyphInk}" StrokeThickness="1.8" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Data="{Binding Glyph}"/></Viewbox>
           </Button>
           <DockPanel Grid.Column="1" Margin="4,0,0,0">

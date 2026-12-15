@@ -68,6 +68,7 @@ in the tray icon's menu opens the same place.
 | Leave the controller until it falls asleep | Stays in Leanback mode |
 | Press **Ctrl+Alt+T** | Switch between Leanback and desktop mode any time. Lasts until the controller next turns on or off. |
 | Open a game | The controller mouse pauses so the game gets the controller, and comes back when you leave the game. That covers games from Steam and other stores, emulators (Yuzu, Ryujinx, Dolphin, RetroArch and many more), anything Playnite, LaunchBox or Steam starts, and anything running exclusive full screen. |
+| Turn the controller on (or off) while a game fills the screen | Nothing changes yet, and the controller stays with the game. Switching scaling under a full-screen game makes many games minimize, so Leanback Mode waits and switches as soon as you leave or close the game. The controller mouse comes back by itself. |
 | Open Playnite fullscreen, Kodi or Steam Big Picture | Same: these apps have their own controller controls, so the controller mouse steps aside. Press **Home** to take the controller back, and press it again to hand it back to the app. Edit the list in the tray app (Leanback page, "Step aside for controller apps"). |
 
 Left-click the TV icon in the tray for the menu: switch modes, choose
@@ -117,7 +118,7 @@ TV on and it gets the Leanback size within a couple of seconds.
 | LT (hold) | Volume and window switching, see below |
 | LB / RB | Browser back / forward |
 | Start | Windows key (Start menu) |
-| Back / Select | Refresh |
+| Back / Select | Back to the last window (Alt+Tab) |
 | Left stick click | Middle click |
 | Right stick click | F11 (full screen) |
 | Home | Nothing by default (pick an action or an app in the toolkit app) |
@@ -171,7 +172,7 @@ screen. Point the left stick (or the D-pad) at an item and press **A**:
 | Sleep | Puts the PC to sleep. Press A twice, so it never happens by accident |
 | Close | Closes the app in front. Press A twice; the app can still ask to save |
 | Show desktop | Minimizes everything |
-| Mute | Mutes or unmutes the sound |
+| Controller off | Switches the controller off and goes back to desktop mode (Xbox-style controllers; others have their own power button) |
 
 While it's open, the right stick changes the volume (the ring in the middle
 shows it), **X** mutes, and **B** or Home closes the menu. It also shows the
@@ -181,7 +182,7 @@ controller reports it. It closes by itself after 20 seconds without input.
 A quick tap of Home works as before. If your controller layout opened an app
 on Home (Playnite, say), Leanback Mode now opens it on a quick tap instead, so
 holding Home doesn't open it too. Turn the menu off, or pick other items
-(`QuickMenuItems`, also `Screenshot`, `Lock` or `Run:` an app) in the toolkit
+(`QuickMenuItems`, also `Mute`, `Screenshot`, `Lock` or `Run:` an app) in the toolkit
 app or the settings file.
 
 The menu needs an Xbox-style controller (XInput), because only those report the

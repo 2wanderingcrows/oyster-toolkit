@@ -37,6 +37,7 @@
 //   SliderStyle=Standard          Standard, or AppColors: thick pill sliders, each app in its icon's colour
 //   GlassPanel=false              a frosted glass background with soft pools of colour behind the rows
 //   HiddenApps=                   apps left out of the list (right-click an app, Hide from mixer): key>name>path, joined with |
+//   HiddenOutputs=                outputs left out of every list (right-click an output, Hide this output): id>name>, joined with |
 //   PreferredOutputs=             pinned outputs, best first (device ids joined with |)
 //   MicHotkey=Ctrl+Alt+M          mute or unmute every microphone (empty = no shortcut)
 //   MicMode=Toggle|HoldToTalk     press to mute and unmute, or stay muted except while you hold the shortcut
@@ -408,6 +409,10 @@ namespace SoundMixer
         // Apps hidden from the list: each is { key, name, path }. Their volume isn't touched.
         public List<string[]> HiddenApps = new List<string[]>();
         public HashSet<string> HiddenKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        // Outputs left out of every list (Steam's virtual speakers, say): each is { id, name, "" }. Windows' default
+        // output always shows.
+        public List<string[]> HiddenOutputs = new List<string[]>();
+        public HashSet<string> HiddenOutputIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         public static string PathOf { get { return Path.Combine(Program.Dir, "settings.ini"); } }
 
@@ -457,6 +462,8 @@ namespace SoundMixer
             s.SplitWebApps = Ini.Bool(d, "SplitWebApps", false);
             s.HiddenApps = ParseHidden(Ini.Get(d, "HiddenApps", ""));
             foreach (var h in s.HiddenApps) s.HiddenKeys.Add(h[0]);
+            s.HiddenOutputs = ParseHidden(Ini.Get(d, "HiddenOutputs", ""));
+            foreach (var h in s.HiddenOutputs) s.HiddenOutputIds.Add(h[0]);
             return s;
         }
 
@@ -2004,6 +2011,7 @@ namespace SoundMixer
         // play again. A quiet moment in a song rarely lasts that long right at a resume, and every step is logged.
         void ListenAfterPlay(string id)
         {
+            int gen = NowPlaying.Presses(id);
             int samples = 0;
             float loudest = 0;
             var t = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1500) };
@@ -2012,6 +2020,7 @@ namespace SoundMixer
                 t.Interval = TimeSpan.FromMilliseconds(200);
                 var card = Vm.Media.Cards.FirstOrDefault(c => c.Id == id);
                 if (card == null || !card.Item.Playing) { t.Stop(); return; }   // paused again, or gone: the play check handles "said yes, stayed paused"
+                if (!NowPlaying.StillWanted(id, gen)) { t.Stop(); return; }     // pressed again: that press starts its own listening
                 var app = AppFor(card.Item);
                 var meters = app == null ? new List<IAudioMeterInformation>() : app.Sessions.Where(x => x.Meter != null).Select(x => x.Meter).ToList();
                 if (meters.Count == 0) { t.Stop(); Program.Log("Media card: play: " + id + " has no sound session to listen to yet."); return; }
@@ -2020,7 +2029,7 @@ namespace SoundMixer
                 if (++samples < 9) return;
                 t.Stop();
                 Program.Log("Media card: play: " + id + " says it's playing but no sound is coming out; waking its window.");
-                NowPlaying.Command(id, "wake");
+                NowPlaying.Command(id, "wake:" + gen);
             };
             t.Start();
         }
@@ -2207,6 +2216,23 @@ namespace SoundMixer
                 if ((DateTime.UtcNow - Likes.LastPress).TotalSeconds < 2) return;
                 Hide();
             };
+            // Right-click an output, in the outputs list or under an app's pill, for Hide this output.
+            w.PreviewMouseRightButtonUp += delegate(object s, MouseButtonEventArgs e)
+            {
+                // Only a row of a list of outputs (not the master volume card, which shows the default output too).
+                FrameworkElement outRow = null;
+                for (var up = e.OriginalSource as DependencyObject; up != null && up != w; up = up is Visual ? VisualTreeHelper.GetParent(up) : null)
+                    if (up is ContentPresenter && ItemsControl.ItemsControlFromItemContainer(up) != null) { outRow = (FrameworkElement)up; break; }
+                if (outRow == null) return;
+                var outRoute = outRow.DataContext as RouteVm;
+                var outDev = outRow.DataContext as DeviceVm;
+                string outId = outRoute != null ? outRoute.Id : outDev != null ? outDev.Id : null;
+                if (string.IsNullOrEmpty(outId)) return;   // not an output (or the "Default" row under a pill)
+                var outVm = Vm.Devices.FirstOrDefault(x => x.Id == outId);
+                if (outVm == null) return;
+                e.Handled = true;
+                ShowOutputMenu(outVm, WF.Cursor.Position);
+            };
             // Right-click an app (or press the menu key on it) for Hide from mixer.
             var appList = w.FindName("AppList") as UIElement;
             if (appList != null)
@@ -2315,6 +2341,67 @@ namespace SoundMixer
             rowMenu = m;
             rowMenuUp = true;
             ModernMenuRenderer.ShowAt(m, at);
+        }
+
+        void ShowOutputMenu(DeviceVm d, SD.Point at)
+        {
+            if (rowMenu != null && !rowMenu.Visible) { rowMenu.Dispose(); rowMenu = null; }
+            if (rowMenu != null) return;
+            var m = new WF.ContextMenuStrip();
+            string id = d.Id, name = OutLabel(d);
+            if (d.IsDefault)
+                m.Items.Add(new WF.ToolStripMenuItem("Hide this output", null, (EventHandler)null)
+                    { Tag = "\uED1A", Enabled = false, ToolTipText = "It's Windows' default output. Pick another one first to hide it." });
+            else
+                m.Items.Add(new WF.ToolStripMenuItem("Hide this output", null, delegate { HideOutput(id, name); })
+                    { Tag = "\uED1A", ToolTipText = name + " leaves every list in Sound Mixer. Apps already playing on it keep playing there." });
+            if (cfg.HiddenOutputs.Count > 0)
+            {
+                m.Items.Add(new WF.ToolStripSeparator());
+                foreach (var h in cfg.HiddenOutputs.Take(8))
+                {
+                    string hid = h[0];
+                    m.Items.Add(new WF.ToolStripMenuItem("Show " + h[1], null, delegate { ShowHiddenOutput(hid); }) { Tag = "\uE890" });
+                }
+            }
+            ModernMenuRenderer.Style(m, true);
+            bool picked = false;
+            m.ItemClicked += delegate { picked = true; };
+            m.Closed += delegate
+            {
+                panel.Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(delegate
+                {
+                    rowMenuUp = false;
+                    if (rowMenu == m) rowMenu = null;
+                    if (panel.IsVisible && !panel.IsActive)
+                    {
+                        if (picked) panel.Activate();
+                        else Hide();
+                    }
+                }));
+            };
+            rowMenu = m;
+            rowMenuUp = true;
+            ModernMenuRenderer.ShowAt(m, at);
+        }
+
+        public void HideOutput(string id, string name)
+        {
+            var list = new List<string[]>(cfg.HiddenOutputs);
+            list.RemoveAll(h => string.Equals(h[0], id, StringComparison.OrdinalIgnoreCase));
+            list.Add(new[] { id, name, "" });
+            Program.Log("Hid the output " + name + " (" + id + ").");
+            SaveSettings(new Dictionary<string, string> { { "HiddenOutputs", Settings.JoinHidden(list) } });
+            if (panel != null && panel.IsVisible) Refresh(true);
+        }
+
+        public void ShowHiddenOutput(string id)
+        {
+            var list = new List<string[]>(cfg.HiddenOutputs);
+            if (list.RemoveAll(h => string.Equals(h[0], id, StringComparison.OrdinalIgnoreCase)) == 0) return;
+            Program.Log("Showing the output " + id + " again.");
+            SaveSettings(new Dictionary<string, string> { { "HiddenOutputs", Settings.JoinHidden(list) } });
+            if (panel != null && panel.IsVisible) Refresh(true);
         }
 
         // ---- web apps with a slider of their own
@@ -2844,8 +2931,13 @@ namespace SoundMixer
             WriteStatus(outputs);
         }
 
+        // Hidden outputs stay out of every list; Windows' default output always shows, so the header can name it.
+        bool OutputHidden(DeviceInfo d) { return !d.IsDefault && cfg.HiddenOutputIds.Contains(d.Id); }
+
         void ShowOutputs(List<DeviceInfo> outputs)
         {
+            foreach (var d in outputs.Where(OutputHidden)) { Audio.Release(d.Endpoint); Audio.Release(d.Meter); d.Endpoint = null; d.Meter = null; }
+            outputs = outputs.Where(d => !OutputHidden(d)).ToList();
             var old = Vm.Devices.ToList();
             bool same = old.Count == outputs.Count;
             for (int i = 0; same && i < outputs.Count; i++) same = old[i].Id == outputs[i].Id;
@@ -3176,9 +3268,10 @@ namespace SoundMixer
             sb.AppendLine("Volume=" + Math.Round(MasterVolume * 100).ToString(CultureInfo.InvariantCulture));
             sb.AppendLine("Muted=" + (masterMuted ? "true" : "false"));
             sb.AppendLine("PerAppOutput=" + (Routing.Available ? "true" : "false"));
-            sb.AppendLine("Outputs=" + outputs.Count);
-            for (int i = 0; i < outputs.Count; i++)
-                sb.AppendLine("Output" + (i + 1) + "=" + outputs[i].Id + "|" + outputs[i].Name.Replace("|", "/") + "|" + outputs[i].Kind + (outputs[i].IsDefault ? "|default" : ""));
+            var listed = outputs.Where(d => !OutputHidden(d)).ToList();
+            sb.AppendLine("Outputs=" + listed.Count);
+            for (int i = 0; i < listed.Count; i++)
+                sb.AppendLine("Output" + (i + 1) + "=" + listed[i].Id + "|" + listed[i].Name.Replace("|", "/") + "|" + listed[i].Kind + (listed[i].IsDefault ? "|default" : ""));
             sb.AppendLine("IconProblem=" + SystemIcon.Problem);
             sb.AppendLine("CanReplaceIcon=" + (SystemIcon.Supported ? "true" : "false"));
             sb.AppendLine("TakenHotkeys=" + (keys == null ? "" : string.Join(",", keys.Taken.ToArray())));
@@ -4401,6 +4494,38 @@ namespace SoundMixer
                 new System.Windows.Input.KeyboardFocusChangedEventHandler(OnPreviewFocus), true);
             System.Windows.EventManager.RegisterClassHandler(typeof(System.Windows.Window), System.Windows.FrameworkElement.LoadedEvent,
                 new System.Windows.RoutedEventHandler(OnWindowLoaded), true);
+            HookKeys();
+        }
+
+        // Every key this thread's windows get, whatever has the focus (even nothing), and even if a control handles it.
+        static readonly System.Collections.Generic.HashSet<System.Windows.Threading.Dispatcher> keysHooked = new System.Collections.Generic.HashSet<System.Windows.Threading.Dispatcher>();
+        static void HookKeys()
+        {
+            lock (keysHooked) if (!keysHooked.Add(System.Windows.Threading.Dispatcher.CurrentDispatcher)) return;
+            System.Windows.Input.InputManager.Current.PreNotifyInput += delegate(object s, System.Windows.Input.NotifyInputEventArgs e)
+            {
+                var k = e.StagingItem.Input as System.Windows.Input.KeyEventArgs;
+                if (k != null && k.RoutedEvent == System.Windows.Input.Keyboard.PreviewKeyDownEvent) OnKey(k);
+            };
+        }
+
+        // Whether the last key pressed in this app moves around (Tab, arrows, an access key...). Alt, Ctrl, Shift and
+        // the Windows key alone don't: they're also tapped on the way to other apps.
+        static bool navKey;
+
+        static void OnKey(System.Windows.Input.KeyEventArgs e)
+        {
+            var k = e.Key == System.Windows.Input.Key.System ? e.SystemKey : e.Key;
+            navKey = k != System.Windows.Input.Key.LeftAlt && k != System.Windows.Input.Key.RightAlt
+                && k != System.Windows.Input.Key.LeftCtrl && k != System.Windows.Input.Key.RightCtrl
+                && k != System.Windows.Input.Key.LeftShift && k != System.Windows.Input.Key.RightShift
+                && k != System.Windows.Input.Key.LWin && k != System.Windows.Input.Key.RWin && k != System.Windows.Input.Key.None;
+        }
+
+        // The keyboard is moving the focus right now: the last thing the person did in this app was a key that moves.
+        static bool FromKeyboard()
+        {
+            return navKey && System.Windows.Input.InputManager.Current.MostRecentInputDevice is System.Windows.Input.KeyboardDevice;
         }
 
         // Controls whose pressed or hovered look is all they need from the pointer. Anything else (text boxes, lists,
@@ -4421,14 +4546,29 @@ namespace SoundMixer
                 || System.Windows.Input.Mouse.MiddleButton == System.Windows.Input.MouseButtonState.Pressed;
         }
 
+        // A button, slider or scroll bar takes the keyboard focus only from the keyboard. Any other way (a mouse press,
+        // Windows handing the focus back when the window comes to the front again, code) is refused, so the ring that
+        // marks the keyboard's place can't show after a click. Before tray 2.10 and Sound Mixer 1.55 only a press was refused: WPF still
+        // remembered the pressed button as the window's focus and gave it back, ring and all, when a click had sent
+        // the front to another app and it came back (Sound Mixer's like button, whose press pokes the browser).
         static void OnPreviewFocus(object sender, System.Windows.Input.KeyboardFocusChangedEventArgs e)
         {
             // The event tunnels from the window down to the control: act once, at the control itself.
-            if (!ReferenceEquals(sender, e.NewFocus) || !PointerOnly(e.NewFocus) || !PointerPressed()) return;
-            e.Handled = true;   // the control doesn't take the focus, so it can't show (or later get back) the ring
-            var w = System.Windows.Window.GetWindow((System.Windows.DependencyObject)e.NewFocus);
+            if (!ReferenceEquals(sender, e.NewFocus) || !PointerOnly(e.NewFocus) || FromKeyboard()) return;
+            e.Handled = true;   // the control doesn't take the focus, so it can't show the ring
+            var el = (System.Windows.DependencyObject)e.NewFocus;
+            var w = System.Windows.Window.GetWindow(el);
             var old = e.OldFocus as System.Windows.DependencyObject;
-            if (w == null || old == null || old == w) return;
+            bool press = PointerPressed();
+            // When the keyboard focus is refused, Focus() remembers the control as its window's focus instead, to give it
+            // back later. Forget it, just after (Focus() is still running now).
+            el.Dispatcher.BeginInvoke(new Action(delegate
+            {
+                var scope = System.Windows.Input.FocusManager.GetFocusScope(el);
+                if (scope != null && ReferenceEquals(System.Windows.Input.FocusManager.GetFocusedElement(scope), el))
+                    System.Windows.Input.FocusManager.SetFocusedElement(scope, null);
+            }), System.Windows.Threading.DispatcherPriority.Send);
+            if (!press || w == null || old == null || old == w) return;
             // Whatever had the focus before (a text box, or a button reached with Tab) gives it up, as on Windows:
             // the text box saves what was typed, and the ring goes away. Just after this press, not during it.
             w.Dispatcher.BeginInvoke(new Action(delegate
@@ -4442,6 +4582,7 @@ namespace SoundMixer
         {
             var w = sender as System.Windows.Window;
             if (w == null || (bool)w.GetValue(HookedProperty)) return;
+            HookKeys();   // a window on another thread of the app
             w.SetValue(HookedProperty, true);
             w.IsVisibleChanged += delegate
             {
@@ -4459,8 +4600,9 @@ namespace SoundMixer
         // For the self-test. Really presses the mouse on every button in a window that's on screen, and lets go away
         // from it (so nothing is clicked), then hides the window and shows it again, the way a click that opens
         // another app or closes the panel does. No control may have the keyboard focus afterwards, and every one must
-        // look exactly as it did before it was touched: no ring, border or hover shade left behind. Then Tab must
-        // still give a control the focus, for the keyboard.
+        // look exactly as it did before it was touched: no ring, border or hover shade left behind. Before
+        // that, another window takes the front and gives it back, without hiding: nothing may get the focus back. Then
+        // Tab must still give a control the focus, for the keyboard.
         // ------------------------------------------------------------------
         public static bool SelfTest(System.Windows.Window w, string name, System.Text.StringBuilder report, int limit, Func<System.Windows.Controls.Primitives.ButtonBase, bool> skip)
         {
@@ -4507,6 +4649,36 @@ namespace SoundMixer
                         report.AppendLine("FAILED: " + name + ": " + Describe(b) + " took the keyboard focus from a mouse press");
                     }
                 }
+
+                // The click that hands the press on to another app (a browser's like button, Windows' own mixer): the
+                // window loses the front and gets it back without hiding. Windows then gives the keyboard focus back to
+                // whatever the window remembers, so a press must leave nothing remembered (Sound Mixer 1.54's like button).
+                var other = new System.Windows.Window { Width = 160, Height = 90, Left = 8, Top = screen.Bottom - 140, ShowInTaskbar = false,
+                    WindowStyle = System.Windows.WindowStyle.ToolWindow, Topmost = true, ShowActivated = true, Title = "away" };
+                other.Show();
+                other.Activate();
+                Pump(300);
+                bool away = !w.IsActive;
+                Back(w);
+                Pump(400);
+                var back = System.Windows.Input.Keyboard.FocusedElement as System.Windows.DependencyObject;
+                if (back != null && back != w && PointerOnly(back))
+                {
+                    ok = false;
+                    report.AppendLine("FAILED: " + name + ": " + Describe(back) + " got the keyboard focus (and its ring) back when the window came to the front again");
+                }
+                for (int i = 0; i < all.Count; i++)
+                {
+                    var b = all[i];
+                    if (b.IsVisible && b.IsKeyboardFocusWithin && b != back)
+                    {
+                        ok = false;
+                        report.AppendLine("FAILED: " + name + ": " + Describe(b) + " has the keyboard focus after the window came to the front again");
+                    }
+                }
+                if (!away) report.AppendLine("focus ring " + name + ": note: the other window didn't take the front, so coming back wasn't tested");
+                other.Close();
+                Pump(100);
 
                 // The click that opens another app or hides the panel, then opening it again.
                 w.Hide();
@@ -4655,6 +4827,17 @@ namespace SoundMixer
                     keybd_event(0x12, 0, 2, UIntPtr.Zero);
                     SetForegroundWindow(h);
                 }
+                w.Activate();
+            }
+            catch { }
+        }
+
+        // Back to the front from another window of this app (no key tap: that would count as keyboard use).
+        static void Back(System.Windows.Window w)
+        {
+            try
+            {
+                SetForegroundWindow(new System.Windows.Interop.WindowInteropHelper(w).Handle);
                 w.Activate();
             }
             catch { }
@@ -6462,6 +6645,28 @@ namespace SoundMixer
                 // The carousel: three players, the one in the middle full width with a pill on each side; a swipe
                 // (a tilt of the wheel here) moves to the next; dragging the bar seeks.
                 if (!CarouselCheck(mixer, root, outDir, report)) rc = 1;
+
+                // Hidden outputs: device ids (braces, dots, #) survive the settings line.
+                {
+                    string oid = "{0.0.0.00000000}.{a1b2c3d4-0000-4000-8000-000000000001}";
+                    var back = Settings.ParseHidden(Settings.JoinHidden(new List<string[]> { new[] { oid, "Speakers (Steam Streaming Speakers)", "" } }));
+                    bool hidOk = back.Count == 1 && back[0][0] == oid && back[0][1] == "Speakers (Steam Streaming Speakers)";
+                    report.AppendLine(hidOk ? "hidden outputs: saved and read back, OK" : "FAILED: hidden outputs: a device id didn't survive settings.ini");
+                    if (!hidOk) rc = 1;
+                }
+
+                // Play, pause, play, pause in quick succession: only the last press may still act. A play check from an
+                // earlier press waking the player's window would close the mixer (Max, 1.54).
+                {
+                    string pid = "selftest.fast-toggle";
+                    var gens = new List<int>();
+                    for (int k = 0; k < 6; k++) gens.Add(NowPlaying.Pressed(pid));
+                    bool fastOk = NowPlaying.StillWanted(pid, gens[5]);
+                    for (int k = 0; k < 5; k++) if (NowPlaying.StillWanted(pid, gens[k])) fastOk = false;
+                    report.AppendLine(fastOk ? "fast play/pause: only the last of 6 quick presses may check or wake its player, OK"
+                                             : "FAILED: fast play/pause: an earlier press could still wake its player (and close the mixer)");
+                    if (!fastOk) rc = 1;
+                }
 
                 vm.ShowDevices = true;
                 vm.Apps[1].Expanded = true;
@@ -10337,8 +10542,19 @@ namespace SoundMixer
         public static void SetOpen(bool v) { open = v; if (v) wake.Set(); }
         public static void SetEnabled(bool v) { if (on == v) return; on = v; wake.Set(); }
 
+        // Play/pause presses per player. A check started by one press (is it really playing?) gives up as soon as the
+        // player is pressed again: quick play, pause, play must never end with Sound Mixer pulling the player's window
+        // forward (which closes the mixer) or overriding the last press. Up to 1.54 a pause pressed within 1.5 s of a
+        // play looked like "said yes but stayed paused", so the browser came forward and was told to play again.
+        static readonly Dictionary<string, int> presses = new Dictionary<string, int>();
+        public static int Pressed(string id) { lock (presses) { int n; presses.TryGetValue(id, out n); presses[id] = ++n; return n; } }
+        public static int Presses(string id) { lock (presses) { int n; presses.TryGetValue(id, out n); return n; } }
+        // True while no other press of this player came after press number gen.
+        public static bool StillWanted(string id, int gen) { return Presses(id) == gen; }
+
         public static void Command(string id, string what)
         {
+            if (what == "toggle") what = "toggle:" + Pressed(id);   // the press's number goes with it, for its play check
             lock (commands) { commands.Enqueue(new KeyValuePair<string, string>(id, what)); if (commands.Count > 8) commands.Dequeue(); }
             wake.Set();
         }
@@ -10440,7 +10656,7 @@ namespace SoundMixer
         // froze while minimized) keeps its place in Windows' media list, but the press never reaches it. So a
         // second and a half later, if it still isn't playing, its window comes forward (which wakes the page)
         // and it's asked again. Each step goes in the log.
-        static void CheckPlayed(global::Windows.Media.Control.GlobalSystemMediaTransportControlsSession s, string id)
+        static void CheckPlayed(global::Windows.Media.Control.GlobalSystemMediaTransportControlsSession s, string id, int gen)
         {
             try
             {
@@ -10450,10 +10666,12 @@ namespace SoundMixer
                     {
                         Thread.Sleep(1500);
                         if (IsPlaying(s)) { Program.Log("Media card: play: " + id + " is playing."); return; }
+                        if (!StillWanted(id, gen)) { Program.Log("Media card: play: " + id + " was pressed again; not checked."); return; }
                         var known = lastList;
                         MediaItem item = known == null ? null : known.FirstOrDefault(i => i.Id == id);
                         string jumped = item != null ? "jumped: " + TabJump.GoNow(item) : "player not in the list.";
                         Thread.Sleep(800);
+                        if (!StillWanted(id, gen)) { Program.Log("Media card: play: " + id + " said yes but stayed paused; " + jumped + " Pressed again since, so not asked again."); return; }
                         bool again = Wait(s.TryPlayAsync(), 1500);
                         Thread.Sleep(1200);
                         Program.Log("Media card: play: " + id + " said yes but stayed paused; " + jumped + " Asked again (" + (again ? "accepted" : "refused") + "): " + (IsPlaying(s) ? "now playing." : "still paused."));
@@ -10477,8 +10695,10 @@ namespace SoundMixer
                 foreach (var s in manager.GetSessions())
                 {
                     if (!string.Equals(s.SourceAppUserModelId ?? "", c.Key, StringComparison.Ordinal)) continue;
-                    if (c.Value == "toggle")
+                    if (c.Value.StartsWith("toggle:", StringComparison.Ordinal))
                     {
+                        int tgen;
+                        int.TryParse(c.Value.Substring(7), out tgen);
                         // Ask for play or pause by name: browsers (YouTube Music and other web apps in Chrome or Edge)
                         // only offer Play and Pause to Windows, not the combined toggle, so a toggle alone could do
                         // nothing until their window was brought forward. The toggle stays as the fallback.
@@ -10493,11 +10713,13 @@ namespace SoundMixer
                         bool done = playing ? (canPause && Wait(s.TryPauseAsync(), 1500)) : (canPlay && Wait(s.TryPlayAsync(), 1500));
                         if (!done) done = Wait(s.TryTogglePlayPauseAsync(), 1500);
                         if (!done) Program.Log("A player didn't take " + (playing ? "pause" : "play") + ": " + c.Key);
-                        else if (!playing) CheckPlayed(s, c.Key);
+                        else if (!playing) CheckPlayed(s, c.Key, tgen);
                         break;
                     }
-                    if (c.Value == "wake")
+                    if (c.Value.StartsWith("wake:", StringComparison.Ordinal))
                     {
+                        int wgen;
+                        if (!int.TryParse(c.Value.Substring(5), out wgen) || !StillWanted(c.Key, wgen)) { Program.Log("Media card: play: " + c.Key + " was pressed again; not woken."); break; }
                         var known0 = lastList;
                         MediaItem woke = known0 == null ? null : known0.FirstOrDefault(i => i.Id == c.Key);
                         var ses = s;
@@ -10507,6 +10729,7 @@ namespace SoundMixer
                             {
                                 string jumped = woke != null ? TabJump.GoNow(woke) : "player not in the list.";
                                 Thread.Sleep(800);
+                                if (!StillWanted(c.Key, wgen)) { Program.Log("Media card: play: woke " + c.Key + " (" + jumped + "); pressed again since, so not asked to play."); return; }
                                 bool again = Wait(ses.TryPlayAsync(), 1500);
                                 Program.Log("Media card: play: woke " + c.Key + " (" + jumped + ") and asked it to play again (" + (again ? "accepted" : "refused") + ").");
                             }
