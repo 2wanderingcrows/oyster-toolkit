@@ -144,7 +144,6 @@ namespace SoundMixer
                 Tips.Defaults();
                 var app = new Application();
                 app.ShutdownMode = ShutdownMode.OnExplicitShutdown;
-                Stall.Start(outDir);
                 SmoothScroll.Install(delegate { return Look.Motion && SystemParameters.ClientAreaAnimation; });
                 var mixer = new Mixer(first == "--open");
                 app.Run();
@@ -6862,6 +6861,7 @@ namespace SoundMixer
                 Tips.Defaults();
                 var app = new Application();
                 app.ShutdownMode = ShutdownMode.OnExplicitShutdown;
+                Stall.Start(outDir);
                 Look.Apply(false, Color.FromRgb(0x3B, 0x6C, 0xF6));
 
                 var mixer = new Mixer();
