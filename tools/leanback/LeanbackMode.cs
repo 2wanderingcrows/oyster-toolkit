@@ -4261,6 +4261,8 @@ namespace LeanbackMode
                 try { settings.Save(); } catch (Exception ex) { Log.Write("save failed: " + ex.Message); }
                 UpdateUi();
             });
+            menu.Items.Add(new ToolStripMenuItem("Support on Ko-fi", null, delegate { try { Process.Start("https://ko-fi.com/wanderingcrow"); } catch { } }) { ToolTipText = "If you're feeling generous :)" }); // the very top (Max, 2026-12-16)
+            menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add(statusItem);
             menu.Items.Add(toggleItem);
             menu.Items.Add(new ToolStripSeparator());
@@ -4280,7 +4282,6 @@ namespace LeanbackMode
             menu.Items.Add(new ToolStripMenuItem("Preview transition", null, delegate { Preview(); }));
             menu.Items.Add(new ToolStripMenuItem("Edit settings...", null, delegate { Process.Start("notepad.exe", "\"" + Settings.FilePath + "\""); }));
             menu.Items.Add(new ToolStripMenuItem("Check for updates", null, delegate { OysterUpdates.Open(); }));
-            menu.Items.Add(new ToolStripMenuItem("Support on Ko-fi", null, delegate { try { Process.Start("https://ko-fi.com/wanderingcrow"); } catch { } }) { ToolTipText = "If you're feeling generous :)" });
             menu.Items.Add(new ToolStripMenuItem("Exit (back to desktop mode)", null, delegate { ExitApp(); }));
             trayMenu = menu;
             ModernMenuRenderer.Style(menu, false);
