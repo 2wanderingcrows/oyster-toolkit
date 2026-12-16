@@ -16247,6 +16247,7 @@ namespace OysterToolkit
                 shell.Vm.Page = "sound";
                 shell.Vm.Sound.MicOpen = true;
                 Save(main, 1100, Path.Combine(outDir, "settings-sound-mic.png"), report);
+                Save(main, 744, Path.Combine(outDir, "narrow-settings-sound-mic.png"), report);
                 shell.Vm.Sound.MicOpen = false;
                 shell.Vm.Page = "az";
                 foreach (var tab in shell.Vm.Az.ScreenTabs) if (tab.Key == "LG TV SSCR2") tab.IsSelected = true;
@@ -16293,6 +16294,7 @@ namespace OysterToolkit
                 foreach (var page in new[] { "tabs", "focus", "sound", "lean" })
                 {
                     shell.Vm.Page = page;
+                    shell.Vm.Sound.MicOpen = page == "sound";
                     var pv = Detach(shell.BuildMain());
                     Save(pv, 1100, Path.Combine(outDir, "settings-" + page + "-dark.png"), report);
                     Save(pv, 744, Path.Combine(outDir, "narrow-settings-" + page + "-dark.png"), report);
