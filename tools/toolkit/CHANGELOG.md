@@ -3,6 +3,7 @@
 ## 2.17
 - Names under the circles in the tray panel ("Desktop mode", "Game Mode" and the rest) are never cut off at the edges any more. They use the full width of their spot and wrap onto a second line between words when they need to.
 - The built-in check that runs before every release now also fails when any text is cut off at its sides, so this can't come back unnoticed.
+- When a submenu in the tray menu or a circle's menu opens to the left (Profile, Game Mode), its arrow is on the left too and points left, like Windows' own menus.
 
 ## 2.16
 - "Colours" is now spelled "colors" everywhere in the settings.
