@@ -16385,7 +16385,10 @@ namespace OysterToolkit
                     shell.Vm.Sound.MicOpen = true;
                     Save(mainDark, 1100, Path.Combine(outDir, tag + "-settings-sound-mic.png"), report);
                     Theme.PreviewDark = true;
+                    shell.Vm.Sound.MicOpen = false;
                     var micDark = Detach(shell.BuildMain());
+                    Ui.Settle();
+                    shell.Vm.Sound.MicOpen = true; // opened once it's built, as a click opens it
                     Save(micDark, 744, Path.Combine(outDir, "narrow-" + tag + "-settings-sound-mic.png"), report);
                     Theme.PreviewDark = null;
                     shell.Vm.Sound.MicOpen = false;
