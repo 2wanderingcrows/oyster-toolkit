@@ -3495,7 +3495,7 @@ namespace OysterToolkit
             last = DateTime.UtcNow;
             try
             {
-                if (on == null) { on = Player(Wave(1.0, true)); off = Player(Wave(0.82, false)); }
+                if (on == null) { on = Player(Wave(1.0, true)); off = Player(Wave(0.82, true)); }
                 (up ? on : off).Play();
             }
             catch (Exception ex) { Log.Write("click sound: " + ex.Message); Theme.Clicks = false; }
