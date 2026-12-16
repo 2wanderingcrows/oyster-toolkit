@@ -1035,24 +1035,24 @@
               <Border Style="{StaticResource RowFirst}">
                 <StackPanel>
                   <TextBlock Text="In the tray panel" Style="{StaticResource CardTitle}"/>
-                  <TextBlock Text="Circles you can click to switch these in one go. Right-click one for more." Style="{StaticResource Hint}" TextWrapping="Wrap"/>
+                  <TextBlock Text="Tiles you can click to switch these in one go. Right-click one for more." Style="{StaticResource Hint}" TextWrapping="Wrap"/>
                 </StackPanel>
               </Border>
               <Border Style="{StaticResource Row}">
                 <DockPanel>
-                  <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" IsChecked="{Binding PanelLocation, Mode=TwoWay}" AutomationProperties.Name="Location circle"/>
+                  <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" IsChecked="{Binding PanelLocation, Mode=TwoWay}" AutomationProperties.Name="Location tile"/>
                   <TextBlock Text="Location" Style="{StaticResource Label}" VerticalAlignment="Center"/>
                 </DockPanel>
               </Border>
               <Border Style="{StaticResource Row}">
                 <DockPanel>
-                  <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" IsChecked="{Binding PanelCamera, Mode=TwoWay}" AutomationProperties.Name="Camera circle"/>
+                  <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" IsChecked="{Binding PanelCamera, Mode=TwoWay}" AutomationProperties.Name="Camera tile"/>
                   <TextBlock Text="Camera" Style="{StaticResource Label}" VerticalAlignment="Center"/>
                 </DockPanel>
               </Border>
               <Border Style="{StaticResource Row}">
                 <DockPanel>
-                  <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" IsChecked="{Binding PanelDefender, Mode=TwoWay}" AutomationProperties.Name="Defender circle"/>
+                  <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" IsChecked="{Binding PanelDefender, Mode=TwoWay}" AutomationProperties.Name="Defender tile"/>
                   <TextBlock Text="Microsoft Defender" Style="{StaticResource Label}" VerticalAlignment="Center"/>
                 </DockPanel>
               </Border>
@@ -2096,7 +2096,7 @@
             </Border>
           </Border>
 
-          <TextBlock Text="Panel circle" Style="{StaticResource PageSection}"/>
+          <TextBlock Text="Panel tile" Style="{StaticResource PageSection}"/>
           <Border Style="{StaticResource Card}">
             <StackPanel>
               <Border Style="{StaticResource RowFirst}">
@@ -2107,7 +2107,7 @@
                       <RadioButton Style="{StaticResource Seg}" GroupName="FgCircle" Content="Every mode in turn" IsChecked="{Binding CircleCycle, Mode=TwoWay}"/>
                     </StackPanel>
                   </Border>
-                  <StackPanel Margin="0,0,16,0"><TextBlock Text="A click on the circle" Style="{StaticResource CardTitle}"/><TextBlock Text="{Binding CircleHint}" Style="{StaticResource Hint}" TextWrapping="Wrap"/></StackPanel>
+                  <StackPanel Margin="0,0,16,0"><TextBlock Text="A click on the tile" Style="{StaticResource CardTitle}"/><TextBlock Text="{Binding CircleHint}" Style="{StaticResource Hint}" TextWrapping="Wrap"/></StackPanel>
                 </DockPanel>
               </Border>
               <Border Style="{StaticResource Row}" Visibility="{Binding CircleToggle, Converter={StaticResource Vis}}">
@@ -2964,7 +2964,7 @@
               <Border Style="{StaticResource Row}">
                 <DockPanel>
                   <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" IsChecked="{Binding Clicks, Mode=TwoWay}" AutomationProperties.Name="Click sounds"/>
-                  <StackPanel Margin="0,0,12,0"><TextBlock Text="Click sounds" Style="{StaticResource Label}"/><TextBlock Text="A soft, quiet click when you flip a switch or a circle in the tray panel." Style="{StaticResource Hint}" TextWrapping="Wrap"/></StackPanel>
+                  <StackPanel Margin="0,0,12,0"><TextBlock Text="Click sounds" Style="{StaticResource Label}"/><TextBlock Text="A soft, quiet click when you flip a switch or a tile in the tray panel." Style="{StaticResource Hint}" TextWrapping="Wrap"/></StackPanel>
                 </DockPanel>
               </Border>
             </StackPanel>

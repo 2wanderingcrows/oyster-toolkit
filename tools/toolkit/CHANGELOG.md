@@ -1,5 +1,8 @@
 # Toolkit tray app changelog
 
+## 2.18
+- The tools in the tray panel are squircles (rounded squares) instead of circles, to match the app icon and the rest of the toolkit. Settings and Help now call them tiles.
+
 ## 2.17
 - Names under the circles in the tray panel ("Desktop mode", "Game Mode" and the rest) are never cut off at the edges any more. They use the full width of their spot and wrap onto a second line between words when they need to.
 - The built-in check that runs before every release now also fails when any text is cut off at its sides, so this can't come back unnoticed.

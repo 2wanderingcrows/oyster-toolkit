@@ -187,7 +187,7 @@
       <Grid>
         <StackPanel x:Name="Home">
 
-          <!-- Round toggles, four across. Drag one to move it; the order is saved. Labels take their cell's width
+          <!-- Toggles, four across: squircles (rounded squares), like the app icon and the rest of the toolkit. Drag one to move it; the order is saved. Labels take their cell's width
                (never a fixed width, which got cut off once the glass card made the cells narrower) and wrap between words. -->
           <!-- With the glass look the circles sit on a see-through card, like Sound Mixer's rows. -->
           <Border Margin="{DynamicResource FlyoutCardMargin}" CornerRadius="14" Background="{DynamicResource FlyoutCard}" BorderBrush="{DynamicResource FlyoutCardLine}" BorderThickness="1">
@@ -203,15 +203,15 @@
                         <StackPanel.RenderTransform><ScaleTransform x:Name="Lift" ScaleX="1" ScaleY="1"/></StackPanel.RenderTransform>
                         <Grid Width="52" Height="52" HorizontalAlignment="Center" RenderTransformOrigin="0.5,0.5">
                           <Grid.RenderTransform><ScaleTransform x:Name="Squish" ScaleX="1" ScaleY="1"/></Grid.RenderTransform>
-                          <Ellipse x:Name="Base" Fill="{DynamicResource Soft}" StrokeThickness="1.5"/>
-                          <Ellipse x:Name="DropFill" Fill="{DynamicResource AccentSoft}" Stroke="{DynamicResource Accent}" StrokeThickness="2" Opacity="0"/>
-                          <Ellipse x:Name="OnFill" Fill="{Binding HueSoft}" Stroke="{Binding HueRing}" StrokeThickness="1.5" Opacity="0"/>
+                          <Rectangle x:Name="Base" RadiusX="16" RadiusY="16" Fill="{DynamicResource Soft}" StrokeThickness="1.5"/>
+                          <Rectangle x:Name="DropFill" RadiusX="16" RadiusY="16" Fill="{DynamicResource AccentSoft}" Stroke="{DynamicResource Accent}" StrokeThickness="2" Opacity="0"/>
+                          <Rectangle x:Name="OnFill" RadiusX="16" RadiusY="16" Fill="{Binding HueSoft}" Stroke="{Binding HueRing}" StrokeThickness="1.5" Opacity="0"/>
                           <Image x:Name="Grey" Source="{Binding GreyIcon}" Width="26" Height="26" Opacity="0.7"/>
                           <Image x:Name="Colour" Source="{Binding Icon}" Width="26" Height="26" Opacity="0"/>
-                          <Ellipse x:Name="AlertFill" Fill="{Binding AlertSoft}" Stroke="{Binding AlertRing}" StrokeThickness="1.5" Opacity="0"/>
+                          <Rectangle x:Name="AlertFill" RadiusX="16" RadiusY="16" Fill="{Binding AlertSoft}" Stroke="{Binding AlertRing}" StrokeThickness="1.5" Opacity="0"/>
                           <Image x:Name="AlertIcon" Source="{Binding AlertIcon}" Width="26" Height="26" Opacity="0"/>
-                          <Ellipse x:Name="Hover" Fill="{DynamicResource Ink}" Opacity="0"/>
-                          <Ellipse x:Name="Ring" Stroke="{DynamicResource Ink}" StrokeThickness="2" Margin="-3" Opacity="0"/>
+                          <Rectangle x:Name="Hover" RadiusX="16" RadiusY="16" Fill="{DynamicResource Ink}" Opacity="0"/>
+                          <Rectangle x:Name="Ring" RadiusX="19" RadiusY="19" Stroke="{DynamicResource Ink}" StrokeThickness="2" Margin="-3" Opacity="0"/>
                           <ItemsControl ItemsSource="{Binding MoreIcons}" Focusable="False" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="{Binding IsMore, Converter={StaticResource Vis}}">
                             <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
                             <ItemsControl.ItemTemplate><DataTemplate><Image Source="{Binding}" Width="15" Height="15" Margin="-1,0" Opacity="0.8"/></DataTemplate></ItemsControl.ItemTemplate>
