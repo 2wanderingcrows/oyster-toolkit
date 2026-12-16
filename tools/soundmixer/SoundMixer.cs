@@ -3034,6 +3034,9 @@ namespace SoundMixer
 
             // How small it may get: 125% of normal size at the least, and only on a screen scaled above that.
             double least = dpi > 1.3 ? Math.Max(0.6, 1.25 / dpi) : 1;
+            // The media card is as tall as Windows' own on the desktop, a little shorter on a scaled-up screen. A change
+            // resizes the card, and the panel's size change calls this again with the new height.
+            Vm.Media.CardMin = dpi > 1.3 ? 150 : 178;
             double whole = rest + apps + (wants ? media : 0) + Slack;
             double scale = whole > full ? Math.Max(least, full / whole) : 1;
             scale = Math.Max(least, Math.Floor(scale * 50) / 50);   // in steps of 2%, so small changes don't jiggle it
@@ -7970,6 +7973,7 @@ namespace SoundMixer
             vm.ListMax = 420;
             vm.PanelMax = double.PositiveInfinity;
             vm.PanelScale = 1;
+            vm.Media.CardMin = 178;
             return ok;
         }
 
@@ -10517,6 +10521,10 @@ namespace SoundMixer
         public bool Wanted { get { return enabled && alive && Cards.Count > 0; } }
         bool squeezed;
         public bool Squeezed { get { return squeezed; } set { if (squeezed == value) return; squeezed = value; RaiseAll(); } }
+        // How tall the card in the middle is at the least: 178, the height of Windows 11's own media card in its
+        // quick settings, on the desktop; 150 on a scaled-up screen (Leanback), where the room goes to the sliders.
+        double cardMin = 178;
+        public double CardMin { get { return cardMin; } set { if (Math.Abs(cardMin - value) < 0.5) return; cardMin = value; Raise("CardMin"); } }
         public bool Multiple { get { return Cards.Count > 1; } }
         public string AppName { get { var c = Current; return c == null ? "" : c.AppName; } }
         public string CardTip { get { return AppName.Length > 0 ? "Go to " + AppName : "Go to what's playing"; } }

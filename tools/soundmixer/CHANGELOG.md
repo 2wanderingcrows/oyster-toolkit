@@ -1,5 +1,9 @@
 # Sound Mixer changelog
 
+## 1.60
+- The media card is as tall as Windows 11's own media card in quick settings again, with a little more room around the title. In Leanback Mode (or any screen scaled above 125%) it stays as short as in 1.58, so every app's slider still fits.
+- Each app's output button is a little smaller, so it no longer crowds the slider's knob below it. It stays lined up with the other buttons on the right.
+
 ## 1.59
 - Everything in the mixer lines up in two columns: the output's tile, every app's icon, the microphone and the master volume's speaker on the left; the settings button, every app's output button, the microphone's settings and lock, and the master volume's percent on the right. The app cards have the same gap on both sides, and the scroll bar no longer pushes them in.
 - Each app's output button now looks like the media card's: a round button with the output's icon, no arrow, and the same soft shade under the pointer. Its tooltip says "Change Output". It opens the outputs menu over the mixer instead of a list between the sliders, and the menu closes when you pick one.
