@@ -2039,7 +2039,7 @@
                           </Grid>
                           <TextBlock Text="{Binding PvTitle}" FontFamily="{StaticResource DisplayFont}" FontSize="17" FontWeight="SemiBold" Foreground="{Binding PvInk}" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" Margin="0,14,0,6"/>
                           <TextBlock Text="{Binding PvLede}" FontSize="12" Foreground="{Binding PvMut}" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap"/>
-                          <TextBlock Text="Focus Guard &#183; Oyster Toolkit" FontSize="10" Foreground="{Binding PvMut}" Opacity="0.8" HorizontalAlignment="Center" Margin="0,16,0,0"/>
+                          <TextBlock Text="Focus Guard &#183; Oyster Toolkit" FontSize="10" Foreground="{Binding PvMut}" HorizontalAlignment="Center" Margin="0,16,0,0"/>
                         </StackPanel>
                       </Border>
                     </StackPanel>
@@ -2556,7 +2556,7 @@
                       </Border>
                       <Border Height="30" Width="{Binding PvTabWidth}" CornerRadius="8" Background="{Binding PvTabBg}" BorderBrush="{Binding PvTabLine}" BorderThickness="1" Margin="{Binding PvTabGap}">
                         <DockPanel>
-                          <Border Width="16" Height="16" CornerRadius="4" Background="#1DB954" Margin="11,0,0,0" DockPanel.Dock="Left"><TextBlock Text="S" FontSize="10" FontWeight="Bold" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
+                          <Border Width="16" Height="16" CornerRadius="4" Background="#168A44" Margin="11,0,0,0" DockPanel.Dock="Left"><TextBlock Text="S" FontSize="10" FontWeight="Bold" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
                           <TextBlock Text="Spotify" FontSize="12" FontWeight="SemiBold" Foreground="{Binding PvInk}" VerticalAlignment="Center" Margin="9,0,6,0" Visibility="{Binding PvTitles}"/>
                         </DockPanel>
                       </Border>
@@ -2589,15 +2589,15 @@
                         <TextBlock Text="3" FontSize="{Binding PvBadgeFont}" FontWeight="Bold" Foreground="{Binding PvBadgeInk}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                       </Border>
                       <Grid HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,-7,-6" Visibility="{Binding PvBadgeApps}">
-                        <Border Width="13" Height="13" CornerRadius="3.5" Background="#1DB954" BorderBrush="{Binding PvTaskbar}" BorderThickness="1.5" Margin="0,0,5,5"/>
+                        <Border Width="13" Height="13" CornerRadius="3.5" Background="#168A44" BorderBrush="{Binding PvTaskbar}" BorderThickness="1.5" Margin="0,0,5,5"/>
                         <Border Width="13" Height="13" CornerRadius="3.5" Background="#107C41" BorderBrush="{Binding PvTaskbar}" BorderThickness="1.5" Margin="5,5,0,0"/>
                       </Grid>
                     </Grid>
                   </Border>
                   <StackPanel Orientation="Horizontal" Visibility="{Binding PvUngrouped}">
-                    <Border Width="40" Height="40" CornerRadius="5" Margin="2,0" Background="{Binding PvTaskbarHot}"><Border Width="24" Height="24" CornerRadius="6" Background="#0F6CBD"><TextBlock Text="O" FontSize="13" FontWeight="Bold" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border></Border><Border Width="40" Height="40" CornerRadius="5" Margin="2,0"><Border Width="24" Height="24" CornerRadius="6" Background="#107C41"><TextBlock Text="X" FontSize="13" FontWeight="Bold" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border></Border><Border Width="40" Height="40" CornerRadius="5" Margin="2,0"><Border Width="24" Height="24" CornerRadius="6" Background="#1DB954"><TextBlock Text="S" FontSize="13" FontWeight="Bold" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border></Border>
+                    <Border Width="40" Height="40" CornerRadius="5" Margin="2,0" Background="{Binding PvTaskbarHot}"><Border Width="24" Height="24" CornerRadius="6" Background="#0F6CBD"><TextBlock Text="O" FontSize="13" FontWeight="Bold" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border></Border><Border Width="40" Height="40" CornerRadius="5" Margin="2,0"><Border Width="24" Height="24" CornerRadius="6" Background="#107C41"><TextBlock Text="X" FontSize="13" FontWeight="Bold" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border></Border><Border Width="40" Height="40" CornerRadius="5" Margin="2,0"><Border Width="24" Height="24" CornerRadius="6" Background="#168A44"><TextBlock Text="S" FontSize="13" FontWeight="Bold" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border></Border>
                   </StackPanel>
-                  <Border Width="40" Height="40" CornerRadius="5" Margin="2,0"><Border Width="24" Height="24" CornerRadius="6" Background="#7A5AF8"><TextBlock Text="E" FontSize="13" FontWeight="Bold" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border></Border><Border Width="40" Height="40" CornerRadius="5" Margin="2,0"><Border Width="24" Height="24" CornerRadius="6" Background="#E8833A"><TextBlock Text="F" FontSize="13" FontWeight="Bold" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border></Border>
+                  <Border Width="40" Height="40" CornerRadius="5" Margin="2,0"><Border Width="24" Height="24" CornerRadius="6" Background="#7A5AF8"><TextBlock Text="E" FontSize="13" FontWeight="Bold" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border></Border><Border Width="40" Height="40" CornerRadius="5" Margin="2,0"><Border Width="24" Height="24" CornerRadius="6" Background="#C8621F"><TextBlock Text="F" FontSize="13" FontWeight="Bold" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border></Border>
                 </StackPanel>
               </Border>
             </Grid>
