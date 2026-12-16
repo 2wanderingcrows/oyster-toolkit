@@ -68,7 +68,7 @@ namespace OysterToolkit
 
     static class Program
     {
-        public const string Version = "2.16";
+        public const string Version = "2.17";
         public const string Site = "https://2wanderingcrows.github.io/oyster-toolkit/";
         public const string Repo = "https://github.com/2wanderingcrows/oyster-toolkit";
         public const string Kofi = "https://ko-fi.com/wanderingcrow";
@@ -2844,6 +2844,48 @@ namespace OysterToolkit
         // For the self-tests: every text colour of the menu against every background it can sit on (top and foot of the
         // wash, with and without the hover fill), in light and dark, with accents from pale to deep. Text needs 4.5 to 1,
         // the arrow and check glyphs 3 to 1 (WCAG). Returns what falls short.
+        // Self-test: a real menu at the right edge of the screen, its submenu open. The submenu has to open to the
+        // left, and its arrow has to be drawn on the left (the lane is on). Saves a picture of the menu.
+        public static string FlipSelfTest(string file)
+        {
+            var m = new WF.ContextMenuStrip();
+            try
+            {
+                var sub = new WF.ToolStripMenuItem("Game Mode") { Tag = "\uE7FC" };
+                foreach (var n in new[] { "Gaming", "Streaming", "Focus", "Battery saver" }) sub.DropDownItems.Add(new WF.ToolStripMenuItem(n));
+                m.Items.Add(new WF.ToolStripMenuItem("Open Oyster Toolkit") { Tag = "\uE713" });
+                m.Items.Add(sub);
+                m.Items.Add(new WF.ToolStripMenuItem("A longer row with no submenu") { Tag = "\uE711" });
+                Style(m, true);
+                Style(sub.DropDown, false);
+                var wa = WF.Screen.PrimaryScreen.WorkingArea;
+                Prepare(m);
+                var size = Measure(m);
+                m.Show(new SD.Point(wa.Right - size.Width - 2, wa.Top + 120));
+                Ui.Pump(500);
+                sub.ShowDropDown();
+                Ui.Pump(600);
+                string problem = null;
+                if (sub.DropDownDirection != WF.ToolStripDropDownDirection.Left) problem = "the submenu didn't open to the left at the screen's right edge";
+                else if (Lane(m) == 0) problem = "the submenu opens to the left but its arrow isn't on the left";
+                else if (!sub.DropDown.Visible || sub.DropDown.Bounds.Right > m.Bounds.Left + 4) problem = "the submenu isn't showing to the left of the menu";
+                try
+                {
+                    var both = SD.Rectangle.Union(m.Bounds, sub.DropDown.Visible ? sub.DropDown.Bounds : m.Bounds);
+                    both.Inflate(8, 8);
+                    using (var bmp = new SD.Bitmap(both.Width, both.Height))
+                    {
+                        using (var g = SD.Graphics.FromImage(bmp)) g.CopyFromScreen(both.Location, SD.Point.Empty, both.Size);
+                        bmp.Save(file, System.Drawing.Imaging.ImageFormat.Png);
+                    }
+                }
+                catch { }
+                return problem;
+            }
+            catch (Exception ex) { return "couldn't show the menu (" + ex.Message + ")"; }
+            finally { try { m.Close(); m.Dispose(); } catch { } }
+        }
+
         public static List<string> ContrastProblems()
         {
             var bad = new List<string>();
@@ -3036,7 +3078,14 @@ namespace OysterToolkit
         }
 
         static readonly Dictionary<WF.ToolStrip, bool> gutters = new Dictionary<WF.ToolStrip, bool>();
-        static int TextLeft(WF.ToolStrip m) { bool on; return Px(m != null && gutters.TryGetValue(m, out on) && on ? 40 : 12); }
+        static int TextLeft(WF.ToolStrip m) { bool on; return Px(m != null && gutters.TryGetValue(m, out on) && on ? 40 : 12) + Lane(m); }
+
+        // A menu whose submenus open to the left shows their arrows on the left, pointing left, as Windows does: every
+        // row moves over by a narrow lane for the arrow. The menu keeps its width (the room on the right that the
+        // arrow used is still there), so nothing jumps when the side is picked.
+        static readonly Dictionary<WF.ToolStrip, bool> lanes = new Dictionary<WF.ToolStrip, bool>();
+        static int Lane(WF.ToolStrip m) { bool on; return m != null && lanes.TryGetValue(m, out on) && on ? Px(14) : 0; }
+        static bool OpensLeft(WF.ToolStripMenuItem mi) { return mi != null && mi.HasDropDownItems && mi.DropDownDirection == WF.ToolStripDropDownDirection.Left; }
 
         static void Dress(WF.ToolStripDropDown m)
         {
@@ -3044,19 +3093,28 @@ namespace OysterToolkit
             ReadLook();
             if (m.IsHandleCreated) Frame(m);
             gutters[m] = Gutter(m);
+            m.Opened -= PickSides; m.Opened += PickSides;
             m.Font = textFont;
             m.BackColor = Bg;
             m.ForeColor = Fg;
             var pad = new WF.Padding(0, Px(2), 0, Px(2));
             if (m.Padding != pad) m.Padding = pad;
-            int width = Px(160), left = TextLeft(m);
+            bool gutter; gutters.TryGetValue(m, out gutter);
+            int width = Px(160), left = Px(gutter ? 40 : 12);
+            bool subs = false;
+            foreach (WF.ToolStripItem it in m.Items)
+            {
+                var sub = it as WF.ToolStripMenuItem;
+                if (sub != null && it.Available && sub.HasDropDownItems) subs = true;
+            }
             foreach (WF.ToolStripItem it in m.Items)
             {
                 var mi = it as WF.ToolStripMenuItem;
                 if (mi == null || !it.Available) continue;
-                // Room on the right for the submenu arrow, a check mark (when there's no gutter) or the update dot.
+                // Room on the right for the submenu arrow, a check mark (when there's no gutter) or the update dot,
+                // and in a menu with submenus, room for the arrow lane on the left too (see Lane), so no row is cut off.
                 bool marks = mi.HasDropDownItems || it.AccessibleDescription == "dot" || (mi.Checked && it.Tag is string);
-                int w = left + WF.TextRenderer.MeasureText(it.Text ?? "", textFont, SD.Size.Empty, WF.TextFormatFlags.SingleLine | WF.TextFormatFlags.NoPadding).Width + Px(marks ? 48 : 20);
+                int w = left + WF.TextRenderer.MeasureText(it.Text ?? "", textFont, SD.Size.Empty, WF.TextFormatFlags.SingleLine | WF.TextFormatFlags.NoPadding).Width + Px(marks ? 48 : subs ? 34 : 20);
                 width = Math.Max(width, w);
             }
             foreach (WF.ToolStripItem it in m.Items)
@@ -3081,17 +3139,50 @@ namespace OysterToolkit
         {
             var mi = sender as WF.ToolStripMenuItem;
             if (mi == null || mi.Owner == null || !mi.HasDropDownItems) return;
+            try { mi.DropDownDirection = Side(mi); }
+            catch { }
+            var owner = mi.Owner as WF.ToolStripDropDown;
+            if (owner != null) SetLane(owner);
+        }
+
+        static WF.ToolStripDropDownDirection Side(WF.ToolStripMenuItem mi)
+        {
+            var menu = mi.Owner.RectangleToScreen(mi.Owner.ClientRectangle);
+            var wa = WF.Screen.FromRectangle(menu).WorkingArea;
+            Dress(mi.DropDown);
+            int w = Measure(mi.DropDown).Width; // its rows may have been filled in just now
+            bool right = menu.Right + w <= wa.Right, left = menu.Left - w >= wa.Left;
+            return right || !left ? WF.ToolStripDropDownDirection.Right : WF.ToolStripDropDownDirection.Left;
+        }
+
+        // As soon as a menu is on screen, pick each submenu's side, so its arrow is drawn on that side from the start.
+        static void PickSides(object sender, EventArgs e)
+        {
+            var m = sender as WF.ToolStripDropDown;
+            if (m == null) return;
             try
             {
-                var menu = mi.Owner.RectangleToScreen(mi.Owner.ClientRectangle);
-                var wa = WF.Screen.FromRectangle(menu).WorkingArea;
-                Dress(mi.DropDown);
-                int w = Measure(mi.DropDown).Width; // its rows may have been filled in just now
-                bool right = menu.Right + w <= wa.Right, left = menu.Left - w >= wa.Left;
-                mi.DropDownDirection = right || !left ? WF.ToolStripDropDownDirection.Right : WF.ToolStripDropDownDirection.Left;
+                foreach (WF.ToolStripItem it in m.Items)
+                {
+                    var mi = it as WF.ToolStripMenuItem;
+                    if (mi != null && it.Available && mi.HasDropDownItems) mi.DropDownDirection = Side(mi);
+                }
             }
             catch { }
+            SetLane(m);
         }
+
+        static void SetLane(WF.ToolStripDropDown m)
+        {
+            bool any = false;
+            foreach (WF.ToolStripItem it in m.Items)
+                if (it.Available && OpensLeft(it as WF.ToolStripMenuItem)) any = true;
+            bool was;
+            if (lanes.TryGetValue(m, out was) && was == any) return;
+            lanes[m] = any;
+            m.Invalidate();
+        }
+
 
         // The menu's surface is the toolkit's wash (see Wash); hover, press and separators are Windows 11's own
         // see-through fills over it, so they sit as lightly on any accent as they do on Windows' plain grey.
@@ -3183,18 +3274,22 @@ namespace OysterToolkit
                 using (var b = new SD.SolidBrush(it.Pressed ? Down : Hot)) g.FillPath(b, path);
             }
             string glyph = it.Tag as string;
-            if (!string.IsNullOrEmpty(glyph)) Glyph(g, glyph, iconFont, it.Enabled ? Fg : Dim, new SD.RectangleF(Px(12), 0, Px(16), it.Height));
+            int lane = Lane(it.Owner);
+            bool leftArrow = OpensLeft(mi);
+            if (!string.IsNullOrEmpty(glyph)) Glyph(g, glyph, iconFont, it.Enabled ? Fg : Dim, new SD.RectangleF(Px(12) + lane, 0, Px(16), it.Height));
             int right = (it.Owner != null ? Math.Min(it.Width, it.Owner.ClientSize.Width - it.Bounds.X) : it.Width) - Px(12);
             if (it.AccessibleDescription == "dot")
                 using (var b = new SD.SolidBrush(AccentNow()))
-                    g.FillEllipse(b, right - Px(mi != null && mi.HasDropDownItems ? 24 : 8), it.Height / 2f - Px(4), Px(8), Px(8));
-            if (mi != null && mi.HasDropDownItems)
+                    g.FillEllipse(b, right - Px(mi != null && mi.HasDropDownItems && !leftArrow ? 24 : 8), it.Height / 2f - Px(4), Px(8), Px(8));
+            if (leftArrow)
+                Glyph(g, "\uE76B", arrowFont, it.Enabled ? Sub : Dim, new SD.RectangleF(Px(5), 0, Px(14), it.Height));
+            else if (mi != null && mi.HasDropDownItems)
                 Glyph(g, "\uE76C", arrowFont, it.Enabled ? Sub : Dim, new SD.RectangleF(right - Px(16), 0, Px(16), it.Height));
             if (mi != null && mi.Checked)
             {
                 // In the gutter when the row has no glyph (as Windows does); otherwise at the right end.
                 bool inGutter = !(it.Tag is string);
-                var r = inGutter ? new SD.RectangleF(Px(12), 0, Px(16), it.Height) : new SD.RectangleF(right - Px(16), 0, Px(16), it.Height);
+                var r = inGutter ? new SD.RectangleF(Px(12) + lane, 0, Px(16), it.Height) : new SD.RectangleF(right - Px(16), 0, Px(16), it.Height);
                 Glyph(g, "\uE73E", iconFont, it.Enabled ? Fg : Dim, r);
             }
         }
@@ -15556,7 +15651,8 @@ namespace OysterToolkit
         static double Width(TextBlock tb, string text)
         {
             var ft = new FormattedText(text, CultureInfo.CurrentUICulture, tb.FlowDirection,
-                new Typeface(tb.FontFamily, tb.FontStyle, tb.FontWeight, tb.FontStretch), tb.FontSize, Brushes.Black);
+                new Typeface(tb.FontFamily, tb.FontStyle, tb.FontWeight, tb.FontStretch), tb.FontSize, Brushes.Black,
+                null, TextOptions.GetTextFormattingMode(tb));   // measured as it's drawn (Display text is narrower than Ideal)
             return ft.WidthIncludingTrailingWhitespace;
         }
 
@@ -15583,7 +15679,91 @@ namespace OysterToolkit
                         if (need > room + 1.5) { problem = "\"" + word + "\" is broken across lines (needs " + Math.Ceiling(need) + ", has " + Math.Floor(room) + ")"; break; }
                     }
             }
+            if (problem == null) problem = CutAtSides(tb, text);
             if (problem != null && seen.Add(problem)) Problems.Add(picture + ": " + problem);
+        }
+
+        // Text laid out wider than what can be seen of it: a label with a fixed width in a cell that got narrower is
+        // clipped on both sides, even though every word would fit (the tray panel's "Desktop mode" came out
+        // "esktop mod"). Lay the lines out the way the TextBlock does and check where they really start and end
+        // against every clip above it (layout clips, ClipToBounds and Clip), on the left and the right.
+        static string CutAtSides(TextBlock tb, string text)
+        {
+            if (text.IndexOf('\n') >= 0) return null;
+            double inner = tb.ActualWidth - tb.Padding.Left - tb.Padding.Right;
+            if (inner <= 1) return null;
+            var ft = new FormattedText(text, CultureInfo.CurrentUICulture, tb.FlowDirection,
+                new Typeface(tb.FontFamily, tb.FontStyle, tb.FontWeight, tb.FontStretch), tb.FontSize, Brushes.Black,
+                null, TextOptions.GetTextFormattingMode(tb));   // measured as it's drawn (Display text is narrower than Ideal)
+            if (tb.TextWrapping != TextWrapping.NoWrap) ft.MaxTextWidth = inner;
+            ft.TextAlignment = tb.TextAlignment;
+            double width = ft.Width;   // the widest line, without trailing spaces
+            double left;
+            if (tb.TextWrapping != TextWrapping.NoWrap || width <= inner)
+            {
+                if (tb.TextAlignment == TextAlignment.Center) left = (inner - width) / 2;
+                else if (tb.TextAlignment == TextAlignment.Right) left = inner - width;
+                else left = 0;
+            }
+            else left = 0;   // one line too wide for its box: the Fit check above already reports it
+            left += tb.Padding.Left;
+            var ink = new Rect(left, 0, Math.Max(0, width), Math.Max(1, tb.ActualHeight));
+            DependencyObject d = tb;
+            for (int depth = 0; d != null && depth < 60; depth++)
+            {
+                var fe = d as FrameworkElement;
+                if (fe != null)
+                {
+                    Rect clip = Rect.Empty;
+                    try
+                    {
+                        var g = System.Windows.Controls.Primitives.LayoutInformation.GetLayoutClip(fe);
+                        if (g != null && !g.Bounds.IsEmpty) clip = g.Bounds;
+                    }
+                    catch { }
+                    if (fe.ClipToBounds && fe.ActualWidth > 0) clip = Cut(clip, new Rect(0, 0, fe.ActualWidth, fe.ActualHeight));
+                    if (fe.Clip != null && !fe.Clip.Bounds.IsEmpty) clip = Cut(clip, fe.Clip.Bounds);
+                    // The top of the tree is the window's content: nothing past its edges is seen.
+                    if (VisualTreeHelper.GetParent(fe) == null && fe.ActualWidth > 0) clip = Cut(clip, new Rect(0, 0, fe.ActualWidth, Math.Max(fe.ActualHeight, 1)));
+                    if (!clip.IsEmpty)
+                    {
+                        string why = Lost(tb, fe, ink, clip);
+                        if (why != null) return "\"" + text.Trim() + "\" is cut off at the sides (" + why + " by " + Describe(fe) + ")";
+                        // Its box, not just today's words: a label with a set width wider than the space it's shown in
+                        // gets cut as soon as its words are a little wider (another font, a longer name). The tray
+                        // panel's labels were cut on PCs with Windows 11's font while CI's narrower font fit.
+                        why = Lost(tb, fe, new Rect(0, 0, tb.ActualWidth, Math.Max(1, tb.ActualHeight)), clip);
+                        if (why != null) return "\"" + text.Trim() + "\" sits in a box wider than its space (" + why + "; wider words would be cut)";
+                    }
+                }
+                d = VisualTreeHelper.GetParent(d);
+            }
+            return null;
+        }
+
+        static string Lost(TextBlock tb, FrameworkElement fe, Rect what, Rect clip)
+        {
+            Rect r;
+            try { r = tb.TransformToAncestor(fe).TransformBounds(what); }
+            catch { return null; }
+            // Only sideways: lists that scroll up and down clip text above and below on purpose. Text parked wholly
+            // out of view (a sheet slid aside) is hidden on purpose, not cut.
+            if (r.IsEmpty || r.Bottom <= clip.Top || r.Top >= clip.Bottom || r.Right <= clip.Left || r.Left >= clip.Right) return null;
+            double lost = Math.Max(clip.Left - r.Left, 0) + Math.Max(r.Right - clip.Right, 0);
+            return lost > 1.5 ? Math.Ceiling(lost) + " px hidden" : null;
+        }
+
+        static Rect Cut(Rect a, Rect b)
+        {
+            if (a.IsEmpty) return b;
+            a.Intersect(b);
+            return a;
+        }
+
+        static string Describe(FrameworkElement fe)
+        {
+            string name = fe.GetType().Name;
+            return string.IsNullOrEmpty(fe.Name) ? name : name + " " + fe.Name;
         }
     }
 
@@ -16072,6 +16252,9 @@ namespace OysterToolkit
             report.AppendLine("legibility: checked " + Legibility.Checked + " pieces of text in light and dark");
             // Right-click menus: their text against the accent wash behind it, in both modes and with pale to deep accents.
             foreach (var line in ModernMenuRenderer.ContrastProblems()) Legibility.Problems.Add("menu: " + line);
+            string flip = ModernMenuRenderer.FlipSelfTest(Path.Combine(outDir, "tray-submenu-left.png"));
+            if (flip != null) { report.AppendLine("FAILED: tray menu at the screen's right edge: " + flip); rc = 1; }
+            else report.AppendLine("tray menu at the screen's right edge: submenu opens left, arrow on the left");
             report.AppendLine("text fit: checked " + Fit.Checked + " pieces of text");
             if (Fit.Problems.Count > 0)
             {
@@ -16317,6 +16500,11 @@ namespace OysterToolkit
             object data = w.DataContext;
             w.Content = null;
             root.DataContext = data;
+            // A window with a set width (the tray panel is always 360 wide) keeps it, so the picture and the text
+            // checks see the layout people really get. Left to its content's own width, the panel came out narrower
+            // than on a PC, cut off on the right, and a label too wide for its circle's spot didn't show up.
+            if (w.SizeToContent == SizeToContent.Height && !double.IsNaN(w.Width) && w.Width > 0)
+                root.Width = Math.Max(1, w.Width - root.Margin.Left - root.Margin.Right);
             root.SetResourceReference(TextElement.FontFamilyProperty, "UiFont");
             root.SetResourceReference(TextElement.ForegroundProperty, "Ink");
             TextElement.SetFontSize(root, 14);
@@ -16423,7 +16611,10 @@ namespace OysterToolkit
             }
             Ui.Pump(300);
             root.UpdateLayout();
-            int width = (int)Math.Ceiling(root.ActualWidth), height = (int)Math.Ceiling(root.ActualHeight);
+            // The whole box, margins included: the panel's shadow lives in its margin, and the picture is drawn from
+            // the margin's outer edge, so leaving it out cut that much off the right of every panel picture.
+            int width = (int)Math.Ceiling(root.ActualWidth + root.Margin.Left + root.Margin.Right);
+            int height = (int)Math.Ceiling(root.ActualHeight + root.Margin.Top + root.Margin.Bottom);
             // Twice the pixels, so the pictures stay sharp on the website.
             var rtb = new RenderTargetBitmap(Math.Max(1, width * 2), Math.Max(1, height * 2), 192, 192, PixelFormats.Pbgra32);
             rtb.Render(root);
