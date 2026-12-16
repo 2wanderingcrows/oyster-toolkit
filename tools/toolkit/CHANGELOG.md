@@ -1,5 +1,10 @@
 # Toolkit tray app changelog
 
+## 2.19
+- The tray icon's right-click menu now has "Support on Ko-fi", right above Quit, just like Sound Mixer's.
+- The click when you flip a switch or tile is now one single clean tap, a little lower for off than for on. The old sound was a tap with a thump right behind it, which could sound like a double click. A second click can't fire within a split second of the first either.
+- The microphone tile in the tray panel no longer plays the click, because Mic Mute already plays its own sound.
+
 ## 2.18
 - The tools in the tray panel are squircles (rounded squares) instead of circles, to match the app icon and the rest of the toolkit. Settings and Help now call them tiles.
 
