@@ -1297,7 +1297,7 @@
           </Grid>
 
           <!-- Every microphone that is plugged in: click one to use it everywhere (Windows' default input). -->
-          <Border Margin="8,0,8,8" CornerRadius="11" Background="{DynamicResource Card}" BorderBrush="{DynamicResource Line}" BorderThickness="1" Padding="4"
+          <Border Margin="12,0,12,8" CornerRadius="11" Background="{DynamicResource Card}" BorderBrush="{DynamicResource Line}" BorderThickness="1" Padding="4"
                   Visibility="Collapsed" ClipToBounds="True" sm:Reveal.Open="{Binding ShowInputs}">
             <ItemsControl ItemsSource="{Binding Inputs}" Focusable="False">
               <ItemsControl.ItemTemplate>
@@ -1318,8 +1318,9 @@
             </ItemsControl>
           </Border>
 
-          <!-- The microphone's options: the shortcut that mutes every app, and how it shows. -->
-          <Border Margin="56,0,18,8" CornerRadius="10" Background="{DynamicResource Card}" BorderBrush="{DynamicResource Line}" BorderThickness="1" Padding="12,8,12,6"
+          <!-- The microphone's options: the shortcut that mutes every app, and how it shows. Same 12 px insets as the
+               output list and the microphone list, so every expanded box spans the panel symmetrically. -->
+          <Border Margin="12,0,12,8" CornerRadius="11" Background="{DynamicResource Card}" BorderBrush="{DynamicResource Line}" BorderThickness="1" Padding="12,8,12,6"
                   Visibility="Collapsed" ClipToBounds="True" sm:Reveal.Open="{Binding ShowOptions}">
             <StackPanel>
               <DockPanel Margin="0,2,0,7">

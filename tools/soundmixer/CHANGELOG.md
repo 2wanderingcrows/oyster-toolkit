@@ -1,5 +1,8 @@
 # Sound Mixer changelog
 
+## 1.62
+- The microphone's options box and its list of microphones now span the panel with the same space on the left and right as the output list, so every expanded box lines up.
+
 ## 1.61
 - Each app's output button is a rounded square instead of a circle, matching the mixer's other buttons.
 
