@@ -37,7 +37,8 @@
 //   SliderStyle=Standard          Standard, or AppColors: thick pill sliders, each app in its icon's colour
 //   GlassPanel=true               a frosted glass background with soft pools of color behind the rows
 //   HiddenApps=                   apps left out of the list (right-click an app, Hide from mixer): key>name>path, joined with |
-//   HiddenOutputs=                outputs left out of every list (right-click an output, Hide this output): id>name>, joined with |
+//   HiddenOutputs=                outputs left out of every list (right-click an output, Hide from list): id>name>, joined with |
+//   HiddenInputs=                 microphones left out of the microphone list (right-click one, Hide from list): id>name>, joined with |
 //   OutputNames=                  names you gave outputs (right-click an output, Rename): id>name>Windows' name, joined with |
 //   PreferredOutputs=             pinned outputs, best first (device ids joined with |)
 //   MicHotkey=Ctrl+Alt+M          mute or unmute every microphone (empty = no shortcut)
@@ -416,6 +417,9 @@ namespace SoundMixer
         // output always shows.
         public List<string[]> HiddenOutputs = new List<string[]>();
         public HashSet<string> HiddenOutputIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        // Microphones left out of the microphone list, the same way. Windows' default microphone always shows.
+        public List<string[]> HiddenInputs = new List<string[]>();
+        public HashSet<string> HiddenInputIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         // Names you gave outputs (right-click, Rename): device id -> name.
         public Dictionary<string, string> OutputNames = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
@@ -470,6 +474,8 @@ namespace SoundMixer
             foreach (var h in s.HiddenApps) s.HiddenKeys.Add(h[0]);
             s.HiddenOutputs = ParseHidden(Ini.Get(d, "HiddenOutputs", ""));
             foreach (var h in s.HiddenOutputs) s.HiddenOutputIds.Add(h[0]);
+            s.HiddenInputs = ParseHidden(Ini.Get(d, "HiddenInputs", ""));
+            foreach (var h in s.HiddenInputs) s.HiddenInputIds.Add(h[0]);
             foreach (var h in ParseHidden(Ini.Get(d, "OutputNames", ""))) if (h[1] != h[0]) s.OutputNames[h[0]] = h[1];
             return s;
         }
@@ -2442,18 +2448,39 @@ namespace SoundMixer
                     Hide();
                 }));
             };
-            // Right-click an output, in the outputs list or under an app's pill, for Hide this output.
+            // Right-click an output or a microphone, in its list, for Hide from list. Right-click the output's name at
+            // the top, or the microphone's name, to bring back one you hid, even when its list has nothing left to open.
             w.PreviewMouseRightButtonUp += delegate(object s, MouseButtonEventArgs e)
             {
-                // Only a row of a list of outputs (not the master volume card, which shows the default output too).
-                FrameworkElement outRow = null;
-                for (var up = e.OriginalSource as DependencyObject; up != null && up != w; up = up is Visual ? VisualTreeHelper.GetParent(up) : null)
-                    if (up is ContentPresenter && ItemsControl.ItemsControlFromItemContainer(up) != null) { outRow = (FrameworkElement)up; break; }
+                FrameworkElement outRow;
+                string header = DeviceTarget(e.OriginalSource as DependencyObject, w, out outRow);
+                if (header == "OutputHeader")
+                {
+                    var cur = Vm.Devices.FirstOrDefault(x => x.IsDefault);
+                    if (cur == null) return;
+                    e.Handled = true;
+                    ShowOutputMenu(cur, WF.Cursor.Position);
+                    return;
+                }
+                if (header == "MicHeader")
+                {
+                    var cur = Vm.Mic.Inputs.FirstOrDefault(x => x.Selected);
+                    if (cfg.HiddenInputs.Count == 0 && Vm.Mic.Inputs.Count <= 1) return;   // nothing to hide or bring back
+                    e.Handled = true;
+                    ShowInputMenu(cur, WF.Cursor.Position);
+                    return;
+                }
                 if (outRow == null) return;
                 var outRoute = outRow.DataContext as RouteVm;
                 var outDev = outRow.DataContext as DeviceVm;
                 string outId = outRoute != null ? outRoute.Id : outDev != null ? outDev.Id : null;
                 if (string.IsNullOrEmpty(outId)) return;   // not an output (or the "Default" row under a pill)
+                if (outRoute != null && Vm.Mic.Inputs.Contains(outRoute))
+                {
+                    e.Handled = true;
+                    ShowInputMenu(outRoute, WF.Cursor.Position);
+                    return;
+                }
                 var outVm = Vm.Devices.FirstOrDefault(x => x.Id == outId);
                 if (outVm == null) return;
                 e.Handled = true;
@@ -2584,20 +2611,73 @@ namespace SoundMixer
             if (d.Custom.Length > 0)
                 m.Items.Add(new WF.ToolStripMenuItem("Use Windows' name (" + d.OrigName + ")", null, delegate { RenameOutput(dev.Id, dev.OrigName, dev.OrigDetail, ""); }) { Tag = "\uE7A7" });
             if (d.IsDefault)
-                m.Items.Add(new WF.ToolStripMenuItem("Hide this output", null, (EventHandler)null)
+                m.Items.Add(new WF.ToolStripMenuItem("Hide from list", null, (EventHandler)null)
                     { Tag = "\uED1A", Enabled = false, ToolTipText = "It's Windows' default output. Pick another one first to hide it." });
             else
-                m.Items.Add(new WF.ToolStripMenuItem("Hide this output", null, delegate { HideOutput(id, name); })
+                m.Items.Add(new WF.ToolStripMenuItem("Hide from list", null, delegate { HideOutput(id, name); })
                     { Tag = "\uED1A", ToolTipText = name + " leaves every list in Sound Mixer. Apps already playing on it keep playing there." });
-            if (cfg.HiddenOutputs.Count > 0)
+            AddShowHidden(m, cfg.HiddenOutputs, ShowHiddenOutput);
+            PopMenu(m, at);
+        }
+
+        // What a right-click landed on: "OutputHeader" or "MicHeader" (the output's or the microphone's name), or a row
+        // of a list (row set; returns null). Not the master volume card, which shows the default output too.
+        public static string DeviceTarget(DependencyObject from, DependencyObject stop, out FrameworkElement row)
+        {
+            row = null;
+            for (var up = from; up != null && up != stop; up = up is Visual ? VisualTreeHelper.GetParent(up) : null)
             {
-                m.Items.Add(new WF.ToolStripSeparator());
-                foreach (var h in cfg.HiddenOutputs.Take(8))
-                {
-                    string hid = h[0];
-                    m.Items.Add(new WF.ToolStripMenuItem("Show " + h[1], null, delegate { ShowHiddenOutput(hid); }) { Tag = "\uE890" });
-                }
+                var fe = up as FrameworkElement;
+                if (fe != null && (fe.Name == "OutputHeader" || fe.Name == "MicHeader")) return fe.Name;
+                if (up is ContentPresenter && ItemsControl.ItemsControlFromItemContainer(up) != null) { row = (FrameworkElement)up; return null; }
             }
+            return null;
+        }
+
+        // The microphones the list shows: hidden ones are left out, but never Windows' default (the one in use).
+        public static List<DeviceInfo> VisibleInputs(List<DeviceInfo> mics, HashSet<string> hidden)
+        {
+            return mics.Where(d => d.IsDefault || !hidden.Contains(d.Id)).ToList();
+        }
+
+        // Right-click a microphone in the microphone list (or the microphone's name) for Hide from list, and to bring
+        // back the ones you hid. cur is the row clicked, or the microphone in use; null when there's no row for it.
+        void ShowInputMenu(RouteVm cur, SD.Point at)
+        {
+            if (rowMenu != null && !rowMenu.Visible) { rowMenu.Dispose(); rowMenu = null; }
+            if (rowMenu != null) return;
+            var m = new WF.ContextMenuStrip();
+            if (cur != null)
+            {
+                string id = cur.Id, name = cur.Name;
+                if (cur.Selected)
+                    m.Items.Add(new WF.ToolStripMenuItem("Hide from list", null, (EventHandler)null)
+                        { Tag = "\uED1A", Enabled = false, ToolTipText = "It's the microphone in use. Pick another one first to hide it." });
+                else
+                    m.Items.Add(new WF.ToolStripMenuItem("Hide from list", null, delegate { HideInput(id, name); })
+                        { Tag = "\uED1A", ToolTipText = name + " leaves the microphone list. Apps using it keep using it." });
+            }
+            AddShowHidden(m, cfg.HiddenInputs, ShowHiddenInput);
+            if (m.Items.Count == 0) { m.Dispose(); return; }
+            PopMenu(m, at);
+        }
+
+        // "Show <name>" for each hidden device, under a line, so a right-click brings any of them back.
+        static void AddShowHidden(WF.ContextMenuStrip m, List<string[]> hidden, Action<string> show)
+        {
+            if (hidden.Count == 0) return;
+            if (m.Items.Count > 0) m.Items.Add(new WF.ToolStripSeparator());
+            foreach (var h in hidden.Take(8))
+            {
+                string hid = h[0];
+                m.Items.Add(new WF.ToolStripMenuItem("Show " + h[1], null, delegate { show(hid); })
+                    { Tag = "\uE890", ToolTipText = "Puts " + h[1] + " back in the list." });
+            }
+        }
+
+        // Shows a device menu over the mixer; the mixer stays open after a pick and closes if you click away.
+        void PopMenu(WF.ContextMenuStrip m, SD.Point at)
+        {
             ModernMenuRenderer.Style(m, true);
             bool picked = false;
             m.ItemClicked += delegate { picked = true; };
@@ -2673,6 +2753,25 @@ namespace SoundMixer
             if (list.RemoveAll(h => string.Equals(h[0], id, StringComparison.OrdinalIgnoreCase)) == 0) return;
             Program.Log("Showing the output " + id + " again.");
             SaveSettings(new Dictionary<string, string> { { "HiddenOutputs", Settings.JoinHidden(list) } });
+            if (panel != null && panel.IsVisible) Refresh(true);
+        }
+
+        public void HideInput(string id, string name)
+        {
+            var list = new List<string[]>(cfg.HiddenInputs);
+            list.RemoveAll(h => string.Equals(h[0], id, StringComparison.OrdinalIgnoreCase));
+            list.Add(new[] { id, name, "" });
+            Program.Log("Hid the microphone " + name + " (" + id + ").");
+            SaveSettings(new Dictionary<string, string> { { "HiddenInputs", Settings.JoinHidden(list) } });
+            if (panel != null && panel.IsVisible) Refresh(true);
+        }
+
+        public void ShowHiddenInput(string id)
+        {
+            var list = new List<string[]>(cfg.HiddenInputs);
+            if (list.RemoveAll(h => string.Equals(h[0], id, StringComparison.OrdinalIgnoreCase)) == 0) return;
+            Program.Log("Showing the microphone " + id + " again.");
+            SaveSettings(new Dictionary<string, string> { { "HiddenInputs", Settings.JoinHidden(list) } });
             if (panel != null && panel.IsVisible) Refresh(true);
         }
 
@@ -3367,7 +3466,8 @@ namespace SoundMixer
             {
                 var mics = Audio.Devices(Audio.Capture, true);
                 foreach (var d in mics) { if (d.IsDefault && mic == null) mic = d; else { Audio.Release(d.Endpoint); Audio.Release(d.Meter); d.Endpoint = null; d.Meter = null; } }
-                Vm.Mic.ShowInputList(mics, UseInput);
+                // Hidden microphones stay out of the list; Windows' default one always shows, since it's the one in use.
+                Vm.Mic.ShowInputList(VisibleInputs(mics, cfg.HiddenInputIds), UseInput);
             }
             if (mic != null)
             {
@@ -7217,6 +7317,60 @@ namespace SoundMixer
             return ok;
         }
 
+        // Hide from list: a right-click on a microphone row, the microphone's name and the output's name each reach
+        // the right menu, and hidden microphones leave the list but the one in use never does.
+        static bool HideDeviceCheck(MixerVm vm, FrameworkElement root, StringBuilder report)
+        {
+            var fails = new List<string>();
+            var all = new List<DependencyObject>();
+            var stack = new Stack<DependencyObject>(); stack.Push(root);
+            while (stack.Count > 0)
+            {
+                var d = stack.Pop(); all.Add(d);
+                for (int i = 0; i < VisualTreeHelper.GetChildrenCount(d); i++) stack.Push(VisualTreeHelper.GetChild(d, i));
+            }
+            FrameworkElement row;
+            // The deepest thing inside a named element or a row is what the pointer would be over.
+            Func<Func<DependencyObject, bool>, DependencyObject> leafIn = delegate(Func<DependencyObject, bool> inside)
+            {
+                return all.LastOrDefault(d => d is TextBlock && inside(d));
+            };
+            Func<string, Func<DependencyObject, bool>> under = name => d =>
+            {
+                for (var up = d; up != null; up = VisualTreeHelper.GetParent(up)) { var fe = up as FrameworkElement; if (fe != null && fe.Name == name) return true; }
+                return false;
+            };
+            foreach (var name in new[] { "OutputHeader", "MicHeader" })
+            {
+                var leaf = leafIn(under(name));
+                if (leaf == null) { fails.Add(name + " not found in the panel"); continue; }
+                string got = Mixer.DeviceTarget(leaf, root, out row);
+                if (got != name) fails.Add("a right-click on " + name + " reached " + (got ?? "nothing"));
+            }
+            var spare = vm.Mic.Inputs.FirstOrDefault(r => !r.Selected);
+            if (spare == null) fails.Add("the sample has no second microphone");
+            else
+            {
+                var leaf = all.LastOrDefault(d => d is TextBlock && ((TextBlock)d).DataContext == spare);
+                if (leaf == null) fails.Add("the second microphone's row isn't in the open list");
+                else
+                {
+                    string got = Mixer.DeviceTarget(leaf, root, out row);
+                    if (got != null || row == null || row.DataContext != spare) fails.Add("a right-click on a microphone row didn't reach that microphone");
+                }
+            }
+            var mics = new List<DeviceInfo> {
+                new DeviceInfo { Id = "{mic-1}", Name = "Microphone (A)", IsDefault = true },
+                new DeviceInfo { Id = "{mic-2}", Name = "Microphone (B)" },
+                new DeviceInfo { Id = "{mic-3}", Name = "Microphone (C)" } };
+            var hidden = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "{mic-1}", "{MIC-2}" };
+            var shown = Mixer.VisibleInputs(mics, hidden).Select(d => d.Id).ToArray();
+            if (string.Join(",", shown) != "{mic-1},{mic-3}") fails.Add("hidden microphones: the list kept " + string.Join(",", shown) + " (wanted the one in use and C)");
+            foreach (var f in fails) report.AppendLine("FAILED: hide from list: " + f);
+            if (fails.Count == 0) report.AppendLine("hide from list: right-clicks reach the output name, the microphone name and a microphone row; hidden microphones leave the list but the one in use stays, OK");
+            return fails.Count == 0;
+        }
+
         // A right-click menu opened from the mixer stays open while the pointer rests on an item and its tooltip
         // shows, the tooltip stays too, and the mixer keeps the focus. (Up to 1.45 showing the tooltip took the
         // focus, so WinForms' menu code saw another window become active, closed the menu, and the mixer hid.)
@@ -7501,6 +7655,7 @@ namespace SoundMixer
                 // Two microphones: the list under the microphone's name, open.
                 vm.Mic.ShowInputs = true;
                 Save(root, W, Path.Combine(outDir, "mixer-mic-inputs.png"), report);
+                if (!HideDeviceCheck(vm, root, report)) rc = 1;
                 vm.Mic.ShowInputs = false;
 
                 SaveSite(root, Path.Combine(outDir, "site-soundmixer.png"), report);

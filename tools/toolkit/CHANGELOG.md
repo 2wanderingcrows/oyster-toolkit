@@ -1,5 +1,8 @@
 # Toolkit tray app changelog
 
+## 2.20
+- Help: "How do I hide an output or microphone I never use?" explains Sound Mixer's Hide from list, and how to bring a hidden one back.
+
 ## 2.19
 - The tray icon's right-click menu now has "Support on Ko-fi", right above Quit, just like Sound Mixer's.
 - The click when you flip a switch or tile is now one single clean tap, a little lower for off than for on. The old sound was a tap with a thump right behind it, which could sound like a double click. A second click can't fire within a split second of the first either.

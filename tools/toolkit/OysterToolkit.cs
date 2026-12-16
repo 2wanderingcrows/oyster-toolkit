@@ -68,7 +68,7 @@ namespace OysterToolkit
 
     static class Program
     {
-        public const string Version = "2.19";
+        public const string Version = "2.20";
         public const string Site = "https://2wanderingcrows.github.io/oyster-toolkit/";
         public const string Repo = "https://github.com/2wanderingcrows/oyster-toolkit";
         public const string Kofi = "https://ko-fi.com/wanderingcrow";
@@ -11962,8 +11962,8 @@ namespace OysterToolkit
                    "Right-click its card and choose Remove from lineup. It stays out until it really starts playing again.")
                 .Q("How do I hide an app from the mixer?",
                    "Right-click the app and choose Hide from mixer. It keeps playing at the volume it has. To bring it back, right-click any app and choose Show with its name.")
-                .Q("How do I hide an output I never use?",
-                   "Right-click it in Sound Mixer's outputs list and choose Hide this output. It leaves every list in Sound Mixer. To bring it back, right-click any output and choose Show with its name. Windows' default output always shows.")
+                .Q("How do I hide an output or microphone I never use?",
+                   "Right-click it in Sound Mixer's outputs list or microphone list and choose Hide from list. To bring it back, right-click the output's name at the top of Sound Mixer (or the microphone's name), or any device in that list, and choose Show with its name. The output and microphone in use always show.")
                 .Q("A link opened in my web app's window and its browser tab closed",
                    "A web app with its own slider (YouTube Music, say) runs in a window of its own. When another app opens a link to it, Sound Mixer opens the link in that window, closes the new browser tab, and closes the web app's older window, so it plays on its own slider. Links you open inside the browser itself are left alone. To keep links in the browser, turn off \"Open links in their web app\" under Advanced on the Sound Mixer page.")
                 .Q("What does Reset at the bottom of Sound Mixer do?",

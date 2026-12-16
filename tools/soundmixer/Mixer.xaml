@@ -1166,7 +1166,7 @@
                 </Style.Triggers></Style></Path.Style>
               </Path>
             </Button>
-            <Button Style="{StaticResource Flat}" Padding="6,5,10,5" HorizontalAlignment="Left" Command="{Binding DataContext.ToggleDevices, ElementName=Panel}"
+            <Button x:Name="OutputHeader" Style="{StaticResource Flat}" Padding="6,5,10,5" HorizontalAlignment="Left" Command="{Binding DataContext.ToggleDevices, ElementName=Panel}"
                     ToolTip="Choose where sound plays" AutomationProperties.Name="{Binding DataContext.DevicesTip, ElementName=Panel}">
               <StackPanel Orientation="Horizontal">
                 <Border Width="32" Height="32" CornerRadius="9" Background="{DynamicResource Accent}">
@@ -1254,7 +1254,7 @@
               <RowDefinition Height="Auto"/>
             </Grid.RowDefinitions>
             <Button Grid.RowSpan="2" Style="{StaticResource MicTile}" Command="{Binding ToggleMute}" AutomationProperties.Name="{Binding MuteTip}"/>
-            <DockPanel Grid.Column="1" Grid.ColumnSpan="2" Margin="6,4,0,0" LastChildFill="True">
+            <DockPanel x:Name="MicHeader" Grid.Column="1" Grid.ColumnSpan="2" Margin="6,4,0,0" LastChildFill="True">
               <!-- The microphone's options: just a settings icon (the shortcut shows inside the options). -->
               <Button DockPanel.Dock="Right" Style="{StaticResource Round}" Width="30" Height="30" Margin="0,-6,0,-6" Command="{Binding ToggleOptions}" AutomationProperties.Name="{Binding OptionsTip}">
                 <Path Width="15" Height="15" Stretch="Uniform" Stroke="{DynamicResource Ink2}" StrokeThickness="1.6" StrokeLineJoin="Round"

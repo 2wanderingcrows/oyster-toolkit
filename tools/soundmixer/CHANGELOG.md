@@ -1,5 +1,10 @@
 # Sound Mixer changelog
 
+## 1.63
+- Hide microphones you never use: right-click one in the microphone list (under the microphone's name) and choose Hide from list. The microphone in use always shows.
+- Outputs use the same words: right-click one in the outputs list and choose Hide from list.
+- Bring a hidden output or microphone back by right-clicking the output's name at the top of the mixer, or the microphone's name, and choosing Show with its name. This works even when the list has nothing else left in it.
+
 ## 1.62
 - The microphone's options box and its list of microphones now span the panel with the same space on the left and right as the output list, so every expanded box lines up.
 
