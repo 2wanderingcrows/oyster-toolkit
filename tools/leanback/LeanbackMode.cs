@@ -266,8 +266,8 @@ namespace LeanbackMode
         public double SwitchOffDelaySeconds = 1;
         public bool SmoothTransition = true;
         public int FadeInMs = 250;
-        public int SettleMinMs = 250;
-        public int SettleMaxMs = 3000;
+        public int SettleMinMs = 600;
+        public int SettleMaxMs = 4500;
         public int CrossfadeMs = 220;
         public int FadeOutMs = 420;
         public string Mode = "Auto"; // Auto | TV | Normal
@@ -300,7 +300,9 @@ namespace LeanbackMode
         public string IgnoreControllers = "";    // VID:PID;VID:PID  (hex, as shown in the log)
         public bool QuickMenuOn = true;          // hold the Home button for the quick menu
         public string QuickMenuItems = DefaultMenuItems;
-        public const string DefaultMenuItems = "Mode;Sound;Keyboard;Windows;Sleep;Close;Desktop;Mute";
+        public const string DefaultMenuItems = "Mode;Sound;Keyboard;Windows;Sleep;Close;Desktop;ControllerOff";
+        // The default before 1.27. Mute made way for Controller off (X still mutes while the menu is open).
+        public const string OldMenuItems = "Mode;Sound;Keyboard;Windows;Sleep;Close;Desktop;Mute";
         public string HomeTap = "";             // what a quick tap of the Home button does (like LayerTap)
         public string TvAudio = "Auto";         // sound output in Leanback mode: Auto, Off, or an output's name
         public bool TvHdr = false;              // turn HDR on for the Leanback screen in Leanback mode
@@ -383,6 +385,11 @@ namespace LeanbackMode
                     case "antimicroxprofile": if (v.Length > 0) s.AntiMicroXProfile = v; break;
                 }
             }
+            bool migrated = false;
+            if (s.QuickMenuItems.Replace(" ", "").Equals(OldMenuItems, StringComparison.OrdinalIgnoreCase)) { s.QuickMenuItems = DefaultMenuItems; migrated = true; }
+            // Older defaults revealed the new layout before slower apps had finished redrawing at the new size.
+            if (s.SettleMinMs == 250 && s.SettleMaxMs == 3000) { s.SettleMinMs = 600; s.SettleMaxMs = 4500; migrated = true; }
+            if (migrated) { try { s.Save(); } catch { } }
             if (!seen.Contains("crossfadems") || !seen.Contains("pausemouseingames") || !seen.Contains("hotkey") || !seen.Contains("detectcontrollers") || !seen.Contains("stayinleanbackwhenasleep") || !seen.Contains("screen") || !seen.Contains("layertap") || !seen.Contains("quickmenu") || !seen.Contains("tvaudio")) { try { s.Save(); } catch { } } // add new options to older files
             s.ApplyToController();
             return s;
@@ -449,7 +456,7 @@ namespace LeanbackMode
             sb.AppendLine("# D-pad at an item and press A; the right stick changes the volume, X mutes, B or Home closes it.");
             sb.AppendLine("# QuickMenuItems: up to 8, clockwise from the top, separated by ;. Mode (Leanback / desktop mode), Sound (next");
             sb.AppendLine("# sound output), Keyboard (touch keyboard), Windows (task view), Sleep, Close (close the app in front), Desktop");
-            sb.AppendLine("# (show the desktop), Mute, Screenshot, Lock, Run:C:\\path\\to\\app.exe (open an app).");
+            sb.AppendLine("# (show the desktop), ControllerOff (switch the controller off), Mute, Screenshot, Lock, Run:C:\\path\\to\\app.exe.");
             sb.AppendLine("QuickMenu=" + (QuickMenuOn ? "true" : "false"));
             sb.AppendLine("QuickMenuItems=" + QuickMenuItems);
             sb.AppendLine("# A quick tap of the Home button: keys like LayerTap, or Run:C:\\path\\to\\app.exe. Empty = nothing.");
@@ -515,6 +522,29 @@ namespace LeanbackMode
             sb.AppendLine("ShowTrayIcon=" + (ShowTrayIcon ? "true" : "false"));
             sb.AppendLine("AntiMicroXPath=" + AntiMicroXPath);
             sb.AppendLine("AntiMicroXProfile=" + AntiMicroXProfile);
+            // Keep lines other apps added (the toolkit app keeps a few of its own here, like LayerButton).
+            try
+            {
+                if (File.Exists(FilePath))
+                {
+                    var written = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    foreach (var line in sb.ToString().Split('\n'))
+                    {
+                        int eq = line.IndexOf('=');
+                        if (eq > 0 && !line.StartsWith("#")) written.Add(line.Substring(0, eq).Trim());
+                    }
+                    var extra = new StringBuilder();
+                    foreach (var raw in File.ReadAllLines(FilePath))
+                    {
+                        string line = raw.Trim();
+                        int eq = line.IndexOf('=');
+                        if (line.StartsWith("#") || line.StartsWith(";") || eq <= 0) continue;
+                        if (!written.Contains(line.Substring(0, eq).Trim())) extra.AppendLine(line);
+                    }
+                    if (extra.Length > 0) sb.AppendLine("#").AppendLine("# Kept from other apps").Append(extra.ToString());
+                }
+            }
+            catch { }
             File.WriteAllText(FilePath, sb.ToString());
         }
     }
@@ -551,6 +581,28 @@ namespace LeanbackMode
         [DllImport("xinput1_4.dll", EntryPoint = "#100")] static extern uint XInputGetStateEx(uint index, out XINPUT_STATE state);
         static volatile bool exMissing;
         public const ushort GUIDE = 0x0400;
+        // Undocumented export #103 switches a wireless Xbox-style controller off, the same as holding its Home button.
+        [DllImport("xinput1_4.dll", EntryPoint = "#103")] static extern uint XInputPowerOffController(uint index);
+
+        // Switches off every connected Xbox-style controller that Windows can switch off. Returns how many went off.
+        // Counts as switching it off by hand (not falling asleep), so Leanback mode goes back to desktop mode.
+        public static int PowerOff()
+        {
+            int done = 0;
+            for (uint i = 0; i < 4; i++)
+            {
+                XINPUT_STATE s;
+                try
+                {
+                    if (ReadXInput(i, out s) != 0) continue;
+                    LastGuide = DateTime.Now;
+                    if (XInputPowerOffController(i) == 0) done++;
+                }
+                catch (EntryPointNotFoundException) { return done; }
+                catch { }
+            }
+            return done;
+        }
 
         // When a controller was last used (button, trigger or stick), and when its Home button was last pressed.
         // Lets the app tell "fell asleep after sitting idle" apart from "switched off by hand".
@@ -558,6 +610,16 @@ namespace LeanbackMode
         public static bool SawXInput;   // activity above came from an XInput pad (HID pads fall back to system input time)
         static readonly XINPUT_STATE[] prev = new XINPUT_STATE[4];
         static readonly bool[] hadPrev = new bool[4];
+
+        public static bool AnyXInput()
+        {
+            for (uint i = 0; i < 4; i++)
+            {
+                XINPUT_STATE s;
+                try { if (ReadXInput(i, out s) == 0) return true; } catch { }
+            }
+            return false;
+        }
 
         public static uint ReadXInput(uint i, out XINPUT_STATE s)
         {
@@ -1059,9 +1121,12 @@ namespace LeanbackMode
         const int CaptureDivisor = 20;
 
         // Fast, already-softened screen capture at 1/20 size (the overlay windows are excluded from it).
-        public static Bitmap CaptureSmall(Rectangle b)
+        public static Bitmap CaptureSmall(Rectangle b) { return CaptureSmall(b, CaptureDivisor); }
+
+        // The same at 1/divisor size. The settle check uses 1/8, fine enough to see text and buttons re-flow.
+        public static Bitmap CaptureSmall(Rectangle b, int divisor)
         {
-            int sw = Math.Max(1, b.Width / CaptureDivisor), sh = Math.Max(1, b.Height / CaptureDivisor);
+            int sw = Math.Max(1, b.Width / divisor), sh = Math.Max(1, b.Height / divisor);
             var bmp = new Bitmap(sw, sh, PixelFormat.Format32bppRgb);
             using (var g = Graphics.FromImage(bmp))
             {
@@ -1100,6 +1165,31 @@ namespace LeanbackMode
                         if (Math.Abs(x[o] - y[o]) + Math.Abs(x[o + 1] - y[o + 1]) + Math.Abs(x[o + 2] - y[o + 2]) > 24) changed++;
                 }
                 return (double)changed / (a.Width * a.Height);
+            }
+            finally { a.UnlockBits(da); b.UnlockBits(db); }
+        }
+
+        // Which pixels visibly changed between two same-size captures (null if the sizes differ).
+        public static bool[] ChangeMap(Bitmap a, Bitmap b)
+        {
+            if (a.Width != b.Width || a.Height != b.Height) return null;
+            var r = new Rectangle(0, 0, a.Width, a.Height);
+            BitmapData da = a.LockBits(r, ImageLockMode.ReadOnly, PixelFormat.Format32bppRgb);
+            BitmapData db = b.LockBits(r, ImageLockMode.ReadOnly, PixelFormat.Format32bppRgb);
+            try
+            {
+                int n = da.Stride * a.Height;
+                byte[] x = new byte[n], y = new byte[n];
+                Marshal.Copy(da.Scan0, x, 0, n);
+                Marshal.Copy(db.Scan0, y, 0, n);
+                var map = new bool[a.Width * a.Height];
+                for (int row = 0, i = 0; row < a.Height; row++)
+                {
+                    int o = row * da.Stride;
+                    for (int col = 0; col < a.Width; col++, o += 4, i++)
+                        map[i] = Math.Abs(x[o] - y[o]) + Math.Abs(x[o + 1] - y[o + 1]) + Math.Abs(x[o + 2] - y[o + 2]) > 24;
+                }
+                return map;
             }
             finally { a.UnlockBits(da); b.UnlockBits(db); }
         }
@@ -1154,7 +1244,8 @@ namespace LeanbackMode
         {
             int w = full.Width, h = full.Height;
             var bg = new Bitmap(w, h, PixelFormat.Format32bppPArgb);
-            using (var tiny = new Bitmap(Math.Max(1, small.Width / 2), Math.Max(1, small.Height / 2), PixelFormat.Format32bppRgb))
+            // 1/40 of the screen, whatever size the capture is, so the blur always looks the same.
+            using (var tiny = new Bitmap(Math.Max(1, w / (CaptureDivisor * 2)), Math.Max(1, h / (CaptureDivisor * 2)), PixelFormat.Format32bppRgb))
             {
                 using (var g = Graphics.FromImage(tiny))
                 {
@@ -1438,24 +1529,48 @@ namespace LeanbackMode
             try { err = work(); } catch (Exception ex) { err = ex.Message; }
             long workMs = sw.ElapsedMilliseconds;
 
-            // Wait until the screen (minus our overlay) stops changing, so the reveal shows a finished layout.
+            // Wait until the screen (minus our overlay) has finished changing, so everything has redrawn at its new
+            // size behind the blur and the reveal shows the finished layout. Apps redraw in waves after a scale
+            // change (the taskbar, then each app, then late ones like browsers), so it takes several quiet looks in
+            // a row, at 1/8 size so a window re-flowing its text counts. A playing video changes the same spot every
+            // time, which isn't a layout change: a look counts as quiet when almost nothing changed that was still
+            // in the three looks before it.
             sw.Restart();
             Bitmap prev = null;
+            var recent = new List<bool[]>();
             int stableRuns = 0;
             try
             {
                 while (true)
                 {
-                    Thread.Sleep(90);
-                    Bitmap cur = Visuals.CaptureSmall(bounds);
+                    Thread.Sleep(80);
+                    Bitmap cur = Visuals.CaptureSmall(bounds, 8);
                     if (prev != null)
                     {
-                        stableRuns = Visuals.ChangedFraction(prev, cur) < 0.15 ? stableRuns + 1 : 0;
+                        bool[] map = Visuals.ChangeMap(prev, cur);
+                        bool quiet = false;
+                        if (map != null)
+                        {
+                            int changed = 0, fresh = 0;
+                            for (int i = 0; i < map.Length; i++)
+                            {
+                                if (!map[i]) continue;
+                                changed++;
+                                bool seen = false;
+                                foreach (var m in recent) if (m.Length == map.Length && m[i]) { seen = true; break; }
+                                if (!seen) fresh++;
+                            }
+                            double all = (double)changed / map.Length, now = (double)fresh / map.Length;
+                            quiet = all < 0.005 || (recent.Count >= 2 && now < 0.004 && all < 0.4);
+                            recent.Add(map);
+                            if (recent.Count > 3) recent.RemoveAt(0);
+                        }
+                        stableRuns = quiet ? stableRuns + 1 : 0;
                         prev.Dispose();
                     }
                     prev = cur;
                     long el = sw.ElapsedMilliseconds;
-                    if ((stableRuns >= 2 && el >= cfg.SettleMinMs) || el >= cfg.SettleMaxMs) break;
+                    if ((stableRuns >= 5 && el >= cfg.SettleMinMs) || el >= cfg.SettleMaxMs) break;
                 }
             }
             catch (Exception ex) { Log.Write("settle check failed: " + ex.Message); }
@@ -1469,7 +1584,7 @@ namespace LeanbackMode
             catch (Exception ex) { Log.Write("new backdrop failed: " + ex.Message); }
             if (prev != null) prev.Dispose();
 
-            string timing = "switch " + workMs + " ms, settle " + settleMs + " ms (" + (stableRuns >= 2 ? "screen still" : "hit max") + ")";
+            string timing = "switch " + workMs + " ms, settle " + settleMs + " ms (" + (stableRuns >= 5 ? "screen still" : "hit max") + ")";
             try { veil1.BeginInvoke((MethodInvoker)delegate { Reveal(newBg, err, timing); }); } catch { }
         }
 
@@ -1575,7 +1690,38 @@ namespace LeanbackMode
             public uint dwFlags;
             [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)] public string szExeFile;
         }
-        const int QUNS_RUNNING_D3D_FULL_SCREEN = 3;
+        const int QUNS_RUNNING_D3D_FULL_SCREEN = 3, QUNS_BUSY = 2;
+        [DllImport("user32.dll")] static extern bool IsIconic(IntPtr hwnd);
+        [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr hwnd);
+        [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr hwnd, out RECT r);
+        [StructLayout(LayoutKind.Sequential)] struct RECT { public int Left, Top, Right, Bottom; }
+
+        // A minimized or hidden window can still be the "foreground" one: a full-screen game that minimized itself
+        // when something covered it, or a game that's closing. Neither has the controller, so neither counts.
+        static bool Showing(IntPtr hwnd)
+        {
+            return hwnd != IntPtr.Zero && IsWindowVisible(hwnd) && !IsIconic(hwnd);
+        }
+
+        // The game in front, if it fills its whole screen (exclusive or borderless full screen), otherwise null.
+        // Switching scaling under such a game, or covering it with the switch overlay, makes many games minimize.
+        public string FullScreenGameInFront()
+        {
+            string game = GameInFront();
+            if (game == null) return null;
+            int state;
+            try { if (SHQueryUserNotificationState(out state) == 0 && (state == QUNS_RUNNING_D3D_FULL_SCREEN || state == QUNS_BUSY)) return game; } catch { }
+            try
+            {
+                IntPtr hwnd = GetForegroundWindow();
+                RECT r;
+                if (!GetWindowRect(hwnd, out r)) return null;
+                var sc = Screen.FromHandle(hwnd).Bounds;
+                if (r.Left <= sc.Left && r.Top <= sc.Top && r.Right >= sc.Right && r.Bottom >= sc.Bottom) return game;
+            }
+            catch { }
+            return null;
+        }
 
         // Things a launcher opens that aren't games: its own helpers, browsers, the shell.
         static readonly HashSet<string> NotLaunchedGames = new HashSet<string>(StringComparer.OrdinalIgnoreCase) {
@@ -1732,6 +1878,7 @@ namespace LeanbackMode
         {
             uint pid;
             IntPtr hwnd = GetForegroundWindow();
+            if (!Showing(hwnd)) return null;
             GetWindowThreadProcessId(hwnd, out pid);
             if (pid == 0 || pid == (uint)Process.GetCurrentProcess().Id) return null;
             if (pid != cachedPid)
@@ -2905,6 +3052,7 @@ namespace LeanbackMode
         static void ToolkitLook(out bool isDark, out SD.Color accent)
         {
             string mode = "System", key = "Windows";
+            tint = 1;
             try
             {
                 string ini = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "OysterToolkit", "settings.ini");
@@ -2917,6 +3065,7 @@ namespace LeanbackMode
                         string k = line.Substring(0, eq).Trim(), v = line.Substring(eq + 1).Trim();
                         if (k.Equals("Theme", StringComparison.OrdinalIgnoreCase)) mode = v;
                         else if (k.Equals("Accent", StringComparison.OrdinalIgnoreCase)) key = v;
+                        else if (k.Equals("Tint", StringComparison.OrdinalIgnoreCase)) tint = TintAmount(v);
                     }
             }
             catch { }
@@ -2941,12 +3090,15 @@ namespace LeanbackMode
 
         // Sound Mixer's panel colour, with a wash of the accent at the top fading into it down the menu (Look.Apply in
         // SoundMixer.cs and Theme.FlyoutWash / MenuWash in OysterToolkit.cs use the same numbers: keep them in step).
+        // The toolkit's Tint setting (Appearance) says how strong the wash is: None 0, A little 1, More 1.5.
         static SD.Color washTop = SD.Color.FromArgb(0xF9, 0xF9, 0xF9), washBg = SD.Color.FromArgb(0xF9, 0xF9, 0xF9);
+        static double tint = 1;
+        public static double TintAmount(string v) { return "Off".Equals(v, StringComparison.OrdinalIgnoreCase) ? 0 : "Rich".Equals(v, StringComparison.OrdinalIgnoreCase) ? 1.5 : 1; }
         static void Wash(SD.Color accent)
         {
             if (dark && Luma(accent) < 0.18) accent = Mix(accent, SD.Color.White, 0.3);
             washBg = dark ? SD.Color.FromArgb(0x23, 0x23, 0x29) : SD.Color.FromArgb(0xFB, 0xFB, 0xFD);
-            washTop = Mix(accent, washBg, dark ? 0.80 : 0.88);
+            washTop = Mix(accent, washBg, 1 - (dark ? Math.Min(0.25, 0.20 * tint) : 0.12 * tint));
         }
 
         static SD.Color Mix(SD.Color a, SD.Color b, double t)
@@ -2973,7 +3125,8 @@ namespace LeanbackMode
         public static List<string> ContrastProblems()
         {
             var bad = new List<string>();
-            bool keepDark = dark; SD.Color keepTop = washTop, keepBg = washBg;
+            bool keepDark = dark; SD.Color keepTop = washTop, keepBg = washBg; double keepTint = tint;
+            tint = 1.5; // the strongest wash (Tint: More) is the hardest on the text
             try
             {
                 foreach (bool d in new[] { false, true })
@@ -2989,7 +3142,7 @@ namespace LeanbackMode
                         }
                     }
             }
-            finally { dark = keepDark; washTop = keepTop; washBg = keepBg; }
+            finally { dark = keepDark; washTop = keepTop; washBg = keepBg; tint = keepTint; }
             return bad;
         }
 
@@ -3195,7 +3348,27 @@ namespace LeanbackMode
                 if (it.Size != sz) it.Size = sz;
                 var mi = it as WF.ToolStripMenuItem;
                 if (mi != null && mi.HasDropDownItems && mi.DropDown != m) mi.DropDown.BackColor = Bg;
+                if (mi != null) { mi.DropDownOpening -= PickSide; mi.DropDownOpening += PickSide; }
             }
+        }
+
+        // A submenu opens to the right of its menu when it fits there on the menu's own screen, and to the left
+        // when it doesn't, as Windows' own menus do. WinForms only checks for room on the screen the submenu
+        // would land on, so a menu near the right edge of one monitor opened its submenu onto the next one.
+        static void PickSide(object sender, EventArgs e)
+        {
+            var mi = sender as WF.ToolStripMenuItem;
+            if (mi == null || mi.Owner == null || !mi.HasDropDownItems) return;
+            try
+            {
+                var menu = mi.Owner.RectangleToScreen(mi.Owner.ClientRectangle);
+                var wa = WF.Screen.FromRectangle(menu).WorkingArea;
+                Dress(mi.DropDown);
+                int w = Measure(mi.DropDown).Width; // its rows may have been filled in just now
+                bool right = menu.Right + w <= wa.Right, left = menu.Left - w >= wa.Left;
+                mi.DropDownDirection = right || !left ? WF.ToolStripDropDownDirection.Right : WF.ToolStripDropDownDirection.Left;
+            }
+            catch { }
         }
 
         // The menu's surface is the toolkit's wash (see Wash); hover, press and separators are Windows 11's own
@@ -4313,6 +4486,7 @@ namespace LeanbackMode
                     case "mute": it.Glyph = "\uE74F"; it.Label = "Mute"; it.Detail = "Mute or unmute the sound"; break;
                     case "screenshot": it.Glyph = "\uE722"; it.Label = "Screenshot"; it.Detail = "Save a screenshot to Pictures > Screenshots"; break;
                     case "lock": it.Glyph = "\uE72E"; it.Label = "Lock"; it.Detail = "Lock the PC"; break;
+                    case "controlleroff": it.Glyph = "\uE7E8"; it.Label = "Controller off"; it.Detail = "Switch the controller off and go back to desktop mode"; break;
                     default:
                         if (!id.StartsWith("Run:", StringComparison.OrdinalIgnoreCase)) continue;
                         string exe = id.Substring(4).Trim();
@@ -4368,6 +4542,21 @@ namespace LeanbackMode
                         break;
                     case "screenshot": it.After = delegate { Thread.Sleep(150); Inject.Combo("Win+PrintScreen"); }; break;
                     case "lock": it.After = delegate { LockWorkStation(); }; break;
+                    case "controlleroff":
+                        if (!Controller.AnyXInput())
+                        {
+                            // Windows can only switch Xbox-style controllers off; others have their own button for it.
+                            it.Stay = true;
+                            it.Detail = "Hold the controller's own power or Home button to switch it off";
+                            it.Run = delegate { return "Hold the controller's power or Home button to switch it off"; };
+                            break;
+                        }
+                        it.After = delegate
+                        {
+                            int n = Controller.PowerOff();
+                            Log.Write(n > 0 ? "quick menu: switched " + n + " controller" + (n == 1 ? "" : "s") + " off" : "quick menu: Windows couldn't switch the controller off");
+                        };
+                        break;
                     default: string run = it.Id; it.After = delegate { Inject.Combo(run); }; break;
                 }
             }
@@ -4621,8 +4810,23 @@ namespace LeanbackMode
         uint homeOverridePid;   // launcher where you pressed Home to keep the controller mouse
         int homeSeen;
 
+        string heldFor;   // a switch waiting for this full-screen game to leave the front (see Apply)
+        bool heldForce;
+
         void GameTick()
         {
+            if (heldFor != null && !busy && !lockedOut)
+            {
+                string still = null;
+                try { still = games.FullScreenGameInFront(); } catch { }
+                if (still == null)
+                {
+                    Log.Write("left " + heldFor + ": switching now");
+                    bool f = heldForce;
+                    heldFor = null; heldForce = false;
+                    Apply(f); // pendingReason is still the one the switch was asked for with
+                }
+            }
             if (QuickMenu.IsOpen) return; // the menu is in front for a moment: keep things as they were
             if (pausedByHand) return;     // paused from the tray menu: stays paused until you turn it back on
             bool gamesOn = settings.PauseMouseInGames, appsOn = settings.StepAsideForApps;
@@ -4929,7 +5133,22 @@ namespace LeanbackMode
             if (lockedOut) { UpdateUi(); return; } // re-checked on unlock
             bool tv = WantTv;
             activeDevice = DisplayScale.TargetDevice();
-            if (!force && appliedTv.HasValue && appliedTv.Value == tv) { UpdateUi(); return; }
+            if (!force && appliedTv.HasValue && appliedTv.Value == tv) { heldFor = null; UpdateUi(); return; }
+
+            // A game filling the screen minimizes itself if the overlay covers it or the scaling changes under it,
+            // and the controller stops reaching it. So the switch waits until you leave the game (GameTick).
+            string fullGame = null;
+            try { fullGame = games.FullScreenGameInFront(); } catch { }
+            if (fullGame != null)
+            {
+                if (heldFor == null) Log.Write("switch to " + (tv ? "Leanback" : "desktop") + " mode waits: " + fullGame + " is full screen in front; it happens when you leave the game");
+                heldFor = fullGame;
+                heldForce |= force;
+                UpdateUi();
+                return;
+            }
+            heldFor = null;
+            heldForce = false;
 
             int scale = tv ? settings.TvScale : settings.NormalScale;
             int pointer = tv ? settings.TvPointerSize : settings.NormalPointerSize;
@@ -5047,8 +5266,10 @@ namespace LeanbackMode
                 : overrideTv.HasValue ? (asleepHold ? "controller asleep" : "shortcut")
                 : (stableConnected ? "controller on" : "controller off");
             string text = (tv ? "Leanback mode" : "Desktop mode") + " (" + why + ")";
+            if (heldFor != null) text = (tv ? "Desktop mode" : "Leanback mode") + " when you leave " + Path.GetFileNameWithoutExtension(heldFor);
             tray.Icon = tv ? iconTv : iconNormal;
-            tray.Text = "Leanback Mode: " + text;
+            string tip = "Leanback Mode: " + text;
+            tray.Text = tip.Length > 63 ? text.Substring(0, Math.Min(text.Length, 63)) : tip; // Windows allows 63 characters
             statusItem.Text = text;
             if (toggleItem != null && hotkey != null)
                 toggleItem.ShortcutKeyDisplayString = hotkey.Current ?? "(shortcut unavailable)";
@@ -5076,7 +5297,8 @@ namespace LeanbackMode
                           "Hotkey=" + (hotkey != null && hotkey.Current != null ? hotkey.Current : "") + Environment.NewLine +
                           "Screen=" + settings.ScreenName + Environment.NewLine +
                           "ScreenConnected=" + (activeDevice != null ? "true" : "false") + Environment.NewLine +
-                          "Switching=" + (switchingTo ?? "") + Environment.NewLine;
+                          "Switching=" + (switchingTo ?? "") + Environment.NewLine +
+                          "WaitingFor=" + (heldFor != null ? Path.GetFileNameWithoutExtension(heldFor) : "") + Environment.NewLine;
             if (text == lastStatus) return;
             lastStatus = text;
             try { File.WriteAllText(Path.Combine(Settings.Dir, "status.ini"), text); } catch { }
@@ -5419,13 +5641,15 @@ static class OysterGlyphs
 
     // Sound Mixer: a slider above a speaker. The lines are in the taskbar's ink (white on a dark taskbar); the
     // knob, speaker and sound waves are green. The knob slides along the top line with the volume, with a clear
-    // gap either side so it stands out. Muted, an x takes the place of the waves, like Windows' own speaker.
+    // gap either side so it stands out. Muted, it turns grey and a round red badge with a white x sits over the
+    // speaker, so it reads as off at a glance even at 16 px (a green x where the waves were was too easy to miss).
     // Lines land on whole pixels, so they stay sharp at every scale.
     public static void PaintMixer(System.Drawing.Graphics g, float s, float vol, bool muted, bool darkTaskbar)
     {
         var t = Tones("soundmixer");
         var ink = darkTaskbar ? System.Drawing.Color.White : System.Drawing.Color.FromArgb(0x1B, 0x1B, 0x21);
         var green = darkTaskbar ? t[1] : t[2];
+        if (muted) green = darkTaskbar ? System.Drawing.Color.FromArgb(0x9A, 0x9A, 0x9A) : System.Drawing.Color.FromArgb(0x80, 0x80, 0x86);
         var m = MixerShape;
         float x0 = m[0], x1 = m[1], kr = m[5], gap = m[6], sx = m[7];
         vol = System.Math.Max(0, System.Math.Min(1, vol));
@@ -5453,13 +5677,24 @@ static class OysterGlyphs
                 new System.Drawing.PointF(mouth * s, (c - ch / 2) * s), new System.Drawing.PointF(mouth * s, (c + ch / 2) * s),
                 new System.Drawing.PointF((sx + bw) * s, (c + bh / 2) * s), new System.Drawing.PointF(sx * s, (c + bh / 2) * s) });
             if (muted)
-                using (var cross = new System.Drawing.Pen(green, Whole(m[16] * s)))
+            {
+                // The badge, with a clear ring cut around it so it stands apart from the grey shape below.
+                var red = darkTaskbar ? System.Drawing.Color.FromArgb(0xFF, 0x4D, 0x4F) : System.Drawing.Color.FromArgb(0xD1, 0x34, 0x38);
+                float bc = 17f * s, br = 6.6f * s, cut = 1.4f * s;
+                var mode = g.CompositingMode;
+                g.CompositingMode = System.Drawing.Drawing2D.CompositingMode.SourceCopy;
+                using (var clear = new System.Drawing.SolidBrush(System.Drawing.Color.Transparent))
+                    g.FillEllipse(clear, bc - br - cut, bc - br - cut, 2 * (br + cut), 2 * (br + cut));
+                g.CompositingMode = mode;
+                using (var dot = new System.Drawing.SolidBrush(red)) g.FillEllipse(dot, bc - br, bc - br, 2 * br, 2 * br);
+                using (var cross = new System.Drawing.Pen(System.Drawing.Color.White, System.Math.Max(1f, 2.0f * s)))
                 {
                     cross.StartCap = cross.EndCap = System.Drawing.Drawing2D.LineCap.Round;
-                    float h = m[15] * s, mx = (mouth + 3.2f) * s;
-                    g.DrawLine(cross, mx - h, by - h, mx + h, by + h);
-                    g.DrawLine(cross, mx + h, by - h, mx - h, by + h);
+                    float h = 2.5f * s;
+                    g.DrawLine(cross, bc - h, bc - h, bc + h, bc + h);
+                    g.DrawLine(cross, bc + h, bc - h, bc - h, bc + h);
                 }
+            }
             else
                 using (var wave = new System.Drawing.Pen(green, Whole(m[12] * s)))
                 {

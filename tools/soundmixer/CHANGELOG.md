@@ -1,5 +1,32 @@
 # Sound Mixer changelog
 
+## 1.59
+- Everything in the mixer lines up in two columns: the output's tile, every app's icon, the microphone and the master volume's speaker on the left; the settings button, every app's output button, the microphone's settings and lock, and the master volume's percent on the right. The app cards have the same gap on both sides, and the scroll bar no longer pushes them in.
+- Each app's output button now looks like the media card's: a round button with the output's icon, no arrow, and the same soft shade under the pointer. Its tooltip says "Change Output". It opens the outputs menu over the mixer instead of a list between the sliders, and the menu closes when you pick one.
+- The output button on the media card is gone (each app's row has one). In its place, a shuffle button for players that have shuffle: filled while shuffle is on for apps that tell Windows (Spotify), or YouTube Music's own Shuffle button.
+- Like, dislike and shuffle show up together with the rest of the card when a song changes, instead of popping in a few seconds later. Sound Mixer remembers which players have them, and keeps them in place while it rereads the page.
+- Sharper pictures for songs and videos playing in Chrome or Edge. Browsers only give Windows a picture of about 150 px, but they keep the full-size picture the page showed in their own saved files. Sound Mixer now looks there for the same picture in full size. It reads files already on your PC and never goes online. When the page never loaded a big picture (YouTube Music's mini player, say), the small one stays.
+- With more than one microphone plugged in, the microphone's name opens a list of them, like the output list at the top. Pick one to make it the microphone every app uses.
+- A Reset button at the bottom right, in place of "Windows mixer", like the one in Windows' own volume mixer: every app goes back to the default output at full volume, and Sound Mixer forgets the volumes it remembered.
+- The "App colors" style shows the live sound level on each slider too, as a slightly deeper shade of the slider's own color, quieter than the standard style's.
+- The microphone's click and the volume sound now play even when nothing has played for a while. A wireless or USB headset goes to sleep when nothing plays, and a short sound was over before it woke up. Now, when nothing has played lately, the sound starts with a short silence for the headset to wake up in.
+- A link to a web app that has its own slider (YouTube Music, say) opened from another app now opens in that web app's window, not in a new browser tab. The browser tab closes, and if the web app was already open, its older window closes, so there's one window playing the link and it stays on its own slider. Turn off "Open links in their web app" in the toolkit's Sound Mixer settings to keep links in the browser.
+- When the click or volume sound plays while the output is muted or at 0%, the log says so (at most every 10 minutes), so a silent click can be told apart from a sleeping headset.
+- "Colours" is now spelled "colors" everywhere.
+
+## 1.58
+- In Leanback Mode (or any screen scaled above 125%), the whole mixer shrinks a little so every app's slider shows without scrolling, and nothing is cut off. It never goes below 125% of normal size.
+- The media card is shorter. It had grown far taller than its words: a glow layer behind the card kept the height of the tallest title the card had ever shown, so a card that once had a long title stayed that tall, with an empty band above and below. It now fits what's on it, and its padding is a little slimmer.
+- Rename an output: right-click it in the outputs list (or under an app's output pill) and choose Rename. The name changes in place; Enter keeps it, Esc doesn't. Your name shows everywhere in Sound Mixer, with Windows' own name underneath. Right-click and choose Use Windows' name to go back.
+- Switching outputs (say from speakers to your headset) now moves the sound straight over. Before, an app could stay silent on the new output until you touched its volume: Windows starts the app's sound there at whatever level it last had on that output, which could be muted or 0%, and Sound Mixer sometimes made it worse by handing over a level remembered from a silent leftover stream. The new output now gets the level the app was really playing at, whether or not "Remember volumes" is on.
+- An app's slider shows the level of the sound you're hearing, not a silent leftover stream on another output.
+- Muted is much easier to see on the tray icon: it turns grey with a round red badge and a white x, instead of a small green x.
+
+## 1.57
+- The glass background is on by default. Turn it off with Glass background on the Sound Mixer page in the toolkit.
+- The toolkit's Tint setting (Appearance) sets how strong the accent wash at the top of the mixer and its menus is: None takes it away, More makes it richer.
+- The mixer stays open while you use the toolkit's settings window beside it, and shows each change as you make it, including the accent, light or dark, and tint. It closes as usual once you click anywhere else.
+
 ## 1.55
 - The microphone's options button is now just a settings icon; the shortcut shows inside the options.
 - No tooltips on the Ko-fi and settings buttons.

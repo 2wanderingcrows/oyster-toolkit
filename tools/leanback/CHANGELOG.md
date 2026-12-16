@@ -1,5 +1,19 @@
 # Leanback Mode changelog
 
+## 1.29
+- The Leanback screen submenu in the tray menu opens to the left when there isn't room to the right on the same screen, so it never spills onto a second monitor.
+
+## 1.28
+- Its menus follow the toolkit's Tint setting: None takes the accent wash away, More makes it richer.
+
+## 1.27
+- Turning the controller on (or off) while a game fills the screen no longer minimizes the game. Leanback Mode waits, the controller stays with the game, and the switch happens as soon as you leave or close the game.
+- After you leave or close a game, the controller works as a mouse again by itself. A minimized or closing game no longer keeps the controller mouse paused until you click with a real mouse.
+- The switch between desktop and Leanback mode stays behind the soft blur until every app has finished redrawing at its new size, so the reveal shows the finished layout. It looks for changes at a finer level and waits for several quiet moments in a row, while a playing video doesn't hold it up.
+- The quick menu (hold Home) has Controller off: it switches an Xbox-style controller off and goes back to desktop mode. It takes Mute's place in the default menu; X still mutes while the menu is open, and Mute can be added back.
+- The Select button jumps back to the last window (Alt+Tab) in the default controller layout.
+- Settings the toolkit app keeps in Leanback Mode's settings file are no longer lost when Leanback Mode adds a new option to it.
+
 ## 1.26
 - Leanback Mode now shows its controller icon in the Start menu, Windows search and Task Manager, instead of a blank program icon.
 

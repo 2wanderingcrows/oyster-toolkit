@@ -179,9 +179,13 @@
             <Grid Background="Transparent">
               <!-- Runs on under the knob to its middle, so the tint meets the knob with no gap. -->
               <Border x:Name="F" Height="26" CornerRadius="13" Margin="0,0,-13,0" VerticalAlignment="Center" Background="{Binding PillFill}"/>
+              <!-- The live sound level, like the standard slider's but quieter: a slightly deeper shade of the same
+                   colour growing from the left inside the tint, no glow. -->
+              <Border x:Name="M" Height="26" CornerRadius="13" Margin="0,0,-13,0" VerticalAlignment="Center" Background="{Binding PillLevel}"
+                      RenderTransformOrigin="0,0.5" RenderTransform="{Binding PeakTransform}"/>
             </Grid>
             <ControlTemplate.Triggers>
-              <DataTrigger Binding="{Binding Muted}" Value="True"><Setter TargetName="F" Property="Background" Value="{DynamicResource Off}"/></DataTrigger>
+              <DataTrigger Binding="{Binding Muted}" Value="True"><Setter TargetName="F" Property="Background" Value="{DynamicResource Off}"/><Setter TargetName="M" Property="Visibility" Value="Collapsed"/></DataTrigger>
             </ControlTemplate.Triggers>
           </ControlTemplate>
         </Setter.Value>
@@ -358,6 +362,28 @@
       </Setter>
     </Style>
 
+    <!-- A text box like Windows 11's: rounded, a fine border, and an accent line along the bottom. -->
+    <Style x:Key="RenameField" TargetType="TextBox">
+      <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+      <Setter Property="CaretBrush" Value="{DynamicResource Ink}"/>
+      <Setter Property="SelectionBrush" Value="{DynamicResource Accent}"/>
+      <Setter Property="FontSize" Value="13.5"/>
+      <Setter Property="MaxLength" Value="60"/>
+      <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+      <Setter Property="Margin" Value="-6,-3,0,-3"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="TextBox">
+            <Grid>
+              <Border CornerRadius="4" Background="{DynamicResource Bg}" BorderBrush="{DynamicResource Line}" BorderThickness="1"/>
+              <Border CornerRadius="0,0,4,4" Height="2" VerticalAlignment="Bottom" Margin="1,0,1,0" Background="{DynamicResource Accent}"/>
+              <ScrollViewer x:Name="PART_ContentHost" Margin="5,3,5,4" Focusable="False" VerticalScrollBarVisibility="Disabled" HorizontalScrollBarVisibility="Hidden"/>
+            </Grid>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
     <!-- The small "plays on" pill beside an app's name. -->
     <Style x:Key="Pill" TargetType="Button">
       <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
@@ -371,6 +397,36 @@
             <ControlTemplate.Triggers>
               <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Bg" Property="Background" Value="{DynamicResource Soft}"/></Trigger>
               <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Bg" Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <!-- An app's output button: a 30 px round button with the output's icon, the same as the media card's had
+         (a soft fill, a gentle shade under the pointer). No arrow: it opens the outputs menu over the mixer. -->
+    <Style x:Key="RouteBtn" TargetType="Button">
+      <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+      <Setter Property="Background" Value="{DynamicResource Soft}"/>
+      <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+      <Setter Property="Width" Value="30"/>
+      <Setter Property="Height" Value="30"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Grid>
+              <Border x:Name="Bg" CornerRadius="15" Background="{TemplateBinding Background}"/>
+              <Border x:Name="Shade" CornerRadius="15" Background="{TemplateBinding Foreground}" Opacity="0"/>
+              <Border x:Name="Ring" CornerRadius="15" BorderThickness="1.5" BorderBrush="Transparent"/>
+              <ContentPresenter x:Name="Glyph" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Grid>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Trigger.EnterActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="Shade" Storyboard.TargetProperty="Opacity" To="0.1" Duration="0:0:0.15"/></Storyboard></BeginStoryboard></Trigger.EnterActions>
+                <Trigger.ExitActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="Shade" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.2"/></Storyboard></BeginStoryboard></Trigger.ExitActions>
+              </Trigger>
+              <Trigger Property="IsPressed" Value="True"><Setter TargetName="Glyph" Property="Opacity" Value="0.75"/></Trigger>
+              <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Ring" Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger>
             </ControlTemplate.Triggers>
           </ControlTemplate>
         </Setter.Value>
@@ -560,12 +616,28 @@
       </Setter>
     </Style>
 
+    <!-- The apps list's scroll bar floats in the gap right of the rows instead of taking a column, so the rows keep
+         their width (and their buttons stay in line with the ones above and below) whether it shows or not. -->
+    <Style x:Key="OverlayScroll" TargetType="ScrollViewer">
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ScrollViewer">
+            <Grid>
+              <ScrollContentPresenter x:Name="PART_ScrollContentPresenter" CanContentScroll="{TemplateBinding CanContentScroll}"/>
+              <ScrollBar x:Name="PART_VerticalScrollBar" HorizontalAlignment="Right" Margin="0,8,0,0" Value="{TemplateBinding VerticalOffset}" Maximum="{TemplateBinding ScrollableHeight}"
+                         ViewportSize="{TemplateBinding ViewportHeight}" Visibility="{TemplateBinding ComputedVerticalScrollBarVisibility}"/>
+            </Grid>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
     <!-- One row with a mute button, a slider and the number: the output, each app, the microphone. -->
     <DataTemplate x:Key="AppRow">
       <StackPanel>
         <!-- With the glass background each row sits on a see-through card (transparent otherwise). -->
-        <Border Margin="8,2,14,2" CornerRadius="14" Background="{DynamicResource RowGlass}" BorderBrush="{DynamicResource RowGlassLine}" BorderThickness="1">
-        <Grid Margin="1,0,3,0">
+        <Border Margin="8,2,8,2" CornerRadius="14" Background="{DynamicResource RowGlass}" BorderBrush="{DynamicResource RowGlassLine}" BorderThickness="1">
+        <Grid Margin="1,0,4,0">
           <Grid.ColumnDefinitions>
             <ColumnDefinition Width="46"/>
             <ColumnDefinition Width="*"/>
@@ -590,13 +662,12 @@
           </Button>
 
           <DockPanel Grid.Column="1" Grid.ColumnSpan="2" Margin="6,4,0,0" LastChildFill="True">
-            <Button DockPanel.Dock="Right" Style="{StaticResource Pill}" Command="{Binding ToggleRoutes}" Visibility="{Binding CanRoute, Converter={StaticResource Vis}}"
-                    AutomationProperties.Name="{Binding RouteTip}">
-              <StackPanel Orientation="Horizontal">
-                <Path Width="14" Height="14" Stretch="Uniform" Stroke="{Binding RouteInk}" StrokeThickness="1.6" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
-                      Data="{Binding RouteGlyph}" VerticalAlignment="Center"/>
-                <Path Width="8" Height="8" Margin="5,1,0,0" Stretch="Uniform" Stroke="{DynamicResource Mut}" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Data="M 6,9 L 12,15 L 18,9" VerticalAlignment="Center"/>
-              </StackPanel>
+            <!-- Where this app plays: just the output's icon in a round button, like the media card's (grey while it
+                 follows the default output, the accent colour once you picked one). Click for the outputs menu. -->
+            <Button DockPanel.Dock="Right" Style="{StaticResource RouteBtn}" Margin="0,-5,0,-5" Command="{Binding ToggleRoutes}" Visibility="{Binding CanRoute, Converter={StaticResource Vis}}"
+                    ToolTip="Change Output" AutomationProperties.Name="{Binding RouteTip}">
+              <Path Width="15" Height="15" Stretch="Uniform" Stroke="{Binding RouteInk}" StrokeThickness="1.6" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                    Data="{Binding RouteGlyph}"/>
             </Button>
             <Border DockPanel.Dock="Right" Width="24" Height="24" Margin="0,0,4,0" CornerRadius="12" Background="Transparent" VerticalAlignment="Center"
                     Visibility="{Binding HasSplitHint, Converter={StaticResource Vis}}" ToolTip="{Binding SplitHint}" AutomationProperties.Name="{Binding SplitHint}"
@@ -613,30 +684,6 @@
         </Grid>
         </Border>
 
-        <!-- Where this app plays: shown when its pill is clicked. -->
-        <Border Margin="56,0,18,6" CornerRadius="10" Background="{DynamicResource Card}" BorderBrush="{DynamicResource Line}" BorderThickness="1" Padding="4"
-                Visibility="Collapsed" ClipToBounds="True" sm:Reveal.Open="{Binding Expanded}">
-          <StackPanel>
-            <TextBlock Text="{Binding RouteHeading}" FontSize="12" Foreground="{DynamicResource Mut}" Margin="8,4,8,4" TextWrapping="Wrap"/>
-            <ItemsControl ItemsSource="{Binding Routes}" Focusable="False">
-              <ItemsControl.ItemTemplate>
-                <DataTemplate>
-                  <Button Style="{StaticResource Flat}" Command="{Binding Pick}" Padding="8,5" AutomationProperties.Name="{Binding Name}">
-                    <DockPanel>
-                      <Path DockPanel.Dock="Right" Width="13" Height="13" Stretch="Uniform" Stroke="{DynamicResource Accent}" StrokeThickness="2.2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
-                            Data="M 5,12.5 L 10,17 L 19,7" Visibility="{Binding Selected, Converter={StaticResource Vis}}" VerticalAlignment="Center"/>
-                      <Path Width="16" Height="16" Stretch="Uniform" Stroke="{DynamicResource Ink2}" StrokeThickness="1.6" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Data="{Binding Glyph}" VerticalAlignment="Center"/>
-                      <StackPanel Margin="10,0,8,0" VerticalAlignment="Center">
-                        <TextBlock Text="{Binding Name}" FontSize="13" TextWrapping="Wrap"/>
-                        <TextBlock Text="{Binding Detail}" FontSize="11.5" Foreground="{DynamicResource Mut}" TextWrapping="Wrap" Visibility="{Binding HasDetail, Converter={StaticResource Vis}}"/>
-                      </StackPanel>
-                    </DockPanel>
-                  </Button>
-                </DataTemplate>
-              </ItemsControl.ItemTemplate>
-            </ItemsControl>
-          </StackPanel>
-        </Border>
       </StackPanel>
     </DataTemplate>
 
@@ -795,7 +842,7 @@
     <!-- One player's card. In the middle it is the full card; to the side it shrinks to a pill showing a sliver of
          its picture, and what's on it fades away (the carousel sets Full and Open). -->
     <DataTemplate x:Key="MediaCardTpl">
-      <Border CornerRadius="16" Background="{DynamicResource MediaBg}" BorderBrush="{DynamicResource Line}" BorderThickness="1" MinHeight="170"
+      <Border CornerRadius="16" Background="{DynamicResource MediaBg}" BorderBrush="{DynamicResource Line}" BorderThickness="1" MinHeight="150"
               ToolTip="{Binding Tip}" ToolTipService.InitialShowDelay="2500" AutomationProperties.Name="{Binding Tip}">
         <Border.Effect>
           <DropShadowEffect BlurRadius="26" ShadowDepth="6" Direction="270" Opacity="0.30" Color="#000000"/>
@@ -837,7 +884,7 @@
           </Border>
 
           <!-- A slim side card shows its app's icon at the top, level with the full card's, so you can tell whose it is. -->
-          <Grid Width="20" Height="20" VerticalAlignment="Top" HorizontalAlignment="Center" Margin="0,14,0,0" IsHitTestVisible="False"
+          <Grid Width="20" Height="20" VerticalAlignment="Top" HorizontalAlignment="Center" Margin="0,12,0,0" IsHitTestVisible="False"
                 Opacity="{Binding Open, Converter={StaticResource Calc}, ConverterParameter=below:0.4}">
             <Border CornerRadius="5" Background="{Binding Tint}" Visibility="{Binding NoIcon, Converter={StaticResource Vis}}">
               <TextBlock Text="{Binding Initial}" Foreground="#FFFFFF" FontWeight="SemiBold" FontSize="11" HorizontalAlignment="Center" VerticalAlignment="Center"/>
@@ -849,8 +896,8 @@
 
           <!-- A slim side card keeps a small play/pause at its foot, so every player can be paused from here: the big
                button made small, a solid circle inside a see-through ring. Its centre lines up with the full card's
-               previous / bar / next row (36 px tall, 10 px above the card's foot). -->
-          <Button VerticalAlignment="Bottom" HorizontalAlignment="Center" Margin="0,0,0,15" Width="26" Height="26"
+               previous / bar / next row (36 px tall, 8 px above the card's foot). -->
+          <Button VerticalAlignment="Bottom" HorizontalAlignment="Center" Margin="0,0,0,13" Width="26" Height="26"
                   Command="{Binding Toggle}" AutomationProperties.Name="{Binding PlayTip}"
                   Opacity="{Binding Open, Converter={StaticResource Calc}, ConverterParameter=below:0.4}">
             <Button.Style>
@@ -913,51 +960,72 @@
           <Grid Style="{StaticResource CardInk}" HorizontalAlignment="Left" ClipToBounds="True"
                 Width="{Binding Full, Converter={StaticResource Calc}, ConverterParameter=minus:2}"
                 Opacity="{Binding Open}" IsHitTestVisible="{Binding IsActive}">
-            <Grid Margin="16,14,14,10">
+            <Grid Margin="16,12,14,8">
               <Grid.RowDefinitions>
                 <RowDefinition Height="Auto"/>
                 <RowDefinition Height="*"/>
                 <RowDefinition Height="Auto"/>
               </Grid.RowDefinitions>
 
-              <!-- The app's icon, top left; the output button, top right. -->
+              <!-- The app's icon, top left; dislike, like and shuffle, top right. -->
               <DockPanel>
-                <!-- Just the output's icon (headset, speaker, screen); its name is in the tooltip. A 30 px circle
-                     nudged out 3 px so its middle mirrors the 20 px app icon's middle on the left. -->
-                <Button DockPanel.Dock="Right" Style="{StaticResource ChipBtn}" Command="{Binding Outputs}" Margin="0,-5,-3,-5"
-                        AutomationProperties.Name="{Binding OutputTip}" Visibility="{Binding HasOutput, Converter={StaticResource Vis}}">
-                  <TextBlock Style="{StaticResource CardIcon}" FontSize="15" Text="{Binding OutputGlyph}"/>
-                </Button>
-                <!-- Like and dislike, where the player has them (read from its own buttons): filled once chosen. -->
-                <Button DockPanel.Dock="Right" Style="{StaticResource ChipBtn}" Command="{Binding Like}" Margin="0,-5,6,-5"
-                        IsEnabled="{Binding LikeEnabled}"
-                        AutomationProperties.Name="{Binding LikeTip}" Visibility="{Binding HasLike, Converter={StaticResource Vis}}">
-                  <Path Width="15" Height="15" Stretch="Uniform" StrokeThickness="1.6" StrokeLineJoin="Round" Data="{Binding LikeGlyph}"
-                        Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}">
-                    <Path.Style>
-                      <Style TargetType="Path">
-                        <Setter Property="Fill" Value="Transparent"/>
+                <!-- Dislike, like and shuffle, right to left from the corner; whichever is last sits flush with the corner. -->
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="0,-5,-3,-5">
+                  <Button Style="{StaticResource ChipBtn}" Command="{Binding Dislike}" Margin="6,0,0,0"
+                          AutomationProperties.Name="{Binding DislikeTip}" Visibility="{Binding HasDislike, Converter={StaticResource Vis}}">
+                    <Path Width="15" Height="15" Stretch="Uniform" StrokeThickness="1.6" StrokeLineJoin="Round" Data="{Binding DislikeGlyph}"
+                          Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}">
+                      <Path.Style>
+                        <Style TargetType="Path">
+                          <Setter Property="Fill" Value="Transparent"/>
+                          <Style.Triggers>
+                            <DataTrigger Binding="{Binding Disliked}" Value="True"><Setter Property="Fill" Value="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/></DataTrigger>
+                          </Style.Triggers>
+                        </Style>
+                      </Path.Style>
+                    </Path>
+                  </Button>
+                  <!-- Like and dislike, where the player has them (read from its own buttons): filled once chosen. -->
+                  <Button Style="{StaticResource ChipBtn}" Command="{Binding Like}" Margin="6,0,0,0"
+                          IsEnabled="{Binding LikeEnabled}"
+                          AutomationProperties.Name="{Binding LikeTip}" Visibility="{Binding HasLike, Converter={StaticResource Vis}}">
+                    <Path Width="15" Height="15" Stretch="Uniform" StrokeThickness="1.6" StrokeLineJoin="Round" Data="{Binding LikeGlyph}"
+                          Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}">
+                      <Path.Style>
+                        <Style TargetType="Path">
+                          <Setter Property="Fill" Value="Transparent"/>
+                          <Style.Triggers>
+                            <DataTrigger Binding="{Binding Liked}" Value="True"><Setter Property="Fill" Value="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/></DataTrigger>
+                          </Style.Triggers>
+                        </Style>
+                      </Path.Style>
+                    </Path>
+                  </Button>
+                  <!-- Shuffle, where the player has it: Windows' own shuffle when the player offers it (filled while on),
+                       else the page's own Shuffle button (YouTube Music), pressed like like and dislike. The output
+                       button that used to sit here moved to the app's row below (its round output button). A 30 px
+                       circle nudged out 3 px so its middle mirrors the 20 px app icon's middle on the left. -->
+                  <Button Command="{Binding Shuffle}" Margin="6,0,0,0"
+                          AutomationProperties.Name="{Binding ShuffleTip}" Visibility="{Binding HasShuffle, Converter={StaticResource Vis}}">
+                    <Button.Style>
+                      <Style TargetType="Button" BasedOn="{StaticResource ChipBtn}">
                         <Style.Triggers>
-                          <DataTrigger Binding="{Binding Liked}" Value="True"><Setter Property="Fill" Value="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/></DataTrigger>
+                          <MultiDataTrigger>
+                            <MultiDataTrigger.Conditions><Condition Binding="{Binding ShuffleOn}" Value="True"/><Condition Binding="{Binding HasThumb}" Value="True"/></MultiDataTrigger.Conditions>
+                            <Setter Property="Background" Value="#F2FFFFFF"/>
+                            <Setter Property="Foreground" Value="#1C1C1C"/>
+                          </MultiDataTrigger>
+                          <MultiDataTrigger>
+                            <MultiDataTrigger.Conditions><Condition Binding="{Binding ShuffleOn}" Value="True"/><Condition Binding="{Binding HasThumb}" Value="False"/></MultiDataTrigger.Conditions>
+                            <Setter Property="Background" Value="{DynamicResource Accent}"/>
+                            <Setter Property="Foreground" Value="{DynamicResource AccentInk}"/>
+                          </MultiDataTrigger>
                         </Style.Triggers>
                       </Style>
-                    </Path.Style>
-                  </Path>
-                </Button>
-                <Button DockPanel.Dock="Right" Style="{StaticResource ChipBtn}" Command="{Binding Dislike}" Margin="0,-5,6,-5"
-                        AutomationProperties.Name="{Binding DislikeTip}" Visibility="{Binding HasDislike, Converter={StaticResource Vis}}">
-                  <Path Width="15" Height="15" Stretch="Uniform" StrokeThickness="1.6" StrokeLineJoin="Round" Data="{Binding DislikeGlyph}"
-                        Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}">
-                    <Path.Style>
-                      <Style TargetType="Path">
-                        <Setter Property="Fill" Value="Transparent"/>
-                        <Style.Triggers>
-                          <DataTrigger Binding="{Binding Disliked}" Value="True"><Setter Property="Fill" Value="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/></DataTrigger>
-                        </Style.Triggers>
-                      </Style>
-                    </Path.Style>
-                  </Path>
-                </Button>
+                    </Button.Style>
+                    <TextBlock Style="{StaticResource CardIcon}" FontSize="15" Text="&#xE8B1;"/>
+                  </Button>
+                </StackPanel>
                 <Grid Width="20" Height="20" HorizontalAlignment="Left" VerticalAlignment="Center">
                   <Border CornerRadius="5" Background="{Binding Tint}" Visibility="{Binding NoIcon, Converter={StaticResource Vis}}">
                     <TextBlock Text="{Binding Initial}" Foreground="#FFFFFF" FontWeight="SemiBold" FontSize="11" HorizontalAlignment="Center" VerticalAlignment="Center"/>
@@ -967,7 +1035,7 @@
               </DockPanel>
 
               <!-- Title and artist (long titles wrap), and play or pause. -->
-              <Grid Grid.Row="1" Margin="0,8,0,6" MinHeight="56">
+              <Grid Grid.Row="1" Margin="0,6,0,4" MinHeight="56">
                 <Grid.ColumnDefinitions>
                   <ColumnDefinition Width="*"/>
                   <ColumnDefinition Width="Auto"/>
@@ -1026,16 +1094,23 @@
   </Window.Resources>
 
   <!-- The left 40 px (right, with the taskbar on the left) are clear: room for the media card's glow. -->
-  <StackPanel x:Name="Root" Margin="40,0,0,0">
+  <!-- On a scaled-up screen (Leanback) the whole panel shrinks a little so every slider shows (PanelScale, see Fit). -->
+  <StackPanel x:Name="Root" Margin="40,0,0,0" TextOptions.TextFormattingMode="{Binding PanelTextMode}">
   <StackPanel.RenderTransform>
     <TranslateTransform x:Name="Slide" Y="0"/>
   </StackPanel.RenderTransform>
+  <StackPanel.LayoutTransform>
+    <ScaleTransform ScaleX="{Binding PanelScale}" ScaleY="{Binding PanelScale}"/>
+  </StackPanel.LayoutTransform>
 
   <!-- What's playing: a carousel of cards, one per player, after Android 17's media carousel. Hidden when nothing
        plays. Click the card in the middle to go to the tab or window that's playing; click a side card, swipe, or
        scroll to bring another player to the middle. -->
   <Grid x:Name="MediaWrap" Margin="14,14,14,-6" Visibility="Collapsed" DataContext="{Binding Media}" sm:Reveal.Open="{Binding Show}">
     <!-- The glow: a soft light around the card in the middle while the pointer is on it. It reaches 40 px past the card. -->
+    <!-- The glow layers sit on canvases, so they never make the carousel taller: up to 1.55 they did, and a card
+         that had once been tall (a long title) kept the whole card that tall, with an empty band above and below. -->
+    <Canvas IsHitTestVisible="False">
     <Grid x:Name="GlowBack" HorizontalAlignment="Left" VerticalAlignment="Top" IsHitTestVisible="False">
       <Grid x:Name="GlowHalo" Margin="-40" Opacity="0">
         <Border x:Name="GlowBloom" Margin="40" CornerRadius="16" BorderThickness="4">
@@ -1046,18 +1121,21 @@
         </Border>
       </Grid>
     </Grid>
+    </Canvas>
     <ItemsControl x:Name="MediaList" ItemsSource="{Binding Cards}" ItemTemplate="{StaticResource MediaCardTpl}" Focusable="False">
       <ItemsControl.ItemsPanel>
         <ItemsPanelTemplate><sm:Carousel Index="{Binding ActiveIndex}"/></ItemsPanelTemplate>
       </ItemsControl.ItemsPanel>
     </ItemsControl>
     <!-- Over the card in the middle: a soft shade on hover, the lit edge just inside it, and a touch of white near the pointer. -->
+    <Canvas IsHitTestVisible="False">
     <Grid x:Name="GlowFront" HorizontalAlignment="Left" VerticalAlignment="Top" IsHitTestVisible="False">
       <Border x:Name="MediaCard" CornerRadius="16" Background="Transparent"/>
       <Border x:Name="MediaShade" CornerRadius="16" Background="{DynamicResource Ink}" Opacity="0"/>
       <Border x:Name="GlowRim" CornerRadius="16" BorderThickness="1.5" Opacity="0"/>
       <Border x:Name="GlowSpec" CornerRadius="16" BorderThickness="1.5" BorderBrush="#FFFFFF" Opacity="0"/>
     </Grid>
+    </Canvas>
   </Grid>
 
   <!-- Margin leaves room for the shadow. -->
@@ -1073,7 +1151,9 @@
       <!-- Output: which device, and its volume -->
       <Border x:Name="HeroBox" CornerRadius="13,13,0,0" Background="{DynamicResource Hero}" Padding="0,10,0,6">
         <StackPanel DataContext="{Binding Output}">
-          <DockPanel Margin="12,0,10,0">
+          <!-- Lined up with the rows below: the output's tile over the apps' icons (33 px in), the settings button
+               over the apps' output buttons (28 px from the right edge), the name over the apps' names. -->
+          <DockPanel Margin="9.5,0,10,0">
             <Button DockPanel.Dock="Right" Style="{StaticResource Round}" Command="{Binding DataContext.OpenSettings, ElementName=Panel}" AutomationProperties.Name="Sound Mixer settings">
               <Path Width="17" Height="17" Stretch="Uniform" Stroke="{DynamicResource Ink2}" StrokeThickness="1.6" StrokeLineJoin="Round"
                     Data="M 12,9 A 3,3 0 1 0 12,15 A 3,3 0 1 0 12,9 Z M 10.3,2.5 H 13.7 L 14.2,5.1 L 16.4,6.4 L 18.9,5.5 L 20.6,8.4 L 18.6,10.2 V 13.8 L 20.6,15.6 L 18.9,18.5 L 16.4,17.6 L 14.2,18.9 L 13.7,21.5 H 10.3 L 9.8,18.9 L 7.6,17.6 L 5.1,18.5 L 3.4,15.6 L 5.4,13.8 V 10.2 L 3.4,8.4 L 5.1,5.5 L 7.6,6.4 L 9.8,5.1 Z"/>
@@ -1091,7 +1171,7 @@
                 <Border Width="32" Height="32" CornerRadius="9" Background="{DynamicResource Accent}">
                   <Path Width="17" Height="17" Stretch="Uniform" Stroke="{DynamicResource AccentInk}" StrokeThickness="1.8" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Data="{Binding KindGlyph}"/>
                 </Border>
-                <StackPanel Margin="11,0,0,0" VerticalAlignment="Center">
+                <StackPanel Margin="13,0,0,0" VerticalAlignment="Center">
                   <TextBlock Text="{Binding Label}" FontWeight="SemiBold" FontSize="14" MaxWidth="250" TextWrapping="Wrap"/>
                   <TextBlock Text="{Binding DataContext.OutputSub, ElementName=Panel}" FontSize="12" Foreground="{DynamicResource Mut}"/>
                 </StackPanel>
@@ -1116,7 +1196,17 @@
                                 Data="M 5,12.5 L 10,17 L 19,7" Visibility="{Binding IsDefault, Converter={StaticResource Vis}}" VerticalAlignment="Center"/>
                           <Path Width="17" Height="17" Stretch="Uniform" Stroke="{DynamicResource Ink2}" StrokeThickness="1.6" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Data="{Binding KindGlyph}" VerticalAlignment="Center"/>
                           <StackPanel Margin="11,0,8,0" VerticalAlignment="Center">
-                            <TextBlock Text="{Binding Name}" FontSize="13.5" TextWrapping="Wrap"/>
+                            <Grid>
+                              <TextBlock Text="{Binding Name}" FontSize="13.5" TextWrapping="Wrap">
+                                <TextBlock.Style><Style TargetType="TextBlock"><Style.Triggers>
+                                  <DataTrigger Binding="{Binding Renaming}" Value="True"><Setter Property="Visibility" Value="Hidden"/></DataTrigger>
+                                </Style.Triggers></Style></TextBlock.Style>
+                              </TextBlock>
+                              <!-- Right-click, Rename: the name turns into a text box, in place. Enter keeps it, Esc doesn't. -->
+                              <TextBox Style="{StaticResource RenameField}" Text="{Binding EditName, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                       Visibility="{Binding Renaming, Converter={StaticResource Vis}}" sm:RenameBox.Active="{Binding Renaming}"
+                                       AutomationProperties.Name="Name for this output"/>
+                            </Grid>
                             <TextBlock Text="{Binding Detail}" FontSize="11.5" Foreground="{DynamicResource Mut}" TextWrapping="Wrap"/>
                           </StackPanel>
                         </DockPanel>
@@ -1135,14 +1225,14 @@
       <Border Height="1" Background="{DynamicResource Line}"/>
 
       <!-- Apps -->
-      <DockPanel Margin="0,0,18,0">
+      <DockPanel Margin="0,0,14,0">
         <TextBlock DockPanel.Dock="Right" Text="{Binding AppsNote}" FontSize="12" Foreground="{DynamicResource Mut}" Margin="0,12,0,4"/>
         <TextBlock Text="Apps" Style="{StaticResource Section}"/>
       </DockPanel>
       <TextBlock Text="{Binding EmptyText}" FontSize="13" Foreground="{DynamicResource Mut}" Margin="20,4,20,14" TextWrapping="Wrap"
                  Visibility="{Binding NoApps, Converter={StaticResource Vis}}"/>
       <!-- The top padding gives the volume bubble of the first app room to show. -->
-      <ScrollViewer x:Name="AppScroll" MaxHeight="{Binding ListMax}" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False" Margin="0,-8,2,6">
+      <ScrollViewer x:Name="AppScroll" Style="{StaticResource OverlayScroll}" MaxHeight="{Binding ListMax}" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False" Margin="0,-8,0,6">
         <ItemsControl x:Name="AppList" ItemsSource="{Binding Apps}" ItemTemplate="{StaticResource AppRow}" Focusable="False" Margin="0,16,0,0"/>
       </ScrollViewer>
 
@@ -1150,7 +1240,8 @@
       <StackPanel Visibility="{Binding ShowMic, Converter={StaticResource Vis}}">
         <Border Height="1" Background="{DynamicResource Line}"/>
         <StackPanel DataContext="{Binding Mic}">
-          <Grid Margin="10,6,18,4">
+          <!-- Lined up with the apps: the tile under their icons, the settings button and the lock under their output buttons. -->
+          <Grid Margin="10,6,13,4">
             <Grid.ColumnDefinitions>
               <ColumnDefinition Width="46"/>
               <ColumnDefinition Width="*"/>
@@ -1164,14 +1255,25 @@
             <Button Grid.RowSpan="2" Style="{StaticResource MicTile}" Command="{Binding ToggleMute}" AutomationProperties.Name="{Binding MuteTip}"/>
             <DockPanel Grid.Column="1" Grid.ColumnSpan="2" Margin="6,4,0,0" LastChildFill="True">
               <!-- The microphone's options: just a settings icon (the shortcut shows inside the options). -->
-              <Button DockPanel.Dock="Right" Style="{StaticResource Round}" Width="30" Height="30" Margin="0,-6,-2,-6" Command="{Binding ToggleOptions}" AutomationProperties.Name="{Binding OptionsTip}">
+              <Button DockPanel.Dock="Right" Style="{StaticResource Round}" Width="30" Height="30" Margin="0,-6,0,-6" Command="{Binding ToggleOptions}" AutomationProperties.Name="{Binding OptionsTip}">
                 <Path Width="15" Height="15" Stretch="Uniform" Stroke="{DynamicResource Ink2}" StrokeThickness="1.6" StrokeLineJoin="Round"
                       Data="M 12,9 A 3,3 0 1 0 12,15 A 3,3 0 1 0 12,9 Z M 10.3,2.5 H 13.7 L 14.2,5.1 L 16.4,6.4 L 18.9,5.5 L 20.6,8.4 L 18.6,10.2 V 13.8 L 20.6,15.6 L 18.9,18.5 L 16.4,17.6 L 14.2,18.9 L 13.7,21.5 H 10.3 L 9.8,18.9 L 7.6,17.6 L 5.1,18.5 L 3.4,15.6 L 5.4,13.8 V 10.2 L 3.4,8.4 L 5.1,5.5 L 7.6,6.4 L 9.8,5.1 Z"/>
               </Button>
-              <TextBlock FontSize="13.5" TextWrapping="Wrap" Text="{Binding Name}" VerticalAlignment="Center"/>
+              <!-- With more than one microphone plugged in, the name opens a list of them (like the output above). -->
+              <Grid VerticalAlignment="Center">
+                <TextBlock FontSize="13.5" TextWrapping="Wrap" Text="{Binding Name}" VerticalAlignment="Center" Visibility="{Binding OneInput, Converter={StaticResource Vis}}"/>
+                <Button Style="{StaticResource Flat}" Padding="6,3,8,3" Margin="-7.5,-4,0,-4" HorizontalAlignment="Left" Command="{Binding ToggleInputs}"
+                        Visibility="{Binding HasInputs, Converter={StaticResource Vis}}" AutomationProperties.Name="{Binding InputsTip}">
+                  <StackPanel Orientation="Horizontal">
+                    <TextBlock FontSize="13.5" TextWrapping="Wrap" Text="{Binding Name}" MaxWidth="220" VerticalAlignment="Center"/>
+                    <Path Width="10" Height="10" Margin="8,0,0,0" Stretch="Uniform" Stroke="{DynamicResource Mut}" StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                          Data="{Binding InputsChevron}" VerticalAlignment="Center"/>
+                  </StackPanel>
+                </Button>
+              </Grid>
             </DockPanel>
             <Slider Grid.Row="1" Grid.Column="1" Style="{DynamicResource VolStyle}" Margin="2,0,4,0" Value="{Binding Volume, Mode=TwoWay}" AutomationProperties.Name="{Binding VolumeTip}"/>
-            <CheckBox Grid.Row="1" Grid.Column="2" Style="{StaticResource Lock}" Margin="0,0,-6,0" IsChecked="{Binding Locked, Mode=TwoWay}" ToolTip="{Binding LockTip}" AutomationProperties.Name="{Binding LockTip}"/>
+            <CheckBox Grid.Row="1" Grid.Column="2" Style="{StaticResource Lock}" Margin="0,0,1,0" IsChecked="{Binding Locked, Mode=TwoWay}" ToolTip="{Binding LockTip}" AutomationProperties.Name="{Binding LockTip}"/>
 
             <!-- Who changed the level lately (the newest three). Windows doesn't say which app did it, so it names the
                  apps that had the microphone open at that moment. -->
@@ -1192,6 +1294,28 @@
               </StackPanel>
             </Grid>
           </Grid>
+
+          <!-- Every microphone that is plugged in: click one to use it everywhere (Windows' default input). -->
+          <Border Margin="8,0,8,8" CornerRadius="11" Background="{DynamicResource Card}" BorderBrush="{DynamicResource Line}" BorderThickness="1" Padding="4"
+                  Visibility="Collapsed" ClipToBounds="True" sm:Reveal.Open="{Binding ShowInputs}">
+            <ItemsControl ItemsSource="{Binding Inputs}" Focusable="False">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                  <Button Style="{StaticResource Flat}" Command="{Binding Pick}" AutomationProperties.Name="{Binding Name}">
+                    <DockPanel>
+                      <Path DockPanel.Dock="Right" Width="13" Height="13" Stretch="Uniform" Stroke="{DynamicResource Accent}" StrokeThickness="2.2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                            Data="M 5,12.5 L 10,17 L 19,7" Visibility="{Binding Selected, Converter={StaticResource Vis}}" VerticalAlignment="Center"/>
+                      <Path Width="17" Height="17" Stretch="Uniform" Stroke="{DynamicResource Ink2}" StrokeThickness="1.6" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Data="{Binding Glyph}" VerticalAlignment="Center"/>
+                      <StackPanel Margin="11,0,8,0" VerticalAlignment="Center">
+                        <TextBlock Text="{Binding Name}" FontSize="13.5" TextWrapping="Wrap"/>
+                        <TextBlock Text="{Binding Detail}" FontSize="11.5" Foreground="{DynamicResource Mut}" TextWrapping="Wrap" Visibility="{Binding HasDetail, Converter={StaticResource Vis}}"/>
+                      </StackPanel>
+                    </DockPanel>
+                  </Button>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </Border>
 
           <!-- The microphone's options: the shortcut that mutes every app, and how it shows. -->
           <Border Margin="56,0,18,8" CornerRadius="10" Background="{DynamicResource Card}" BorderBrush="{DynamicResource Line}" BorderThickness="1" Padding="12,8,12,6"
@@ -1234,7 +1358,8 @@
       <!-- The master volume, at the bottom next to the taskbar: a card of its own with a title and the level, so it
            doesn't read as one more app. -->
       <Border Height="1" Background="{DynamicResource Line}"/>
-      <Border DataContext="{Binding Output}" Margin="10,8,10,6" Padding="6,6,10,4" CornerRadius="12" Background="{DynamicResource MasterBg}" BorderBrush="{DynamicResource Line}" BorderThickness="1">
+      <!-- The same edges as the app cards, its speaker under their icons and the percent under their output buttons. -->
+      <Border DataContext="{Binding Output}" Margin="8,8,8,6" Padding="1,6,0,4" CornerRadius="12" Background="{DynamicResource MasterBg}" BorderBrush="{DynamicResource Line}" BorderThickness="1">
         <Grid>
           <Grid.ColumnDefinitions>
             <ColumnDefinition Width="46"/>
@@ -1247,20 +1372,22 @@
           <Button Grid.RowSpan="2" Style="{StaticResource Round}" Width="40" Height="40" VerticalAlignment="Center" Command="{Binding ToggleMute}" AutomationProperties.Name="{Binding MuteTip}">
             <Viewbox Width="23" Height="23"><Path Width="24" Height="24" Stretch="None" Stroke="{Binding GlyphInk}" StrokeThickness="1.8" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Data="{Binding Glyph}"/></Viewbox>
           </Button>
-          <DockPanel Grid.Column="1" Margin="4,0,0,0">
-            <TextBlock DockPanel.Dock="Right" Style="{StaticResource Pct}" FontSize="12.5"><Run Text="{Binding VolumeText, Mode=OneWay}"/><Run Text="%"/></TextBlock>
+          <DockPanel Grid.Column="1" Margin="6,0,0,0">
+            <TextBlock DockPanel.Dock="Right" Style="{StaticResource Pct}" FontSize="12.5" Width="38" TextAlignment="Center"><Run Text="{Binding VolumeText, Mode=OneWay}"/><Run Text="%"/></TextBlock>
             <TextBlock VerticalAlignment="Center" TextWrapping="Wrap">
               <Run Text="Master volume" FontSize="12.5" FontWeight="SemiBold"/><Run Text="  "/><Run Text="{Binding Label, Mode=OneWay}" FontSize="12" Foreground="{DynamicResource Mut}"/>
             </TextBlock>
           </DockPanel>
-          <Slider Grid.Row="1" Grid.Column="1" Style="{DynamicResource VolStyle}" Margin="2,0,0,0" Value="{Binding Volume, Mode=TwoWay}" AutomationProperties.Name="{Binding VolumeTip}"/>
+          <Slider Grid.Row="1" Grid.Column="1" Style="{DynamicResource VolStyle}" Margin="2,0,12,0" Value="{Binding Volume, Mode=TwoWay}" AutomationProperties.Name="{Binding VolumeTip}"/>
         </Grid>
       </Border>
 
       <!-- Footer -->
-      <DockPanel Margin="10,0,10,8">
-        <Button DockPanel.Dock="Right" Style="{StaticResource Flat}" Padding="8,4" Command="{Binding OpenWindowsMixer}">
-          <TextBlock Text="Windows mixer" FontSize="12.5" Foreground="{DynamicResource Ink2}"/>
+      <DockPanel Margin="8,0,8,8">
+        <!-- Like the Reset at the bottom of Windows' own volume mixer: every app back to the default output at full volume. -->
+        <Button DockPanel.Dock="Right" Style="{StaticResource Flat}" Padding="8,4" Command="{Binding ResetApps}"
+                AutomationProperties.Name="Reset sound devices and volumes for all apps to the recommended defaults">
+          <TextBlock Text="Reset" FontSize="12.5" Foreground="{DynamicResource Ink2}"/>
         </Button>
         <Button Style="{StaticResource Flat}" Padding="8,4" HorizontalAlignment="Left" Command="{Binding OpenSoundSettings}">
           <TextBlock Text="Windows sound settings" FontSize="12.5" Foreground="{DynamicResource Ink2}"/>

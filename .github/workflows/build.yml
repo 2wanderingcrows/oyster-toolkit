@@ -138,6 +138,8 @@ jobs:
             $png = Join-Path $shots $f
             if (Test-Path $png) { Write-Host "PNG-BEGIN $f"; [Convert]::ToBase64String([IO.File]::ReadAllBytes($png)) -split '(.{4000})' | Where-Object { $_ } | ForEach-Object { Write-Host "PNG: $_" }; Write-Host "PNG-END $f" }
           }
+          # Every page at the window's smallest size, so how a narrow window looks can be read from the log too.
+          Get-ChildItem $shots -Filter 'narrow-*.png' -ErrorAction SilentlyContinue | ForEach-Object { $f = $_.Name; Write-Host "PNG-BEGIN $f"; [Convert]::ToBase64String([IO.File]::ReadAllBytes($_.FullName)) -split '(.{4000})' | Where-Object { $_ } | ForEach-Object { Write-Host "PNG: $_" }; Write-Host "PNG-END $f" }
           if ($p.ExitCode -ne 0) { Write-Host "::error::tray app self-test failed (exit $($p.ExitCode))"; exit 1 }
 
       - name: Draw Sound Mixer with sample data and try the audio parts (fails on layout or binding errors)
@@ -145,10 +147,22 @@ jobs:
         run: |
           $exe = Join-Path $env:RUNNER_TEMP 'bin\SoundMixer.exe'
           $shots = Join-Path $env:RUNNER_TEMP 'screenshots\soundmixer'
-          $p = Start-Process -FilePath $exe -ArgumentList '--selftest', "`"$shots`"" -Wait -PassThru
+          $p = Start-Process -FilePath $exe -ArgumentList '--selftest', "`"$shots`"" -PassThru
+          # A hang fails in 15 minutes with the report so far, instead of running until GitHub cancels the job.
+          $hung = -not $p.WaitForExit(900000)
+          if ($hung) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue; Write-Host "::error::Sound Mixer self-test hung (stopped after 15 minutes); the report so far:" }
+          # Like Start-Process -Wait, also wait for what the self-test started (the browsers its checks open), so they
+          # can't get in the way of the next step's browser checks.
+          $all = Get-CimInstance Win32_Process
+          $tree = @($p.Id); $grew = $true
+          while ($grew) { $grew = $false; foreach ($q in $all) { if ($tree -contains [int]$q.ParentProcessId -and -not ($tree -contains [int]$q.ProcessId)) { $tree += [int]$q.ProcessId; $grew = $true } } }
+          $left = $tree | Where-Object { $_ -ne $p.Id } | ForEach-Object { Get-Process -Id $_ -ErrorAction SilentlyContinue }
+          if ($left) { $left | Wait-Process -Timeout 120 -ErrorAction SilentlyContinue; $left | Stop-Process -Force -ErrorAction SilentlyContinue }
           Get-Content (Join-Path $shots 'selftest.txt') -ErrorAction SilentlyContinue
+          if ($hung) { Get-Content (Join-Path $shots 'selftest-stall.txt') -ErrorAction SilentlyContinue | Select-Object -Last 60 }
+          if ($hung) { Get-ChildItem $shots -Filter *.png | Sort-Object LastWriteTime | Select-Object -Last 5 | ForEach-Object { Write-Host "last drawn: $($_.Name)" }; exit 1 }
           # The pictures as text, so they can be read from the log too.
-          foreach ($f in 'menu-tooltip-light.png', 'menu-tooltip-dark.png', 'tray-mixer-sizes.png', 'mixer.png', 'mixer-media-glow.png', 'mixer-media-noart.png', 'mixer-media-scrub.png', 'mixer-media-first.png', 'mixer-media-dark.png', 'mixer-media-noart-dark.png', 'mixer-dark.png', 'mixer-pills.png', 'mixer-pills-dark.png', 'mixer-glass.png', 'mixer-glass-dark.png', 'mixer-175-1440p.png', 'mixer-175-1440p-mic.png', 'mixer-175-1080p-mic.png', 'mixer-175-1440p-mic-dark.png', 'mixer-175-1080p-dark.png') {
+          foreach ($f in 'menu-tooltip-light.png', 'menu-tooltip-dark.png', 'tray-mixer-sizes.png', 'mixer.png', 'mixer-media-glow.png', 'mixer-media-noart.png', 'mixer-media-scrub.png', 'mixer-media-first.png', 'mixer-media-dark.png', 'mixer-media-noart-dark.png', 'mixer-dark.png', 'mixer-pills.png', 'mixer-pills-dark.png', 'mixer-glass.png', 'mixer-glass-dark.png', 'mixer-175-1440p.png', 'mixer-175-1440p-mic.png', 'mixer-175-1080p-mic.png', 'mixer-175-1440p-mic-dark.png', 'mixer-175-1080p-dark.png', 'mixer-mic-inputs.png') {
             $png = Join-Path $shots $f
             if (Test-Path $png) { Write-Host "PNG-BEGIN $f"; [Convert]::ToBase64String([IO.File]::ReadAllBytes($png)) -split '(.{4000})' | Where-Object { $_ } | ForEach-Object { Write-Host "PNG: $_" }; Write-Host "PNG-END $f" }
           }
@@ -179,7 +193,7 @@ jobs:
           Get-Content (Join-Path $dir 'selftest.txt') -ErrorAction SilentlyContinue
           Write-Host '--- log ---'
           Get-Content (Join-Path $dir 'log.txt') -ErrorAction SilentlyContinue
-          foreach ($f in @('badges.png', 'taskbar-1.png', 'taskbar-2.png', 'taskbar-hover.png', 'taskbar-3a.png', 'taskbar-3b.png', 'picker.png', 'newtab.png', 'tabs.png', 'tabs-zoom.png', 'tip.png', 'shift-tip.png')) {
+          foreach ($f in @('badges.png', 'badge-icons.png', 'taskbar-1.png', 'taskbar-2.png', 'taskbar-hover.png', 'taskbar-3a.png', 'taskbar-3b.png', 'picker.png', 'newtab.png', 'tabs.png', 'tabs-zoom.png', 'tip.png', 'shift-tip.png')) {
             $png = Join-Path $dir $f
             if (Test-Path $png) { Write-Host "PNG-BEGIN $f"; [Convert]::ToBase64String([IO.File]::ReadAllBytes($png)) -split '(.{4000})' | Where-Object { $_ } | ForEach-Object { Write-Host "PNG: $_" }; Write-Host "PNG-END $f" }
           }

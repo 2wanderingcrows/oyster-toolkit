@@ -1,5 +1,8 @@
 # Focus Guard changelog
 
+## 2.5
+- Fixed a rare mix-up where Focus Guard could take a newly opened app or browser window for a different one. Windows reuses the number it gives each running app soon after one closes, and Focus Guard remembered names by that number alone, so a new Firefox window could be treated as the Chrome that had just closed (and a blocked app's number could make an unrelated new app look blocked). It now checks the app is still the same one before trusting what it remembered.
+
 ## 2.4
 - A blocked site that's already open when a mode starts is now blocked straight away, even in a browser window you're not using right then. Before, a video kept playing until you clicked into its window (pausing it, say), and only then did the block page appear.
 - Focus Guard brings such a window forward for a moment, swaps the page for the block page, and gives the focus back to the app you were in. It waits while you're typing, never jumps in front of a full-screen game or video, and leaves windows on other virtual desktops alone. A minimized window is swapped as soon as you open it.

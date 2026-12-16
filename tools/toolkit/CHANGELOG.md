@@ -1,5 +1,35 @@
 # Toolkit tray app changelog
 
+## 2.16
+- "Colours" is now spelled "colors" everywhere in the settings.
+- New switch under Advanced on the Sound Mixer page: "Open links in their web app" (on by default).
+- Help has two new Sound Mixer answers: links that open in a web app's own window, and what Reset does.
+
+## 2.15
+- Submenus in the tray menu (Profile, Game Mode) and in the tile menus open to the left when there isn't room to the right on the same screen, so they never spill onto a second monitor.
+
+## 2.13
+- Tools are in a new order everywhere: Sound Mixer, Window Tabs, Focus Guard, Leanback Mode, Game Mode, AutoZoom, Startup Minimizer. The circles in the tray panel take this order once; you can still drag them around afterwards.
+- Sound Mixer's glass look now reaches the toolkit too: with Glass background on (the new default), the tray panel and the settings window get soft pools of color behind see-through cards. Turn Glass background off on the Sound Mixer page to go back to the plain look everywhere.
+- Tint in Appearance also sets how strong the accent wash is in Sound Mixer, the tray panel and every tool's menus. None takes it away, More makes it richer.
+- Sound Mixer stays open beside the settings window, so you can see each change as you make it.
+- Much bigger headings over each group of settings.
+- The Location and Camera circles always work: when an administrator turned one off for the whole PC, a click turns it back on (Windows asks for permission first). The switches on the Privacy and security page do the same.
+- Circles you moved into the More list keep a switch there, so you can turn them on and off without putting them back in the panel.
+- The help button in the tray panel is a blue circle with a white question mark, like Windows' own help icon.
+- A soft, quiet click when you flip a switch or a circle. Turn it off with Click sounds in Appearance.
+- Window Tabs is no longer marked as a beta.
+
+## 2.12
+- The Window Tabs page has a new switch, "App icons on the badge", for the badge on a group's taskbar button. "Tab count size" is now called "Badge size".
+
+## 2.11
+- The settings window fits a narrow space. Leanback mode makes everything bigger, so a window that was roomy on the desktop can end up small; then the sidebar shows just its icons (point at one for its name), pages use slimmer margins, and the Leanback Mode page's picture steps aside so its title and text keep whole words instead of breaking mid-word.
+- Volume and window switching (hold LT) is on again for everyone, once, including controller layouts kept from before. You can still turn it off.
+- The Select button now jumps back to the last window (Alt+Tab), if it still had its old Refresh action.
+- The quick menu settings list Controller off, the new item that switches the controller off.
+- Help explains what happens when you turn the controller on during a full-screen game, how to switch the controller off, and how to switch windows with the controller.
+
 ## 2.10
 - No tooltips on the Ko-fi and settings buttons.
 - A button you click no longer keeps a ring or border around it afterwards, even when the click opens another app and you come back. Buttons in the settings, the tray panel, the setup app and the updater show the focus ring only when you move to them with the keyboard (Tab or the arrow keys).

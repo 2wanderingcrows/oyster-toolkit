@@ -148,6 +148,16 @@
     <Setter Property="Foreground" Value="{DynamicResource Mut}"/>
     <Setter Property="Margin" Value="12,18,0,6"/>
   </Style>
+  <!-- A heading over a group of cards on a page: big and clear, like Windows Settings' own page groups, a step
+       below the page title. (Section is the small grey label in the sidebar.) -->
+  <Style x:Key="PageSection" TargetType="TextBlock">
+    <Setter Property="FontFamily" Value="{StaticResource DisplayFont}"/>
+    <Setter Property="FontSize" Value="20"/>
+    <Setter Property="FontWeight" Value="SemiBold"/>
+    <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+    <Setter Property="TextWrapping" Value="Wrap"/>
+    <Setter Property="Margin" Value="4,26,0,10"/>
+  </Style>
 
   <!-- A tool's coloured icon: Border Style="{StaticResource NavBadge}" Background="{DynamicResource ToolBlue}"
        around Path Style="{StaticResource NavGlyph}" Data="(a 24 by 24 outline icon)". -->
@@ -204,7 +214,7 @@
   </Style>
 
   <Style x:Key="Card" TargetType="Border">
-    <Setter Property="Background" Value="{DynamicResource BgCard}"/>
+    <Setter Property="Background" Value="{DynamicResource CardFill}"/>
     <Setter Property="BorderBrush" Value="{DynamicResource Line}"/>
     <Setter Property="BorderThickness" Value="1"/>
     <Setter Property="CornerRadius" Value="16"/>
