@@ -6818,7 +6818,8 @@ namespace SoundMixer
         static double Width(TextBlock tb, string text)
         {
             var ft = new FormattedText(text, CultureInfo.CurrentUICulture, tb.FlowDirection,
-                new Typeface(tb.FontFamily, tb.FontStyle, tb.FontWeight, tb.FontStretch), tb.FontSize, Brushes.Black);
+                new Typeface(tb.FontFamily, tb.FontStyle, tb.FontWeight, tb.FontStretch), tb.FontSize, Brushes.Black,
+                null, TextOptions.GetTextFormattingMode(tb));   // measured as it's drawn (Display text is narrower than Ideal)
             return ft.WidthIncludingTrailingWhitespace;
         }
 
@@ -6859,7 +6860,8 @@ namespace SoundMixer
             double inner = tb.ActualWidth - tb.Padding.Left - tb.Padding.Right;
             if (inner <= 1) return null;
             var ft = new FormattedText(text, CultureInfo.CurrentUICulture, tb.FlowDirection,
-                new Typeface(tb.FontFamily, tb.FontStyle, tb.FontWeight, tb.FontStretch), tb.FontSize, Brushes.Black);
+                new Typeface(tb.FontFamily, tb.FontStyle, tb.FontWeight, tb.FontStretch), tb.FontSize, Brushes.Black,
+                null, TextOptions.GetTextFormattingMode(tb));   // measured as it's drawn (Display text is narrower than Ideal)
             if (tb.TextWrapping != TextWrapping.NoWrap) ft.MaxTextWidth = inner;
             ft.TextAlignment = tb.TextAlignment;
             double width = ft.Width;   // the widest line, without trailing spaces
