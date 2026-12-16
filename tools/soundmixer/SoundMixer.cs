@@ -1531,6 +1531,7 @@ namespace SoundMixer
             this.owner = owner;
             Key = key; Path = path; Name = name;
             Routes = new ObservableCollection<RouteVm>();
+            ToggleMute = new Cmd(delegate { Touch(); bool was = muted; SetMuted(!was); ClickTone.Play(was); }); // the same one click as the toolkit's switches
             Icon = key == "#system" ? null : Glyphs.AppIcon(path);
             Tint = key == "#system" ? Look.Brush(Color.FromRgb(0x4B, 0x55, 0x63)) : Glyphs.Tint(key);
             Initial = name.Length > 0 ? name.Substring(0, 1).ToUpperInvariant() : "?";
@@ -4884,6 +4885,60 @@ namespace SoundMixer
             byte[] data = lead > 0 ? (Pad(wav, lead) ?? wav) : wav;
             Heard(lead + lengthMs);
             new System.Media.SoundPlayer(new MemoryStream(data)).Play();
+        }
+    }
+
+    // The toolkit's soft switch click (ClickSound in OysterToolkit.cs: keep the numbers in step): one 14 ms tap, a little higher
+    // for on (unmuting) than for off (muting). Follows Click sounds in the toolkit's Appearance, is never played twice within
+    // 120 ms, stays silent while the output itself is muted or at 0%, and leads with silence for a sleeping wireless headset.
+    static class ClickTone
+    {
+        static byte[] on, off;
+        static DateTime last = DateTime.MinValue, read = DateTime.MinValue;
+        static bool enabled = true;
+
+        static bool Enabled()
+        {
+            if ((DateTime.UtcNow - read).TotalSeconds > 5)
+            {
+                read = DateTime.UtcNow;
+                try { enabled = Ini.Bool(Ini.Read(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "OysterToolkit", "settings.ini")), "ClickSounds", true); }
+                catch { enabled = true; }
+            }
+            return enabled;
+        }
+
+        public static void Play(bool up)
+        {
+            try
+            {
+                if (!Enabled()) return;
+                if (OutputWake.OutputSilent != null && OutputWake.OutputSilent()) return;
+                if ((DateTime.UtcNow - last).TotalMilliseconds < 120) return;
+                last = DateTime.UtcNow;
+                if (on == null) { on = Wave(1.0); off = Wave(0.82); }
+                OutputWake.Play(up ? on : off, 14);
+            }
+            catch { }
+        }
+
+        public static byte[] Wave(double pitch)
+        {
+            const int rate = 44100;
+            int n = rate * 14 / 1000;
+            var ms = new MemoryStream();
+            var w = new BinaryWriter(ms);
+            w.Write(Encoding.ASCII.GetBytes("RIFF")); w.Write(36 + n * 2); w.Write(Encoding.ASCII.GetBytes("WAVEfmt "));
+            w.Write(16); w.Write((short)1); w.Write((short)1); w.Write(rate); w.Write(rate * 2); w.Write((short)2); w.Write((short)16);
+            w.Write(Encoding.ASCII.GetBytes("data")); w.Write(n * 2);
+            for (int i = 0; i < n; i++)
+            {
+                double t = i / (double)rate;
+                double v = Math.Min(1, t / 0.0004) * Math.Sin(2 * Math.PI * 2400 * pitch * t) * Math.Exp(-t / 0.0022);
+                w.Write((short)Math.Round(v * 0.05 * short.MaxValue));
+            }
+            w.Flush();
+            return ms.ToArray();
         }
     }
 
