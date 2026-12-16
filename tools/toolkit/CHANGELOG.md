@@ -1,5 +1,9 @@
 # Toolkit tray app changelog
 
+## 2.17
+- Names under the circles in the tray panel ("Desktop mode", "Game Mode" and the rest) are never cut off at the edges any more. They use the full width of their spot and wrap onto a second line between words when they need to.
+- The built-in check that runs before every release now also fails when any text is cut off at its sides, so this can't come back unnoticed.
+
 ## 2.16
 - "Colours" is now spelled "colors" everywhere in the settings.
 - New switch under Advanced on the Sound Mixer page: "Open links in their web app" (on by default).

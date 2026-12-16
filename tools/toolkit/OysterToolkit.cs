@@ -68,7 +68,7 @@ namespace OysterToolkit
 
     static class Program
     {
-        public const string Version = "2.16";
+        public const string Version = "2.17";
         public const string Site = "https://2wanderingcrows.github.io/oyster-toolkit/";
         public const string Repo = "https://github.com/2wanderingcrows/oyster-toolkit";
         public const string Kofi = "https://ko-fi.com/wanderingcrow";
@@ -15583,7 +15583,80 @@ namespace OysterToolkit
                         if (need > room + 1.5) { problem = "\"" + word + "\" is broken across lines (needs " + Math.Ceiling(need) + ", has " + Math.Floor(room) + ")"; break; }
                     }
             }
+            if (problem == null) problem = CutAtSides(tb, text);
             if (problem != null && seen.Add(problem)) Problems.Add(picture + ": " + problem);
+        }
+
+        // Text laid out wider than what can be seen of it: a label with a fixed width in a cell that got narrower is
+        // clipped on both sides, even though every word would fit (the tray panel's "Desktop mode" came out
+        // "esktop mod"). Lay the lines out the way the TextBlock does and check where they really start and end
+        // against every clip above it (layout clips, ClipToBounds and Clip), on the left and the right.
+        static string CutAtSides(TextBlock tb, string text)
+        {
+            if (text.IndexOf('\n') >= 0) return null;
+            double inner = tb.ActualWidth - tb.Padding.Left - tb.Padding.Right;
+            if (inner <= 1) return null;
+            var ft = new FormattedText(text, CultureInfo.CurrentUICulture, tb.FlowDirection,
+                new Typeface(tb.FontFamily, tb.FontStyle, tb.FontWeight, tb.FontStretch), tb.FontSize, Brushes.Black);
+            if (tb.TextWrapping != TextWrapping.NoWrap) ft.MaxTextWidth = inner;
+            ft.TextAlignment = tb.TextAlignment;
+            double width = ft.Width;   // the widest line, without trailing spaces
+            double left;
+            if (tb.TextWrapping != TextWrapping.NoWrap || width <= inner)
+            {
+                if (tb.TextAlignment == TextAlignment.Center) left = (inner - width) / 2;
+                else if (tb.TextAlignment == TextAlignment.Right) left = inner - width;
+                else left = 0;
+            }
+            else left = 0;   // one line too wide for its box: the Fit check above already reports it
+            left += tb.Padding.Left;
+            var ink = new Rect(left, 0, Math.Max(0, width), Math.Max(1, tb.ActualHeight));
+            DependencyObject d = tb;
+            for (int depth = 0; d != null && depth < 60; depth++)
+            {
+                var fe = d as FrameworkElement;
+                if (fe != null)
+                {
+                    Rect clip = Rect.Empty;
+                    try
+                    {
+                        var g = System.Windows.Controls.Primitives.LayoutInformation.GetLayoutClip(fe);
+                        if (g != null && !g.Bounds.IsEmpty) clip = g.Bounds;
+                    }
+                    catch { }
+                    if (fe.ClipToBounds && fe.ActualWidth > 0) clip = Cut(clip, new Rect(0, 0, fe.ActualWidth, fe.ActualHeight));
+                    if (fe.Clip != null && !fe.Clip.Bounds.IsEmpty) clip = Cut(clip, fe.Clip.Bounds);
+                    if (!clip.IsEmpty)
+                    {
+                        Rect r;
+                        try { r = tb.TransformToAncestor(fe).TransformBounds(ink); }
+                        catch { r = Rect.Empty; }
+                        // Only sideways: lists that scroll up and down clip text above and below on purpose.
+                        // Text parked wholly out of view (a sheet slid aside) is hidden on purpose, not cut.
+                        if (!r.IsEmpty && r.Bottom > clip.Top && r.Top < clip.Bottom && r.Right > clip.Left && r.Left < clip.Right)
+                        {
+                            double lost = Math.Max(clip.Left - r.Left, 0) + Math.Max(r.Right - clip.Right, 0);
+                            if (lost > 1.5)
+                                return "\"" + text.Trim() + "\" is cut off at the sides (" + Math.Ceiling(lost) + " px hidden by " + Describe(fe) + ")";
+                        }
+                    }
+                }
+                d = VisualTreeHelper.GetParent(d);
+            }
+            return null;
+        }
+
+        static Rect Cut(Rect a, Rect b)
+        {
+            if (a.IsEmpty) return b;
+            a.Intersect(b);
+            return a;
+        }
+
+        static string Describe(FrameworkElement fe)
+        {
+            string name = fe.GetType().Name;
+            return string.IsNullOrEmpty(fe.Name) ? name : name + " " + fe.Name;
         }
     }
 

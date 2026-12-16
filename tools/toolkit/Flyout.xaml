@@ -187,10 +187,11 @@
       <Grid>
         <StackPanel x:Name="Home">
 
-          <!-- Round toggles, four across. Drag one to move it; the order is saved. -->
+          <!-- Round toggles, four across. Drag one to move it; the order is saved. Labels take their cell's width
+               (never a fixed width, which got cut off once the glass card made the cells narrower) and wrap between words. -->
           <!-- With the glass look the circles sit on a see-through card, like Sound Mixer's rows. -->
           <Border Margin="{DynamicResource FlyoutCardMargin}" CornerRadius="14" Background="{DynamicResource FlyoutCard}" BorderBrush="{DynamicResource FlyoutCardLine}" BorderThickness="1">
-          <ItemsControl x:Name="TileGrid" ItemsSource="{Binding PanelTiles}" Margin="8,6,8,6" Focusable="False" Background="Transparent">
+          <ItemsControl x:Name="TileGrid" ItemsSource="{Binding PanelTiles}" Margin="4,6,4,6" Focusable="False" Background="Transparent">
             <ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid Columns="4"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
             <ItemsControl.ItemTemplate>
               <DataTemplate>
@@ -216,8 +217,8 @@
                             <ItemsControl.ItemTemplate><DataTemplate><Image Source="{Binding}" Width="15" Height="15" Margin="-1,0" Opacity="0.8"/></DataTemplate></ItemsControl.ItemTemplate>
                           </ItemsControl>
                         </Grid>
-                        <TextBlock Text="{Binding Label}" FontSize="11.5" LineHeight="14" TextAlignment="Center" TextWrapping="Wrap" Width="80" HorizontalAlignment="Center" MinHeight="28"
-                                   Margin="2,6,2,0" Foreground="{DynamicResource Ink2}"/>
+                        <TextBlock Text="{Binding Label}" FontSize="11.5" LineHeight="14" TextAlignment="Center" TextWrapping="Wrap" HorizontalAlignment="Stretch" MinHeight="28"
+                                   Margin="1,6,1,0" Foreground="{DynamicResource Ink2}"/>
                       </StackPanel>
                       <ControlTemplate.Triggers>
                         <DataTrigger Binding="{Binding IsOn}" Value="True">
