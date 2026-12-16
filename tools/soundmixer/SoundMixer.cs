@@ -1164,7 +1164,7 @@ namespace SoundMixer
             }
         }
 
-        void Touch() { touched = DateTime.UtcNow; }
+        protected void Touch() { touched = DateTime.UtcNow; }
 
         // From Windows. Ignored for a moment after you drag, so the slider doesn't jump back.
         public void Load(double vol01, bool isMuted)
