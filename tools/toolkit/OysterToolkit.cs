@@ -16294,7 +16294,6 @@ namespace OysterToolkit
                 foreach (var page in new[] { "tabs", "focus", "sound", "lean" })
                 {
                     shell.Vm.Page = page;
-                    shell.Vm.Sound.MicOpen = page == "sound";
                     var pv = Detach(shell.BuildMain());
                     Save(pv, 1100, Path.Combine(outDir, "settings-" + page + "-dark.png"), report);
                     Save(pv, 744, Path.Combine(outDir, "narrow-settings-" + page + "-dark.png"), report);
@@ -16385,6 +16384,10 @@ namespace OysterToolkit
                     shell.Vm.Page = "sound";
                     shell.Vm.Sound.MicOpen = true;
                     Save(mainDark, 1100, Path.Combine(outDir, tag + "-settings-sound-mic.png"), report);
+                    Theme.PreviewDark = true;
+                    var micDark = Detach(shell.BuildMain());
+                    Save(micDark, 744, Path.Combine(outDir, "narrow-" + tag + "-settings-sound-mic.png"), report);
+                    Theme.PreviewDark = null;
                     shell.Vm.Sound.MicOpen = false;
                     shell.Vm.Page = "home";
                     shell.State.FgInstalled = shell.State.WtInstalled = shell.State.GmInstalled = false;
