@@ -68,7 +68,7 @@ namespace OysterToolkit
 
     static class Program
     {
-        public const string Version = "2.17";
+        public const string Version = "2.18";
         public const string Site = "https://2wanderingcrows.github.io/oyster-toolkit/";
         public const string Repo = "https://github.com/2wanderingcrows/oyster-toolkit";
         public const string Kofi = "https://ko-fi.com/wanderingcrow";
@@ -9508,7 +9508,7 @@ namespace OysterToolkit
             {
                 var m = FindMode(CircleModeId);
                 if (!CircleToggle || m == null) return "Each click goes to the next mode: Off, then each mode in turn, then Off again.";
-                return "A click turns " + m.Name + " mode on, and the next click turns it off. Right-click the circle for the other modes.";
+                return "A click turns " + m.Name + " mode on, and the next click turns it off. Right-click the tile for the other modes.";
             }
         }
         public ObservableCollection<FgChip> CircleChips { get; private set; }
@@ -11922,7 +11922,7 @@ namespace OysterToolkit
                    "The left stick moves the pointer, A clicks, X right-clicks and B presses Enter. Hold Y for a fast pointer. The right stick scrolls up and down and switches browser tabs left and right. LB and RB go back and forward, Select jumps back to the last window (Alt+Tab), and Start opens the Start menu. Hold LT for volume and window switching. You can change every button on the Leanback Mode page, under Buttons.",
                    "Open Leanback Mode", delegate { go("lean"); })
                 .Q("The screen is still zoomed in",
-                   "Press Ctrl+Alt+T, or click the Leanback circle in the tray panel, to go back to desktop mode. That puts your desktop scaling back. If everything still looks too big, open Settings > System > Display and set Scale back to your usual size.",
+                   "Press Ctrl+Alt+T, or click the Leanback tile in the tray panel, to go back to desktop mode. That puts your desktop scaling back. If everything still looks too big, open Settings > System > Display and set Scale back to your usual size.",
                    "Open display settings", delegate { Procs.Open("ms-settings:display"); })
                 .Q("Leanback mode stays on after I turn the controller off",
                    "If the controller was left alone for 5 minutes and fell asleep, Leanback mode stays on on purpose, so a nap mid-movie doesn't shrink the screen. Press Ctrl+Alt+T to go back to the desktop, or turn off \"Stay in Leanback mode when the controller falls asleep\" on the Leanback Mode page.")
@@ -11941,7 +11941,7 @@ namespace OysterToolkit
                    "On the Focus Guard page, under Focus modes, pick a mode and tick the block lists it uses. Press Edit on a list to find a site, add one or take one off. Add a path, like reddit.com/r/all, to block just that part of a site. Put back as it came undoes your changes to a ready-made list.",
                    "Open Focus Guard", delegate { go("focus"); })
                 .Q("How do I make a mode of my own?",
-                   "Under Focus modes, press New mode, give it a name, tick the lists it blocks and add any apps it should keep closed. It joins Work, Study and Deep focus in the banner at the top, and in the menu you get by right-clicking the Focus Guard circle.",
+                   "Under Focus modes, press New mode, give it a name, tick the lists it blocks and add any apps it should keep closed. It joins Work, Study and Deep focus in the banner at the top, and in the menu you get by right-clicking the Focus Guard tile.",
                    "Open Focus Guard", delegate { go("focus"); })
                 .Q("Why does my proxy setting change while sites are blocked?",
                    "To block sites in every browser and private window, Focus Guard points Windows' proxy setup script at a small script on this PC. Browsers ask it where each site goes: blocked sites are refused, and everything else goes straight to the internet as usual. When blocking stops, or Focus Guard closes, your proxy settings go back as they were. If you already use a proxy of your own, Focus Guard leaves it alone.")
@@ -11973,7 +11973,7 @@ namespace OysterToolkit
                    "Compact tabs are on by default, so a group's tabs tuck into a small bar on the window's top edge. Point at the bar and the tabs slide down; move away and they tuck back up. To keep the full row of tabs above each window, turn off Compact tabs on the Window Tabs page.",
                    "Open Window Tabs", delegate { go("tabs"); })
                 .Q("A window disappeared",
-                   "Tabs you aren't looking at are hidden, not closed. Ungroup all brings every hidden window back. You'll also find it on the Window Tabs page and when you right-click the Window Tabs circle. Window Tabs shows every hidden window by itself whenever it stops or updates, too.",
+                   "Tabs you aren't looking at are hidden, not closed. Ungroup all brings every hidden window back. You'll also find it on the Window Tabs page and when you right-click the Window Tabs tile. Window Tabs shows every hidden window by itself whenever it stops or updates, too.",
                    "Ungroup all windows", delegate { vm.WinTabs.UngroupAll.Execute(null); }));
 
             Groups.Add(new HelpGroup("Oyster Toolkit", "oyster")
@@ -12107,7 +12107,7 @@ namespace OysterToolkit
         {
             Add("location", "Location", "Maps, weather and other apps can find where this PC is.", "privacy-location");
             Add("webcam", "Camera", "Apps can use your camera.", "privacy-webcam");
-            Add("microphone", "Microphone access", "Apps can use your microphone at all. To mute it for a moment, use the Microphone circle instead.", "privacy-microphone");
+            Add("microphone", "Microphone access", "Apps can use your microphone at all. To mute it for a moment, use the Microphone tile instead.", "privacy-microphone");
             Add("userNotificationListener", "Notifications", "Apps can read the notifications you get.", "privacy-notifications");
             Add("contacts", "Contacts", "Apps can read your contacts.", "privacy-contacts");
             Add("appointments", "Calendar", "Apps can read your calendar.", "privacy-calendar");
@@ -12420,7 +12420,7 @@ namespace OysterToolkit
             // The status report never agrees: after the limit it wins, so the circle can't show a state that isn't true.
             Take(rd(true, true), t0.AddSeconds(110));
             Take(rd(true, true), t0.AddSeconds(110 + SettleSeconds + 1));
-            check(RealTime && !Settling, "Defender: if Windows never confirms, the circle shows what Windows reports");
+            check(RealTime && !Settling, "Defender: if Windows never confirms, the tile shows what Windows reports");
 
             // Tamper Protection on: a setting that says off (Windows undoes it) doesn't show as off.
             Take(rd(true, false), t0.AddSeconds(300));
@@ -15935,16 +15935,16 @@ namespace OysterToolkit
             check(f.CurrentModeId == "work" && f.InMode && !f.Active, "Focus Guard sample is in Work mode with no timer");
             var order = new List<string>();
             for (int i = 0; i < 4; i++) { f.NextMode(); order.Add(f.CurrentModeId); }
-            check(f.CircleToggle && string.Join(",", order.ToArray()) == "off,work,off,work", "by default the Focus Guard circle goes between Off and Work (" + string.Join(",", order.ToArray()) + ")");
+            check(f.CircleToggle && string.Join(",", order.ToArray()) == "off,work,off,work", "by default the Focus Guard tile goes between Off and Work (" + string.Join(",", order.ToArray()) + ")");
             f.CircleChips[2].Pick.Execute(null);
             order.Clear();
             for (int i = 0; i < 4; i++) { f.NextMode(); order.Add(f.CurrentModeId); }
-            check(string.Join(",", order.ToArray()) == "off,deep,off,deep", "with Deep focus picked, the circle goes between Off and Deep focus (" + string.Join(",", order.ToArray()) + ")");
+            check(string.Join(",", order.ToArray()) == "off,deep,off,deep", "with Deep focus picked, the tile goes between Off and Deep focus (" + string.Join(",", order.ToArray()) + ")");
             f.CircleCycle = true;
             f.SetMode("work");
             order.Clear();
             for (int i = 0; i < 5; i++) { f.NextMode(); order.Add(f.CurrentModeId); }
-            check(string.Join(",", order.ToArray()) == "study,deep,off,work,study", "set to every mode in turn, the circle goes through the modes and Off (" + string.Join(",", order.ToArray()) + ")");
+            check(string.Join(",", order.ToArray()) == "study,deep,off,work,study", "set to every mode in turn, the tile goes through the modes and Off (" + string.Join(",", order.ToArray()) + ")");
             f.CircleToggle = true;
             f.CircleChips[0].Pick.Execute(null);
             f.SetMode("work");
@@ -15959,7 +15959,7 @@ namespace OysterToolkit
             f.SampleIdle();
             string menu = "";
             foreach (var t in shell.Fvm.Tiles) if (t.Id == "focusguard") menu = shell.TileMenuText(t);
-            check(menu.Contains("Study") && menu.Contains("Focus mode off"), "the circle's right-click menu lists the modes: " + menu);
+            check(menu.Contains("Study") && menu.Contains("Focus mode off"), "the tile's right-click menu lists the modes: " + menu);
             // Each mode has its own banner picture, and the same one comes back while nothing changes (or the
             // clock ticking every second would restart the crossfade).
             var seen = new HashSet<Brush>();
@@ -16048,7 +16048,7 @@ namespace OysterToolkit
                     string dm = "";
                     foreach (var t in shell.Fvm.Tiles) if (t.Id == "defender") dm = shell.TileMenuText(t) + (t.SetOn == null ? "" : " [switchable]");
                     bool ok = dm.Contains("Open Windows Security") && !dm.Contains("Turn off") && !dm.Contains("exclusion") && !dm.Contains("[switchable]");
-                    report.AppendLine((ok ? "ok: " : "FAILED: ") + "the Defender circle only opens Windows Security: " + dm);
+                    report.AppendLine((ok ? "ok: " : "FAILED: ") + "the Defender tile only opens Windows Security: " + dm);
                     if (!ok) rc |= 1;
                 }
                 shell.Vm.Page = "sound";
@@ -16379,7 +16379,7 @@ namespace OysterToolkit
                     if (FlyoutPlace.Height(w) > before) grew = true;
                 }
                 shell.Fvm.MoreOpen = false;
-                check("back to the circles");
+                check("back to the tiles");
                 if (FlyoutPlace.Height(w) != first) { report.AppendLine("FAILED: panel place: height " + FlyoutPlace.Height(w) + " after adding everything back, was " + first); rc |= 1; }
                 if (!grew || !shrank) { report.AppendLine("FAILED: panel place: the test never changed the panel's number of rows (grew " + grew + ", shrank " + shrank + ")"); rc |= 1; }
                 rc |= CheckDragToMore(shell, w, check, report);
@@ -16419,20 +16419,20 @@ namespace OysterToolkit
                     foreach (var t in fvm.PanelTiles) if (!t.IsMore) { fvm.RemoveFromPanel(t); taken.Add(t); break; }
                     Ui.Settle();
                 }
-                if (!fvm.PanelTiles.Contains(fvm.More)) { fail("no more circle"); return rc; }
+                if (!fvm.PanelTiles.Contains(fvm.More)) { fail("no more tile"); return rc; }
                 for (int round = 0; round < 2; round++)
                 {
                     Tile held = null;
                     foreach (var t in fvm.PanelTiles) if (!t.IsMore) { held = t; break; }
-                    if (held == null) { fail("no circle left to drag"); break; }
+                    if (held == null) { fail("no tile left to drag"); break; }
                     string label = fvm.More.Label;
                     int rows = fvm.MoreTools.Count;
                     if (!drag.Begin(held, centre(held), false)) { fail("couldn't pick up " + held.Id); break; }
                     var target = centre(fvm.More);
                     drag.DragTo(new Point(target.X - 30, target.Y - 30));
                     drag.DragTo(target);
-                    if (!fvm.More.IsDropTarget) fail("the more circle didn't light up under " + held.Id);
-                    if (!held.IsDropping) fail(held.Id + " didn't shrink over the more circle");
+                    if (!fvm.More.IsDropTarget) fail("the more tile didn't light up under " + held.Id);
+                    if (!held.IsDropping) fail(held.Id + " didn't shrink over the more tile");
                     drag.Release();
                     // A second drag straight away, while the first is still going in, must be refused cleanly.
                     if (drag.Dropping)
@@ -16447,9 +16447,9 @@ namespace OysterToolkit
                     if (fvm.PanelTiles.Contains(held)) fail(held.Id + " is still in the panel after dropping it on more");
                     if (fvm.InPanel(held.Id)) fail(held.Id + " isn't marked as out of the panel");
                     if (fvm.MoreTools.Count != rows + 1) fail("more list has " + fvm.MoreTools.Count + " rows, expected " + (rows + 1));
-                    if (fvm.More.Label == label) fail("more circle still says " + label);
+                    if (fvm.More.Label == label) fail("more tile still says " + label);
                     if (TileDrag.Active || drag.Dropping || held.IsDragging || held.IsDropping || fvm.More.IsDropTarget) fail("drag state left behind after dropping " + held.Id);
-                    report.AppendLine("drag to more: dropped " + held.Id + ", circle now says " + fvm.More.Label);
+                    report.AppendLine("drag to more: dropped " + held.Id + ", tile now says " + fvm.More.Label);
                     check("dropped " + held.Id + " on more");
                 }
 
