@@ -16390,6 +16390,10 @@ namespace OysterToolkit
             object data = w.DataContext;
             w.Content = null;
             root.DataContext = data;
+            // A window with a set width (the tray panel is always 360 wide) keeps it, so the picture and the text
+            // checks see the layout people really get. Left to its content's own width, the panel came out narrower
+            // than on a PC, cut off on the right, and a label too wide for its circle's spot didn't show up.
+            if (w.SizeToContent == SizeToContent.Height && !double.IsNaN(w.Width) && w.Width > 0) root.Width = w.Width;
             root.SetResourceReference(TextElement.FontFamilyProperty, "UiFont");
             root.SetResourceReference(TextElement.ForegroundProperty, "Ink");
             TextElement.SetFontSize(root, 14);

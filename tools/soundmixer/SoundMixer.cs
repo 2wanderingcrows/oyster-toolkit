@@ -6709,6 +6709,166 @@ namespace SoundMixer
     // The bar is the usual one for screens (WCAG AA): 4.5 to 1 for text, 3 to 1 for large text and icons.
     // The same helper is in the tray app and in Sound Mixer.
     // ======================================================================
+    // ======================================================================
+    // Text that doesn't fit: a word broken across lines because its box is narrower than the word, a one-line label
+    // cut off, or text cut off at its sides by whatever holds it. The same check is in the tray app (as Fit).
+    // ======================================================================
+    static class TextFit
+    {
+        public static readonly List<string> Problems = new List<string>();
+        public static int Checked;
+
+        public static void Check(FrameworkElement root, string picture)
+        {
+            try { Walk(root, picture, new HashSet<string>()); }
+            catch (Exception ex) { Problems.Add(picture + ": couldn't check text fit (" + ex.Message + ")"); }
+        }
+
+        static void Walk(DependencyObject d, string picture, HashSet<string> seen)
+        {
+            var ui = d as UIElement;
+            if (ui != null && (ui.Visibility != Visibility.Visible || ui.Opacity < 0.05)) return;
+            var tb = d as TextBlock;
+            if (tb != null) Test(tb, picture, seen);
+            int n = VisualTreeHelper.GetChildrenCount(d);
+            for (int i = 0; i < n; i++) Walk(VisualTreeHelper.GetChild(d, i), picture, seen);
+        }
+
+        // How much of the text's width can be seen. Squeezed into less room than it asked for, WPF keeps an element at
+        // its own size and clips it, so ActualWidth alone can't tell: follow each container's clip up the tree.
+        static double Visible(TextBlock tb)
+        {
+            double visible = double.PositiveInfinity;
+            DependencyObject d = tb;
+            for (int depth = 0; d != null && depth < 60; depth++)
+            {
+                var fe = d as FrameworkElement;
+                if (fe != null)
+                {
+                    Geometry clip = null;
+                    try { clip = System.Windows.Controls.Primitives.LayoutInformation.GetLayoutClip(fe); } catch { }
+                    if (clip != null && !clip.Bounds.IsEmpty)
+                    {
+                        try
+                        {
+                            var at = tb.TranslatePoint(new Point(0, 0), fe);
+                            visible = Math.Min(visible, clip.Bounds.Right - at.X);
+                        }
+                        catch { }
+                    }
+                }
+                d = VisualTreeHelper.GetParent(d);
+            }
+            return visible;
+        }
+
+        static double Width(TextBlock tb, string text)
+        {
+            var ft = new FormattedText(text, CultureInfo.CurrentUICulture, tb.FlowDirection,
+                new Typeface(tb.FontFamily, tb.FontStyle, tb.FontWeight, tb.FontStretch), tb.FontSize, Brushes.Black);
+            return ft.WidthIncludingTrailingWhitespace;
+        }
+
+        static void Test(TextBlock tb, string picture, HashSet<string> seen)
+        {
+            string text = tb.Text;
+            if (string.IsNullOrEmpty(text) || text.Trim().Length == 0 || tb.ActualHeight < 1) return;
+            double room = Math.Min(tb.ActualWidth, Visible(tb)) - tb.Padding.Left - tb.Padding.Right;
+            if (room <= 0) return;
+            Checked++;
+            string problem = null;
+            if (tb.TextWrapping == TextWrapping.NoWrap)
+            {
+                if (text.IndexOf('\n') < 0 && Width(tb, text.Trim()) > room + 1.5) problem = "\"" + text.Trim() + "\" is cut off (needs " + Math.Ceiling(Width(tb, text.Trim())) + ", has " + Math.Floor(room) + ")";
+            }
+            else
+            {
+                foreach (var raw in text.Split(new[] { ' ', '\n', '\r', '\t', '\u00A0' }, StringSplitOptions.RemoveEmptyEntries))
+                    foreach (var part in raw.Split(new[] { '-', '/' }))
+                    {
+                        string word = part.Trim();
+                        if (word.Length < 3 || word.Length > 28) continue; // web addresses and paths may break anywhere
+                        double need = Width(tb, word);
+                        if (need > room + 1.5) { problem = "\"" + word + "\" is broken across lines (needs " + Math.Ceiling(need) + ", has " + Math.Floor(room) + ")"; break; }
+                    }
+            }
+            if (problem == null) problem = CutAtSides(tb, text);
+            if (problem != null && seen.Add(problem)) Problems.Add(picture + ": " + problem);
+        }
+
+        // Text laid out wider than what can be seen of it: a label with a fixed width in a cell that got narrower is
+        // clipped on both sides, even though every word would fit (the tray panel's "Desktop mode" came out
+        // "esktop mod"). Lay the lines out the way the TextBlock does and check where they really start and end
+        // against every clip above it (layout clips, ClipToBounds and Clip), on the left and the right.
+        static string CutAtSides(TextBlock tb, string text)
+        {
+            if (text.IndexOf('\n') >= 0) return null;
+            double inner = tb.ActualWidth - tb.Padding.Left - tb.Padding.Right;
+            if (inner <= 1) return null;
+            var ft = new FormattedText(text, CultureInfo.CurrentUICulture, tb.FlowDirection,
+                new Typeface(tb.FontFamily, tb.FontStyle, tb.FontWeight, tb.FontStretch), tb.FontSize, Brushes.Black);
+            if (tb.TextWrapping != TextWrapping.NoWrap) ft.MaxTextWidth = inner;
+            ft.TextAlignment = tb.TextAlignment;
+            double width = ft.Width;   // the widest line, without trailing spaces
+            double left;
+            if (tb.TextWrapping != TextWrapping.NoWrap || width <= inner)
+            {
+                if (tb.TextAlignment == TextAlignment.Center) left = (inner - width) / 2;
+                else if (tb.TextAlignment == TextAlignment.Right) left = inner - width;
+                else left = 0;
+            }
+            else left = 0;   // one line too wide for its box: the Fit check above already reports it
+            left += tb.Padding.Left;
+            var ink = new Rect(left, 0, Math.Max(0, width), Math.Max(1, tb.ActualHeight));
+            DependencyObject d = tb;
+            for (int depth = 0; d != null && depth < 60; depth++)
+            {
+                var fe = d as FrameworkElement;
+                if (fe != null)
+                {
+                    Rect clip = Rect.Empty;
+                    try
+                    {
+                        var g = System.Windows.Controls.Primitives.LayoutInformation.GetLayoutClip(fe);
+                        if (g != null && !g.Bounds.IsEmpty) clip = g.Bounds;
+                    }
+                    catch { }
+                    if (fe.ClipToBounds && fe.ActualWidth > 0) clip = Cut(clip, new Rect(0, 0, fe.ActualWidth, fe.ActualHeight));
+                    if (fe.Clip != null && !fe.Clip.Bounds.IsEmpty) clip = Cut(clip, fe.Clip.Bounds);
+                    if (!clip.IsEmpty)
+                    {
+                        Rect r;
+                        try { r = tb.TransformToAncestor(fe).TransformBounds(ink); }
+                        catch { r = Rect.Empty; }
+                        // Only sideways: lists that scroll up and down clip text above and below on purpose.
+                        // Text parked wholly out of view (a sheet slid aside) is hidden on purpose, not cut.
+                        if (!r.IsEmpty && r.Bottom > clip.Top && r.Top < clip.Bottom && r.Right > clip.Left && r.Left < clip.Right)
+                        {
+                            double lost = Math.Max(clip.Left - r.Left, 0) + Math.Max(r.Right - clip.Right, 0);
+                            if (lost > 1.5)
+                                return "\"" + text.Trim() + "\" is cut off at the sides (" + Math.Ceiling(lost) + " px hidden by " + Describe(fe) + ")";
+                        }
+                    }
+                }
+                d = VisualTreeHelper.GetParent(d);
+            }
+            return null;
+        }
+
+        static Rect Cut(Rect a, Rect b)
+        {
+            if (a.IsEmpty) return b;
+            a.Intersect(b);
+            return a;
+        }
+
+        static string Describe(FrameworkElement fe)
+        {
+            string name = fe.GetType().Name;
+            return string.IsNullOrEmpty(fe.Name) ? name : name + " " + fe.Name;
+        }
+    }
+
     static class Legibility
     {
         public static readonly List<string> Problems = new List<string>();
@@ -7576,6 +7736,13 @@ namespace SoundMixer
             report.AppendLine("legibility: checked " + Legibility.Checked + " pieces of text in light and dark");
             // Right-click menus: their text against the accent wash behind it, in both modes and with pale to deep accents.
             foreach (var line in ModernMenuRenderer.ContrastProblems()) Legibility.Problems.Add("menu: " + line);
+            report.AppendLine("text fit: checked " + TextFit.Checked + " pieces of text");
+            if (TextFit.Problems.Count > 0)
+            {
+                report.AppendLine("FAILED: text that doesn't fit its space:");
+                foreach (var line in TextFit.Problems) report.AppendLine("  " + line);
+                rc = 1;
+            }
             if (Legibility.Problems.Count > 0)
             {
                 report.AppendLine("FAILED: text that's hard to read against what's behind it:");
@@ -8039,6 +8206,7 @@ namespace SoundMixer
             rtb.Render(root);
             var behind = Application.Current.Resources["Bg"] as SolidColorBrush;
             Legibility.Check(root, rtb, Path.GetFileName(file), behind != null ? behind.Color : Colors.White);
+            TextFit.Check(root, Path.GetFileName(file));
             var enc = new PngBitmapEncoder();
             enc.Frames.Add(BitmapFrame.Create(rtb));
             using (var f = File.Create(file)) enc.Save(f);
