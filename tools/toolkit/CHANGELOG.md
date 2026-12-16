@@ -1,5 +1,8 @@
 # Toolkit tray app changelog
 
+## 2.22
+- "Support on Ko-fi" is now the very top item of the tray right-click menu, with a line under it.
+
 ## 2.20
 - Help: "How do I hide an output or microphone I never use?" explains Sound Mixer's Hide from list, and how to bring a hidden one back.
 
