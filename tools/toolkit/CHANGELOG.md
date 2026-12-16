@@ -1,5 +1,12 @@
 # Toolkit tray app changelog
 
+## 2.21
+- Live previews in settings. They change as soon as you flip a setting:
+  - Window Tabs: a window with its tabs and its taskbar button, showing tab style, the + button, compact tabs, tab colors, glass, the taskbar badge and its size.
+  - Focus Guard: the page a blocked site shows in the mode you're editing.
+  - Sound Mixer: the "Microphone off" pill on a little screen, at the top or just above the taskbar.
+  - Leanback: the quick menu ring as it opens on the TV, with your items in order, clockwise from the top.
+
 ## 2.20
 - Help: "How do I hide an output or microphone I never use?" explains Sound Mixer's Hide from list, and how to bring a hidden one back.
 

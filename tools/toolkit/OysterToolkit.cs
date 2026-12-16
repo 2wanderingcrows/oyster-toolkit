@@ -68,7 +68,7 @@ namespace OysterToolkit
 
     static class Program
     {
-        public const string Version = "2.20";
+        public const string Version = "2.21";
         public const string Site = "https://2wanderingcrows.github.io/oyster-toolkit/";
         public const string Repo = "https://github.com/2wanderingcrows/oyster-toolkit";
         public const string Kofi = "https://ko-fi.com/wanderingcrow";
@@ -3656,8 +3656,10 @@ namespace OysterToolkit
             catch { return true; }
         }
 
-        public static bool SystemDark() { return !RegLight("AppsUseLightTheme"); }
-        public static bool TaskbarDark() { return !RegLight("SystemUsesLightTheme"); }
+        // The self-test sets this to draw the settings previews as they look with Windows in dark mode.
+        public static bool? PreviewDark;
+        public static bool SystemDark() { return PreviewDark ?? !RegLight("AppsUseLightTheme"); }
+        public static bool TaskbarDark() { return PreviewDark ?? !RegLight("SystemUsesLightTheme"); }
 
         public static Color AccentFor(string key)
         {
@@ -5492,6 +5494,81 @@ namespace OysterToolkit
         };
 
         public ObservableCollection<MenuChip> MenuChips { get; private set; }
+
+        // ---- Preview of the quick menu: the ring Leanback draws (QuickMenu.Render), with the items in their order,
+        // clockwise from the top, as it opens in Leanback mode with the first one picked.
+        public class PvWedge
+        {
+            public Geometry Data { get; set; }
+            public double X { get; set; }
+            public double Y { get; set; }
+            public string Glyph { get; set; }
+            public string Label { get; set; }
+            public bool Sel { get; set; }
+            public Brush Fill { get; set; }
+            public Brush Ink { get; set; }
+        }
+        const double PvCx = 180, PvCy = 160, PvR = 140, PvRin = 57;
+        static Geometry Frozen(Geometry g) { g.Freeze(); return g; }
+        static string N(double v) { return v.ToString("0.##", CultureInfo.InvariantCulture); }
+        static string Pt(double a, double rad) { return (PvCx + Math.Cos(a) * rad).ToString("0.##", CultureInfo.InvariantCulture) + "," + (PvCy + Math.Sin(a) * rad).ToString("0.##", CultureInfo.InvariantCulture); }
+        public List<PvWedge> PvMenu
+        {
+            get
+            {
+                var list = new List<PvWedge>();
+                var items = MenuItems();
+                int n = Math.Max(1, items.Count);
+                double step = 360.0 / n, gap = 1.6;
+                var selFill = new LinearGradientBrush(Color.FromRgb(77, 141, 255), Color.FromRgb(139, 92, 246), new Point(0, 0), new Point(1, 1));
+                selFill.Freeze();
+                for (int i = 0; i < items.Count; i++)
+                {
+                    string id = items[i], label = id, glyph = "\uE8FC";
+                    switch (id.ToLowerInvariant())
+                    {
+                        case "mode": glyph = "\uE770"; label = "Desktop mode"; break;
+                        case "sound": glyph = "\uE7F5"; label = "Sound"; break;
+                        case "keyboard": glyph = "\uE765"; label = "Keyboard"; break;
+                        case "windows": glyph = "\uE7C4"; label = "Windows"; break;
+                        case "sleep": glyph = "\uE708"; label = "Sleep"; break;
+                        case "close": glyph = "\uE711"; label = "Close"; break;
+                        case "desktop": glyph = "\uE80F"; label = "Show desktop"; break;
+                        case "mute": glyph = "\uE74F"; label = "Mute"; break;
+                        case "screenshot": glyph = "\uE722"; label = "Screenshot"; break;
+                        case "lock": glyph = "\uE72E"; label = "Lock"; break;
+                        case "controlleroff": glyph = "\uE7E8"; label = "Controller off"; break;
+                        default:
+                            if (id.StartsWith("Run:", StringComparison.OrdinalIgnoreCase))
+                            {
+                                string path = id.Substring(4).Split('|')[0].Trim().Trim('"');
+                                label = Path.GetFileNameWithoutExtension(path);
+                                if (label.Length == 0) label = "App";
+                            }
+                            break;
+                    }
+                    bool sel = i == 0;
+                    double outer = sel ? PvR + 7 : PvR;
+                    double a0 = (-90 + i * step - step / 2 + gap / 2) * Math.PI / 180, a1 = a0 + (step - gap) * Math.PI / 180;
+                    string large = step - gap > 180 ? "1" : "0";
+                    string data = n == 1
+                        ? "M" + Pt(-Math.PI / 2, outer) + " A" + N(outer) + "," + N(outer) + " 0 1 1 " + Pt(Math.PI / 2, outer) + " A" + N(outer) + "," + N(outer) + " 0 1 1 " + Pt(-Math.PI / 2, outer)
+                          + " M" + Pt(-Math.PI / 2, PvRin) + " A" + N(PvRin) + "," + N(PvRin) + " 0 1 0 " + Pt(Math.PI / 2, PvRin) + " A" + N(PvRin) + "," + N(PvRin) + " 0 1 0 " + Pt(-Math.PI / 2, PvRin) + " Z"
+                        : "M" + Pt(a0, outer) + " A" + N(outer) + "," + N(outer) + " 0 " + large + " 1 " + Pt(a1, outer)
+                          + " L" + Pt(a1, PvRin) + " A" + N(PvRin) + "," + N(PvRin) + " 0 " + large + " 0 " + Pt(a0, PvRin) + " Z";
+                    double mid = (-90 + i * step) * Math.PI / 180, rad = (outer + PvRin) / 2;
+                    list.Add(new PvWedge
+                    {
+                        Data = Frozen(Geometry.Parse(data)), Glyph = glyph, Label = label, Sel = sel,
+                        X = PvCx + Math.Cos(mid) * rad - 45, Y = PvCy + Math.Sin(mid) * rad - 20,
+                        Fill = sel ? (Brush)selFill : Theme.Brush(Color.FromArgb(236, 30, 33, 44)),
+                        Ink = Theme.Brush(sel ? Colors.White : Color.FromArgb(225, 232, 236, 248))
+                    });
+                }
+                return list;
+            }
+        }
+        public string PvMenuTime { get { return DateTime.Now.ToString("t", CultureInfo.CurrentCulture); } }
 
         List<string> MenuItems()
         {
@@ -7338,6 +7415,12 @@ namespace OysterToolkit
         bool MicBottom { get { return Get("MicIndicatorPlace", "Top").Equals("Bottom", StringComparison.OrdinalIgnoreCase); } }
         public bool MicTop { get { return !MicBottom; } set { if (value) Put("MicIndicatorPlace", "Top"); } }
         public bool MicBottomPlace { get { return MicBottom; } set { if (value) Put("MicIndicatorPlace", "Bottom"); } }
+        // The preview of the pill on a little screen: Sound Mixer's MicPill, at the top or just above the taskbar.
+        public string PvPillText { get { return MicHold && MicKey.Combo.Length > 0 ? "Hold " + MicKey.Combo + " to talk" : "Microphone off"; } }
+        public VerticalAlignment PvPillPlace { get { return MicBottom ? VerticalAlignment.Bottom : VerticalAlignment.Top; } }
+        public Thickness PvPillMargin { get { return MicBottom ? new Thickness(0, 0, 0, 44) : new Thickness(0, 14, 0, 0); } }
+        public string PvPillCaption { get { return MicBottom ? "Shown above the taskbar while muted" : "Shown at the top of your main screen while muted"; } }
+        public Brush PvTaskbar { get { return Theme.Brush(Theme.TaskbarDark() ? Color.FromArgb(235, 32, 32, 32) : Color.FromArgb(235, 238, 238, 238)); } }
         public bool MicSound { get { return Ini.Bool(cfg, "MicSound", true); } set { Put("MicSound", value ? "true" : "false"); } }
         public bool MicTray { get { return Ini.Bool(cfg, "MicTrayIcon", false); } set { Put("MicTrayIcon", value ? "true" : "false"); } }
         public bool MicStartMuted { get { return Ini.Bool(cfg, "MicStartMuted", false); } set { Put("MicStartMuted", value ? "true" : "false"); } }
@@ -9553,6 +9636,30 @@ namespace OysterToolkit
         }
         public bool HasEditMode { get { return EditMode != null; } }
         public string EditModeTitle { get { var m = EditMode; return m == null ? "" : "What " + m.Name + " blocks"; } }
+
+        // ---- Preview of the page a blocked site shows in the mode being edited (Focus Guard's blocked.html, in
+        // Windows' light or dark colors as the browser shows it, without a running timer).
+        public string PvSite
+        {
+            get
+            {
+                var m = EditMode;
+                if (m != null)
+                    foreach (var pick in new[] { new[] { "video", "youtube.com" }, new[] { "social", "facebook.com" }, new[] { "news", "cnn.com" }, new[] { "shopping", "amazon.com" }, new[] { "gaming", "steampowered.com" }, new[] { "gambling", "bet365.com" } })
+                        if (m.Lists.Contains(pick[0])) return pick[1];
+                return "youtube.com";
+            }
+        }
+        public string PvTitle { get { return PvSite + " can wait"; } }
+        public string PvLede { get { var m = EditMode; return m == null ? "" : "You're in " + m.Name + " mode. It opens again when you switch modes."; } }
+        public string PvCaption { get { var m = EditMode; return m == null ? "" : "What a blocked site shows in " + m.Name + " mode"; } }
+        bool PvDark { get { return Theme.SystemDark(); } }
+        public Brush PvPage { get { return Theme.Brush(PvDark ? "#202020" : "#F3F3F3"); } }
+        public Brush PvCard { get { return Theme.Brush(PvDark ? "#2B2B2B" : "#FFFFFF"); } }
+        public Brush PvInk { get { return Theme.Brush(PvDark ? "#FFFFFF" : "#1A1A1A"); } }
+        public Brush PvMut { get { return Theme.Brush(PvDark ? "#C5C5C5" : "#5C5C5C"); } }
+        public Brush PvLine { get { return Theme.Brush(PvDark ? "#3A3A3A" : "#E5E5E5"); } }
+        public Brush PvBar { get { return Theme.Brush(PvDark ? "#2C2C2C" : "#E9E9EC"); } }
         public string EditModeName
         {
             get { var m = EditMode; return m == null ? "" : m.Name; }
@@ -10414,6 +10521,69 @@ namespace OysterToolkit
             set { Put("Glass", ((int)(Math.Round(value / 5) * 5)).ToString(CultureInfo.InvariantCulture)); }
         }
         public string GlassText { get { return Glass < 1 ? "Off" : ((int)Glass).ToString(CultureInfo.InvariantCulture) + "%"; } }
+
+        // ---- The live preview at the top of the page: a window with its tabs and its taskbar button, drawn with the
+        // same colors, sizes and glass Window Tabs uses (Strip.Draw, GlassPill, DrawBadge), so each switch shows its effect.
+        bool PvDark { get { return ThemeDark || (ThemeAuto && Theme.SystemDark()); } }
+        double PvGlass { get { return Glass / 100.0; } }
+        static Brush VGrad(Color top, Color bottom)
+        {
+            var g = new LinearGradientBrush(top, bottom, new Point(0, 0), new Point(0, 1));
+            g.Freeze();
+            return g;
+        }
+        static Color Argb(int a, int r, int g, int b) { return Color.FromArgb((byte)Math.Max(0, Math.Min(255, a)), (byte)r, (byte)g, (byte)b); }
+        // The row behind the tabs: solid without glass; with glass there is no row, each tab is its own pill.
+        public Brush PvRowBg { get { return PvGlass > 0 ? Brushes.Transparent : Theme.Brush(PvDark ? Argb(255, 30, 31, 36) : Argb(255, 251, 251, 253)); } }
+        public Brush PvRowLine { get { return PvGlass > 0 ? Brushes.Transparent : Theme.Brush(PvDark ? Argb(46, 255, 255, 255) : Argb(28, 0, 0, 0)); } }
+        public Brush PvTabBg
+        {
+            get
+            {
+                if (PvGlass <= 0) return Brushes.Transparent;
+                int a = (int)Math.Round(252 - 42 * PvGlass);
+                Color top = PvDark ? Argb(a, 39, 41, 48) : Argb(a, 250, 250, 253);
+                Color frost = Argb((int)((PvDark ? 26 : 70) * PvGlass), 255, 255, 255);
+                Color a1 = Theme.Mix(top, Colors.White, frost.A / 255.0);
+                a1.A = top.A;
+                return VGrad(a1, top);
+            }
+        }
+        public Brush PvTabLine { get { return PvGlass <= 0 ? Brushes.Transparent : Theme.Brush(PvDark ? Argb(62, 255, 255, 255) : Argb(38, 0, 0, 0)); } }
+        public Brush PvInk { get { return Theme.Brush(PvDark ? Argb(242, 246, 247, 250) : Argb(232, 22, 24, 30)); } }
+        public Brush PvActiveBg { get { return VGrad(Theme.Mix(PvAccent, Colors.White, 0.10), PvAccent); } }
+        public Brush PvActiveInk { get { return Theme.Brush(Theme.Luma(PvAccent) > 0.62 ? Argb(235, 20, 20, 24) : Colors.White); } }
+        Color PvAccent { get { Color a = Theme.Accent; return PvDark && Theme.Luma(a) < 0.18 ? Theme.Mix(a, Colors.White, 0.3) : a; } }
+        public Thickness PvTabGap { get { return new Thickness(0, 0, PvGlass > 0 ? 6 : 2, 0); } }
+        public double PvTabWidth { get { return Icons ? 40 : 132; } }
+        public Visibility PvTitles { get { return Icons ? Visibility.Collapsed : Visibility.Visible; } }
+        public Visibility PvPlus { get { return NewTabButton ? Visibility.Visible : Visibility.Collapsed; } }
+        public Visibility PvRow { get { return CompactTabs ? Visibility.Collapsed : Visibility.Visible; } }
+        public Visibility PvTucked { get { return CompactTabs ? Visibility.Visible : Visibility.Collapsed; } }
+        public Brush PvWindowBg { get { return Theme.Brush(PvDark ? Argb(255, 32, 32, 36) : Colors.White); } }
+        public Brush PvWindowLine { get { return Theme.Brush(PvDark ? Argb(255, 58, 58, 64) : Argb(255, 222, 222, 228)); } }
+        public Brush PvWindowInk { get { return Theme.Brush(PvDark ? Argb(150, 255, 255, 255) : Argb(120, 0, 0, 0)); } }
+        public Brush PvWallpaper
+        {
+            get
+            {
+                return PvDark ? Theme.Gradient(Color.FromRgb(0x2B, 0x3A, 0x67), Color.FromRgb(0x5A, 0x2E, 0x6E))
+                              : Theme.Gradient(Color.FromRgb(0x8F, 0xB4, 0xF2), Color.FromRgb(0xC7, 0xA4, 0xEC));
+            }
+        }
+        // The taskbar follows Windows' own taskbar color, as the badge does.
+        bool PvTaskbarDark { get { return Theme.TaskbarDark(); } }
+        public Brush PvTaskbar { get { return Theme.Brush(PvTaskbarDark ? Argb(235, 32, 32, 32) : Argb(235, 238, 238, 238)); } }
+        public Brush PvTaskbarHot { get { return Theme.Brush(PvTaskbarDark ? Argb(26, 255, 255, 255) : Argb(18, 0, 0, 0)); } }
+        public Visibility PvGrouped { get { return TaskbarGroups ? Visibility.Visible : Visibility.Collapsed; } }
+        public Visibility PvUngrouped { get { return TaskbarGroups ? Visibility.Collapsed : Visibility.Visible; } }
+        public Visibility PvBadgeNumber { get { return TaskbarGroups && !BadgeIcons ? Visibility.Visible : Visibility.Collapsed; } }
+        public Visibility PvBadgeApps { get { return TaskbarGroups && BadgeIcons ? Visibility.Visible : Visibility.Collapsed; } }
+        // DrawBadge's disc: 12.5, 14.5 or 15.6 of a 16-pixel icon, here on a 24-pixel one.
+        public double PvBadgeSize { get { return (BadgeSmall ? 12.5 : BadgeLarge ? 15.6 : 14.5) * 1.5; } }
+        public double PvBadgeFont { get { return PvBadgeSize * 0.62; } }
+        public Brush PvBadgeBg { get { return Theme.Brush(PvTaskbarDark ? Argb(255, 248, 248, 250) : Argb(245, 50, 50, 54)); } }
+        public Brush PvBadgeInk { get { return Theme.Brush(PvTaskbarDark ? Argb(255, 30, 30, 34) : Colors.White); } }
 
         public string DropDelayText { get { return DropDelay < 1 ? "None" : (DropDelay / 1000).ToString("0.0#", CultureInfo.CurrentCulture) + " s"; } }
 
@@ -16043,6 +16213,22 @@ namespace OysterToolkit
                     shell.Vm.Page = page;
                     Save(main, 1100, Path.Combine(outDir, "settings-" + page + ".png"), report);
                 }
+                // The Window Tabs preview follows each setting: icon tabs, no glass, compact, a number on the badge.
+                {
+                    var wt = shell.Vm.WinTabs;
+                    wt.StyleIcons = true; wt.Glass = 0; wt.BadgeIcons = false; wt.BadgeLarge = true; wt.NewTabButton = false;
+                    bool ok = wt.PvTabWidth == 40 && wt.PvTitles == Visibility.Collapsed && wt.PvBadgeNumber == Visibility.Visible && wt.PvPlus == Visibility.Collapsed && wt.PvRowBg != Brushes.Transparent;
+                    shell.Vm.Page = "tabs";
+                    Save(main, 1100, Path.Combine(outDir, "settings-tabs-icons.png"), report); Save(main, 744, Path.Combine(outDir, "narrow-settings-tabs-icons.png"), report);
+                    wt.CompactTabs = true;
+                    ok &= wt.PvRow == Visibility.Collapsed && wt.PvTucked == Visibility.Visible;
+                    Save(main, 1100, Path.Combine(outDir, "settings-tabs-compact.png"), report); Save(main, 744, Path.Combine(outDir, "narrow-settings-tabs-compact.png"), report);
+                    wt.StyleFull = true; wt.Glass = 60; wt.BadgeIcons = true; wt.BadgeMedium = true; wt.NewTabButton = true; wt.CompactTabs = false;
+                    int wedges = shell.Vm.Lean.PvMenu.Count;
+                    ok &= wedges >= 1 && wedges <= 8 && shell.Vm.Focus.PvTitle.EndsWith(" can wait");
+                    report.AppendLine((ok ? "ok: " : "FAILED: ") + "the settings previews follow their settings (" + wedges + " quick menu items)");
+                    if (!ok) rc |= 1;
+                }
                 // The window at its smallest, as a roomy desktop window can be once Leanback mode makes everything bigger:
                 // the sidebar shows only icons and nothing may be cut off or broken mid-word (see Fit).
                 foreach (var page in new[] { "home", "lean", "mtj", "az", "sm", "focus", "sound", "tabs", "game", "privacy", "profiles", "look", "about", "help" })
@@ -16101,6 +16287,17 @@ namespace OysterToolkit
                 shell.Vm.Page = "home";
                 shell.Vm.Page = "look";
                 Save(Detach(shell.BuildMain()), 1100, Path.Combine(outDir, "settings-look-dark.png"), report);
+                // The previews (Window Tabs' tabs, Focus Guard's blocked page, the mute pill, the quick menu) with Windows in
+                // dark mode too, so the legibility and fit checks read them in both themes.
+                Theme.PreviewDark = true;
+                foreach (var page in new[] { "tabs", "focus", "sound", "lean" })
+                {
+                    shell.Vm.Page = page;
+                    var pv = Detach(shell.BuildMain());
+                    Save(pv, 1100, Path.Combine(outDir, "settings-" + page + "-dark.png"), report);
+                    Save(pv, 744, Path.Combine(outDir, "narrow-settings-" + page + "-dark.png"), report);
+                }
+                Theme.PreviewDark = null;
                 var flyDark = Detach(shell.BuildFlyout());
                 shell.Fvm.Refresh();
                 Save(flyDark, 360, Path.Combine(outDir, "tray-menu-dark.png"), report);
