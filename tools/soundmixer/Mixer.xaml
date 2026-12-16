@@ -403,21 +403,21 @@
       </Setter>
     </Style>
 
-    <!-- An app's output button: a 30 px round button with the output's icon, the same as the media card's had
+    <!-- An app's output button: a 26 px round button with the output's icon, the same as the media card's had
          (a soft fill, a gentle shade under the pointer). No arrow: it opens the outputs menu over the mixer. -->
     <Style x:Key="RouteBtn" TargetType="Button">
       <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
       <Setter Property="Background" Value="{DynamicResource Soft}"/>
       <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
-      <Setter Property="Width" Value="30"/>
-      <Setter Property="Height" Value="30"/>
+      <Setter Property="Width" Value="26"/>
+      <Setter Property="Height" Value="26"/>
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="Button">
             <Grid>
-              <Border x:Name="Bg" CornerRadius="15" Background="{TemplateBinding Background}"/>
-              <Border x:Name="Shade" CornerRadius="15" Background="{TemplateBinding Foreground}" Opacity="0"/>
-              <Border x:Name="Ring" CornerRadius="15" BorderThickness="1.5" BorderBrush="Transparent"/>
+              <Border x:Name="Bg" CornerRadius="13" Background="{TemplateBinding Background}"/>
+              <Border x:Name="Shade" CornerRadius="13" Background="{TemplateBinding Foreground}" Opacity="0"/>
+              <Border x:Name="Ring" CornerRadius="13" BorderThickness="1.5" BorderBrush="Transparent"/>
               <ContentPresenter x:Name="Glyph" HorizontalAlignment="Center" VerticalAlignment="Center"/>
             </Grid>
             <ControlTemplate.Triggers>
@@ -664,9 +664,9 @@
           <DockPanel Grid.Column="1" Grid.ColumnSpan="2" Margin="6,4,0,0" LastChildFill="True">
             <!-- Where this app plays: just the output's icon in a round button, like the media card's (grey while it
                  follows the default output, the accent colour once you picked one). Click for the outputs menu. -->
-            <Button DockPanel.Dock="Right" Style="{StaticResource RouteBtn}" Margin="0,-5,0,-5" Command="{Binding ToggleRoutes}" Visibility="{Binding CanRoute, Converter={StaticResource Vis}}"
+            <Button DockPanel.Dock="Right" Style="{StaticResource RouteBtn}" Margin="0,-3,2,-3" Command="{Binding ToggleRoutes}" Visibility="{Binding CanRoute, Converter={StaticResource Vis}}"
                     ToolTip="Change Output" AutomationProperties.Name="{Binding RouteTip}">
-              <Path Width="15" Height="15" Stretch="Uniform" Stroke="{Binding RouteInk}" StrokeThickness="1.6" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+              <Path Width="13" Height="13" Stretch="Uniform" Stroke="{Binding RouteInk}" StrokeThickness="1.6" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
                     Data="{Binding RouteGlyph}"/>
             </Button>
             <Border DockPanel.Dock="Right" Width="24" Height="24" Margin="0,0,4,0" CornerRadius="12" Background="Transparent" VerticalAlignment="Center"
@@ -842,7 +842,8 @@
     <!-- One player's card. In the middle it is the full card; to the side it shrinks to a pill showing a sliver of
          its picture, and what's on it fades away (the carousel sets Full and Open). -->
     <DataTemplate x:Key="MediaCardTpl">
-      <Border CornerRadius="16" Background="{DynamicResource MediaBg}" BorderBrush="{DynamicResource Line}" BorderThickness="1" MinHeight="150"
+      <Border CornerRadius="16" Background="{DynamicResource MediaBg}" BorderBrush="{DynamicResource Line}" BorderThickness="1"
+              MinHeight="{Binding DataContext.CardMin, RelativeSource={RelativeSource AncestorType=ItemsControl}, FallbackValue=178}"
               ToolTip="{Binding Tip}" ToolTipService.InitialShowDelay="2500" AutomationProperties.Name="{Binding Tip}">
         <Border.Effect>
           <DropShadowEffect BlurRadius="26" ShadowDepth="6" Direction="270" Opacity="0.30" Color="#000000"/>

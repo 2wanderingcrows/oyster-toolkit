@@ -3034,6 +3034,9 @@ namespace SoundMixer
 
             // How small it may get: 125% of normal size at the least, and only on a screen scaled above that.
             double least = dpi > 1.3 ? Math.Max(0.6, 1.25 / dpi) : 1;
+            // The media card is as tall as Windows' own on the desktop, a little shorter on a scaled-up screen. A change
+            // resizes the card, and the panel's size change calls this again with the new height.
+            Vm.Media.CardMin = dpi > 1.3 ? 150 : 178;
             double whole = rest + apps + (wants ? media : 0) + Slack;
             double scale = whole > full ? Math.Max(least, full / whole) : 1;
             scale = Math.Max(least, Math.Floor(scale * 50) / 50);   // in steps of 2%, so small changes don't jiggle it
@@ -8202,6 +8205,7 @@ namespace SoundMixer
             vm.ListMax = 420;
             vm.PanelMax = double.PositiveInfinity;
             vm.PanelScale = 1;
+            vm.Media.CardMin = 178;
             return ok;
         }
 
@@ -10750,6 +10754,10 @@ namespace SoundMixer
         public bool Wanted { get { return enabled && alive && Cards.Count > 0; } }
         bool squeezed;
         public bool Squeezed { get { return squeezed; } set { if (squeezed == value) return; squeezed = value; RaiseAll(); } }
+        // How tall the card in the middle is at the least: 178, the height of Windows 11's own media card in its
+        // quick settings, on the desktop; 150 on a scaled-up screen (Leanback), where the room goes to the sliders.
+        double cardMin = 178;
+        public double CardMin { get { return cardMin; } set { if (Math.Abs(cardMin - value) < 0.5) return; cardMin = value; Raise("CardMin"); } }
         public bool Multiple { get { return Cards.Count > 1; } }
         public string AppName { get { var c = Current; return c == null ? "" : c.AppName; } }
         public string CardTip { get { return AppName.Length > 0 ? "Go to " + AppName : "Go to what's playing"; } }
@@ -11873,7 +11881,28 @@ namespace SoundMixer
                     thumbTries.TryGetValue(tryKey, out tries);
                     thumbTries[tryKey] = ++tries;
                     if (thumbTries.Count > 200) thumbTries.Clear();
-                    if (item.Thumb != null || tries >= 4) thumbs[id] = new KeyValuePair<string, ImageSource>(key, item.Thumb);
+                    // A browser names the new video before it has fetched its picture, and until then Windows still
+                    // hands over the last video's. So a picture the same as the last song's isn't shown or kept for
+                    // the first 4 s of a song: it's read again until the new one arrives. After that it's taken as the
+                    // real one (songs from one album share a picture).
+                    bool stale = false;
+                    if (item.Thumb != null)
+                    {
+                        var bs = item.Thumb as BitmapSource;
+                        var print = bs != null ? BrowserArt.Print(bs) : null;
+                        Tuple<string, BrowserArt.Prints> last;
+                        if (print != null && lastArt.TryGetValue(id, out last) && last.Item1 != key && BrowserArt.Differ(last.Item2, print) < 3)
+                        {
+                            DateTime first;
+                            if (!staleSince.TryGetValue(tryKey, out first)) staleSince[tryKey] = first = DateTime.UtcNow;
+                            if (staleSince.Count > 200) staleSince.Clear();
+                            stale = DateTime.UtcNow - first < TimeSpan.FromSeconds(4);
+                            if (stale && tries == 1) Program.Log("Media card: " + id + " still sends the last song's picture; waiting for the new one.");
+                        }
+                        if (stale) item.Thumb = null;
+                        else if (print != null) lastArt[id] = Tuple.Create(key, print);
+                    }
+                    if (item.Thumb != null || (tries >= 4 && !stale)) thumbs[id] = new KeyValuePair<string, ImageSource>(key, item.Thumb);
                     if (item.Thumb != null)
                     {
                         string sizeKey = id + " " + srcW + "x" + srcH;
@@ -11889,6 +11918,7 @@ namespace SoundMixer
                 if (id == current) list.Insert(0, item); else list.Add(item);
             }
             foreach (var old in thumbs.Keys.ToList()) if (!seen.Contains(old)) thumbs.Remove(old);
+            foreach (var old in lastArt.Keys.ToList()) if (!seen.Contains(old)) lastArt.Remove(old);
             foreach (var i in list)
                 sig.Append(i.Id).Append('\u0001').Append(i.Title).Append('\u0001').Append(i.Artist).Append('\u0001')
                    .Append(i.Playing).Append(i.CanPrev).Append(i.CanNext).Append(i.CanToggle).Append(i.CanSeek).Append(i.Thumb != null ? i.Thumb.GetHashCode() : 0)
@@ -11909,6 +11939,9 @@ namespace SoundMixer
 
         static readonly HashSet<string> loggedArt = new HashSet<string>();
         static readonly Dictionary<string, int> thumbTries = new Dictionary<string, int>();
+        // Each player's last song and a fingerprint of its picture, and when a new song first came with that same picture.
+        static readonly Dictionary<string, Tuple<string, BrowserArt.Prints>> lastArt = new Dictionary<string, Tuple<string, BrowserArt.Prints>>();
+        static readonly Dictionary<string, DateTime> staleSince = new Dictionary<string, DateTime>();
 
         static ImageSource ReadThumb(global::Windows.Storage.Streams.IRandomAccessStreamReference reference, out int srcW, out int srcH)
         {
@@ -12218,7 +12251,7 @@ namespace SoundMixer
     {
         static readonly object gate = new object();
         static readonly Queue<Job> jobs = new Queue<Job>();
-        static readonly Dictionary<string, ImageSource> found = new Dictionary<string, ImageSource>();
+        static readonly Dictionary<string, Tuple<ImageSource, Prints>> found = new Dictionary<string, Tuple<ImageSource, Prints>>();
         static readonly Dictionary<string, int> tries = new Dictionary<string, int>();
         static readonly Dictionary<string, DateTime> due = new Dictionary<string, DateTime>();
         static Thread worker;
@@ -12236,8 +12269,15 @@ namespace SoundMixer
             string key = id + "|" + songKey;
             lock (gate)
             {
-                ImageSource hit;
-                if (found.TryGetValue(key, out hit)) return hit;
+                // A full picture is only used while the small one Windows has is still the one it was matched to.
+                Tuple<ImageSource, Prints> hit;
+                if (found.TryGetValue(key, out hit))
+                {
+                    var now = Print(bs);
+                    if (now != null && Differ(now, hit.Item2) < 10) return hit.Item1;
+                    found.Remove(key); tries.Remove(key); due.Remove(key);
+                    Program.Log("Media card: the small picture changed after the full one was found; looking again.");
+                }
                 int n; tries.TryGetValue(key, out n);
                 DateTime when; due.TryGetValue(key, out when);
                 if (n >= 3 || DateTime.UtcNow < when) return null;
@@ -12267,12 +12307,13 @@ namespace SoundMixer
                 }
                 ImageSource big = null;
                 string how = "";
-                try { big = Search(job, out how); } catch (Exception ex) { how = "error " + ex.Message; }
-                if (big == null) continue;
+                Prints small = null;
+                try { small = Print(job.Small); big = Search(job, out how); } catch (Exception ex) { how = "error " + ex.Message; }
+                if (big == null || small == null) continue;
                 lock (gate)
                 {
                     if (found.Count > 40) found.Clear();
-                    found[job.Key] = big;
+                    found[job.Key] = Tuple.Create(big, small);
                 }
                 Program.Log("Media card: found the full picture (" + how + ") in the browser's saved files for " + job.Key.Split('|')[0] + ".");
                 var r = Ready;
