@@ -2,6 +2,8 @@
 
 ## 2.19
 - The tray icon's right-click menu now has "Support on Ko-fi", right above Quit, just like Sound Mixer's.
+- The click for turning something on is now one single clean tap instead of two clicks bunched together. The off click is unchanged.
+- The microphone tile in the tray panel no longer plays the click, because Mic Mute already plays its own sound.
 
 ## 2.18
 - The tools in the tray panel are squircles (rounded squares) instead of circles, to match the app icon and the rest of the toolkit. Settings and Help now call them tiles.

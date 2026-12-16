@@ -3491,21 +3491,23 @@ namespace OysterToolkit
         public static void Play(bool up)
         {
             if (!Theme.Clicks || Shell.Demo) return;
-            if ((DateTime.UtcNow - last).TotalMilliseconds < 40) return; // one click, however it got here
+            if ((DateTime.UtcNow - last).TotalMilliseconds < 120) return; // one click, however it got here
             last = DateTime.UtcNow;
             try
             {
-                if (on == null) { on = Player(1.0); off = Player(0.82); }
+                if (on == null) { on = Player(Wave(1.0, true)); off = Player(Wave(0.82, false)); }
                 (up ? on : off).Play();
             }
             catch (Exception ex) { Log.Write("click sound: " + ex.Message); Theme.Clicks = false; }
         }
 
         // A tick: a quick high tap over a softer low thump, each dying away in a few milliseconds, at about 6% of full volume.
-        public static byte[] Wave(double pitch)
+        // Turning on is one single clean tap (Max, 2026-12-16): the same high tap as the off sound, with no low thump after it
+        // (the thump made it sound like two clicks stuttering), and it's over in 14 ms.
+        public static byte[] Wave(double pitch, bool single)
         {
             const int rate = 44100;
-            int n = rate * 30 / 1000;
+            int n = rate * (single ? 14 : 30) / 1000;
             var ms = new MemoryStream();
             var w = new BinaryWriter(ms);
             w.Write(Encoding.ASCII.GetBytes("RIFF")); w.Write(36 + n * 2); w.Write(Encoding.ASCII.GetBytes("WAVEfmt "));
@@ -3515,17 +3517,19 @@ namespace OysterToolkit
             {
                 double t = i / (double)rate;
                 double attack = Math.Min(1, t / 0.0004);
-                double v = attack * (0.55 * Math.Sin(2 * Math.PI * 2400 * pitch * t) * Math.Exp(-t / 0.0018)
-                                   + 0.45 * Math.Sin(2 * Math.PI * 950 * pitch * t) * Math.Exp(-t / 0.0045));
-                w.Write((short)Math.Round(v * 0.06 * short.MaxValue));
+                double v = single
+                    ? attack * Math.Sin(2 * Math.PI * 2400 * pitch * t) * Math.Exp(-t / 0.0022)
+                    : attack * (0.55 * Math.Sin(2 * Math.PI * 2400 * pitch * t) * Math.Exp(-t / 0.0018)
+                              + 0.45 * Math.Sin(2 * Math.PI * 950 * pitch * t) * Math.Exp(-t / 0.0045));
+                w.Write((short)Math.Round(v * (single ? 0.05 : 0.06) * short.MaxValue));
             }
             w.Flush();
             return ms.ToArray();
         }
 
-        static System.Media.SoundPlayer Player(double pitch)
+        static System.Media.SoundPlayer Player(byte[] wave)
         {
-            var p = new System.Media.SoundPlayer(new MemoryStream(Wave(pitch)));
+            var p = new System.Media.SoundPlayer(new MemoryStream(wave));
             p.Load();
             return p;
         }
@@ -12848,7 +12852,7 @@ namespace OysterToolkit
                     if (IsMore) { if (OnMore != null) OnMore(); return; }
                     bool was = IsOn && !IsAlert;
                     if (OnPress != null) { OnPress(); RaiseAll(); } else IsOn = !IsOn;
-                    ClickSound.Play(!was);
+                    if (Id != "mic") ClickSound.Play(!was); // the microphone tile already plays Mic Mute's own sound
                 });
             }
         }
