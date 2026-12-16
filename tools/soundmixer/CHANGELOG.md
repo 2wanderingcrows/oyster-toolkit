@@ -1,7 +1,7 @@
 # Sound Mixer changelog
 
 ## 1.65
-- Fixed a thin vertical bar at the start of App colors sliders (Microsoft Edge, Master volume) while sound was playing quietly. The live level shade now starts inside the bar, so it can never stick out of its rounded start.
+- Fixed a thin vertical bar at the start of App colors sliders (Microsoft Edge, Master volume) while sound was playing quietly. The live level shade now starts inside the bar and stays hidden until it is wide enough to look like a small pill.
 - Muting or unmuting an app plays the toolkit's soft switch click (a little higher for unmute). It follows Click sounds in the toolkit's Appearance settings and stays quiet while your output is muted.
 
 ## 1.63

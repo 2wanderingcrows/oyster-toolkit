@@ -1148,6 +1148,11 @@ namespace SoundMixer
             RaiseLevel();
         }
 
+        // The level is drawn by squeezing a rounded bar narrower. In the App colors pill that leaves a thin vertical sliver
+        // at a low level (a pill squeezed to a few pixels is just a bar), so the pill style shows no level until it is wide
+        // enough to read as a small pill.
+        void ShowPeak() { PeakScale.ScaleX = Look.Pills && peak < 0.12 ? 0 : peak; }
+
         // Peak is the live sound level (0..1); the slider draws it over its fill.
         public double Peak
         {
@@ -1159,7 +1164,7 @@ namespace SoundMixer
                 if (p < 0.01) p = 0;
                 if (Math.Abs(p - peak) < 0.004) return;
                 peak = p;
-                PeakScale.ScaleX = p;
+                ShowPeak();
                 Raise("Peak");
             }
         }
@@ -1192,7 +1197,7 @@ namespace SoundMixer
         public Brush PillKnob { get { return Look.PillBrushes(PillBase)[2]; } }
         public Brush PillRing { get { return Look.PillBrushes(PillBase)[3]; } }
         public Brush PillLevel { get { return Look.PillBrushes(PillBase)[4]; } }
-        public void RaisePills() { Raise("PillFill"); Raise("PillTrack"); Raise("PillKnob"); Raise("PillRing"); Raise("PillLevel"); }
+        public void RaisePills() { ShowPeak(); Raise("PillFill"); Raise("PillTrack"); Raise("PillKnob"); Raise("PillRing"); Raise("PillLevel"); }
 
         public string VolumeText { get { return volume.ToString("0", CultureInfo.InvariantCulture); } }
         public virtual Geometry Glyph { get { return Glyphs.Level(volume, muted); } }
