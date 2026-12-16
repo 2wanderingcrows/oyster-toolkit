@@ -5520,7 +5520,7 @@ namespace OysterToolkit
                 var items = MenuItems();
                 int n = Math.Max(1, items.Count);
                 double step = 360.0 / n, gap = 1.6;
-                var selFill = new LinearGradientBrush(Color.FromRgb(77, 141, 255), Color.FromRgb(139, 92, 246), new Point(0, 0), new Point(1, 1));
+                var selFill = new LinearGradientBrush(Color.FromRgb(47, 95, 208), Color.FromRgb(106, 63, 214), new Point(0, 0), new Point(1, 1)); // Leanback's blue to violet, deepened so white labels read
                 selFill.Freeze();
                 for (int i = 0; i < items.Count; i++)
                 {
@@ -10551,7 +10551,7 @@ namespace OysterToolkit
         }
         public Brush PvTabLine { get { return PvGlass <= 0 ? Brushes.Transparent : Theme.Brush(PvDark ? Argb(62, 255, 255, 255) : Argb(38, 0, 0, 0)); } }
         public Brush PvInk { get { return Theme.Brush(PvDark ? Argb(242, 246, 247, 250) : Argb(232, 22, 24, 30)); } }
-        public Brush PvActiveBg { get { return VGrad(Theme.Mix(PvAccent, Colors.White, 0.10), PvAccent); } }
+        public Brush PvActiveBg { get { return VGrad(PvAccent, Theme.Mix(PvAccent, Colors.Black, 0.12)); } }
         public Brush PvActiveInk { get { return Theme.Brush(Theme.Luma(PvAccent) > 0.62 ? Argb(235, 20, 20, 24) : Colors.White); } }
         Color PvAccent { get { Color a = Theme.Accent; return PvDark && Theme.Luma(a) < 0.18 ? Theme.Mix(a, Colors.White, 0.3) : a; } }
         public Thickness PvTabGap { get { return new Thickness(0, 0, PvGlass > 0 ? 6 : 2, 0); } }
