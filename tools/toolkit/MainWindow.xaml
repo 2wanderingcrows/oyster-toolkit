@@ -1776,6 +1776,15 @@
               <Border Style="{StaticResource Row}">
                 <TextBlock Text="{Binding WebAppsText}" Style="{StaticResource Hint}" TextWrapping="Wrap"/>
               </Border>
+              <Border Style="{StaticResource Row}">
+                <DockPanel>
+                  <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" IsChecked="{Binding WebAppLinks, Mode=TwoWay}" AutomationProperties.Name="Open links in their web app"/>
+                  <StackPanel Margin="0,0,12,0">
+                    <TextBlock Text="Open links in their web app" Style="{StaticResource Label}"/>
+                    <TextBlock Text="A link to a web app with its own slider, like a YouTube Music song sent in a chat, moves from your browser into that web app's window, and the browser tab it opened in closes." Style="{StaticResource Hint}" TextWrapping="Wrap"/>
+                  </StackPanel>
+                </DockPanel>
+              </Border>
             </StackPanel>
           </Border>
 
@@ -2081,7 +2090,7 @@
                 <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" IsChecked="{Binding ListDownloads, Mode=TwoWay}" AutomationProperties.Name="Get the full adult content and gambling lists"/>
                 <StackPanel Margin="0,0,12,0">
                   <TextBlock Text="Get the full adult content and gambling lists" Style="{StaticResource Label}" TextWrapping="Wrap"/>
-                  <TextBlock Text="When a mode uses them, the toolkit downloads tens of thousands more sites from open lists (Sinfonietta, Clefspeare13 and bigdargon, through StevenBlack/hosts on GitHub, MIT licence) and refreshes them weekly. Off: only the sites that come with Focus Guard." Style="{StaticResource Hint}" TextWrapping="Wrap"/>
+                  <TextBlock Text="When a mode uses them, the toolkit downloads tens of thousands more sites from open lists (Sinfonietta, Clefspeare13 and bigdargon, through StevenBlack/hosts on GitHub, MIT license) and refreshes them weekly. Off: only the sites that come with Focus Guard." Style="{StaticResource Hint}" TextWrapping="Wrap"/>
                 </StackPanel>
               </DockPanel>
             </Border>

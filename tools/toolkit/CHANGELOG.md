@@ -1,5 +1,10 @@
 # Toolkit tray app changelog
 
+## 2.16
+- "Colours" is now spelled "colors" everywhere in the settings.
+- New switch under Advanced on the Sound Mixer page: "Open links in their web app" (on by default).
+- Help has two new Sound Mixer answers: links that open in a web app's own window, and what Reset does.
+
 ## 2.15
 - Submenus in the tray menu (Profile, Game Mode) and in the tile menus open to the left when there isn't room to the right on the same screen, so they never spill onto a second monitor.
 

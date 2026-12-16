@@ -91,10 +91,18 @@ right now. For each app:
 - Drag its slider, or scroll on it, to set its volume. The brighter part of
   the slider moves with the sound, so you can see which app is making noise.
 - Click its icon to mute or unmute it.
-- Click the small output icon (a headset, speakers or a screen: the kind of
-  device the app plays on) to send it to another output, for example music to
-  your headphones and a game to the speakers. Grey means it follows Windows'
-  default; in colour, you picked one for it.
+- Click the round output button on the right (a headset, speakers or a screen:
+  the kind of device the app plays on) to send it to another output, for
+  example music to your headphones and a game to the speakers. A menu opens
+  over the mixer; pick an output and it closes. Grey means it follows Windows'
+  default; in color, you picked one for it.
+
+With more than one microphone plugged in, click the microphone's name to pick
+the one every app uses.
+
+Reset, at the bottom right, does what Reset does in Windows' own volume mixer:
+every app goes back to the default output at full volume, and Sound Mixer
+forgets the volumes it remembered.
 
 Shortcuts (work anywhere):
 
@@ -157,12 +165,12 @@ bring it back, right-click any app and choose Show with its name, or press
 Show beside it under Hidden apps on the toolkit's Sound page.
 
 Hide an output you never use (Steam's virtual speakers, for example): right-click
-it in the outputs list, or under an app's output pill, and choose Hide this output.
+it in the outputs list and choose Hide this output.
 It leaves every list in Sound Mixer. Right-click any output and choose Show with
 its name to bring it back. Windows' default output always shows.
 
 Give an output a name of your own ("Headset" instead of "Speakers"): right-click
-it in the outputs list, or under an app's output pill, and choose Rename. Type the
+it in the outputs list and choose Rename. Type the
 name and press Enter (Esc keeps the old one). The line under it still says what
 Windows calls it. To go back, right-click it and choose Use Windows' name.
 
@@ -217,8 +225,8 @@ Change all of this in the toolkit tray app (Sound page), or edit
     MicLog=true                   keep a history of microphone level changes
     MediaCard=true                the media card above the mixer
     MediaGlow=true                the glow around it while your pointer is on it
-    GlowStyle=Shift               Shift (colour shift), Accent, Sunset, Ocean or White
-    GlowColor=#3B6CF6             the colour GlowStyle=Accent uses
+    GlowStyle=Shift               Shift (color shift), Accent, Sunset, Ocean or White
+    GlowColor=#3B6CF6             the color GlowStyle=Accent uses
     GlowBrightness=100            10 to 150 (percent)
     GlowSize=100                  50 to 200 (percent)
 
@@ -251,7 +259,17 @@ WHAT IT DOES (AND DOESN'T DO)
   without bringing the window forward. Nothing goes online from Sound Mixer;
   the like is the app's own. A player in a browser tab that's behind another
   tab can't be read, so its card shows no like buttons until that tab is in
-  front. The card needs
+  front. Shuffle works the same way for players that don't offer it to Windows.
+- For a song or video playing in Chrome or Edge, the browser only gives
+  Windows a small picture. Sound Mixer looks in the files that browser saved in
+  the last few minutes (its cache, on your PC) for the same picture in full
+  size, and shows that. It only reads; it keeps nothing and never downloads
+  anything.
+- For a web app with its own slider, when another app opens a link to it in
+  your browser, Sound Mixer reads the new tab's address with UI Automation and
+  opens the link in the web app's own window instead. It only reads the address
+  bar of a browser window that another app just brought forward.
+- The card needs
   Windows 10 (October 2018 update) or newer; on older PCs it doesn't show.
 - The microphone switch only turns microphones off and on in Windows. It never
   records or listens. The level on the microphone's slider is read only while
