@@ -68,7 +68,7 @@ namespace OysterToolkit
 
     static class Program
     {
-        public const string Version = "2.18";
+        public const string Version = "2.19";
         public const string Site = "https://2wanderingcrows.github.io/oyster-toolkit/";
         public const string Repo = "https://github.com/2wanderingcrows/oyster-toolkit";
         public const string Kofi = "https://ko-fi.com/wanderingcrow";
@@ -13941,6 +13941,9 @@ namespace OysterToolkit
             trayMenu.Items.Add(offItem);
             trayMenu.Items.Add(new WF.ToolStripSeparator());
             trayMenu.Items.Add(updateItem);
+            var kofiItem = new WF.ToolStripMenuItem("Support on Ko-fi", null, delegate { Procs.Open(Program.Kofi); }) { Tag = "\uEB51" };
+            kofiItem.ToolTipText = "If you're feeling generous :)";
+            trayMenu.Items.Add(kofiItem);
             trayMenu.Items.Add(new WF.ToolStripMenuItem("Quit toolkit", null, delegate { Quit(); }) { Tag = "\uE711" });
             prepareTrayMenu = delegate
             {
