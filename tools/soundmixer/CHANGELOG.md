@@ -1,5 +1,8 @@
 # Sound Mixer changelog
 
+## 1.61
+- Each app's output button is a rounded square instead of a circle, matching the mixer's other buttons.
+
 ## 1.60
 - The media card is as tall as Windows 11's own media card in quick settings again, with a little more room around the title. In Leanback Mode (or any screen scaled above 125%) it stays as short as in 1.58, so every app's slider still fits.
 - Each app's output button is a little smaller, so it no longer crowds the slider's knob below it. It stays lined up with the other buttons on the right.
