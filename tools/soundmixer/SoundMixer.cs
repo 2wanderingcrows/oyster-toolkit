@@ -8198,15 +8198,15 @@ namespace SoundMixer
             {
                 new object[] { "discord.exe", "", "Discord", 0.35, true, false, "" },
                 new object[] { "chrome.exe", chrome, "Google Chrome", 0.72, false, true, "" },
-                new object[] { "msedge.exe", edge, "Microsoft Edge", 0.5, false, false, "" },
-                new object[] { "spotify.exe", "", "Spotify", 0.4, false, true, "out-2" },
+                new object[] { "msedge.exe", edge, "Microsoft Edge", 0.5, false, true, "", 0.02 },   // a very low level: the pill's level shade must not show as a bar
+                new object[] { "spotify.exe", "", "Spotify", 0.4, false, true, "out-2", 0.0 },   // playing at level zero
             };
             foreach (var a in apps)
             {
                 var row = new AppVm(mixer, (string)a[0], (string)a[1], (string)a[2]);
                 row.Load((double)a[3], (bool)a[4]);
                 row.Playing = (bool)a[5];
-                row.Peak = (bool)a[5] ? 0.7 : 0;
+                row.Peak = a.Length > 7 ? (double)a[7] : (bool)a[5] ? 0.7 : 0;
                 row.CanRoute = (string)a[0] != "#system";
                 row.RouteId = (string)a[6];
                 row.BuildRoutes(vm.Devices.ToList());
