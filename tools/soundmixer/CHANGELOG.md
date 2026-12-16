@@ -1,7 +1,8 @@
 # Sound Mixer changelog
 
-## 1.64
-- Muting or unmuting an app plays the same soft click as the toolkit's switches: a little higher when the app comes back on. It follows Click sounds in the toolkit's Appearance settings, and stays quiet while your output is muted.
+## 1.65
+- Fixed a thin vertical bar at the start of App colors sliders (Microsoft Edge, Master volume) while sound was playing quietly. The live level shade now starts inside the bar, so it can never stick out of its rounded start.
+- Muting or unmuting an app plays the toolkit's soft switch click (a little higher for unmute). It follows Click sounds in the toolkit's Appearance settings and stays quiet while your output is muted.
 
 ## 1.63
 - Hide microphones you never use: right-click one in the microphone list (under the microphone's name) and choose Hide from list. The microphone in use always shows.
