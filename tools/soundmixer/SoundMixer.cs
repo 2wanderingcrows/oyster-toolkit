@@ -6890,24 +6890,34 @@ namespace SoundMixer
                     catch { }
                     if (fe.ClipToBounds && fe.ActualWidth > 0) clip = Cut(clip, new Rect(0, 0, fe.ActualWidth, fe.ActualHeight));
                     if (fe.Clip != null && !fe.Clip.Bounds.IsEmpty) clip = Cut(clip, fe.Clip.Bounds);
+                    // The top of the tree is the window's content: nothing past its edges is seen.
+                    if (VisualTreeHelper.GetParent(fe) == null && fe.ActualWidth > 0) clip = Cut(clip, new Rect(0, 0, fe.ActualWidth, Math.Max(fe.ActualHeight, 1)));
                     if (!clip.IsEmpty)
                     {
-                        Rect r;
-                        try { r = tb.TransformToAncestor(fe).TransformBounds(ink); }
-                        catch { r = Rect.Empty; }
-                        // Only sideways: lists that scroll up and down clip text above and below on purpose.
-                        // Text parked wholly out of view (a sheet slid aside) is hidden on purpose, not cut.
-                        if (!r.IsEmpty && r.Bottom > clip.Top && r.Top < clip.Bottom && r.Right > clip.Left && r.Left < clip.Right)
-                        {
-                            double lost = Math.Max(clip.Left - r.Left, 0) + Math.Max(r.Right - clip.Right, 0);
-                            if (lost > 1.5)
-                                return "\"" + text.Trim() + "\" is cut off at the sides (" + Math.Ceiling(lost) + " px hidden by " + Describe(fe) + ")";
-                        }
+                        string why = Lost(tb, fe, ink, clip);
+                        if (why != null) return "\"" + text.Trim() + "\" is cut off at the sides (" + why + " by " + Describe(fe) + ")";
+                        // Its box, not just today's words: a label with a set width wider than the space it's shown in
+                        // gets cut as soon as its words are a little wider (another font, a longer name). The tray
+                        // panel's labels were cut on PCs with Windows 11's font while CI's narrower font fit.
+                        why = Lost(tb, fe, new Rect(0, 0, tb.ActualWidth, Math.Max(1, tb.ActualHeight)), clip);
+                        if (why != null) return "\"" + text.Trim() + "\" sits in a box wider than its space (" + why + "; wider words would be cut)";
                     }
                 }
                 d = VisualTreeHelper.GetParent(d);
             }
             return null;
+        }
+
+        static string Lost(TextBlock tb, FrameworkElement fe, Rect what, Rect clip)
+        {
+            Rect r;
+            try { r = tb.TransformToAncestor(fe).TransformBounds(what); }
+            catch { return null; }
+            // Only sideways: lists that scroll up and down clip text above and below on purpose. Text parked wholly
+            // out of view (a sheet slid aside) is hidden on purpose, not cut.
+            if (r.IsEmpty || r.Bottom <= clip.Top || r.Top >= clip.Bottom || r.Right <= clip.Left || r.Left >= clip.Right) return null;
+            double lost = Math.Max(clip.Left - r.Left, 0) + Math.Max(r.Right - clip.Right, 0);
+            return lost > 1.5 ? Math.Ceiling(lost) + " px hidden" : null;
         }
 
         static Rect Cut(Rect a, Rect b)
