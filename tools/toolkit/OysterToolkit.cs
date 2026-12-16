@@ -68,7 +68,7 @@ namespace OysterToolkit
 
     static class Program
     {
-        public const string Version = "2.20";
+        public const string Version = "2.22";
         public const string Site = "https://2wanderingcrows.github.io/oyster-toolkit/";
         public const string Repo = "https://github.com/2wanderingcrows/oyster-toolkit";
         public const string Kofi = "https://ko-fi.com/wanderingcrow";
@@ -13935,6 +13935,10 @@ namespace OysterToolkit
             var gameItem = new WF.ToolStripMenuItem("Game Mode") { Tag = "\uE7FC" };
             var pauseItem = new WF.ToolStripMenuItem("Pause for 1 hour", null, delegate { if (Paused) Resume(); else PauseAll(); }) { Tag = "\uE769" };
             var offItem = new WF.ToolStripMenuItem("Turn off all tools", null, delegate { ToggleAllOff(); }) { Tag = "\uE7E8" };
+            var kofiItem = new WF.ToolStripMenuItem("Support on Ko-fi", null, delegate { Procs.Open(Program.Kofi); }) { Tag = "\uEB51" };
+            kofiItem.ToolTipText = "If you're feeling generous :)";
+            trayMenu.Items.Add(kofiItem); // the very top of the menu (Max, 2026-12-16)
+            trayMenu.Items.Add(new WF.ToolStripSeparator());
             trayMenu.Items.Add(new WF.ToolStripMenuItem("Open Oyster Toolkit", null, delegate { ShowSettings(null); }) { Tag = "\uE713" });
             trayMenu.Items.Add(new WF.ToolStripSeparator());
             trayMenu.Items.Add(tvItem);
@@ -13945,9 +13949,6 @@ namespace OysterToolkit
             trayMenu.Items.Add(offItem);
             trayMenu.Items.Add(new WF.ToolStripSeparator());
             trayMenu.Items.Add(updateItem);
-            var kofiItem = new WF.ToolStripMenuItem("Support on Ko-fi", null, delegate { Procs.Open(Program.Kofi); }) { Tag = "\uEB51" };
-            kofiItem.ToolTipText = "If you're feeling generous :)";
-            trayMenu.Items.Add(kofiItem);
             trayMenu.Items.Add(new WF.ToolStripMenuItem("Quit toolkit", null, delegate { Quit(); }) { Tag = "\uE711" });
             prepareTrayMenu = delegate
             {

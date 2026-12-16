@@ -1,5 +1,8 @@
 # Sound Mixer changelog
 
+## 1.66
+- "Support on Ko-fi" is now the very top item of the tray right-click menu, with a line under it.
+
 ## 1.63
 - Hide microphones you never use: right-click one in the microphone list (under the microphone's name) and choose Hide from list. The microphone in use always shows.
 - Outputs use the same words: right-click one in the outputs list and choose Hide from list.
