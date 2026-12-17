@@ -807,6 +807,91 @@ namespace WindowTabs
         }
     }
 
+    // Smooth, crisp edges for the tab row's rounded shapes. GDI+ smooths an edge with only a few shades, and anything
+    // it paints inside a shape it was clipped to (a sheen, a frost) gets a hard, stair-stepped edge, because a clip is
+    // all-or-nothing per pixel. So each shape is painted four times bigger and then shrunk, every screen pixel the
+    // average of the 4 x 4 pixels it covers: curves and one-pixel outlines get 16 shades or more, like Windows' own.
+    // The finished pictures are kept, so hovering and animating don't redo the work.
+    static class Crisp
+    {
+        const int K = 4;
+        static readonly Dictionary<string, Bitmap> kept = new Dictionary<string, Bitmap>();
+
+        // Paints 'paint' (in the same coordinates as g) smoothly into g. 'area' is the shape, 'spill' how far its
+        // shadow or glow reaches past it, 'key' everything else the picture depends on (colors, state, scale).
+        public static void Draw(Graphics g, RectangleF area, float spill, string key, Action<Graphics> paint)
+        {
+            int x0 = (int)Math.Floor(area.X - spill), y0 = (int)Math.Floor(area.Y - spill);
+            int x1 = (int)Math.Ceiling(area.Right + spill), y1 = (int)Math.Ceiling(area.Bottom + spill);
+            int w = x1 - x0, h = y1 - y0;
+            if (w <= 0 || h <= 0) return;
+            var ci = CultureInfo.InvariantCulture;
+            string k = key + "|" + w + "x" + h + "|" + (area.X - x0).ToString("R", ci) + "," + (area.Y - y0).ToString("R", ci) + ","
+                     + area.Width.ToString("R", ci) + "," + area.Height.ToString("R", ci);
+            Bitmap pic;
+            if (!kept.TryGetValue(k, out pic))
+            {
+                pic = Make(w, h, x0, y0, paint);
+                if (kept.Count >= 160) { foreach (var b in kept.Values) b.Dispose(); kept.Clear(); }
+                kept[k] = pic;
+            }
+            var im = g.InterpolationMode; var po = g.PixelOffsetMode;
+            g.InterpolationMode = InterpolationMode.NearestNeighbor;
+            g.PixelOffsetMode = PixelOffsetMode.Half;
+            g.DrawImage(pic, new Rectangle(x0, y0, w, h), 0, 0, w, h, GraphicsUnit.Pixel);
+            g.InterpolationMode = im; g.PixelOffsetMode = po;
+        }
+
+        static Bitmap Make(int w, int h, int x0, int y0, Action<Graphics> paint)
+        {
+            int W = w * K, H = h * K;
+            var big = new Bitmap(W, H, PixelFormat.Format32bppPArgb);
+            try
+            {
+                using (var g = Graphics.FromImage(big))
+                {
+                    g.Clear(Color.Transparent);
+                    g.SmoothingMode = SmoothingMode.AntiAlias;
+                    // with this, whole numbers fall on pixel edges, as in the row's own drawing, so a 1-pixel outline
+                    // half a pixel in still lands on exactly one row of screen pixels
+                    g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                    g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                    g.ScaleTransform(K, K);
+                    g.TranslateTransform(-x0, -y0);
+                    paint(g);
+                }
+                var src = new int[W * H];
+                var bd = big.LockBits(new Rectangle(0, 0, W, H), ImageLockMode.ReadOnly, PixelFormat.Format32bppPArgb);
+                try { for (int y = 0; y < H; y++) Marshal.Copy(bd.Scan0 + y * bd.Stride, src, y * W, W); }
+                finally { big.UnlockBits(bd); }
+                // premultiplied, so a half-covered pixel averages to the right shade instead of a dark fringe
+                var dst = new int[w * h];
+                const int n = K * K, half = K * K / 2;
+                for (int y = 0; y < h; y++)
+                    for (int x = 0; x < w; x++)
+                    {
+                        int a = 0, r = 0, gg = 0, b = 0;
+                        for (int j = 0; j < K; j++)
+                        {
+                            int row = (y * K + j) * W + x * K;
+                            for (int i = 0; i < K; i++)
+                            {
+                                int c = src[row + i];
+                                a += (c >> 24) & 255; r += (c >> 16) & 255; gg += (c >> 8) & 255; b += c & 255;
+                            }
+                        }
+                        dst[y * w + x] = ((a + half) / n << 24) | ((r + half) / n << 16) | ((gg + half) / n << 8) | ((b + half) / n);
+                    }
+                var pic = new Bitmap(w, h, PixelFormat.Format32bppPArgb);
+                var pd = pic.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.WriteOnly, PixelFormat.Format32bppPArgb);
+                try { for (int y = 0; y < h; y++) Marshal.Copy(dst, y * w, pd.Scan0 + y * pd.Stride, w); }
+                finally { pic.UnlockBits(pd); }
+                return pic;
+            }
+            finally { big.Dispose(); }
+        }
+    }
+
     static class Look
     {
         public static readonly string[][] Swatches =
@@ -2118,25 +2203,32 @@ namespace WindowTabs
             if (alpha <= 0.01f || count <= 0) return;
             int a255 = (int)Math.Round(255 * alpha);
             Func<Color, Color> A = c => Color.FromArgb(c.A * a255 / 255, c.R, c.G, c.B);
-            for (int k = 1; k <= 3; k++)
-            {
-                var sr = r; sr.Inflate(k * 0.8f, k * 0.6f); sr.Offset(0, k * 0.5f);
-                using (var p = Look.Round(sr, R(8) + k * 0.6f))
-                using (var b = new SolidBrush(A(Color.FromArgb(dark ? 22 : 12, 0, 0, 0)))) g.FillPath(b, p);
-            }
             Color bg = dark ? Color.FromArgb(250, 44, 45, 52) : Color.FromArgb(252, 252, 252, 254);
             if (hot) bg = dark ? Color.FromArgb(252, 58, 59, 67) : Color.FromArgb(252, 238, 239, 243);
             Color fg = dark ? Color.FromArgb(235, 236, 237, 242) : Color.FromArgb(230, 24, 26, 32);
-            using (var p = Look.Round(r, R(8)))
+            // painted big and shrunk (Crisp), so the rounded corners come out smooth; while it fades, in a few steps
+            float aq = (float)Math.Round(alpha * 24) / 24f;
+            a255 = (int)Math.Round(255 * aq);
+            Crisp.Draw(g, r, 4, Key("more" + hot + hasActive, dark, 0, aq, accent), gg =>
             {
-                using (var b = new SolidBrush(A(bg))) g.FillPath(b, p);
-                if (hasActive)
+                for (int k = 1; k <= 3; k++)
                 {
-                    using (var b = new SolidBrush(A(Color.FromArgb(hot ? 70 : 52, accent)))) g.FillPath(b, p);
-                    using (var pen = new Pen(A(Color.FromArgb(170, accent)), (float)Math.Max(1, s))) g.DrawPath(pen, p);
+                    var sr = r; sr.Inflate(k * 0.8f, k * 0.6f); sr.Offset(0, k * 0.5f);
+                    using (var p = Look.Round(sr, R(8) + k * 0.6f))
+                    using (var b = new SolidBrush(A(Color.FromArgb(dark ? 22 : 12, 0, 0, 0)))) gg.FillPath(b, p);
                 }
-                else using (var pen = new Pen(A(dark ? Color.FromArgb(60, 255, 255, 255) : Color.FromArgb(36, 0, 0, 0)), 1f)) g.DrawPath(pen, p);
-            }
+                using (var p = Look.Round(r, R(8)))
+                {
+                    using (var b = new SolidBrush(A(bg))) gg.FillPath(b, p);
+                    if (hasActive)
+                    {
+                        using (var b = new SolidBrush(A(Color.FromArgb(hot ? 70 : 52, accent)))) gg.FillPath(b, p);
+                        using (var pen = new Pen(A(Color.FromArgb(170, accent)), (float)Math.Max(1, s))) gg.DrawPath(pen, p);
+                    }
+                    else using (var pen = new Pen(A(dark ? Color.FromArgb(60, 255, 255, 255) : Color.FromArgb(36, 0, 0, 0)), 1f)) gg.DrawPath(pen, p);
+                }
+            });
+            a255 = (int)Math.Round(255 * alpha);
             Fonts();
             using (var sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center, FormatFlags = StringFormatFlags.NoWrap })
             using (var b = new SolidBrush(A(fg)))
@@ -2148,8 +2240,11 @@ namespace WindowTabs
         {
             if (gl > 0) GlassPill(g, r, dark, gl, hot ? 1f : 0f);
             else if (hot)
-                using (var p = Look.Round(r, R(8)))
-                using (var b = new SolidBrush(dark ? Color.FromArgb(26, 255, 255, 255) : Color.FromArgb(16, 0, 0, 0))) g.FillPath(b, p);
+                Crisp.Draw(g, r, 1, Key("plus-hot", dark, gl, 0, Color.Empty), gg =>
+                {
+                    using (var p = Look.Round(r, R(8)))
+                    using (var b = new SolidBrush(dark ? Color.FromArgb(26, 255, 255, 255) : Color.FromArgb(16, 0, 0, 0))) gg.FillPath(b, p);
+                });
             // a stroke a whole number of pixels wide, centred so it covers whole pixels: crisp, not smudged
             int w = (int)Math.Max(1, Math.Round(1.5 * s, MidpointRounding.AwayFromZero));
             float cx = (float)Math.Round(r.X + r.Width / 2f), cy = (float)Math.Round(r.Y + r.Height / 2f), a = R(5);
@@ -2231,6 +2326,20 @@ namespace WindowTabs
         // the top, a crisp light edge and a soft shade along the bottom, so it reads as a thick piece of glass.
         // hot: 0..1, how lit up it is by the pointer (eased in and out).
         void GlassPill(Graphics g, RectangleF r, bool dark, double gl, float hot)
+        {
+            // painted big and shrunk (Crisp), so the rounded corners and the thin light edges come out smooth
+            hot = (float)Math.Round(hot * 24) / 24f;
+            Crisp.Draw(g, r, R(3) + 2, Key("glass", dark, gl, hot, lastAccent), gg => GlassPillRaw(gg, r, dark, gl, hot));
+        }
+
+        // What a picture of a shape drawn by this row depends on, besides its size and place.
+        string Key(string what, bool dark, double gl, float level, Color c)
+        {
+            var ci = CultureInfo.InvariantCulture;
+            return what + "|" + dark + "|" + gl.ToString("R", ci) + "|" + level.ToString("R", ci) + "|" + c.ToArgb() + "|" + s.ToString("R", ci);
+        }
+
+        void GlassPillRaw(Graphics g, RectangleF r, bool dark, double gl, float hot)
         {
             float rad = R(8);
             // on whole pixels, so its edges are crisp
@@ -2399,35 +2508,39 @@ namespace WindowTabs
                         }
                         // the pod: like Windows' own Snap bar, a small rounded bar resting on the top edge with a soft
                         // shadow under it, always there while the tabs are tucked away
-                        int a = (int)Math.Round(255 * (1 - e));
+                        int a = (int)Math.Round(255 * Math.Round((1 - e) * 24) / 24);
                         if (a > 2)
                         {
                             float hw = R(112), hh = Math.Max(6, R(9));
                             var hr = new RectangleF(Capsule.Left - origin.X + Capsule.Width / 2f - hw / 2f, clipTop + R(4), hw, hh);
-                            for (int k = 1; k <= 3; k++)
+                            int n = Math.Min(6, G.Tabs.Count), lit = Math.Min(Lit, n - 1);
+                            // painted big and shrunk (Crisp), so its round ends come out smooth
+                            Crisp.Draw(g, hr, R(3) + 2, Key("pod" + n + "," + lit, lastDark, 0, a, lastAccent), gp =>
                             {
-                                var sr = hr; sr.Inflate(k * 0.9f, k * 0.5f); sr.Offset(0, k * 0.6f + 0.4f);
-                                using (var path = Look.Round(sr, sr.Height / 2f))
-                                using (var b = new SolidBrush(Color.FromArgb(a * (lastDark ? 20 : 11) / 255, 0, 0, 0))) g.FillPath(b, path);
-                            }
-                            using (var path = Look.Round(hr, hh / 2f))
-                            {
-                                using (var b = new SolidBrush(Color.FromArgb(a * 250 / 255, lastDark ? Color.FromArgb(62, 63, 68) : Color.FromArgb(249, 249, 250))))
-                                    g.FillPath(b, path);
-                                using (var pen = new Pen(Color.FromArgb(a * (lastDark ? 60 : 46) / 255, lastDark ? Color.White : Color.Black), 1f))
-                                    g.DrawPath(pen, path);
-                            }
-                            // a tiny dot per tab, so you can tell at a glance it's a group of n
-                            int n = Math.Min(6, G.Tabs.Count);
-                            float dot = Math.Max(2, R(3)), dgap = R(4);
-                            float total = n * dot + (n - 1) * dgap, dx0 = hr.X + (hr.Width - total) / 2f, dy0 = hr.Y + (hr.Height - dot) / 2f;
-                            for (int k = 0; k < n; k++)
-                            {
-                                bool cur = k == Math.Min(Lit, n - 1);
-                                Color dc = cur ? lastAccent : (lastDark ? Color.FromArgb(170, 255, 255, 255) : Color.FromArgb(120, 0, 0, 0));
-                                using (var b = new SolidBrush(Color.FromArgb(a * dc.A / 255, dc.R, dc.G, dc.B)))
-                                    g.FillEllipse(b, dx0 + k * (dot + dgap), dy0, dot, dot);
-                            }
+                                for (int k = 1; k <= 3; k++)
+                                {
+                                    var sr = hr; sr.Inflate(k * 0.9f, k * 0.5f); sr.Offset(0, k * 0.6f + 0.4f);
+                                    using (var path = Look.Round(sr, sr.Height / 2f))
+                                    using (var b = new SolidBrush(Color.FromArgb(a * (lastDark ? 20 : 11) / 255, 0, 0, 0))) gp.FillPath(b, path);
+                                }
+                                using (var path = Look.Round(hr, hh / 2f))
+                                {
+                                    using (var b = new SolidBrush(Color.FromArgb(a * 250 / 255, lastDark ? Color.FromArgb(62, 63, 68) : Color.FromArgb(249, 249, 250))))
+                                        gp.FillPath(b, path);
+                                    using (var pen = new Pen(Color.FromArgb(a * (lastDark ? 60 : 46) / 255, lastDark ? Color.White : Color.Black), 1f))
+                                        gp.DrawPath(pen, path);
+                                }
+                                // a tiny dot per tab, so you can tell at a glance it's a group of n
+                                float dot = Math.Max(2, R(3)), dgap = R(4);
+                                float total = n * dot + (n - 1) * dgap, dx0 = hr.X + (hr.Width - total) / 2f, dy0 = hr.Y + (hr.Height - dot) / 2f;
+                                for (int k = 0; k < n; k++)
+                                {
+                                    bool cur = k == lit;
+                                    Color dc = cur ? lastAccent : (lastDark ? Color.FromArgb(170, 255, 255, 255) : Color.FromArgb(120, 0, 0, 0));
+                                    using (var b = new SolidBrush(Color.FromArgb(a * dc.A / 255, dc.R, dc.G, dc.B)))
+                                        gp.FillEllipse(b, dx0 + k * (dot + dgap), dy0, dot, dot);
+                                }
+                            });
                         }
                     }
                     Look.Present(Handle, outb, origin, level);
@@ -2495,6 +2608,29 @@ namespace WindowTabs
             fontScale = s;
         }
 
+        // For the self-test: the row drawn at another scale and glass level, with one tab pointed at (and its close
+        // button), so its edges can be looked at closely without moving the real row.
+        public Bitmap DrawSample(double scale, int glass, bool dark, Color accent)
+        {
+            double s0 = s; int w0 = tabW, h0 = tabH, p0 = pad, g0 = gap, m0 = margin, pw0 = plusW, hv0 = hover, gl0 = mgr.S.Glass;
+            bool hc0 = hoverClose; float cl0 = clipL, cr0 = clipR, px0 = plusX;
+            try
+            {
+                mgr.S.Glass = glass;
+                tabW = (int)Math.Round(w0 / s0 * scale);
+                s = scale; tabH = R(30); pad = R(3); gap = glass > 0 ? R(6) : R(2); margin = R(12);
+                plusW = PlusOn ? tabH : 0;
+                clipL = float.MinValue; clipR = float.MaxValue; plusX = float.NaN;
+                hover = G.Tabs.Count > 1 ? (Lit == 0 ? 1 : 0) : -1; hoverClose = true;
+                return Draw(dark, accent);
+            }
+            finally
+            {
+                s = s0; tabW = w0; tabH = h0; pad = p0; gap = g0; margin = m0; plusW = pw0; hover = hv0; hoverClose = hc0;
+                clipL = cl0; clipR = cr0; plusX = px0; mgr.S.Glass = gl0; Redraw();
+            }
+        }
+
         public Bitmap Draw(bool dark, Color accent)
         {
             Fonts();
@@ -2542,29 +2678,17 @@ namespace WindowTabs
                 Color hoverBg = dark ? Color.FromArgb(26, 255, 255, 255) : Color.FromArgb(16, 0, 0, 0);
                 // Glass: no row behind the tabs at all. Each tab is its own frosted pill (drawn below).
                 if (gl <= 0)
-                using (var p = Inside ? Look.Round(cap, radius) : TopRound(cap, radius, R(8)))
                 {
-                    using (var b = new SolidBrush(bg)) g.FillPath(b, p);
-                    if (gl > 0)
+                    // painted big and shrunk (Crisp), so its rounded corners come out smooth
+                    var capR = cap; bool inside = Inside;
+                    Crisp.Draw(g, cap, 1, Key(inside ? "row-in" : "row", dark, gl, 0, bg), gg =>
                     {
-                        // a soft sheen over the top half, and a thin light catching the top edge
-                        var sheen = new RectangleF(cap.X, cap.Y, cap.Width, cap.Height * 0.6f);
-                        using (var b = new LinearGradientBrush(new RectangleF(sheen.X, sheen.Y - 1, sheen.Width, sheen.Height + 2),
-                            Color.FromArgb((int)((dark ? 26 : 70) * gl), 255, 255, 255), Color.FromArgb(0, 255, 255, 255), LinearGradientMode.Vertical))
+                        using (var p = inside ? Look.Round(capR, radius) : TopRound(capR, radius, R(8)))
                         {
-                            var clip = g.Clip;
-                            g.SetClip(p);
-                            g.FillRectangle(b, sheen);
-                            g.Clip = clip;
+                            using (var b = new SolidBrush(bg)) gg.FillPath(b, p);
+                            using (var pen = new Pen(border, 1f)) gg.DrawPath(pen, p);
                         }
-                        var rim = new RectangleF(cap.X + 0.5f, cap.Y + 0.5f, cap.Width - 1f, cap.Height - 1f);
-                        using (var rp = Inside ? Look.Round(rim, radius - 0.5f) : TopRound(rim, radius - 0.5f, R(8)))
-                        using (var b = new LinearGradientBrush(new RectangleF(rim.X, rim.Y - 1, rim.Width, rim.Height / 2f + 2),
-                            Color.FromArgb((int)((dark ? 60 : 200) * gl), 255, 255, 255), Color.FromArgb(0, 255, 255, 255), LinearGradientMode.Vertical))
-                        using (var pen = new Pen(b, 1f))
-                            g.DrawPath(pen, rp);
-                    }
-                    using (var pen = new Pen(border, 1f)) g.DrawPath(pen, p);
+                    });
                 }
 
                 bool animating = dragTab != null || slideX.Count > 0;
@@ -2586,47 +2710,63 @@ namespace WindowTabs
                     if (t == dragTab && !active)
                     {
                         // lifted: a soft card under the dragged tab so it reads as picked up
-                        using (var p = Look.Round(r, R(8)))
-                        using (var b = new SolidBrush(dark ? Color.FromArgb(255, 48, 50, 58) : Color.FromArgb(255, 255, 255, 255))) g.FillPath(b, p);
-                        using (var p = Look.Round(r, R(8)))
-                        using (var pen = new Pen(dark ? Color.FromArgb(60, 255, 255, 255) : Color.FromArgb(40, 0, 0, 0), 1f)) g.DrawPath(pen, p);
+                        var lr = r;
+                        Crisp.Draw(g, r, 1, Key("lift", dark, gl, 0, Color.Empty), gg =>
+                        {
+                            using (var p = Look.Round(lr, R(8)))
+                            {
+                                using (var b = new SolidBrush(dark ? Color.FromArgb(255, 48, 50, 58) : Color.FromArgb(255, 255, 255, 255))) gg.FillPath(b, p);
+                                using (var pen = new Pen(dark ? Color.FromArgb(60, 255, 255, 255) : Color.FromArgb(40, 0, 0, 0), 1f)) gg.DrawPath(pen, p);
+                            }
+                        });
                     }
                     Color fg = text;
                     float hl = active ? 0 : HoverLevel(t);
                     if (gl > 0) GlassPill(g, r, dark, gl, hl);
+                    var tr = r; bool hv = hov; float hq = (float)Math.Round(hl * 24) / 24f;
                     if (active)
                     {
-                        using (var p = Look.Round(r, R(8)))
+                        // painted big and shrunk (Crisp), so the rounded corners and the edge come out smooth
+                        Crisp.Draw(g, r, 1, Key("active", dark, gl, 0, accent), gg =>
                         {
-                        using (var b = new LinearGradientBrush(r, Lighter(accent, 0.10), accent, LinearGradientMode.Vertical)) g.FillPath(b, p);
-                        if (gl > 0)
-                            using (var b = new LinearGradientBrush(new RectangleF(r.X, r.Y - 1, r.Width, r.Height * 0.55f + 2), Color.FromArgb((int)(48 * gl), 255, 255, 255), Color.FromArgb(0, 255, 255, 255), LinearGradientMode.Vertical))
+                            using (var p = Look.Round(tr, R(8)))
                             {
-                                var clip = g.Clip;
-                                g.SetClip(p);
-                                g.FillRectangle(b, new RectangleF(r.X, r.Y, r.Width, r.Height * 0.55f));
-                                g.Clip = clip;
+                                using (var b = new LinearGradientBrush(tr, Lighter(accent, 0.10), accent, LinearGradientMode.Vertical)) gg.FillPath(b, p);
+                                if (gl > 0)
+                                    using (var b = new LinearGradientBrush(new RectangleF(tr.X, tr.Y - 1, tr.Width, tr.Height * 0.55f + 2), Color.FromArgb((int)(48 * gl), 255, 255, 255), Color.FromArgb(0, 255, 255, 255), LinearGradientMode.Vertical))
+                                    {
+                                        var clip = gg.Clip;
+                                        gg.SetClip(p);
+                                        gg.FillRectangle(b, new RectangleF(tr.X, tr.Y, tr.Width, tr.Height * 0.55f));
+                                        gg.Clip = clip;
+                                    }
                             }
-                        }
-                        // a crisp one-pixel edge, a shade deeper than the fill
-                        var ae = r; ae.Inflate(-0.5f, -0.5f);
-                        using (var ap = Look.Round(ae, R(8) - 0.5f))
-                        using (var pen = new Pen(Color.FromArgb(120, (int)(accent.R * 0.7), (int)(accent.G * 0.7), (int)(accent.B * 0.7)), 1f)) g.DrawPath(pen, ap);
+                            // a crisp one-pixel edge, a shade deeper than the fill
+                            var ae = tr; ae.Inflate(-0.5f, -0.5f);
+                            using (var ap = Look.Round(ae, R(8) - 0.5f))
+                            using (var pen = new Pen(Color.FromArgb(120, (int)(accent.R * 0.7), (int)(accent.G * 0.7), (int)(accent.B * 0.7)), 1f)) gg.DrawPath(pen, ap);
+                        });
                         fg = Look.Light(accent) ? Color.FromArgb(235, 20, 20, 24) : Color.White;
                     }
                     else if (IsPicked(i))
                     {
                         // picked: a soft wash of the group's colour with a thin outline
-                        using (var p = Look.Round(r, R(8)))
+                        Crisp.Draw(g, r, 1, Key(hv ? "picked-hot" : "picked", dark, gl, 0, accent), gg =>
                         {
-                            using (var b = new SolidBrush(Color.FromArgb(hov ? 58 : 42, accent))) g.FillPath(b, p);
-                            using (var pen = new Pen(Color.FromArgb(150, accent), (float)Math.Max(1, s))) g.DrawPath(pen, p);
-                        }
+                            using (var p = Look.Round(tr, R(8)))
+                            {
+                                using (var b = new SolidBrush(Color.FromArgb(hv ? 58 : 42, accent))) gg.FillPath(b, p);
+                                using (var pen = new Pen(Color.FromArgb(150, accent), (float)Math.Max(1, s))) gg.DrawPath(pen, p);
+                            }
+                        });
                     }
                     else if (hl > 0.01f && gl <= 0)
                     {
-                        using (var p = Look.Round(r, R(8)))
-                        using (var b = new SolidBrush(Color.FromArgb((int)(hoverBg.A * hl * 1.6f), hoverBg.R, hoverBg.G, hoverBg.B))) g.FillPath(b, p);
+                        Crisp.Draw(g, r, 1, Key("hover", dark, gl, hq, hoverBg), gg =>
+                        {
+                            using (var p = Look.Round(tr, R(8)))
+                            using (var b = new SolidBrush(Color.FromArgb((int)(hoverBg.A * hq * 1.6f), hoverBg.R, hoverBg.G, hoverBg.B))) gg.FillPath(b, p);
+                        });
                     }
                     else if (gl <= 0 && !animating && i > 0 && i - 1 != Lit && i - 1 != hover && !IsPicked(i - 1))
                     {
@@ -2706,7 +2846,13 @@ namespace WindowTabs
                         var c = CloseCenter(r);
                         float rad = R(9);
                         if (hov && hoverClose)
-                            using (var b = new SolidBrush(Color.FromArgb(active ? 60 : 36, fg.R, fg.G, fg.B))) g.FillEllipse(b, c.X - rad, c.Y - rad, rad * 2, rad * 2);
+                        {
+                            var cfg = fg; bool act = active;
+                            Crisp.Draw(g, new RectangleF(c.X - rad, c.Y - rad, rad * 2, rad * 2), 0, Key("close-hot" + act, dark, 0, 0, cfg), gg =>
+                            {
+                                using (var b = new SolidBrush(Color.FromArgb(act ? 60 : 36, cfg.R, cfg.G, cfg.B))) gg.FillEllipse(b, c.X - rad, c.Y - rad, rad * 2, rad * 2);
+                            });
+                        }
                         float a = R(3.6);
                         using (var pen = new Pen(Color.FromArgb(active ? 230 : 225, fg.R, fg.G, fg.B), (float)(1.5 * s)))
                         {
@@ -7858,6 +8004,45 @@ namespace WindowTabs
                                         zoom.Save(Path.Combine(dir, "tabs-zoom.png"), ImageFormat.Png);
                                     }
                                 }
+                                // edges: the row at 100% and 175%, glass and solid, dark and light, and a close-up of
+                                // the left end of each, to check the rounded corners and outlines are smooth
+                                var rows = new List<Bitmap>();
+                                try
+                                {
+                                    foreach (double esc in new[] { 1.0, 1.75 })
+                                        foreach (int gls in new[] { 60, 0 })
+                                            foreach (bool edm in new[] { true, false })
+                                                rows.Add(g.Strip.DrawSample(esc, gls, edm, Color.FromArgb(0, 120, 212)));
+                                    int ew = 0, eh = 0;
+                                    foreach (var rb in rows) { ew = Math.Max(ew, rb.Width); eh += rb.Height; }
+                                    using (var esh = new Bitmap(ew, eh))
+                                    {
+                                        using (var egs = Graphics.FromImage(esh))
+                                        {
+                                            int ey = 0, ek = 0;
+                                            foreach (var rb in rows)
+                                            {
+                                                bool edk = ek % 2 == 0;
+                                                using (var bg = new SolidBrush(edk ? Color.FromArgb(32, 32, 32) : Color.FromArgb(243, 243, 243))) egs.FillRectangle(bg, 0, ey, ew, rb.Height);
+                                                egs.DrawImage(rb, 0, ey, rb.Width, rb.Height);
+                                                ey += rb.Height; ek++;
+                                            }
+                                        }
+                                        esh.Save(Path.Combine(dir, "edges.png"), ImageFormat.Png);
+                                        int ezw = Math.Min(ew, 150);
+                                        using (var ezoom = new Bitmap(ezw * 4, eh * 4))
+                                        {
+                                            using (var egz = Graphics.FromImage(ezoom))
+                                            {
+                                                egz.InterpolationMode = InterpolationMode.NearestNeighbor;
+                                                egz.PixelOffsetMode = PixelOffsetMode.Half;
+                                                egz.DrawImage(esh, new Rectangle(0, 0, ezw * 4, eh * 4), new Rectangle(0, 0, ezw, eh), GraphicsUnit.Pixel);
+                                            }
+                                            ezoom.Save(Path.Combine(dir, "edges-zoom.png"), ImageFormat.Png);
+                                        }
+                                    }
+                                }
+                                finally { foreach (var rb in rows) rb.Dispose(); }
                                 // the full-title tooltip, dark and light, with a title long enough to wrap
                                 using (var tt = new TabTip())
                                 {
