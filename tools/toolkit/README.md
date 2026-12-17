@@ -13,7 +13,7 @@ One icon in the system tray for the whole toolkit.
   shortcuts for that tool (Sound Mixer's output and Mute all sound, the microphone's level lock and
   history, Back to desktop and the controller mouse, Ungroup all windows, Add the app you were using to
   AutoZoom, Pause AutoZoom or Focus Guard for a while, Game Mode's modes). Tools you haven't installed,
-  and ones you removed from the panel, fold into one "more" circle: click it for the list, with an
+  and ones you removed from the panel, fold into one "more" tile: click it for the list, with an
   Install (or Add) button for each. At the bottom are
   **Turn off all**, **Pause 1 hour** and a **?** button for Help. Once you've saved profiles, they're at the top: click one to
   switch to it. Quit is in the right-click menu.
@@ -47,8 +47,8 @@ One icon in the system tray for the whole toolkit.
     microphone access, notifications, contacts, calendar, radios, screenshots, files, documents,
     pictures and personalized ads), and Microsoft Defender's status: whether real-time protection
     is on, with a button to Windows Security, where you change it. Location, Camera and Defender can
-    also be circles in the tray panel (add them from its "more" list or from this page). The
-    Defender circle turns red if real-time protection is off; a click opens Windows Security.
+    also be tiles in the tray panel (add them from its "more" list or from this page). The
+    Defender tile turns red if real-time protection is off; a click opens Windows Security.
   - **Profiles:** save your current setup as a profile (Desk, Couch, Work or any name),
     switch between them, save changes back into one, export and import them.
   - **Appearance:** light or dark, an accent color (one of thirteen, your Windows accent, or any color by its hex code), how much the accent tints the background, a see-through window on Windows 11, and the tray icon's style.

@@ -68,7 +68,7 @@ namespace OysterToolkit
 
     static class Program
     {
-        public const string Version = "2.16";
+        public const string Version = "2.22";
         public const string Site = "https://2wanderingcrows.github.io/oyster-toolkit/";
         public const string Repo = "https://github.com/2wanderingcrows/oyster-toolkit";
         public const string Kofi = "https://ko-fi.com/wanderingcrow";
@@ -2844,6 +2844,48 @@ namespace OysterToolkit
         // For the self-tests: every text colour of the menu against every background it can sit on (top and foot of the
         // wash, with and without the hover fill), in light and dark, with accents from pale to deep. Text needs 4.5 to 1,
         // the arrow and check glyphs 3 to 1 (WCAG). Returns what falls short.
+        // Self-test: a real menu at the right edge of the screen, its submenu open. The submenu has to open to the
+        // left, and its arrow has to be drawn on the left (the lane is on). Saves a picture of the menu.
+        public static string FlipSelfTest(string file)
+        {
+            var m = new WF.ContextMenuStrip();
+            try
+            {
+                var sub = new WF.ToolStripMenuItem("Game Mode") { Tag = "\uE7FC" };
+                foreach (var n in new[] { "Gaming", "Streaming", "Focus", "Battery saver" }) sub.DropDownItems.Add(new WF.ToolStripMenuItem(n));
+                m.Items.Add(new WF.ToolStripMenuItem("Open Oyster Toolkit") { Tag = "\uE713" });
+                m.Items.Add(sub);
+                m.Items.Add(new WF.ToolStripMenuItem("A longer row with no submenu") { Tag = "\uE711" });
+                Style(m, true);
+                Style(sub.DropDown, false);
+                var wa = WF.Screen.PrimaryScreen.WorkingArea;
+                Prepare(m);
+                var size = Measure(m);
+                m.Show(new SD.Point(wa.Right - size.Width - 2, wa.Top + 120));
+                Ui.Pump(500);
+                sub.ShowDropDown();
+                Ui.Pump(600);
+                string problem = null;
+                if (sub.DropDownDirection != WF.ToolStripDropDownDirection.Left) problem = "the submenu didn't open to the left at the screen's right edge";
+                else if (Lane(m) == 0) problem = "the submenu opens to the left but its arrow isn't on the left";
+                else if (!sub.DropDown.Visible || sub.DropDown.Bounds.Right > m.Bounds.Left + 4) problem = "the submenu isn't showing to the left of the menu";
+                try
+                {
+                    var both = SD.Rectangle.Union(m.Bounds, sub.DropDown.Visible ? sub.DropDown.Bounds : m.Bounds);
+                    both.Inflate(8, 8);
+                    using (var bmp = new SD.Bitmap(both.Width, both.Height))
+                    {
+                        using (var g = SD.Graphics.FromImage(bmp)) g.CopyFromScreen(both.Location, SD.Point.Empty, both.Size);
+                        bmp.Save(file, System.Drawing.Imaging.ImageFormat.Png);
+                    }
+                }
+                catch { }
+                return problem;
+            }
+            catch (Exception ex) { return "couldn't show the menu (" + ex.Message + ")"; }
+            finally { try { m.Close(); m.Dispose(); } catch { } }
+        }
+
         public static List<string> ContrastProblems()
         {
             var bad = new List<string>();
@@ -3036,7 +3078,14 @@ namespace OysterToolkit
         }
 
         static readonly Dictionary<WF.ToolStrip, bool> gutters = new Dictionary<WF.ToolStrip, bool>();
-        static int TextLeft(WF.ToolStrip m) { bool on; return Px(m != null && gutters.TryGetValue(m, out on) && on ? 40 : 12); }
+        static int TextLeft(WF.ToolStrip m) { bool on; return Px(m != null && gutters.TryGetValue(m, out on) && on ? 40 : 12) + Lane(m); }
+
+        // A menu whose submenus open to the left shows their arrows on the left, pointing left, as Windows does: every
+        // row moves over by a narrow lane for the arrow. The menu keeps its width (the room on the right that the
+        // arrow used is still there), so nothing jumps when the side is picked.
+        static readonly Dictionary<WF.ToolStrip, bool> lanes = new Dictionary<WF.ToolStrip, bool>();
+        static int Lane(WF.ToolStrip m) { bool on; return m != null && lanes.TryGetValue(m, out on) && on ? Px(14) : 0; }
+        static bool OpensLeft(WF.ToolStripMenuItem mi) { return mi != null && mi.HasDropDownItems && mi.DropDownDirection == WF.ToolStripDropDownDirection.Left; }
 
         static void Dress(WF.ToolStripDropDown m)
         {
@@ -3044,19 +3093,28 @@ namespace OysterToolkit
             ReadLook();
             if (m.IsHandleCreated) Frame(m);
             gutters[m] = Gutter(m);
+            m.Opened -= PickSides; m.Opened += PickSides;
             m.Font = textFont;
             m.BackColor = Bg;
             m.ForeColor = Fg;
             var pad = new WF.Padding(0, Px(2), 0, Px(2));
             if (m.Padding != pad) m.Padding = pad;
-            int width = Px(160), left = TextLeft(m);
+            bool gutter; gutters.TryGetValue(m, out gutter);
+            int width = Px(160), left = Px(gutter ? 40 : 12);
+            bool subs = false;
+            foreach (WF.ToolStripItem it in m.Items)
+            {
+                var sub = it as WF.ToolStripMenuItem;
+                if (sub != null && it.Available && sub.HasDropDownItems) subs = true;
+            }
             foreach (WF.ToolStripItem it in m.Items)
             {
                 var mi = it as WF.ToolStripMenuItem;
                 if (mi == null || !it.Available) continue;
-                // Room on the right for the submenu arrow, a check mark (when there's no gutter) or the update dot.
+                // Room on the right for the submenu arrow, a check mark (when there's no gutter) or the update dot,
+                // and in a menu with submenus, room for the arrow lane on the left too (see Lane), so no row is cut off.
                 bool marks = mi.HasDropDownItems || it.AccessibleDescription == "dot" || (mi.Checked && it.Tag is string);
-                int w = left + WF.TextRenderer.MeasureText(it.Text ?? "", textFont, SD.Size.Empty, WF.TextFormatFlags.SingleLine | WF.TextFormatFlags.NoPadding).Width + Px(marks ? 48 : 20);
+                int w = left + WF.TextRenderer.MeasureText(it.Text ?? "", textFont, SD.Size.Empty, WF.TextFormatFlags.SingleLine | WF.TextFormatFlags.NoPadding).Width + Px(marks ? 48 : subs ? 34 : 20);
                 width = Math.Max(width, w);
             }
             foreach (WF.ToolStripItem it in m.Items)
@@ -3081,17 +3139,50 @@ namespace OysterToolkit
         {
             var mi = sender as WF.ToolStripMenuItem;
             if (mi == null || mi.Owner == null || !mi.HasDropDownItems) return;
+            try { mi.DropDownDirection = Side(mi); }
+            catch { }
+            var owner = mi.Owner as WF.ToolStripDropDown;
+            if (owner != null) SetLane(owner);
+        }
+
+        static WF.ToolStripDropDownDirection Side(WF.ToolStripMenuItem mi)
+        {
+            var menu = mi.Owner.RectangleToScreen(mi.Owner.ClientRectangle);
+            var wa = WF.Screen.FromRectangle(menu).WorkingArea;
+            Dress(mi.DropDown);
+            int w = Measure(mi.DropDown).Width; // its rows may have been filled in just now
+            bool right = menu.Right + w <= wa.Right, left = menu.Left - w >= wa.Left;
+            return right || !left ? WF.ToolStripDropDownDirection.Right : WF.ToolStripDropDownDirection.Left;
+        }
+
+        // As soon as a menu is on screen, pick each submenu's side, so its arrow is drawn on that side from the start.
+        static void PickSides(object sender, EventArgs e)
+        {
+            var m = sender as WF.ToolStripDropDown;
+            if (m == null) return;
             try
             {
-                var menu = mi.Owner.RectangleToScreen(mi.Owner.ClientRectangle);
-                var wa = WF.Screen.FromRectangle(menu).WorkingArea;
-                Dress(mi.DropDown);
-                int w = Measure(mi.DropDown).Width; // its rows may have been filled in just now
-                bool right = menu.Right + w <= wa.Right, left = menu.Left - w >= wa.Left;
-                mi.DropDownDirection = right || !left ? WF.ToolStripDropDownDirection.Right : WF.ToolStripDropDownDirection.Left;
+                foreach (WF.ToolStripItem it in m.Items)
+                {
+                    var mi = it as WF.ToolStripMenuItem;
+                    if (mi != null && it.Available && mi.HasDropDownItems) mi.DropDownDirection = Side(mi);
+                }
             }
             catch { }
+            SetLane(m);
         }
+
+        static void SetLane(WF.ToolStripDropDown m)
+        {
+            bool any = false;
+            foreach (WF.ToolStripItem it in m.Items)
+                if (it.Available && OpensLeft(it as WF.ToolStripMenuItem)) any = true;
+            bool was;
+            if (lanes.TryGetValue(m, out was) && was == any) return;
+            lanes[m] = any;
+            m.Invalidate();
+        }
+
 
         // The menu's surface is the toolkit's wash (see Wash); hover, press and separators are Windows 11's own
         // see-through fills over it, so they sit as lightly on any accent as they do on Windows' plain grey.
@@ -3183,18 +3274,22 @@ namespace OysterToolkit
                 using (var b = new SD.SolidBrush(it.Pressed ? Down : Hot)) g.FillPath(b, path);
             }
             string glyph = it.Tag as string;
-            if (!string.IsNullOrEmpty(glyph)) Glyph(g, glyph, iconFont, it.Enabled ? Fg : Dim, new SD.RectangleF(Px(12), 0, Px(16), it.Height));
+            int lane = Lane(it.Owner);
+            bool leftArrow = OpensLeft(mi);
+            if (!string.IsNullOrEmpty(glyph)) Glyph(g, glyph, iconFont, it.Enabled ? Fg : Dim, new SD.RectangleF(Px(12) + lane, 0, Px(16), it.Height));
             int right = (it.Owner != null ? Math.Min(it.Width, it.Owner.ClientSize.Width - it.Bounds.X) : it.Width) - Px(12);
             if (it.AccessibleDescription == "dot")
                 using (var b = new SD.SolidBrush(AccentNow()))
-                    g.FillEllipse(b, right - Px(mi != null && mi.HasDropDownItems ? 24 : 8), it.Height / 2f - Px(4), Px(8), Px(8));
-            if (mi != null && mi.HasDropDownItems)
+                    g.FillEllipse(b, right - Px(mi != null && mi.HasDropDownItems && !leftArrow ? 24 : 8), it.Height / 2f - Px(4), Px(8), Px(8));
+            if (leftArrow)
+                Glyph(g, "\uE76B", arrowFont, it.Enabled ? Sub : Dim, new SD.RectangleF(Px(5), 0, Px(14), it.Height));
+            else if (mi != null && mi.HasDropDownItems)
                 Glyph(g, "\uE76C", arrowFont, it.Enabled ? Sub : Dim, new SD.RectangleF(right - Px(16), 0, Px(16), it.Height));
             if (mi != null && mi.Checked)
             {
                 // In the gutter when the row has no glyph (as Windows does); otherwise at the right end.
                 bool inGutter = !(it.Tag is string);
-                var r = inGutter ? new SD.RectangleF(Px(12), 0, Px(16), it.Height) : new SD.RectangleF(right - Px(16), 0, Px(16), it.Height);
+                var r = inGutter ? new SD.RectangleF(Px(12) + lane, 0, Px(16), it.Height) : new SD.RectangleF(right - Px(16), 0, Px(16), it.Height);
                 Glyph(g, "\uE73E", iconFont, it.Enabled ? Fg : Dim, r);
             }
         }
@@ -3396,21 +3491,23 @@ namespace OysterToolkit
         public static void Play(bool up)
         {
             if (!Theme.Clicks || Shell.Demo) return;
-            if ((DateTime.UtcNow - last).TotalMilliseconds < 40) return; // one click, however it got here
+            if ((DateTime.UtcNow - last).TotalMilliseconds < 120) return; // one click, however it got here
             last = DateTime.UtcNow;
             try
             {
-                if (on == null) { on = Player(1.0); off = Player(0.82); }
+                if (on == null) { on = Player(Wave(1.0, true)); off = Player(Wave(0.82, true)); }
                 (up ? on : off).Play();
             }
             catch (Exception ex) { Log.Write("click sound: " + ex.Message); Theme.Clicks = false; }
         }
 
         // A tick: a quick high tap over a softer low thump, each dying away in a few milliseconds, at about 6% of full volume.
-        public static byte[] Wave(double pitch)
+        // Turning on is one single clean tap (Max, 2026-12-16): the same high tap as the off sound, with no low thump after it
+        // (the thump made it sound like two clicks stuttering), and it's over in 14 ms.
+        public static byte[] Wave(double pitch, bool single)
         {
             const int rate = 44100;
-            int n = rate * 30 / 1000;
+            int n = rate * (single ? 14 : 30) / 1000;
             var ms = new MemoryStream();
             var w = new BinaryWriter(ms);
             w.Write(Encoding.ASCII.GetBytes("RIFF")); w.Write(36 + n * 2); w.Write(Encoding.ASCII.GetBytes("WAVEfmt "));
@@ -3420,17 +3517,19 @@ namespace OysterToolkit
             {
                 double t = i / (double)rate;
                 double attack = Math.Min(1, t / 0.0004);
-                double v = attack * (0.55 * Math.Sin(2 * Math.PI * 2400 * pitch * t) * Math.Exp(-t / 0.0018)
-                                   + 0.45 * Math.Sin(2 * Math.PI * 950 * pitch * t) * Math.Exp(-t / 0.0045));
-                w.Write((short)Math.Round(v * 0.06 * short.MaxValue));
+                double v = single
+                    ? attack * Math.Sin(2 * Math.PI * 2400 * pitch * t) * Math.Exp(-t / 0.0022)
+                    : attack * (0.55 * Math.Sin(2 * Math.PI * 2400 * pitch * t) * Math.Exp(-t / 0.0018)
+                              + 0.45 * Math.Sin(2 * Math.PI * 950 * pitch * t) * Math.Exp(-t / 0.0045));
+                w.Write((short)Math.Round(v * (single ? 0.05 : 0.06) * short.MaxValue));
             }
             w.Flush();
             return ms.ToArray();
         }
 
-        static System.Media.SoundPlayer Player(double pitch)
+        static System.Media.SoundPlayer Player(byte[] wave)
         {
-            var p = new System.Media.SoundPlayer(new MemoryStream(Wave(pitch)));
+            var p = new System.Media.SoundPlayer(new MemoryStream(wave));
             p.Load();
             return p;
         }
@@ -6964,7 +7063,7 @@ namespace OysterToolkit
         public string SliderColors { get { return Ini.Get(cfg, "SliderColors", "Accent"); } }
         public bool SliderPills
         {
-            get { return Ini.Get(cfg, "SliderStyle", "Standard").Equals("AppColors", StringComparison.OrdinalIgnoreCase); }
+            get { return !Ini.Get(cfg, "SliderStyle", "AppColors").Equals("Standard", StringComparison.OrdinalIgnoreCase); }
             set { if (value) Put("SliderStyle", "AppColors"); }
         }
         public bool SliderStandard { get { return !SliderPills; } set { if (value) Put("SliderStyle", "Standard"); } }
@@ -9413,7 +9512,7 @@ namespace OysterToolkit
             {
                 var m = FindMode(CircleModeId);
                 if (!CircleToggle || m == null) return "Each click goes to the next mode: Off, then each mode in turn, then Off again.";
-                return "A click turns " + m.Name + " mode on, and the next click turns it off. Right-click the circle for the other modes.";
+                return "A click turns " + m.Name + " mode on, and the next click turns it off. Right-click the tile for the other modes.";
             }
         }
         public ObservableCollection<FgChip> CircleChips { get; private set; }
@@ -11827,7 +11926,7 @@ namespace OysterToolkit
                    "The left stick moves the pointer, A clicks, X right-clicks and B presses Enter. Hold Y for a fast pointer. The right stick scrolls up and down and switches browser tabs left and right. LB and RB go back and forward, Select jumps back to the last window (Alt+Tab), and Start opens the Start menu. Hold LT for volume and window switching. You can change every button on the Leanback Mode page, under Buttons.",
                    "Open Leanback Mode", delegate { go("lean"); })
                 .Q("The screen is still zoomed in",
-                   "Press Ctrl+Alt+T, or click the Leanback circle in the tray panel, to go back to desktop mode. That puts your desktop scaling back. If everything still looks too big, open Settings > System > Display and set Scale back to your usual size.",
+                   "Press Ctrl+Alt+T, or click the Leanback tile in the tray panel, to go back to desktop mode. That puts your desktop scaling back. If everything still looks too big, open Settings > System > Display and set Scale back to your usual size.",
                    "Open display settings", delegate { Procs.Open("ms-settings:display"); })
                 .Q("Leanback mode stays on after I turn the controller off",
                    "If the controller was left alone for 5 minutes and fell asleep, Leanback mode stays on on purpose, so a nap mid-movie doesn't shrink the screen. Press Ctrl+Alt+T to go back to the desktop, or turn off \"Stay in Leanback mode when the controller falls asleep\" on the Leanback Mode page.")
@@ -11846,7 +11945,7 @@ namespace OysterToolkit
                    "On the Focus Guard page, under Focus modes, pick a mode and tick the block lists it uses. Press Edit on a list to find a site, add one or take one off. Add a path, like reddit.com/r/all, to block just that part of a site. Put back as it came undoes your changes to a ready-made list.",
                    "Open Focus Guard", delegate { go("focus"); })
                 .Q("How do I make a mode of my own?",
-                   "Under Focus modes, press New mode, give it a name, tick the lists it blocks and add any apps it should keep closed. It joins Work, Study and Deep focus in the banner at the top, and in the menu you get by right-clicking the Focus Guard circle.",
+                   "Under Focus modes, press New mode, give it a name, tick the lists it blocks and add any apps it should keep closed. It joins Work, Study and Deep focus in the banner at the top, and in the menu you get by right-clicking the Focus Guard tile.",
                    "Open Focus Guard", delegate { go("focus"); })
                 .Q("Why does my proxy setting change while sites are blocked?",
                    "To block sites in every browser and private window, Focus Guard points Windows' proxy setup script at a small script on this PC. Browsers ask it where each site goes: blocked sites are refused, and everything else goes straight to the internet as usual. When blocking stops, or Focus Guard closes, your proxy settings go back as they were. If you already use a proxy of your own, Focus Guard leaves it alone.")
@@ -11863,8 +11962,8 @@ namespace OysterToolkit
                    "Right-click its card and choose Remove from lineup. It stays out until it really starts playing again.")
                 .Q("How do I hide an app from the mixer?",
                    "Right-click the app and choose Hide from mixer. It keeps playing at the volume it has. To bring it back, right-click any app and choose Show with its name.")
-                .Q("How do I hide an output I never use?",
-                   "Right-click it in Sound Mixer's outputs list and choose Hide this output. It leaves every list in Sound Mixer. To bring it back, right-click any output and choose Show with its name. Windows' default output always shows.")
+                .Q("How do I hide an output or microphone I never use?",
+                   "Right-click it in Sound Mixer's outputs list or microphone list and choose Hide from list. To bring it back, right-click the output's name at the top of Sound Mixer (or the microphone's name), or any device in that list, and choose Show with its name. The output and microphone in use always show.")
                 .Q("A link opened in my web app's window and its browser tab closed",
                    "A web app with its own slider (YouTube Music, say) runs in a window of its own. When another app opens a link to it, Sound Mixer opens the link in that window, closes the new browser tab, and closes the web app's older window, so it plays on its own slider. Links you open inside the browser itself are left alone. To keep links in the browser, turn off \"Open links in their web app\" under Advanced on the Sound Mixer page.")
                 .Q("What does Reset at the bottom of Sound Mixer do?",
@@ -11878,7 +11977,7 @@ namespace OysterToolkit
                    "Compact tabs are on by default, so a group's tabs tuck into a small bar on the window's top edge. Point at the bar and the tabs slide down; move away and they tuck back up. To keep the full row of tabs above each window, turn off Compact tabs on the Window Tabs page.",
                    "Open Window Tabs", delegate { go("tabs"); })
                 .Q("A window disappeared",
-                   "Tabs you aren't looking at are hidden, not closed. Ungroup all brings every hidden window back. You'll also find it on the Window Tabs page and when you right-click the Window Tabs circle. Window Tabs shows every hidden window by itself whenever it stops or updates, too.",
+                   "Tabs you aren't looking at are hidden, not closed. Ungroup all brings every hidden window back. You'll also find it on the Window Tabs page and when you right-click the Window Tabs tile. Window Tabs shows every hidden window by itself whenever it stops or updates, too.",
                    "Ungroup all windows", delegate { vm.WinTabs.UngroupAll.Execute(null); }));
 
             Groups.Add(new HelpGroup("Oyster Toolkit", "oyster")
@@ -12012,7 +12111,7 @@ namespace OysterToolkit
         {
             Add("location", "Location", "Maps, weather and other apps can find where this PC is.", "privacy-location");
             Add("webcam", "Camera", "Apps can use your camera.", "privacy-webcam");
-            Add("microphone", "Microphone access", "Apps can use your microphone at all. To mute it for a moment, use the Microphone circle instead.", "privacy-microphone");
+            Add("microphone", "Microphone access", "Apps can use your microphone at all. To mute it for a moment, use the Microphone tile instead.", "privacy-microphone");
             Add("userNotificationListener", "Notifications", "Apps can read the notifications you get.", "privacy-notifications");
             Add("contacts", "Contacts", "Apps can read your contacts.", "privacy-contacts");
             Add("appointments", "Calendar", "Apps can read your calendar.", "privacy-calendar");
@@ -12325,7 +12424,7 @@ namespace OysterToolkit
             // The status report never agrees: after the limit it wins, so the circle can't show a state that isn't true.
             Take(rd(true, true), t0.AddSeconds(110));
             Take(rd(true, true), t0.AddSeconds(110 + SettleSeconds + 1));
-            check(RealTime && !Settling, "Defender: if Windows never confirms, the circle shows what Windows reports");
+            check(RealTime && !Settling, "Defender: if Windows never confirms, the tile shows what Windows reports");
 
             // Tamper Protection on: a setting that says off (Windows undoes it) doesn't show as off.
             Take(rd(true, false), t0.AddSeconds(300));
@@ -12753,7 +12852,7 @@ namespace OysterToolkit
                     if (IsMore) { if (OnMore != null) OnMore(); return; }
                     bool was = IsOn && !IsAlert;
                     if (OnPress != null) { OnPress(); RaiseAll(); } else IsOn = !IsOn;
-                    ClickSound.Play(!was);
+                    if (Id != "mic") ClickSound.Play(!was); // the microphone tile already plays Mic Mute's own sound
                 });
             }
         }
@@ -13836,6 +13935,10 @@ namespace OysterToolkit
             var gameItem = new WF.ToolStripMenuItem("Game Mode") { Tag = "\uE7FC" };
             var pauseItem = new WF.ToolStripMenuItem("Pause for 1 hour", null, delegate { if (Paused) Resume(); else PauseAll(); }) { Tag = "\uE769" };
             var offItem = new WF.ToolStripMenuItem("Turn off all tools", null, delegate { ToggleAllOff(); }) { Tag = "\uE7E8" };
+            var kofiItem = new WF.ToolStripMenuItem("Support on Ko-fi", null, delegate { Procs.Open(Program.Kofi); }) { Tag = "\uEB51" };
+            kofiItem.ToolTipText = "If you're feeling generous :)";
+            trayMenu.Items.Add(kofiItem); // the very top of the menu (Max, 2026-12-16)
+            trayMenu.Items.Add(new WF.ToolStripSeparator());
             trayMenu.Items.Add(new WF.ToolStripMenuItem("Open Oyster Toolkit", null, delegate { ShowSettings(null); }) { Tag = "\uE713" });
             trayMenu.Items.Add(new WF.ToolStripSeparator());
             trayMenu.Items.Add(tvItem);
@@ -15556,7 +15659,8 @@ namespace OysterToolkit
         static double Width(TextBlock tb, string text)
         {
             var ft = new FormattedText(text, CultureInfo.CurrentUICulture, tb.FlowDirection,
-                new Typeface(tb.FontFamily, tb.FontStyle, tb.FontWeight, tb.FontStretch), tb.FontSize, Brushes.Black);
+                new Typeface(tb.FontFamily, tb.FontStyle, tb.FontWeight, tb.FontStretch), tb.FontSize, Brushes.Black,
+                null, TextOptions.GetTextFormattingMode(tb));   // measured as it's drawn (Display text is narrower than Ideal)
             return ft.WidthIncludingTrailingWhitespace;
         }
 
@@ -15583,7 +15687,91 @@ namespace OysterToolkit
                         if (need > room + 1.5) { problem = "\"" + word + "\" is broken across lines (needs " + Math.Ceiling(need) + ", has " + Math.Floor(room) + ")"; break; }
                     }
             }
+            if (problem == null) problem = CutAtSides(tb, text);
             if (problem != null && seen.Add(problem)) Problems.Add(picture + ": " + problem);
+        }
+
+        // Text laid out wider than what can be seen of it: a label with a fixed width in a cell that got narrower is
+        // clipped on both sides, even though every word would fit (the tray panel's "Desktop mode" came out
+        // "esktop mod"). Lay the lines out the way the TextBlock does and check where they really start and end
+        // against every clip above it (layout clips, ClipToBounds and Clip), on the left and the right.
+        static string CutAtSides(TextBlock tb, string text)
+        {
+            if (text.IndexOf('\n') >= 0) return null;
+            double inner = tb.ActualWidth - tb.Padding.Left - tb.Padding.Right;
+            if (inner <= 1) return null;
+            var ft = new FormattedText(text, CultureInfo.CurrentUICulture, tb.FlowDirection,
+                new Typeface(tb.FontFamily, tb.FontStyle, tb.FontWeight, tb.FontStretch), tb.FontSize, Brushes.Black,
+                null, TextOptions.GetTextFormattingMode(tb));   // measured as it's drawn (Display text is narrower than Ideal)
+            if (tb.TextWrapping != TextWrapping.NoWrap) ft.MaxTextWidth = inner;
+            ft.TextAlignment = tb.TextAlignment;
+            double width = ft.Width;   // the widest line, without trailing spaces
+            double left;
+            if (tb.TextWrapping != TextWrapping.NoWrap || width <= inner)
+            {
+                if (tb.TextAlignment == TextAlignment.Center) left = (inner - width) / 2;
+                else if (tb.TextAlignment == TextAlignment.Right) left = inner - width;
+                else left = 0;
+            }
+            else left = 0;   // one line too wide for its box: the Fit check above already reports it
+            left += tb.Padding.Left;
+            var ink = new Rect(left, 0, Math.Max(0, width), Math.Max(1, tb.ActualHeight));
+            DependencyObject d = tb;
+            for (int depth = 0; d != null && depth < 60; depth++)
+            {
+                var fe = d as FrameworkElement;
+                if (fe != null)
+                {
+                    Rect clip = Rect.Empty;
+                    try
+                    {
+                        var g = System.Windows.Controls.Primitives.LayoutInformation.GetLayoutClip(fe);
+                        if (g != null && !g.Bounds.IsEmpty) clip = g.Bounds;
+                    }
+                    catch { }
+                    if (fe.ClipToBounds && fe.ActualWidth > 0) clip = Cut(clip, new Rect(0, 0, fe.ActualWidth, fe.ActualHeight));
+                    if (fe.Clip != null && !fe.Clip.Bounds.IsEmpty) clip = Cut(clip, fe.Clip.Bounds);
+                    // The top of the tree is the window's content: nothing past its edges is seen.
+                    if (VisualTreeHelper.GetParent(fe) == null && fe.ActualWidth > 0) clip = Cut(clip, new Rect(0, 0, fe.ActualWidth, Math.Max(fe.ActualHeight, 1)));
+                    if (!clip.IsEmpty)
+                    {
+                        string why = Lost(tb, fe, ink, clip);
+                        if (why != null) return "\"" + text.Trim() + "\" is cut off at the sides (" + why + " by " + Describe(fe) + ")";
+                        // Its box, not just today's words: a label with a set width wider than the space it's shown in
+                        // gets cut as soon as its words are a little wider (another font, a longer name). The tray
+                        // panel's labels were cut on PCs with Windows 11's font while CI's narrower font fit.
+                        why = Lost(tb, fe, new Rect(0, 0, tb.ActualWidth, Math.Max(1, tb.ActualHeight)), clip);
+                        if (why != null) return "\"" + text.Trim() + "\" sits in a box wider than its space (" + why + "; wider words would be cut)";
+                    }
+                }
+                d = VisualTreeHelper.GetParent(d);
+            }
+            return null;
+        }
+
+        static string Lost(TextBlock tb, FrameworkElement fe, Rect what, Rect clip)
+        {
+            Rect r;
+            try { r = tb.TransformToAncestor(fe).TransformBounds(what); }
+            catch { return null; }
+            // Only sideways: lists that scroll up and down clip text above and below on purpose. Text parked wholly
+            // out of view (a sheet slid aside) is hidden on purpose, not cut.
+            if (r.IsEmpty || r.Bottom <= clip.Top || r.Top >= clip.Bottom || r.Right <= clip.Left || r.Left >= clip.Right) return null;
+            double lost = Math.Max(clip.Left - r.Left, 0) + Math.Max(r.Right - clip.Right, 0);
+            return lost > 1.5 ? Math.Ceiling(lost) + " px hidden" : null;
+        }
+
+        static Rect Cut(Rect a, Rect b)
+        {
+            if (a.IsEmpty) return b;
+            a.Intersect(b);
+            return a;
+        }
+
+        static string Describe(FrameworkElement fe)
+        {
+            string name = fe.GetType().Name;
+            return string.IsNullOrEmpty(fe.Name) ? name : name + " " + fe.Name;
         }
     }
 
@@ -15755,16 +15943,16 @@ namespace OysterToolkit
             check(f.CurrentModeId == "work" && f.InMode && !f.Active, "Focus Guard sample is in Work mode with no timer");
             var order = new List<string>();
             for (int i = 0; i < 4; i++) { f.NextMode(); order.Add(f.CurrentModeId); }
-            check(f.CircleToggle && string.Join(",", order.ToArray()) == "off,work,off,work", "by default the Focus Guard circle goes between Off and Work (" + string.Join(",", order.ToArray()) + ")");
+            check(f.CircleToggle && string.Join(",", order.ToArray()) == "off,work,off,work", "by default the Focus Guard tile goes between Off and Work (" + string.Join(",", order.ToArray()) + ")");
             f.CircleChips[2].Pick.Execute(null);
             order.Clear();
             for (int i = 0; i < 4; i++) { f.NextMode(); order.Add(f.CurrentModeId); }
-            check(string.Join(",", order.ToArray()) == "off,deep,off,deep", "with Deep focus picked, the circle goes between Off and Deep focus (" + string.Join(",", order.ToArray()) + ")");
+            check(string.Join(",", order.ToArray()) == "off,deep,off,deep", "with Deep focus picked, the tile goes between Off and Deep focus (" + string.Join(",", order.ToArray()) + ")");
             f.CircleCycle = true;
             f.SetMode("work");
             order.Clear();
             for (int i = 0; i < 5; i++) { f.NextMode(); order.Add(f.CurrentModeId); }
-            check(string.Join(",", order.ToArray()) == "study,deep,off,work,study", "set to every mode in turn, the circle goes through the modes and Off (" + string.Join(",", order.ToArray()) + ")");
+            check(string.Join(",", order.ToArray()) == "study,deep,off,work,study", "set to every mode in turn, the tile goes through the modes and Off (" + string.Join(",", order.ToArray()) + ")");
             f.CircleToggle = true;
             f.CircleChips[0].Pick.Execute(null);
             f.SetMode("work");
@@ -15779,7 +15967,7 @@ namespace OysterToolkit
             f.SampleIdle();
             string menu = "";
             foreach (var t in shell.Fvm.Tiles) if (t.Id == "focusguard") menu = shell.TileMenuText(t);
-            check(menu.Contains("Study") && menu.Contains("Focus mode off"), "the circle's right-click menu lists the modes: " + menu);
+            check(menu.Contains("Study") && menu.Contains("Focus mode off"), "the tile's right-click menu lists the modes: " + menu);
             // Each mode has its own banner picture, and the same one comes back while nothing changes (or the
             // clock ticking every second would restart the crossfade).
             var seen = new HashSet<Brush>();
@@ -15868,7 +16056,7 @@ namespace OysterToolkit
                     string dm = "";
                     foreach (var t in shell.Fvm.Tiles) if (t.Id == "defender") dm = shell.TileMenuText(t) + (t.SetOn == null ? "" : " [switchable]");
                     bool ok = dm.Contains("Open Windows Security") && !dm.Contains("Turn off") && !dm.Contains("exclusion") && !dm.Contains("[switchable]");
-                    report.AppendLine((ok ? "ok: " : "FAILED: ") + "the Defender circle only opens Windows Security: " + dm);
+                    report.AppendLine((ok ? "ok: " : "FAILED: ") + "the Defender tile only opens Windows Security: " + dm);
                     if (!ok) rc |= 1;
                 }
                 shell.Vm.Page = "sound";
@@ -16072,6 +16260,9 @@ namespace OysterToolkit
             report.AppendLine("legibility: checked " + Legibility.Checked + " pieces of text in light and dark");
             // Right-click menus: their text against the accent wash behind it, in both modes and with pale to deep accents.
             foreach (var line in ModernMenuRenderer.ContrastProblems()) Legibility.Problems.Add("menu: " + line);
+            string flip = ModernMenuRenderer.FlipSelfTest(Path.Combine(outDir, "tray-submenu-left.png"));
+            if (flip != null) { report.AppendLine("FAILED: tray menu at the screen's right edge: " + flip); rc = 1; }
+            else report.AppendLine("tray menu at the screen's right edge: submenu opens left, arrow on the left");
             report.AppendLine("text fit: checked " + Fit.Checked + " pieces of text");
             if (Fit.Problems.Count > 0)
             {
@@ -16196,7 +16387,7 @@ namespace OysterToolkit
                     if (FlyoutPlace.Height(w) > before) grew = true;
                 }
                 shell.Fvm.MoreOpen = false;
-                check("back to the circles");
+                check("back to the tiles");
                 if (FlyoutPlace.Height(w) != first) { report.AppendLine("FAILED: panel place: height " + FlyoutPlace.Height(w) + " after adding everything back, was " + first); rc |= 1; }
                 if (!grew || !shrank) { report.AppendLine("FAILED: panel place: the test never changed the panel's number of rows (grew " + grew + ", shrank " + shrank + ")"); rc |= 1; }
                 rc |= CheckDragToMore(shell, w, check, report);
@@ -16236,20 +16427,20 @@ namespace OysterToolkit
                     foreach (var t in fvm.PanelTiles) if (!t.IsMore) { fvm.RemoveFromPanel(t); taken.Add(t); break; }
                     Ui.Settle();
                 }
-                if (!fvm.PanelTiles.Contains(fvm.More)) { fail("no more circle"); return rc; }
+                if (!fvm.PanelTiles.Contains(fvm.More)) { fail("no more tile"); return rc; }
                 for (int round = 0; round < 2; round++)
                 {
                     Tile held = null;
                     foreach (var t in fvm.PanelTiles) if (!t.IsMore) { held = t; break; }
-                    if (held == null) { fail("no circle left to drag"); break; }
+                    if (held == null) { fail("no tile left to drag"); break; }
                     string label = fvm.More.Label;
                     int rows = fvm.MoreTools.Count;
                     if (!drag.Begin(held, centre(held), false)) { fail("couldn't pick up " + held.Id); break; }
                     var target = centre(fvm.More);
                     drag.DragTo(new Point(target.X - 30, target.Y - 30));
                     drag.DragTo(target);
-                    if (!fvm.More.IsDropTarget) fail("the more circle didn't light up under " + held.Id);
-                    if (!held.IsDropping) fail(held.Id + " didn't shrink over the more circle");
+                    if (!fvm.More.IsDropTarget) fail("the more tile didn't light up under " + held.Id);
+                    if (!held.IsDropping) fail(held.Id + " didn't shrink over the more tile");
                     drag.Release();
                     // A second drag straight away, while the first is still going in, must be refused cleanly.
                     if (drag.Dropping)
@@ -16264,9 +16455,9 @@ namespace OysterToolkit
                     if (fvm.PanelTiles.Contains(held)) fail(held.Id + " is still in the panel after dropping it on more");
                     if (fvm.InPanel(held.Id)) fail(held.Id + " isn't marked as out of the panel");
                     if (fvm.MoreTools.Count != rows + 1) fail("more list has " + fvm.MoreTools.Count + " rows, expected " + (rows + 1));
-                    if (fvm.More.Label == label) fail("more circle still says " + label);
+                    if (fvm.More.Label == label) fail("more tile still says " + label);
                     if (TileDrag.Active || drag.Dropping || held.IsDragging || held.IsDropping || fvm.More.IsDropTarget) fail("drag state left behind after dropping " + held.Id);
-                    report.AppendLine("drag to more: dropped " + held.Id + ", circle now says " + fvm.More.Label);
+                    report.AppendLine("drag to more: dropped " + held.Id + ", tile now says " + fvm.More.Label);
                     check("dropped " + held.Id + " on more");
                 }
 
@@ -16317,6 +16508,11 @@ namespace OysterToolkit
             object data = w.DataContext;
             w.Content = null;
             root.DataContext = data;
+            // A window with a set width (the tray panel is always 360 wide) keeps it, so the picture and the text
+            // checks see the layout people really get. Left to its content's own width, the panel came out narrower
+            // than on a PC, cut off on the right, and a label too wide for its circle's spot didn't show up.
+            if (w.SizeToContent == SizeToContent.Height && !double.IsNaN(w.Width) && w.Width > 0)
+                root.Width = Math.Max(1, w.Width - root.Margin.Left - root.Margin.Right);
             root.SetResourceReference(TextElement.FontFamilyProperty, "UiFont");
             root.SetResourceReference(TextElement.ForegroundProperty, "Ink");
             TextElement.SetFontSize(root, 14);
@@ -16423,7 +16619,10 @@ namespace OysterToolkit
             }
             Ui.Pump(300);
             root.UpdateLayout();
-            int width = (int)Math.Ceiling(root.ActualWidth), height = (int)Math.Ceiling(root.ActualHeight);
+            // The whole box, margins included: the panel's shadow lives in its margin, and the picture is drawn from
+            // the margin's outer edge, so leaving it out cut that much off the right of every panel picture.
+            int width = (int)Math.Ceiling(root.ActualWidth + root.Margin.Left + root.Margin.Right);
+            int height = (int)Math.Ceiling(root.ActualHeight + root.Margin.Top + root.Margin.Bottom);
             // Twice the pixels, so the pictures stay sharp on the website.
             var rtb = new RenderTargetBitmap(Math.Max(1, width * 2), Math.Max(1, height * 2), 192, 192, PixelFormats.Pbgra32);
             rtb.Render(root);

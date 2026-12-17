@@ -1,5 +1,10 @@
 # Focus Guard changelog
 
+## 2.6
+- A blocked site playing in a window behind another app no longer slips through when a Windows notification, Start or search is open at that moment. Windows doesn't let any app come in front of those, and Focus Guard used up its tries on them, so the site kept playing until you clicked into its window. Now Focus Guard waits until they're closed and then swaps the page.
+- If Focus Guard can't bring a window forward, its log now says which window was in the way.
+- A block page left open in a window you're not looking at goes back to its site more reliably when the mode ends. It could stop checking for good if going back was interrupted, or if one check never finished loading.
+
 ## 2.5
 - Fixed a rare mix-up where Focus Guard could take a newly opened app or browser window for a different one. Windows reuses the number it gives each running app soon after one closes, and Focus Guard remembered names by that number alone, so a new Firefox window could be treated as the Chrome that had just closed (and a blocked app's number could make an unrelated new app look blocked). It now checks the app is still the same one before trusting what it remembered.
 

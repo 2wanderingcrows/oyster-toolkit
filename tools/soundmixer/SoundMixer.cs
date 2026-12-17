@@ -34,10 +34,11 @@
 //   ShowOsd=true                  show a small panel when a shortcut changes something
 //   VolumeSound=true              play Windows' volume sound when you change the main volume, like Windows does
 //   SliderColors=Accent           slider colours: Accent, Ocean, Sunset, Aurora, Forest, Graphite or #RRGGBB
-//   SliderStyle=Standard          Standard, or AppColors: thick pill sliders, each app in its icon's colour
+//   SliderStyle=AppColors         AppColors (shown as Pills, the default) or Standard (shown as Classic)
 //   GlassPanel=true               a frosted glass background with soft pools of color behind the rows
 //   HiddenApps=                   apps left out of the list (right-click an app, Hide from mixer): key>name>path, joined with |
-//   HiddenOutputs=                outputs left out of every list (right-click an output, Hide this output): id>name>, joined with |
+//   HiddenOutputs=                outputs left out of every list (right-click an output, Hide from list): id>name>, joined with |
+//   HiddenInputs=                 microphones left out of the microphone list (right-click one, Hide from list): id>name>, joined with |
 //   OutputNames=                  names you gave outputs (right-click an output, Rename): id>name>Windows' name, joined with |
 //   PreferredOutputs=             pinned outputs, best first (device ids joined with |)
 //   MicHotkey=Ctrl+Alt+M          mute or unmute every microphone (empty = no shortcut)
@@ -416,6 +417,9 @@ namespace SoundMixer
         // output always shows.
         public List<string[]> HiddenOutputs = new List<string[]>();
         public HashSet<string> HiddenOutputIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        // Microphones left out of the microphone list, the same way. Windows' default microphone always shows.
+        public List<string[]> HiddenInputs = new List<string[]>();
+        public HashSet<string> HiddenInputIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         // Names you gave outputs (right-click, Rename): device id -> name.
         public Dictionary<string, string> OutputNames = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
@@ -435,7 +439,7 @@ namespace SoundMixer
             s.VolumeSound = Ini.Bool(d, "VolumeSound", true);
             s.KeepInView = Ini.Bool(d, "KeepIconInView", true);
             s.SliderColors = Ini.Get(d, "SliderColors", "Accent");
-            s.Pills = Ini.Get(d, "SliderStyle", "Standard").Equals("AppColors", StringComparison.OrdinalIgnoreCase);
+            s.Pills = !Ini.Get(d, "SliderStyle", "AppColors").Equals("Standard", StringComparison.OrdinalIgnoreCase);
             s.GlassPanel = Ini.Bool(d, "GlassPanel", true); // on unless you turn it off (2026-12-15)
             s.ScrollStep = Ini.Int(d, "ScrollStep", 2, 1, 20);
             s.HotkeyStep = Ini.Int(d, "HotkeyStep", 5, 1, 25);
@@ -470,6 +474,8 @@ namespace SoundMixer
             foreach (var h in s.HiddenApps) s.HiddenKeys.Add(h[0]);
             s.HiddenOutputs = ParseHidden(Ini.Get(d, "HiddenOutputs", ""));
             foreach (var h in s.HiddenOutputs) s.HiddenOutputIds.Add(h[0]);
+            s.HiddenInputs = ParseHidden(Ini.Get(d, "HiddenInputs", ""));
+            foreach (var h in s.HiddenInputs) s.HiddenInputIds.Add(h[0]);
             foreach (var h in ParseHidden(Ini.Get(d, "OutputNames", ""))) if (h[1] != h[0]) s.OutputNames[h[0]] = h[1];
             return s;
         }
@@ -1109,6 +1115,23 @@ namespace SoundMixer
         // The live level, as a transform the slider's fill uses (cheaper than a binding per frame).
         public readonly ScaleTransform PeakScale = new ScaleTransform(0, 1);
         public ScaleTransform PeakTransform { get { return PeakScale; } }
+        // The App colors pill draws the level differently: the shade has the tint's own pill shape, and a mask uncovers it
+        // from the very left edge up to the level, so it follows the pill's rounded start instead of being a squeezed bar.
+        readonly GradientStop maskOn = new GradientStop(Colors.Black, 0), maskEdge = new GradientStop(Colors.Black, 0), maskOff = new GradientStop(Colors.Transparent, 0);
+        LinearGradientBrush peakMask;
+        public Brush PeakMask
+        {
+            get
+            {
+                if (peakMask == null)
+                {
+                    peakMask = new LinearGradientBrush { StartPoint = new Point(0, 0.5), EndPoint = new Point(1, 0.5) };
+                    peakMask.GradientStops.Add(maskOn); peakMask.GradientStops.Add(maskEdge); peakMask.GradientStops.Add(maskOff);
+                    ShowPeak();
+                }
+                return peakMask;
+            }
+        }
 
         protected LevelVm() { ToggleMute = new Cmd(delegate { Touch(); SetMuted(!muted); }); }
 
@@ -1142,6 +1165,22 @@ namespace SoundMixer
             RaiseLevel();
         }
 
+        // The standard slider squeezes its level bar narrower. The App colors pill uncovers a pill-shaped shade instead
+        // (PeakMask): it starts at the pill's left edge and follows its rounded start, with a short soft edge on the right,
+        // and fades in over the first few percent, so a very low level is never a hard thin sliver. (1.65 started the
+        // shade 13 px in to avoid that sliver, which left it looking detached from the start of the pill.)
+        void ShowPeak()
+        {
+            PeakScale.ScaleX = peak;
+            if (peakMask == null) return;
+            double soft = 0.03, at = Math.Max(0, Math.Min(1, peak));
+            byte a = (byte)Math.Round(255 * Math.Max(0, Math.Min(1, (at - 0.015) / 0.045)));
+            var c = Color.FromArgb(a, 0, 0, 0);
+            maskOn.Color = c; maskEdge.Color = c;
+            maskEdge.Offset = Math.Max(0, at - soft);
+            maskOff.Offset = at;
+        }
+
         // Peak is the live sound level (0..1); the slider draws it over its fill.
         public double Peak
         {
@@ -1153,12 +1192,12 @@ namespace SoundMixer
                 if (p < 0.01) p = 0;
                 if (Math.Abs(p - peak) < 0.004) return;
                 peak = p;
-                PeakScale.ScaleX = p;
+                ShowPeak();
                 Raise("Peak");
             }
         }
 
-        void Touch() { touched = DateTime.UtcNow; }
+        protected void Touch() { touched = DateTime.UtcNow; }
 
         // From Windows. Ignored for a moment after you drag, so the slider doesn't jump back.
         public void Load(double vol01, bool isMuted)
@@ -1186,7 +1225,7 @@ namespace SoundMixer
         public Brush PillKnob { get { return Look.PillBrushes(PillBase)[2]; } }
         public Brush PillRing { get { return Look.PillBrushes(PillBase)[3]; } }
         public Brush PillLevel { get { return Look.PillBrushes(PillBase)[4]; } }
-        public void RaisePills() { Raise("PillFill"); Raise("PillTrack"); Raise("PillKnob"); Raise("PillRing"); Raise("PillLevel"); }
+        public void RaisePills() { ShowPeak(); Raise("PillFill"); Raise("PillTrack"); Raise("PillKnob"); Raise("PillRing"); Raise("PillLevel"); }
 
         public string VolumeText { get { return volume.ToString("0", CultureInfo.InvariantCulture); } }
         public virtual Geometry Glyph { get { return Glyphs.Level(volume, muted); } }
@@ -1525,6 +1564,7 @@ namespace SoundMixer
             this.owner = owner;
             Key = key; Path = path; Name = name;
             Routes = new ObservableCollection<RouteVm>();
+            ToggleMute = new Cmd(delegate { Touch(); bool was = muted; SetMuted(!was); ClickTone.Play(was); }); // the same one click as the toolkit's switches
             Icon = key == "#system" ? null : Glyphs.AppIcon(path);
             Tint = key == "#system" ? Look.Brush(Color.FromRgb(0x4B, 0x55, 0x63)) : Glyphs.Tint(key);
             Initial = name.Length > 0 ? name.Substring(0, 1).ToUpperInvariant() : "?";
@@ -2012,7 +2052,7 @@ namespace SoundMixer
         {
             Vm.Media.Send = delegate(MediaItem item, string what)
             {
-                NowPlaying.Command(item.Id, what);
+                NowPlaying.Command(item.Id, what, item.Playing);   // for a toggle: the state the card now shows
                 if (what == "toggle" && item.Playing) ListenAfterPlay(item.Id);   // the card has already flipped to Playing
             };
             Vm.Media.Changed = LabelOutput;
@@ -2442,18 +2482,39 @@ namespace SoundMixer
                     Hide();
                 }));
             };
-            // Right-click an output, in the outputs list or under an app's pill, for Hide this output.
+            // Right-click an output or a microphone, in its list, for Hide from list. Right-click the output's name at
+            // the top, or the microphone's name, to bring back one you hid, even when its list has nothing left to open.
             w.PreviewMouseRightButtonUp += delegate(object s, MouseButtonEventArgs e)
             {
-                // Only a row of a list of outputs (not the master volume card, which shows the default output too).
-                FrameworkElement outRow = null;
-                for (var up = e.OriginalSource as DependencyObject; up != null && up != w; up = up is Visual ? VisualTreeHelper.GetParent(up) : null)
-                    if (up is ContentPresenter && ItemsControl.ItemsControlFromItemContainer(up) != null) { outRow = (FrameworkElement)up; break; }
+                FrameworkElement outRow;
+                string header = DeviceTarget(e.OriginalSource as DependencyObject, w, out outRow);
+                if (header == "OutputHeader")
+                {
+                    var cur = Vm.Devices.FirstOrDefault(x => x.IsDefault);
+                    if (cur == null) return;
+                    e.Handled = true;
+                    ShowOutputMenu(cur, WF.Cursor.Position);
+                    return;
+                }
+                if (header == "MicHeader")
+                {
+                    var cur = Vm.Mic.Inputs.FirstOrDefault(x => x.Selected);
+                    if (cfg.HiddenInputs.Count == 0 && Vm.Mic.Inputs.Count <= 1) return;   // nothing to hide or bring back
+                    e.Handled = true;
+                    ShowInputMenu(cur, WF.Cursor.Position);
+                    return;
+                }
                 if (outRow == null) return;
                 var outRoute = outRow.DataContext as RouteVm;
                 var outDev = outRow.DataContext as DeviceVm;
                 string outId = outRoute != null ? outRoute.Id : outDev != null ? outDev.Id : null;
                 if (string.IsNullOrEmpty(outId)) return;   // not an output (or the "Default" row under a pill)
+                if (outRoute != null && Vm.Mic.Inputs.Contains(outRoute))
+                {
+                    e.Handled = true;
+                    ShowInputMenu(outRoute, WF.Cursor.Position);
+                    return;
+                }
                 var outVm = Vm.Devices.FirstOrDefault(x => x.Id == outId);
                 if (outVm == null) return;
                 e.Handled = true;
@@ -2584,20 +2645,73 @@ namespace SoundMixer
             if (d.Custom.Length > 0)
                 m.Items.Add(new WF.ToolStripMenuItem("Use Windows' name (" + d.OrigName + ")", null, delegate { RenameOutput(dev.Id, dev.OrigName, dev.OrigDetail, ""); }) { Tag = "\uE7A7" });
             if (d.IsDefault)
-                m.Items.Add(new WF.ToolStripMenuItem("Hide this output", null, (EventHandler)null)
+                m.Items.Add(new WF.ToolStripMenuItem("Hide from list", null, (EventHandler)null)
                     { Tag = "\uED1A", Enabled = false, ToolTipText = "It's Windows' default output. Pick another one first to hide it." });
             else
-                m.Items.Add(new WF.ToolStripMenuItem("Hide this output", null, delegate { HideOutput(id, name); })
+                m.Items.Add(new WF.ToolStripMenuItem("Hide from list", null, delegate { HideOutput(id, name); })
                     { Tag = "\uED1A", ToolTipText = name + " leaves every list in Sound Mixer. Apps already playing on it keep playing there." });
-            if (cfg.HiddenOutputs.Count > 0)
+            AddShowHidden(m, cfg.HiddenOutputs, ShowHiddenOutput);
+            PopMenu(m, at);
+        }
+
+        // What a right-click landed on: "OutputHeader" or "MicHeader" (the output's or the microphone's name), or a row
+        // of a list (row set; returns null). Not the master volume card, which shows the default output too.
+        public static string DeviceTarget(DependencyObject from, DependencyObject stop, out FrameworkElement row)
+        {
+            row = null;
+            for (var up = from; up != null && up != stop; up = up is Visual ? VisualTreeHelper.GetParent(up) : null)
             {
-                m.Items.Add(new WF.ToolStripSeparator());
-                foreach (var h in cfg.HiddenOutputs.Take(8))
-                {
-                    string hid = h[0];
-                    m.Items.Add(new WF.ToolStripMenuItem("Show " + h[1], null, delegate { ShowHiddenOutput(hid); }) { Tag = "\uE890" });
-                }
+                var fe = up as FrameworkElement;
+                if (fe != null && (fe.Name == "OutputHeader" || fe.Name == "MicHeader")) return fe.Name;
+                if (up is ContentPresenter && ItemsControl.ItemsControlFromItemContainer(up) != null) { row = (FrameworkElement)up; return null; }
             }
+            return null;
+        }
+
+        // The microphones the list shows: hidden ones are left out, but never Windows' default (the one in use).
+        public static List<DeviceInfo> VisibleInputs(List<DeviceInfo> mics, HashSet<string> hidden)
+        {
+            return mics.Where(d => d.IsDefault || !hidden.Contains(d.Id)).ToList();
+        }
+
+        // Right-click a microphone in the microphone list (or the microphone's name) for Hide from list, and to bring
+        // back the ones you hid. cur is the row clicked, or the microphone in use; null when there's no row for it.
+        void ShowInputMenu(RouteVm cur, SD.Point at)
+        {
+            if (rowMenu != null && !rowMenu.Visible) { rowMenu.Dispose(); rowMenu = null; }
+            if (rowMenu != null) return;
+            var m = new WF.ContextMenuStrip();
+            if (cur != null)
+            {
+                string id = cur.Id, name = cur.Name;
+                if (cur.Selected)
+                    m.Items.Add(new WF.ToolStripMenuItem("Hide from list", null, (EventHandler)null)
+                        { Tag = "\uED1A", Enabled = false, ToolTipText = "It's the microphone in use. Pick another one first to hide it." });
+                else
+                    m.Items.Add(new WF.ToolStripMenuItem("Hide from list", null, delegate { HideInput(id, name); })
+                        { Tag = "\uED1A", ToolTipText = name + " leaves the microphone list. Apps using it keep using it." });
+            }
+            AddShowHidden(m, cfg.HiddenInputs, ShowHiddenInput);
+            if (m.Items.Count == 0) { m.Dispose(); return; }
+            PopMenu(m, at);
+        }
+
+        // "Show <name>" for each hidden device, under a line, so a right-click brings any of them back.
+        static void AddShowHidden(WF.ContextMenuStrip m, List<string[]> hidden, Action<string> show)
+        {
+            if (hidden.Count == 0) return;
+            if (m.Items.Count > 0) m.Items.Add(new WF.ToolStripSeparator());
+            foreach (var h in hidden.Take(8))
+            {
+                string hid = h[0];
+                m.Items.Add(new WF.ToolStripMenuItem("Show " + h[1], null, delegate { show(hid); })
+                    { Tag = "\uE890", ToolTipText = "Puts " + h[1] + " back in the list." });
+            }
+        }
+
+        // Shows a device menu over the mixer; the mixer stays open after a pick and closes if you click away.
+        void PopMenu(WF.ContextMenuStrip m, SD.Point at)
+        {
             ModernMenuRenderer.Style(m, true);
             bool picked = false;
             m.ItemClicked += delegate { picked = true; };
@@ -2673,6 +2787,25 @@ namespace SoundMixer
             if (list.RemoveAll(h => string.Equals(h[0], id, StringComparison.OrdinalIgnoreCase)) == 0) return;
             Program.Log("Showing the output " + id + " again.");
             SaveSettings(new Dictionary<string, string> { { "HiddenOutputs", Settings.JoinHidden(list) } });
+            if (panel != null && panel.IsVisible) Refresh(true);
+        }
+
+        public void HideInput(string id, string name)
+        {
+            var list = new List<string[]>(cfg.HiddenInputs);
+            list.RemoveAll(h => string.Equals(h[0], id, StringComparison.OrdinalIgnoreCase));
+            list.Add(new[] { id, name, "" });
+            Program.Log("Hid the microphone " + name + " (" + id + ").");
+            SaveSettings(new Dictionary<string, string> { { "HiddenInputs", Settings.JoinHidden(list) } });
+            if (panel != null && panel.IsVisible) Refresh(true);
+        }
+
+        public void ShowHiddenInput(string id)
+        {
+            var list = new List<string[]>(cfg.HiddenInputs);
+            if (list.RemoveAll(h => string.Equals(h[0], id, StringComparison.OrdinalIgnoreCase)) == 0) return;
+            Program.Log("Showing the microphone " + id + " again.");
+            SaveSettings(new Dictionary<string, string> { { "HiddenInputs", Settings.JoinHidden(list) } });
             if (panel != null && panel.IsVisible) Refresh(true);
         }
 
@@ -3034,6 +3167,9 @@ namespace SoundMixer
 
             // How small it may get: 125% of normal size at the least, and only on a screen scaled above that.
             double least = dpi > 1.3 ? Math.Max(0.6, 1.25 / dpi) : 1;
+            // The media card is as tall as Windows' own on the desktop, a little shorter on a scaled-up screen. A change
+            // resizes the card, and the panel's size change calls this again with the new height.
+            Vm.Media.CardMin = dpi > 1.3 ? 150 : 178;
             double whole = rest + apps + (wants ? media : 0) + Slack;
             double scale = whole > full ? Math.Max(least, full / whole) : 1;
             scale = Math.Max(least, Math.Floor(scale * 50) / 50);   // in steps of 2%, so small changes don't jiggle it
@@ -3364,7 +3500,8 @@ namespace SoundMixer
             {
                 var mics = Audio.Devices(Audio.Capture, true);
                 foreach (var d in mics) { if (d.IsDefault && mic == null) mic = d; else { Audio.Release(d.Endpoint); Audio.Release(d.Meter); d.Endpoint = null; d.Meter = null; } }
-                Vm.Mic.ShowInputList(mics, UseInput);
+                // Hidden microphones stay out of the list; Windows' default one always shows, since it's the one in use.
+                Vm.Mic.ShowInputList(VisibleInputs(mics, cfg.HiddenInputIds), UseInput);
             }
             if (mic != null)
             {
@@ -4784,6 +4921,60 @@ namespace SoundMixer
         }
     }
 
+    // The toolkit's soft switch click (ClickSound in OysterToolkit.cs: keep the numbers in step): one 14 ms tap, a little higher
+    // for on (unmuting) than for off (muting). Follows Click sounds in the toolkit's Appearance, is never played twice within
+    // 120 ms, stays silent while the output itself is muted or at 0%, and leads with silence for a sleeping wireless headset.
+    static class ClickTone
+    {
+        static byte[] on, off;
+        static DateTime last = DateTime.MinValue, read = DateTime.MinValue;
+        static bool enabled = true;
+
+        static bool Enabled()
+        {
+            if ((DateTime.UtcNow - read).TotalSeconds > 5)
+            {
+                read = DateTime.UtcNow;
+                try { enabled = Ini.Bool(Ini.Read(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "OysterToolkit", "settings.ini")), "ClickSounds", true); }
+                catch { enabled = true; }
+            }
+            return enabled;
+        }
+
+        public static void Play(bool up)
+        {
+            try
+            {
+                if (!Enabled()) return;
+                if (OutputWake.OutputSilent != null && OutputWake.OutputSilent()) return;
+                if ((DateTime.UtcNow - last).TotalMilliseconds < 120) return;
+                last = DateTime.UtcNow;
+                if (on == null) { on = Wave(1.0); off = Wave(0.82); }
+                OutputWake.Play(up ? on : off, 14);
+            }
+            catch { }
+        }
+
+        public static byte[] Wave(double pitch)
+        {
+            const int rate = 44100;
+            int n = rate * 14 / 1000;
+            var ms = new MemoryStream();
+            var w = new BinaryWriter(ms);
+            w.Write(Encoding.ASCII.GetBytes("RIFF")); w.Write(36 + n * 2); w.Write(Encoding.ASCII.GetBytes("WAVEfmt "));
+            w.Write(16); w.Write((short)1); w.Write((short)1); w.Write(rate); w.Write(rate * 2); w.Write((short)2); w.Write((short)16);
+            w.Write(Encoding.ASCII.GetBytes("data")); w.Write(n * 2);
+            for (int i = 0; i < n; i++)
+            {
+                double t = i / (double)rate;
+                double v = Math.Min(1, t / 0.0004) * Math.Sin(2 * Math.PI * 2400 * pitch * t) * Math.Exp(-t / 0.0022);
+                w.Write((short)Math.Round(v * 0.05 * short.MaxValue));
+            }
+            w.Flush();
+            return ms.ToArray();
+        }
+    }
+
     // A short, soft two-note click: down when the microphone goes off, up when it comes back on.
     // The "Default Beep" from the Windows sound scheme, which is what Windows plays after a volume change.
     // It goes to the default output, follows the user's sound scheme (silent with "No Sounds"),
@@ -5787,7 +5978,14 @@ namespace SoundMixer
         }
 
         static readonly Dictionary<WF.ToolStrip, bool> gutters = new Dictionary<WF.ToolStrip, bool>();
-        static int TextLeft(WF.ToolStrip m) { bool on; return Px(m != null && gutters.TryGetValue(m, out on) && on ? 40 : 12); }
+        static int TextLeft(WF.ToolStrip m) { bool on; return Px(m != null && gutters.TryGetValue(m, out on) && on ? 40 : 12) + Lane(m); }
+
+        // A menu whose submenus open to the left shows their arrows on the left, pointing left, as Windows does: every
+        // row moves over by a narrow lane for the arrow. The menu keeps its width (the room on the right that the
+        // arrow used is still there), so nothing jumps when the side is picked.
+        static readonly Dictionary<WF.ToolStrip, bool> lanes = new Dictionary<WF.ToolStrip, bool>();
+        static int Lane(WF.ToolStrip m) { bool on; return m != null && lanes.TryGetValue(m, out on) && on ? Px(14) : 0; }
+        static bool OpensLeft(WF.ToolStripMenuItem mi) { return mi != null && mi.HasDropDownItems && mi.DropDownDirection == WF.ToolStripDropDownDirection.Left; }
 
         static void Dress(WF.ToolStripDropDown m)
         {
@@ -5795,19 +5993,28 @@ namespace SoundMixer
             ReadLook();
             if (m.IsHandleCreated) Frame(m);
             gutters[m] = Gutter(m);
+            m.Opened -= PickSides; m.Opened += PickSides;
             m.Font = textFont;
             m.BackColor = Bg;
             m.ForeColor = Fg;
             var pad = new WF.Padding(0, Px(2), 0, Px(2));
             if (m.Padding != pad) m.Padding = pad;
-            int width = Px(160), left = TextLeft(m);
+            bool gutter; gutters.TryGetValue(m, out gutter);
+            int width = Px(160), left = Px(gutter ? 40 : 12);
+            bool subs = false;
+            foreach (WF.ToolStripItem it in m.Items)
+            {
+                var sub = it as WF.ToolStripMenuItem;
+                if (sub != null && it.Available && sub.HasDropDownItems) subs = true;
+            }
             foreach (WF.ToolStripItem it in m.Items)
             {
                 var mi = it as WF.ToolStripMenuItem;
                 if (mi == null || !it.Available) continue;
-                // Room on the right for the submenu arrow, a check mark (when there's no gutter) or the update dot.
+                // Room on the right for the submenu arrow, a check mark (when there's no gutter) or the update dot,
+                // and in a menu with submenus, room for the arrow lane on the left too (see Lane), so no row is cut off.
                 bool marks = mi.HasDropDownItems || it.AccessibleDescription == "dot" || (mi.Checked && it.Tag is string);
-                int w = left + WF.TextRenderer.MeasureText(it.Text ?? "", textFont, SD.Size.Empty, WF.TextFormatFlags.SingleLine | WF.TextFormatFlags.NoPadding).Width + Px(marks ? 48 : 20);
+                int w = left + WF.TextRenderer.MeasureText(it.Text ?? "", textFont, SD.Size.Empty, WF.TextFormatFlags.SingleLine | WF.TextFormatFlags.NoPadding).Width + Px(marks ? 48 : subs ? 34 : 20);
                 width = Math.Max(width, w);
             }
             foreach (WF.ToolStripItem it in m.Items)
@@ -5832,17 +6039,50 @@ namespace SoundMixer
         {
             var mi = sender as WF.ToolStripMenuItem;
             if (mi == null || mi.Owner == null || !mi.HasDropDownItems) return;
+            try { mi.DropDownDirection = Side(mi); }
+            catch { }
+            var owner = mi.Owner as WF.ToolStripDropDown;
+            if (owner != null) SetLane(owner);
+        }
+
+        static WF.ToolStripDropDownDirection Side(WF.ToolStripMenuItem mi)
+        {
+            var menu = mi.Owner.RectangleToScreen(mi.Owner.ClientRectangle);
+            var wa = WF.Screen.FromRectangle(menu).WorkingArea;
+            Dress(mi.DropDown);
+            int w = Measure(mi.DropDown).Width; // its rows may have been filled in just now
+            bool right = menu.Right + w <= wa.Right, left = menu.Left - w >= wa.Left;
+            return right || !left ? WF.ToolStripDropDownDirection.Right : WF.ToolStripDropDownDirection.Left;
+        }
+
+        // As soon as a menu is on screen, pick each submenu's side, so its arrow is drawn on that side from the start.
+        static void PickSides(object sender, EventArgs e)
+        {
+            var m = sender as WF.ToolStripDropDown;
+            if (m == null) return;
             try
             {
-                var menu = mi.Owner.RectangleToScreen(mi.Owner.ClientRectangle);
-                var wa = WF.Screen.FromRectangle(menu).WorkingArea;
-                Dress(mi.DropDown);
-                int w = Measure(mi.DropDown).Width; // its rows may have been filled in just now
-                bool right = menu.Right + w <= wa.Right, left = menu.Left - w >= wa.Left;
-                mi.DropDownDirection = right || !left ? WF.ToolStripDropDownDirection.Right : WF.ToolStripDropDownDirection.Left;
+                foreach (WF.ToolStripItem it in m.Items)
+                {
+                    var mi = it as WF.ToolStripMenuItem;
+                    if (mi != null && it.Available && mi.HasDropDownItems) mi.DropDownDirection = Side(mi);
+                }
             }
             catch { }
+            SetLane(m);
         }
+
+        static void SetLane(WF.ToolStripDropDown m)
+        {
+            bool any = false;
+            foreach (WF.ToolStripItem it in m.Items)
+                if (it.Available && OpensLeft(it as WF.ToolStripMenuItem)) any = true;
+            bool was;
+            if (lanes.TryGetValue(m, out was) && was == any) return;
+            lanes[m] = any;
+            m.Invalidate();
+        }
+
 
         // The menu's surface is the toolkit's wash (see Wash); hover, press and separators are Windows 11's own
         // see-through fills over it, so they sit as lightly on any accent as they do on Windows' plain grey.
@@ -5934,18 +6174,22 @@ namespace SoundMixer
                 using (var b = new SD.SolidBrush(it.Pressed ? Down : Hot)) g.FillPath(b, path);
             }
             string glyph = it.Tag as string;
-            if (!string.IsNullOrEmpty(glyph)) Glyph(g, glyph, iconFont, it.Enabled ? Fg : Dim, new SD.RectangleF(Px(12), 0, Px(16), it.Height));
+            int lane = Lane(it.Owner);
+            bool leftArrow = OpensLeft(mi);
+            if (!string.IsNullOrEmpty(glyph)) Glyph(g, glyph, iconFont, it.Enabled ? Fg : Dim, new SD.RectangleF(Px(12) + lane, 0, Px(16), it.Height));
             int right = (it.Owner != null ? Math.Min(it.Width, it.Owner.ClientSize.Width - it.Bounds.X) : it.Width) - Px(12);
             if (it.AccessibleDescription == "dot")
                 using (var b = new SD.SolidBrush(AccentNow()))
-                    g.FillEllipse(b, right - Px(mi != null && mi.HasDropDownItems ? 24 : 8), it.Height / 2f - Px(4), Px(8), Px(8));
-            if (mi != null && mi.HasDropDownItems)
+                    g.FillEllipse(b, right - Px(mi != null && mi.HasDropDownItems && !leftArrow ? 24 : 8), it.Height / 2f - Px(4), Px(8), Px(8));
+            if (leftArrow)
+                Glyph(g, "\uE76B", arrowFont, it.Enabled ? Sub : Dim, new SD.RectangleF(Px(5), 0, Px(14), it.Height));
+            else if (mi != null && mi.HasDropDownItems)
                 Glyph(g, "\uE76C", arrowFont, it.Enabled ? Sub : Dim, new SD.RectangleF(right - Px(16), 0, Px(16), it.Height));
             if (mi != null && mi.Checked)
             {
                 // In the gutter when the row has no glyph (as Windows does); otherwise at the right end.
                 bool inGutter = !(it.Tag is string);
-                var r = inGutter ? new SD.RectangleF(Px(12), 0, Px(16), it.Height) : new SD.RectangleF(right - Px(16), 0, Px(16), it.Height);
+                var r = inGutter ? new SD.RectangleF(Px(12) + lane, 0, Px(16), it.Height) : new SD.RectangleF(right - Px(16), 0, Px(16), it.Height);
                 Glyph(g, "\uE73E", iconFont, it.Enabled ? Fg : Dim, r);
             }
         }
@@ -6097,6 +6341,10 @@ namespace SoundMixer
         {
             this.owner = owner;
             var menu = new WF.ContextMenuStrip();
+            var kofi = new WF.ToolStripMenuItem("Support on Ko-fi", null, delegate { MixerVm.Open("https://ko-fi.com/wanderingcrow", null); }) { Tag = "\uEB51" };
+            kofi.ToolTipText = "If you're feeling generous :)";
+            menu.Items.Add(kofi); // the very top of the menu (Max, 2026-12-16)
+            menu.Items.Add(new WF.ToolStripSeparator());
             menu.Items.Add(new WF.ToolStripMenuItem("Open Sound Mixer", null, delegate { owner.Show(); }) { Tag = "\uE767" });
             menu.Items.Add(new WF.ToolStripSeparator());
             menu.Items.Add(new WF.ToolStripMenuItem("Sound Mixer settings", null, delegate { owner.OpenToolkit(); }) { Tag = "\uE713" });
@@ -6104,9 +6352,6 @@ namespace SoundMixer
             menu.Items.Add(new WF.ToolStripMenuItem("Windows volume mixer", null, delegate { MixerVm.Open("ms-settings:apps-volume", "sndvol.exe"); }) { Tag = "\uE8D6" });
             menu.Items.Add(new WF.ToolStripSeparator());
             menu.Items.Add(new WF.ToolStripMenuItem("Check for updates", null, delegate { OysterUpdates.Open(); }) { Tag = "\uE895" });
-            var kofi = new WF.ToolStripMenuItem("Support on Ko-fi", null, delegate { MixerVm.Open("https://ko-fi.com/wanderingcrow", null); }) { Tag = "\uEB51" };
-            kofi.ToolTipText = "If you're feeling generous :)";
-            menu.Items.Add(kofi);
             menu.Items.Add(new WF.ToolStripMenuItem("Quit Sound Mixer", null, delegate { SystemIcon.Apply(false); owner.Quit(); }) { Tag = "\uE711" });
             ModernMenuRenderer.Style(menu, true);
             icon.MouseUp += delegate(object s, WF.MouseEventArgs e)
@@ -6709,6 +6954,178 @@ namespace SoundMixer
     // The bar is the usual one for screens (WCAG AA): 4.5 to 1 for text, 3 to 1 for large text and icons.
     // The same helper is in the tray app and in Sound Mixer.
     // ======================================================================
+    // ======================================================================
+    // Text that doesn't fit: a word broken across lines because its box is narrower than the word, a one-line label
+    // cut off, or text cut off at its sides by whatever holds it. The same check is in the tray app (as Fit).
+    // ======================================================================
+    static class TextFit
+    {
+        public static readonly List<string> Problems = new List<string>();
+        public static int Checked;
+
+        public static void Check(FrameworkElement root, string picture)
+        {
+            try { Walk(root, picture, new HashSet<string>()); }
+            catch (Exception ex) { Problems.Add(picture + ": couldn't check text fit (" + ex.Message + ")"); }
+        }
+
+        static void Walk(DependencyObject d, string picture, HashSet<string> seen)
+        {
+            var ui = d as UIElement;
+            if (ui != null && (ui.Visibility != Visibility.Visible || ui.Opacity < 0.05)) return;
+            var tb = d as TextBlock;
+            if (tb != null) Test(tb, picture, seen);
+            int n = VisualTreeHelper.GetChildrenCount(d);
+            for (int i = 0; i < n; i++) Walk(VisualTreeHelper.GetChild(d, i), picture, seen);
+        }
+
+        // How much of the text's width can be seen. Squeezed into less room than it asked for, WPF keeps an element at
+        // its own size and clips it, so ActualWidth alone can't tell: follow each container's clip up the tree.
+        static double Visible(TextBlock tb)
+        {
+            double visible = double.PositiveInfinity;
+            DependencyObject d = tb;
+            for (int depth = 0; d != null && depth < 60; depth++)
+            {
+                var fe = d as FrameworkElement;
+                if (fe != null)
+                {
+                    Geometry clip = null;
+                    try { clip = System.Windows.Controls.Primitives.LayoutInformation.GetLayoutClip(fe); } catch { }
+                    if (clip != null && !clip.Bounds.IsEmpty)
+                    {
+                        try
+                        {
+                            var at = tb.TranslatePoint(new Point(0, 0), fe);
+                            visible = Math.Min(visible, clip.Bounds.Right - at.X);
+                        }
+                        catch { }
+                    }
+                }
+                d = VisualTreeHelper.GetParent(d);
+            }
+            return visible;
+        }
+
+        static double Width(TextBlock tb, string text)
+        {
+            var ft = new FormattedText(text, CultureInfo.CurrentUICulture, tb.FlowDirection,
+                new Typeface(tb.FontFamily, tb.FontStyle, tb.FontWeight, tb.FontStretch), tb.FontSize, Brushes.Black,
+                null, TextOptions.GetTextFormattingMode(tb));   // measured as it's drawn (Display text is narrower than Ideal)
+            return ft.WidthIncludingTrailingWhitespace;
+        }
+
+        static void Test(TextBlock tb, string picture, HashSet<string> seen)
+        {
+            string text = tb.Text;
+            if (string.IsNullOrEmpty(text) || text.Trim().Length == 0 || tb.ActualHeight < 1) return;
+            double room = Math.Min(tb.ActualWidth, Visible(tb)) - tb.Padding.Left - tb.Padding.Right;
+            if (room <= 0) return;
+            Checked++;
+            string problem = null;
+            if (tb.TextWrapping == TextWrapping.NoWrap)
+            {
+                if (text.IndexOf('\n') < 0 && Width(tb, text.Trim()) > room + 1.5) problem = "\"" + text.Trim() + "\" is cut off (needs " + Math.Ceiling(Width(tb, text.Trim())) + ", has " + Math.Floor(room) + ")";
+            }
+            else
+            {
+                foreach (var raw in text.Split(new[] { ' ', '\n', '\r', '\t', '\u00A0' }, StringSplitOptions.RemoveEmptyEntries))
+                    foreach (var part in raw.Split(new[] { '-', '/' }))
+                    {
+                        string word = part.Trim();
+                        if (word.Length < 3 || word.Length > 28) continue; // web addresses and paths may break anywhere
+                        double need = Width(tb, word);
+                        if (need > room + 1.5) { problem = "\"" + word + "\" is broken across lines (needs " + Math.Ceiling(need) + ", has " + Math.Floor(room) + ")"; break; }
+                    }
+            }
+            if (problem == null) problem = CutAtSides(tb, text);
+            if (problem != null && seen.Add(problem)) Problems.Add(picture + ": " + problem);
+        }
+
+        // Text laid out wider than what can be seen of it: a label with a fixed width in a cell that got narrower is
+        // clipped on both sides, even though every word would fit (the tray panel's "Desktop mode" came out
+        // "esktop mod"). Lay the lines out the way the TextBlock does and check where they really start and end
+        // against every clip above it (layout clips, ClipToBounds and Clip), on the left and the right.
+        static string CutAtSides(TextBlock tb, string text)
+        {
+            if (text.IndexOf('\n') >= 0) return null;
+            double inner = tb.ActualWidth - tb.Padding.Left - tb.Padding.Right;
+            if (inner <= 1) return null;
+            var ft = new FormattedText(text, CultureInfo.CurrentUICulture, tb.FlowDirection,
+                new Typeface(tb.FontFamily, tb.FontStyle, tb.FontWeight, tb.FontStretch), tb.FontSize, Brushes.Black,
+                null, TextOptions.GetTextFormattingMode(tb));   // measured as it's drawn (Display text is narrower than Ideal)
+            if (tb.TextWrapping != TextWrapping.NoWrap) ft.MaxTextWidth = inner;
+            ft.TextAlignment = tb.TextAlignment;
+            double width = ft.Width;   // the widest line, without trailing spaces
+            double left;
+            if (tb.TextWrapping != TextWrapping.NoWrap || width <= inner)
+            {
+                if (tb.TextAlignment == TextAlignment.Center) left = (inner - width) / 2;
+                else if (tb.TextAlignment == TextAlignment.Right) left = inner - width;
+                else left = 0;
+            }
+            else left = 0;   // one line too wide for its box: the Fit check above already reports it
+            left += tb.Padding.Left;
+            var ink = new Rect(left, 0, Math.Max(0, width), Math.Max(1, tb.ActualHeight));
+            DependencyObject d = tb;
+            for (int depth = 0; d != null && depth < 60; depth++)
+            {
+                var fe = d as FrameworkElement;
+                if (fe != null)
+                {
+                    Rect clip = Rect.Empty;
+                    try
+                    {
+                        var g = System.Windows.Controls.Primitives.LayoutInformation.GetLayoutClip(fe);
+                        if (g != null && !g.Bounds.IsEmpty) clip = g.Bounds;
+                    }
+                    catch { }
+                    if (fe.ClipToBounds && fe.ActualWidth > 0) clip = Cut(clip, new Rect(0, 0, fe.ActualWidth, fe.ActualHeight));
+                    if (fe.Clip != null && !fe.Clip.Bounds.IsEmpty) clip = Cut(clip, fe.Clip.Bounds);
+                    // The top of the tree is the window's content: nothing past its edges is seen.
+                    if (VisualTreeHelper.GetParent(fe) == null && fe.ActualWidth > 0) clip = Cut(clip, new Rect(0, 0, fe.ActualWidth, Math.Max(fe.ActualHeight, 1)));
+                    if (!clip.IsEmpty)
+                    {
+                        string why = Lost(tb, fe, ink, clip);
+                        if (why != null) return "\"" + text.Trim() + "\" is cut off at the sides (" + why + " by " + Describe(fe) + ")";
+                        // Its box, not just today's words: a label with a set width wider than the space it's shown in
+                        // gets cut as soon as its words are a little wider (another font, a longer name). The tray
+                        // panel's labels were cut on PCs with Windows 11's font while CI's narrower font fit.
+                        why = Lost(tb, fe, new Rect(0, 0, tb.ActualWidth, Math.Max(1, tb.ActualHeight)), clip);
+                        if (why != null) return "\"" + text.Trim() + "\" sits in a box wider than its space (" + why + "; wider words would be cut)";
+                    }
+                }
+                d = VisualTreeHelper.GetParent(d);
+            }
+            return null;
+        }
+
+        static string Lost(TextBlock tb, FrameworkElement fe, Rect what, Rect clip)
+        {
+            Rect r;
+            try { r = tb.TransformToAncestor(fe).TransformBounds(what); }
+            catch { return null; }
+            // Only sideways: lists that scroll up and down clip text above and below on purpose. Text parked wholly
+            // out of view (a sheet slid aside) is hidden on purpose, not cut.
+            if (r.IsEmpty || r.Bottom <= clip.Top || r.Top >= clip.Bottom || r.Right <= clip.Left || r.Left >= clip.Right) return null;
+            double lost = Math.Max(clip.Left - r.Left, 0) + Math.Max(r.Right - clip.Right, 0);
+            return lost > 1.5 ? Math.Ceiling(lost) + " px hidden" : null;
+        }
+
+        static Rect Cut(Rect a, Rect b)
+        {
+            if (a.IsEmpty) return b;
+            a.Intersect(b);
+            return a;
+        }
+
+        static string Describe(FrameworkElement fe)
+        {
+            string name = fe.GetType().Name;
+            return string.IsNullOrEmpty(fe.Name) ? name : name + " " + fe.Name;
+        }
+    }
+
     static class Legibility
     {
         public static readonly List<string> Problems = new List<string>();
@@ -6989,6 +7406,60 @@ namespace SoundMixer
             return ok;
         }
 
+        // Hide from list: a right-click on a microphone row, the microphone's name and the output's name each reach
+        // the right menu, and hidden microphones leave the list but the one in use never does.
+        static bool HideDeviceCheck(MixerVm vm, FrameworkElement root, StringBuilder report)
+        {
+            var fails = new List<string>();
+            var all = new List<DependencyObject>();
+            var stack = new Stack<DependencyObject>(); stack.Push(root);
+            while (stack.Count > 0)
+            {
+                var d = stack.Pop(); all.Add(d);
+                for (int i = 0; i < VisualTreeHelper.GetChildrenCount(d); i++) stack.Push(VisualTreeHelper.GetChild(d, i));
+            }
+            FrameworkElement row;
+            // The deepest thing inside a named element or a row is what the pointer would be over.
+            Func<Func<DependencyObject, bool>, DependencyObject> leafIn = delegate(Func<DependencyObject, bool> inside)
+            {
+                return all.LastOrDefault(d => d is TextBlock && inside(d));
+            };
+            Func<string, Func<DependencyObject, bool>> under = name => d =>
+            {
+                for (var up = d; up != null; up = VisualTreeHelper.GetParent(up)) { var fe = up as FrameworkElement; if (fe != null && fe.Name == name) return true; }
+                return false;
+            };
+            foreach (var name in new[] { "OutputHeader", "MicHeader" })
+            {
+                var leaf = leafIn(under(name));
+                if (leaf == null) { fails.Add(name + " not found in the panel"); continue; }
+                string got = Mixer.DeviceTarget(leaf, root, out row);
+                if (got != name) fails.Add("a right-click on " + name + " reached " + (got ?? "nothing"));
+            }
+            var spare = vm.Mic.Inputs.FirstOrDefault(r => !r.Selected);
+            if (spare == null) fails.Add("the sample has no second microphone");
+            else
+            {
+                var leaf = all.LastOrDefault(d => d is TextBlock && ((TextBlock)d).DataContext == spare);
+                if (leaf == null) fails.Add("the second microphone's row isn't in the open list");
+                else
+                {
+                    string got = Mixer.DeviceTarget(leaf, root, out row);
+                    if (got != null || row == null || row.DataContext != spare) fails.Add("a right-click on a microphone row didn't reach that microphone");
+                }
+            }
+            var mics = new List<DeviceInfo> {
+                new DeviceInfo { Id = "{mic-1}", Name = "Microphone (A)", IsDefault = true },
+                new DeviceInfo { Id = "{mic-2}", Name = "Microphone (B)" },
+                new DeviceInfo { Id = "{mic-3}", Name = "Microphone (C)" } };
+            var hidden = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "{mic-1}", "{MIC-2}" };
+            var shown = Mixer.VisibleInputs(mics, hidden).Select(d => d.Id).ToArray();
+            if (string.Join(",", shown) != "{mic-1},{mic-3}") fails.Add("hidden microphones: the list kept " + string.Join(",", shown) + " (wanted the one in use and C)");
+            foreach (var f in fails) report.AppendLine("FAILED: hide from list: " + f);
+            if (fails.Count == 0) report.AppendLine("hide from list: right-clicks reach the output name, the microphone name and a microphone row; hidden microphones leave the list but the one in use stays, OK");
+            return fails.Count == 0;
+        }
+
         // A right-click menu opened from the mixer stays open while the pointer rests on an item and its tooltip
         // shows, the tooltip stays too, and the mixer keeps the focus. (Up to 1.45 showing the tooltip took the
         // focus, so WinForms' menu code saw another window become active, closed the menu, and the mixer hid.)
@@ -7242,6 +7713,49 @@ namespace SoundMixer
                     if (!hidOk) rc = 1;
                 }
 
+                // Play/pause must change the icon once and hold it, whatever order Windows' reports arrive in (Max, 1.67:
+                // the button blinked between play and pause before settling). Late and out-of-order reports are fed in.
+                {
+                    var phPf = new List<string>();
+                    var phT0 = new DateTime(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc);
+                    Func<double, DateTime> phAt = phSec => phT0.AddSeconds(phSec);
+                    var phH = new CardVm.PlayHold { Want = true, Until = phAt(0) + CardVm.PlayHoldFor };
+                    if (!CardVm.Settle(phH, false, phAt(0.05))) phPf.Add("old 'paused' right after pressing play flipped it back");
+                    if (!CardVm.Settle(phH, false, phAt(0.6))) phPf.Add("late 'paused' flipped it back");
+                    if (!CardVm.Settle(phH, true, phAt(0.9))) phPf.Add("'playing' not shown");
+                    if (!CardVm.Settle(phH, false, phAt(1.4))) phPf.Add("out-of-order 'paused' just after 'playing' flipped it back");
+                    if (CardVm.Settle(phH, false, phAt(2.5))) phPf.Add("a player that really paused again was ignored");
+                    var phH2 = new CardVm.PlayHold { Want = false, Until = phAt(10) + CardVm.PlayHoldFor };
+                    if (CardVm.Settle(phH2, true, phAt(13))) phPf.Add("old 'playing' after pressing pause flipped it back");
+                    if (!CardVm.Settle(phH2, true, phAt(10) + CardVm.PlayHoldFor + TimeSpan.FromSeconds(0.1))) phPf.Add("a player that never paused still showed paused after the hold");
+                    if (CardVm.Settle(null, true, phAt(20)) != true || CardVm.Settle(null, false, phAt(20)) != false) phPf.Add("no press: reports not shown as they are");
+
+                    // The whole card: press, then the background thread's lists (stale, stale, real, stale) arrive.
+                    var phMvm = new MediaVm();
+                    var phSent = new List<string>();
+                    phMvm.Send = (phMi, phW) => phSent.Add(phW + ":" + phMi.Playing);
+                    Func<bool, MediaItem> phRep = phOn => new MediaItem { Id = "selftest.player", AppName = "Player", Title = "Song", Playing = phOn, CanToggle = true };
+                    phMvm.Load(new List<MediaItem> { phRep(false) });
+                    var phPc = phMvm.Cards.FirstOrDefault();
+                    if (phPc == null) phPf.Add("card not made");
+                    else
+                    {
+                        var phShown = new List<bool>();
+                        phPc.PropertyChanged += (phO, phE) => { if ((phE.PropertyName == null || phE.PropertyName == "PlayGlyph") && (phShown.Count == 0 || phShown[phShown.Count - 1] != phPc.Playing)) phShown.Add(phPc.Playing); };
+                        phPc.Toggle.Execute(null);
+                        foreach (bool phIs in new[] { false, false, true, false, true }) phMvm.Load(new List<MediaItem> { phRep(phIs) });
+                        if (phShown.Count != 1 || !phShown[0]) phPf.Add("card icon changed " + phShown.Count + " times (" + string.Join(",", phShown.Select(phB => phB ? "play" : "pause").ToArray()) + "), wanted once to playing");
+                        if (phSent.Count != 1 || phSent[0] != "toggle:True") phPf.Add("press sent " + string.Join(",", phSent.ToArray()) + ", wanted toggle asking to play");
+                        phShown.Clear();
+                        phPc.Toggle.Execute(null);
+                        foreach (bool phIs in new[] { true, true, false, true }) phMvm.Load(new List<MediaItem> { phRep(phIs) });
+                        if (phShown.Count != 1 || phShown[0]) phPf.Add("pause: card icon changed " + phShown.Count + " times, wanted once to paused");
+                    }
+                    report.AppendLine(phPf.Count == 0 ? "play/pause holds: icon changes once with late and out-of-order reports, OK"
+                                                    : "FAILED: play/pause holds: " + string.Join("; ", phPf.ToArray()));
+                    if (phPf.Count > 0) rc = 1;
+                }
+
                 // Play, pause, play, pause in quick succession: only the last press may still act. A play check from an
                 // earlier press waking the player's window would close the mixer (Max, 1.54).
                 {
@@ -7273,6 +7787,7 @@ namespace SoundMixer
                 // Two microphones: the list under the microphone's name, open.
                 vm.Mic.ShowInputs = true;
                 Save(root, W, Path.Combine(outDir, "mixer-mic-inputs.png"), report);
+                if (!HideDeviceCheck(vm, root, report)) rc = 1;
                 vm.Mic.ShowInputs = false;
 
                 SaveSite(root, Path.Combine(outDir, "site-soundmixer.png"), report);
@@ -7308,6 +7823,8 @@ namespace SoundMixer
                     report.AppendLine("icon colour " + a.Name + ": " + (a.Icon == null ? "no icon" : ic.HasValue ? ic.Value.ToString() : "grey, uses the slider colour"));
                 }
                 Look.Shape(null, true, false);
+                foreach (var a in vm.Apps) a.RaisePills();   // like the real panel: pills in, so the level shade hides while it is only a sliver
+                vm.Output.RaisePills();
                 Save(Detach(mixer.BuildPanel()), W, Path.Combine(outDir, "mixer-pills-dark.png"), report);
                 Look.Shape(null, true, true);
                 Save(Detach(mixer.BuildPanel()), W, Path.Combine(outDir, "mixer-glass-dark.png"), report);
@@ -7576,6 +8093,13 @@ namespace SoundMixer
             report.AppendLine("legibility: checked " + Legibility.Checked + " pieces of text in light and dark");
             // Right-click menus: their text against the accent wash behind it, in both modes and with pale to deep accents.
             foreach (var line in ModernMenuRenderer.ContrastProblems()) Legibility.Problems.Add("menu: " + line);
+            report.AppendLine("text fit: checked " + TextFit.Checked + " pieces of text");
+            if (TextFit.Problems.Count > 0)
+            {
+                report.AppendLine("FAILED: text that doesn't fit its space:");
+                foreach (var line in TextFit.Problems) report.AppendLine("  " + line);
+                rc = 1;
+            }
             if (Legibility.Problems.Count > 0)
             {
                 report.AppendLine("FAILED: text that's hard to read against what's behind it:");
@@ -7753,15 +8277,15 @@ namespace SoundMixer
             {
                 new object[] { "discord.exe", "", "Discord", 0.35, true, false, "" },
                 new object[] { "chrome.exe", chrome, "Google Chrome", 0.72, false, true, "" },
-                new object[] { "msedge.exe", edge, "Microsoft Edge", 0.5, false, false, "" },
-                new object[] { "spotify.exe", "", "Spotify", 0.4, false, true, "out-2" },
+                new object[] { "msedge.exe", edge, "Microsoft Edge", 0.5, false, true, "", 0.02 },   // a very low level: the pill's level shade must not show as a bar
+                new object[] { "spotify.exe", "", "Spotify", 0.4, false, true, "out-2", 0.0 },   // playing at level zero
             };
             foreach (var a in apps)
             {
                 var row = new AppVm(mixer, (string)a[0], (string)a[1], (string)a[2]);
                 row.Load((double)a[3], (bool)a[4]);
                 row.Playing = (bool)a[5];
-                row.Peak = (bool)a[5] ? 0.7 : 0;
+                row.Peak = a.Length > 7 ? (double)a[7] : (bool)a[5] ? 0.7 : 0;
                 row.CanRoute = (string)a[0] != "#system";
                 row.RouteId = (string)a[6];
                 row.BuildRoutes(vm.Devices.ToList());
@@ -7970,6 +8494,7 @@ namespace SoundMixer
             vm.ListMax = 420;
             vm.PanelMax = double.PositiveInfinity;
             vm.PanelScale = 1;
+            vm.Media.CardMin = 178;
             return ok;
         }
 
@@ -8039,6 +8564,7 @@ namespace SoundMixer
             rtb.Render(root);
             var behind = Application.Current.Resources["Bg"] as SolidColorBrush;
             Legibility.Check(root, rtb, Path.GetFileName(file), behind != null ? behind.Color : Colors.White);
+            TextFit.Check(root, Path.GetFileName(file));
             var enc = new PngBitmapEncoder();
             enc.Frames.Add(BitmapFrame.Create(rtb));
             using (var f = File.Create(file)) enc.Save(f);
@@ -9980,6 +10506,8 @@ namespace SoundMixer
                 if (this.item.Playing && HasTimeline) { this.item.Position = PositionAt(now); this.item.Updated = now; }
                 else if (!this.item.Playing) this.item.Updated = now;
                 this.item.Playing = !this.item.Playing;
+                // Hold the new state: a look at Windows taken before the player caught up must not flip it back.
+                playHold = new PlayHold { Want = this.item.Playing, Until = now + PlayHoldFor };
                 owner.Touch();
                 Raise("Playing"); Raise("PlayGlyph"); Raise("PlayTip");
                 owner.Do(this, "toggle");
@@ -10047,8 +10575,34 @@ namespace SoundMixer
         {
             // While a seek is held, a timeline from before it doesn't move the bar back.
             if (DateTime.UtcNow < heldUntil && now.Updated < heldUntil.AddSeconds(-4)) { now.Position = heldAt; now.Updated = item.Updated; }
+            // While a play or pause press is held, a report of the old state keeps the button (and the bar) as pressed.
+            if (Settle(playHold, now.Playing, DateTime.UtcNow) != now.Playing)
+            {
+                now.Playing = playHold.Want;
+                now.Position = item.Position; now.Updated = item.Updated;
+            }
+            bool flipped = now.Playing != item.Playing;
             item = now;
+            if (flipped) Program.Log("Media card: " + item.Id + " is now " + (item.Playing ? "playing" : "paused") + ".");
             RaiseAll();
+        }
+
+        // Play/pause shows the new state the moment it's pressed. Browsers take a moment to tell Windows, and a look at
+        // Windows can land in between (or a late report can arrive after a newer one), so up to 1.67 the button
+        // blinked: pause, play, pause. Now the pressed state holds until Windows reports it, plus a short settle for
+        // a player that wobbles as it starts (a browser loading the stream), or until PlayHoldFor passes: only then does
+        // a player that really stayed in the other state win. Kept apart, with the clock passed in, for the self-test.
+        public class PlayHold { public bool Want, Confirmed; public DateTime Until = DateTime.MinValue; }
+        public static readonly TimeSpan PlayHoldFor = TimeSpan.FromSeconds(5), PlaySettle = TimeSpan.FromSeconds(1);
+        PlayHold playHold;
+
+        // The state to show, given what Windows reported.
+        public static bool Settle(PlayHold h, bool reported, DateTime now)
+        {
+            if (h == null || now >= h.Until) return reported;
+            if (reported != h.Want) return h.Want;
+            if (!h.Confirmed) { h.Confirmed = true; var end = now + PlaySettle; if (end < h.Until) h.Until = end; }
+            return reported;
         }
 
         public ICommand Prev { get; private set; }
@@ -10517,6 +11071,10 @@ namespace SoundMixer
         public bool Wanted { get { return enabled && alive && Cards.Count > 0; } }
         bool squeezed;
         public bool Squeezed { get { return squeezed; } set { if (squeezed == value) return; squeezed = value; RaiseAll(); } }
+        // How tall the card in the middle is at the least: 178, the height of Windows 11's own media card in its
+        // quick settings, on the desktop; 150 on a scaled-up screen (Leanback), where the room goes to the sliders.
+        double cardMin = 178;
+        public double CardMin { get { return cardMin; } set { if (Math.Abs(cardMin - value) < 0.5) return; cardMin = value; Raise("CardMin"); } }
         public bool Multiple { get { return Cards.Count > 1; } }
         public string AppName { get { var c = Current; return c == null ? "" : c.AppName; } }
         public string CardTip { get { return AppName.Length > 0 ? "Go to " + AppName : "Go to what's playing"; } }
@@ -11299,9 +11857,10 @@ namespace SoundMixer
         // True while no other press of this player came after press number gen.
         public static bool StillWanted(string id, int gen) { return Presses(id) == gen; }
 
-        public static void Command(string id, string what)
+        public static void Command(string id, string what, bool play = false)
         {
-            if (what == "toggle") what = "toggle:" + Pressed(id);   // the press's number goes with it, for its play check
+            // The press's number goes with it, for its play check, and so does what the press asks for: play or pause.
+            if (what == "toggle") what = "toggle:" + Pressed(id) + ":" + (play ? "play" : "pause");
             lock (commands) { commands.Enqueue(new KeyValuePair<string, string>(id, what)); if (commands.Count > 8) commands.Dequeue(); }
             wake.Set();
         }
@@ -11445,7 +12004,9 @@ namespace SoundMixer
                     if (c.Value.StartsWith("toggle:", StringComparison.Ordinal))
                     {
                         int tgen;
-                        int.TryParse(c.Value.Substring(7), out tgen);
+                        var parts = c.Value.Split(':');
+                        int.TryParse(parts[1], out tgen);
+                        string asked = parts.Length > 2 ? parts[2] : "";
                         // Ask for play or pause by name: browsers (YouTube Music and other web apps in Chrome or Edge)
                         // only offer Play and Pause to Windows, not the combined toggle, so a toggle alone could do
                         // nothing until their window was brought forward. The toggle stays as the fallback.
@@ -11457,6 +12018,9 @@ namespace SoundMixer
                             canPlay = info.Controls.IsPlayEnabled; canPause = info.Controls.IsPauseEnabled;
                         }
                         catch { }
+                        // Go by what the press asked for, not by Windows' status: right after a press the status can
+                        // still be the old one, and a quick second press would then send the first press's command again.
+                        if (asked == "play") playing = false; else if (asked == "pause") playing = true;
                         bool done = playing ? (canPause && Wait(s.TryPauseAsync(), 1500)) : (canPlay && Wait(s.TryPlayAsync(), 1500));
                         if (!done) done = Wait(s.TryTogglePlayPauseAsync(), 1500);
                         if (!done) Program.Log("A player didn't take " + (playing ? "pause" : "play") + ": " + c.Key);
@@ -11640,7 +12204,28 @@ namespace SoundMixer
                     thumbTries.TryGetValue(tryKey, out tries);
                     thumbTries[tryKey] = ++tries;
                     if (thumbTries.Count > 200) thumbTries.Clear();
-                    if (item.Thumb != null || tries >= 4) thumbs[id] = new KeyValuePair<string, ImageSource>(key, item.Thumb);
+                    // A browser names the new video before it has fetched its picture, and until then Windows still
+                    // hands over the last video's. So a picture the same as the last song's isn't shown or kept for
+                    // the first 4 s of a song: it's read again until the new one arrives. After that it's taken as the
+                    // real one (songs from one album share a picture).
+                    bool stale = false;
+                    if (item.Thumb != null)
+                    {
+                        var bs = item.Thumb as BitmapSource;
+                        var print = bs != null ? BrowserArt.Print(bs) : null;
+                        Tuple<string, BrowserArt.Prints> last;
+                        if (print != null && lastArt.TryGetValue(id, out last) && last.Item1 != key && BrowserArt.Differ(last.Item2, print) < 3)
+                        {
+                            DateTime first;
+                            if (!staleSince.TryGetValue(tryKey, out first)) staleSince[tryKey] = first = DateTime.UtcNow;
+                            if (staleSince.Count > 200) staleSince.Clear();
+                            stale = DateTime.UtcNow - first < TimeSpan.FromSeconds(4);
+                            if (stale && tries == 1) Program.Log("Media card: " + id + " still sends the last song's picture; waiting for the new one.");
+                        }
+                        if (stale) item.Thumb = null;
+                        else if (print != null) lastArt[id] = Tuple.Create(key, print);
+                    }
+                    if (item.Thumb != null || (tries >= 4 && !stale)) thumbs[id] = new KeyValuePair<string, ImageSource>(key, item.Thumb);
                     if (item.Thumb != null)
                     {
                         string sizeKey = id + " " + srcW + "x" + srcH;
@@ -11656,6 +12241,7 @@ namespace SoundMixer
                 if (id == current) list.Insert(0, item); else list.Add(item);
             }
             foreach (var old in thumbs.Keys.ToList()) if (!seen.Contains(old)) thumbs.Remove(old);
+            foreach (var old in lastArt.Keys.ToList()) if (!seen.Contains(old)) lastArt.Remove(old);
             foreach (var i in list)
                 sig.Append(i.Id).Append('\u0001').Append(i.Title).Append('\u0001').Append(i.Artist).Append('\u0001')
                    .Append(i.Playing).Append(i.CanPrev).Append(i.CanNext).Append(i.CanToggle).Append(i.CanSeek).Append(i.Thumb != null ? i.Thumb.GetHashCode() : 0)
@@ -11676,6 +12262,9 @@ namespace SoundMixer
 
         static readonly HashSet<string> loggedArt = new HashSet<string>();
         static readonly Dictionary<string, int> thumbTries = new Dictionary<string, int>();
+        // Each player's last song and a fingerprint of its picture, and when a new song first came with that same picture.
+        static readonly Dictionary<string, Tuple<string, BrowserArt.Prints>> lastArt = new Dictionary<string, Tuple<string, BrowserArt.Prints>>();
+        static readonly Dictionary<string, DateTime> staleSince = new Dictionary<string, DateTime>();
 
         static ImageSource ReadThumb(global::Windows.Storage.Streams.IRandomAccessStreamReference reference, out int srcW, out int srcH)
         {
@@ -11985,7 +12574,7 @@ namespace SoundMixer
     {
         static readonly object gate = new object();
         static readonly Queue<Job> jobs = new Queue<Job>();
-        static readonly Dictionary<string, ImageSource> found = new Dictionary<string, ImageSource>();
+        static readonly Dictionary<string, Tuple<ImageSource, Prints>> found = new Dictionary<string, Tuple<ImageSource, Prints>>();
         static readonly Dictionary<string, int> tries = new Dictionary<string, int>();
         static readonly Dictionary<string, DateTime> due = new Dictionary<string, DateTime>();
         static Thread worker;
@@ -12003,8 +12592,15 @@ namespace SoundMixer
             string key = id + "|" + songKey;
             lock (gate)
             {
-                ImageSource hit;
-                if (found.TryGetValue(key, out hit)) return hit;
+                // A full picture is only used while the small one Windows has is still the one it was matched to.
+                Tuple<ImageSource, Prints> hit;
+                if (found.TryGetValue(key, out hit))
+                {
+                    var now = Print(bs);
+                    if (now != null && Differ(now, hit.Item2) < 10) return hit.Item1;
+                    found.Remove(key); tries.Remove(key); due.Remove(key);
+                    Program.Log("Media card: the small picture changed after the full one was found; looking again.");
+                }
                 int n; tries.TryGetValue(key, out n);
                 DateTime when; due.TryGetValue(key, out when);
                 if (n >= 3 || DateTime.UtcNow < when) return null;
@@ -12034,12 +12630,13 @@ namespace SoundMixer
                 }
                 ImageSource big = null;
                 string how = "";
-                try { big = Search(job, out how); } catch (Exception ex) { how = "error " + ex.Message; }
-                if (big == null) continue;
+                Prints small = null;
+                try { small = Print(job.Small); big = Search(job, out how); } catch (Exception ex) { how = "error " + ex.Message; }
+                if (big == null || small == null) continue;
                 lock (gate)
                 {
                     if (found.Count > 40) found.Clear();
-                    found[job.Key] = big;
+                    found[job.Key] = Tuple.Create(big, small);
                 }
                 Program.Log("Media card: found the full picture (" + how + ") in the browser's saved files for " + job.Key.Split('|')[0] + ".");
                 var r = Ready;

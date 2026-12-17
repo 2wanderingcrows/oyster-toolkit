@@ -3314,7 +3314,14 @@ namespace LeanbackMode
         }
 
         static readonly Dictionary<WF.ToolStrip, bool> gutters = new Dictionary<WF.ToolStrip, bool>();
-        static int TextLeft(WF.ToolStrip m) { bool on; return Px(m != null && gutters.TryGetValue(m, out on) && on ? 40 : 12); }
+        static int TextLeft(WF.ToolStrip m) { bool on; return Px(m != null && gutters.TryGetValue(m, out on) && on ? 40 : 12) + Lane(m); }
+
+        // A menu whose submenus open to the left shows their arrows on the left, pointing left, as Windows does: every
+        // row moves over by a narrow lane for the arrow. The menu keeps its width (the room on the right that the
+        // arrow used is still there), so nothing jumps when the side is picked.
+        static readonly Dictionary<WF.ToolStrip, bool> lanes = new Dictionary<WF.ToolStrip, bool>();
+        static int Lane(WF.ToolStrip m) { bool on; return m != null && lanes.TryGetValue(m, out on) && on ? Px(14) : 0; }
+        static bool OpensLeft(WF.ToolStripMenuItem mi) { return mi != null && mi.HasDropDownItems && mi.DropDownDirection == WF.ToolStripDropDownDirection.Left; }
 
         static void Dress(WF.ToolStripDropDown m)
         {
@@ -3322,19 +3329,28 @@ namespace LeanbackMode
             ReadLook();
             if (m.IsHandleCreated) Frame(m);
             gutters[m] = Gutter(m);
+            m.Opened -= PickSides; m.Opened += PickSides;
             m.Font = textFont;
             m.BackColor = Bg;
             m.ForeColor = Fg;
             var pad = new WF.Padding(0, Px(2), 0, Px(2));
             if (m.Padding != pad) m.Padding = pad;
-            int width = Px(160), left = TextLeft(m);
+            bool gutter; gutters.TryGetValue(m, out gutter);
+            int width = Px(160), left = Px(gutter ? 40 : 12);
+            bool subs = false;
+            foreach (WF.ToolStripItem it in m.Items)
+            {
+                var sub = it as WF.ToolStripMenuItem;
+                if (sub != null && it.Available && sub.HasDropDownItems) subs = true;
+            }
             foreach (WF.ToolStripItem it in m.Items)
             {
                 var mi = it as WF.ToolStripMenuItem;
                 if (mi == null || !it.Available) continue;
-                // Room on the right for the submenu arrow, a check mark (when there's no gutter) or the update dot.
+                // Room on the right for the submenu arrow, a check mark (when there's no gutter) or the update dot,
+                // and in a menu with submenus, room for the arrow lane on the left too (see Lane), so no row is cut off.
                 bool marks = mi.HasDropDownItems || it.AccessibleDescription == "dot" || (mi.Checked && it.Tag is string);
-                int w = left + WF.TextRenderer.MeasureText(it.Text ?? "", textFont, SD.Size.Empty, WF.TextFormatFlags.SingleLine | WF.TextFormatFlags.NoPadding).Width + Px(marks ? 48 : 20);
+                int w = left + WF.TextRenderer.MeasureText(it.Text ?? "", textFont, SD.Size.Empty, WF.TextFormatFlags.SingleLine | WF.TextFormatFlags.NoPadding).Width + Px(marks ? 48 : subs ? 34 : 20);
                 width = Math.Max(width, w);
             }
             foreach (WF.ToolStripItem it in m.Items)
@@ -3359,17 +3375,50 @@ namespace LeanbackMode
         {
             var mi = sender as WF.ToolStripMenuItem;
             if (mi == null || mi.Owner == null || !mi.HasDropDownItems) return;
+            try { mi.DropDownDirection = Side(mi); }
+            catch { }
+            var owner = mi.Owner as WF.ToolStripDropDown;
+            if (owner != null) SetLane(owner);
+        }
+
+        static WF.ToolStripDropDownDirection Side(WF.ToolStripMenuItem mi)
+        {
+            var menu = mi.Owner.RectangleToScreen(mi.Owner.ClientRectangle);
+            var wa = WF.Screen.FromRectangle(menu).WorkingArea;
+            Dress(mi.DropDown);
+            int w = Measure(mi.DropDown).Width; // its rows may have been filled in just now
+            bool right = menu.Right + w <= wa.Right, left = menu.Left - w >= wa.Left;
+            return right || !left ? WF.ToolStripDropDownDirection.Right : WF.ToolStripDropDownDirection.Left;
+        }
+
+        // As soon as a menu is on screen, pick each submenu's side, so its arrow is drawn on that side from the start.
+        static void PickSides(object sender, EventArgs e)
+        {
+            var m = sender as WF.ToolStripDropDown;
+            if (m == null) return;
             try
             {
-                var menu = mi.Owner.RectangleToScreen(mi.Owner.ClientRectangle);
-                var wa = WF.Screen.FromRectangle(menu).WorkingArea;
-                Dress(mi.DropDown);
-                int w = Measure(mi.DropDown).Width; // its rows may have been filled in just now
-                bool right = menu.Right + w <= wa.Right, left = menu.Left - w >= wa.Left;
-                mi.DropDownDirection = right || !left ? WF.ToolStripDropDownDirection.Right : WF.ToolStripDropDownDirection.Left;
+                foreach (WF.ToolStripItem it in m.Items)
+                {
+                    var mi = it as WF.ToolStripMenuItem;
+                    if (mi != null && it.Available && mi.HasDropDownItems) mi.DropDownDirection = Side(mi);
+                }
             }
             catch { }
+            SetLane(m);
         }
+
+        static void SetLane(WF.ToolStripDropDown m)
+        {
+            bool any = false;
+            foreach (WF.ToolStripItem it in m.Items)
+                if (it.Available && OpensLeft(it as WF.ToolStripMenuItem)) any = true;
+            bool was;
+            if (lanes.TryGetValue(m, out was) && was == any) return;
+            lanes[m] = any;
+            m.Invalidate();
+        }
+
 
         // The menu's surface is the toolkit's wash (see Wash); hover, press and separators are Windows 11's own
         // see-through fills over it, so they sit as lightly on any accent as they do on Windows' plain grey.
@@ -3461,18 +3510,22 @@ namespace LeanbackMode
                 using (var b = new SD.SolidBrush(it.Pressed ? Down : Hot)) g.FillPath(b, path);
             }
             string glyph = it.Tag as string;
-            if (!string.IsNullOrEmpty(glyph)) Glyph(g, glyph, iconFont, it.Enabled ? Fg : Dim, new SD.RectangleF(Px(12), 0, Px(16), it.Height));
+            int lane = Lane(it.Owner);
+            bool leftArrow = OpensLeft(mi);
+            if (!string.IsNullOrEmpty(glyph)) Glyph(g, glyph, iconFont, it.Enabled ? Fg : Dim, new SD.RectangleF(Px(12) + lane, 0, Px(16), it.Height));
             int right = (it.Owner != null ? Math.Min(it.Width, it.Owner.ClientSize.Width - it.Bounds.X) : it.Width) - Px(12);
             if (it.AccessibleDescription == "dot")
                 using (var b = new SD.SolidBrush(AccentNow()))
-                    g.FillEllipse(b, right - Px(mi != null && mi.HasDropDownItems ? 24 : 8), it.Height / 2f - Px(4), Px(8), Px(8));
-            if (mi != null && mi.HasDropDownItems)
+                    g.FillEllipse(b, right - Px(mi != null && mi.HasDropDownItems && !leftArrow ? 24 : 8), it.Height / 2f - Px(4), Px(8), Px(8));
+            if (leftArrow)
+                Glyph(g, "\uE76B", arrowFont, it.Enabled ? Sub : Dim, new SD.RectangleF(Px(5), 0, Px(14), it.Height));
+            else if (mi != null && mi.HasDropDownItems)
                 Glyph(g, "\uE76C", arrowFont, it.Enabled ? Sub : Dim, new SD.RectangleF(right - Px(16), 0, Px(16), it.Height));
             if (mi != null && mi.Checked)
             {
                 // In the gutter when the row has no glyph (as Windows does); otherwise at the right end.
                 bool inGutter = !(it.Tag is string);
-                var r = inGutter ? new SD.RectangleF(Px(12), 0, Px(16), it.Height) : new SD.RectangleF(right - Px(16), 0, Px(16), it.Height);
+                var r = inGutter ? new SD.RectangleF(Px(12) + lane, 0, Px(16), it.Height) : new SD.RectangleF(right - Px(16), 0, Px(16), it.Height);
                 Glyph(g, "\uE73E", iconFont, it.Enabled ? Fg : Dim, r);
             }
         }
@@ -4208,6 +4261,8 @@ namespace LeanbackMode
                 try { settings.Save(); } catch (Exception ex) { Log.Write("save failed: " + ex.Message); }
                 UpdateUi();
             });
+            menu.Items.Add(new ToolStripMenuItem("Support on Ko-fi", null, delegate { try { Process.Start("https://ko-fi.com/wanderingcrow"); } catch { } }) { ToolTipText = "If you're feeling generous :)" }); // the very top (Max, 2026-12-16)
+            menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add(statusItem);
             menu.Items.Add(toggleItem);
             menu.Items.Add(new ToolStripSeparator());
@@ -4227,7 +4282,6 @@ namespace LeanbackMode
             menu.Items.Add(new ToolStripMenuItem("Preview transition", null, delegate { Preview(); }));
             menu.Items.Add(new ToolStripMenuItem("Edit settings...", null, delegate { Process.Start("notepad.exe", "\"" + Settings.FilePath + "\""); }));
             menu.Items.Add(new ToolStripMenuItem("Check for updates", null, delegate { OysterUpdates.Open(); }));
-            menu.Items.Add(new ToolStripMenuItem("Support on Ko-fi", null, delegate { try { Process.Start("https://ko-fi.com/wanderingcrow"); } catch { } }) { ToolTipText = "If you're feeling generous :)" });
             menu.Items.Add(new ToolStripMenuItem("Exit (back to desktop mode)", null, delegate { ExitApp(); }));
             trayMenu = menu;
             ModernMenuRenderer.Style(menu, false);

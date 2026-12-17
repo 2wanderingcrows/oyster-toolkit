@@ -1,5 +1,11 @@
 # Leanback Mode changelog
 
+## 1.31
+- "Support on Ko-fi" is now the very top item of the tray right-click menu, with a line under it.
+
+## 1.30
+- When a submenu in the tray menu opens to the left, its arrow is on the left too and points left, like Windows' own menus.
+
 ## 1.29
 - The Leanback screen submenu in the tray menu opens to the left when there isn't room to the right on the same screen, so it never spills onto a second monitor.
 

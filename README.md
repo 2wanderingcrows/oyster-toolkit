@@ -60,7 +60,7 @@ Chat, music and notes in three windows you keep hunting for. Drag them together 
 
 One more video, one quick look at chat, and the afternoon is gone. Focus Guard keeps your attention on your work.
 
-- **Focus modes**: click the tray circle for Work, Study or Deep focus, and distractions stay blocked until you switch
+- **Focus modes**: click the tray tile for Work, Study or Deep focus, and distractions stay blocked until you switch
 - **Ready-made block lists**: social media, news, video, gaming, shopping, gambling and adult content, or your own
 - Works in **every browser**, private and incognito windows included
 - A built-in **Pomodoro timer**, and **locked** sessions that can't be stopped early
@@ -140,7 +140,7 @@ Sign in and a dozen apps throw their windows at you. Pick which ones open minimi
 
 Every tool behind one tray icon, with quick switches and a settings page for each.
 
-- **A Control Center in the tray**: a circle for each tool, drag to reorder, right-click for more
+- **A Control Center in the tray**: a tile for each tool, drag to reorder, right-click for more
 - One click between Leanback and desktop mode
 - **Privacy and security**: location and camera switches, and Microsoft Defender's status, in one place
 - **Profiles**: switch your Desk, Couch or Work setup in one click

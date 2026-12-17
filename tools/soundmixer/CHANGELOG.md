@@ -1,5 +1,37 @@
 # Sound Mixer changelog
 
+## 1.69
+- Pills (the thick sliders in each app's icon color, before called App colors) is now the default slider style, including for anyone who never picked one. Anyone who chose the old Standard style keeps it, now called Classic.
+- App colors sliders: the round knob now sits flush against the bar. The thin light ring around it, which looked like a small gap between the knob and the colored bar, is gone, and the knob's shadow is softer.
+
+## 1.68
+- The media card's play/pause button no longer blinks between play and pause after you click it. It changes once, right away, and stays that way while the player catches up. It only switches back if the player really didn't start or stop.
+- A quick play then pause on the media card now always ends paused, even when the player is slow to report back.
+- App colors sliders: the live sound level shade now starts right at the left end of the slider and follows its rounded start, instead of beginning a little way in. It fades in softly at very low levels, so there is never a thin bar.
+
+## 1.67
+- Fixed a thin vertical bar at the start of App colors sliders (Microsoft Edge, Master volume) while sound was playing quietly. The live level shade now starts inside the bar and stays hidden until it is wide enough to look like a small pill.
+- Muting or unmuting an app plays the toolkit's soft switch click (a little higher for unmute). It follows Click sounds in the toolkit's Appearance settings and stays quiet while your output is muted.
+
+## 1.66
+- "Support on Ko-fi" is now the very top item of the tray right-click menu, with a line under it.
+
+## 1.63
+- Hide microphones you never use: right-click one in the microphone list (under the microphone's name) and choose Hide from list. The microphone in use always shows.
+- Outputs use the same words: right-click one in the outputs list and choose Hide from list.
+- Bring a hidden output or microphone back by right-clicking the output's name at the top of the mixer, or the microphone's name, and choosing Show with its name. This works even when the list has nothing else left in it.
+
+## 1.62
+- The microphone's options box and its list of microphones now span the panel with the same space on the left and right as the output list, so every expanded box lines up.
+
+## 1.61
+- Each app's output button is a rounded square instead of a circle, matching the mixer's other buttons.
+
+## 1.60
+- The media card is as tall as Windows 11's own media card in quick settings again, with a little more room around the title. In Leanback Mode (or any screen scaled above 125%) it stays as short as in 1.58, so every app's slider still fits.
+- Each app's output button is a little smaller, so it no longer crowds the slider's knob below it. It stays lined up with the other buttons on the right.
+- The media card no longer shows the last video's picture for a new one. Chrome and Edge tell Windows the new video's name before they have its picture, and until then still hand over the old one; Sound Mixer took that as the new video's picture and kept it, and then found a sharper copy of the wrong picture too. Now a picture that's the same as the last song's is read again for a few seconds until the new one arrives, and a sharper copy is only used while it still matches the picture Windows has.
+
 ## 1.59
 - Everything in the mixer lines up in two columns: the output's tile, every app's icon, the microphone and the master volume's speaker on the left; the settings button, every app's output button, the microphone's settings and lock, and the master volume's percent on the right. The app cards have the same gap on both sides, and the scroll bar no longer pushes them in.
 - Each app's output button now looks like the media card's: a round button with the output's icon, no arrow, and the same soft shade under the pointer. Its tooltip says "Change Output". It opens the outputs menu over the mixer instead of a list between the sliders, and the menu closes when you pick one.

@@ -180,9 +180,10 @@
               <!-- Runs on under the knob to its middle, so the tint meets the knob with no gap. -->
               <Border x:Name="F" Height="26" CornerRadius="13" Margin="0,0,-13,0" VerticalAlignment="Center" Background="{Binding PillFill}"/>
               <!-- The live sound level, like the standard slider's but quieter: a slightly deeper shade of the same
-                   colour growing from the left inside the tint, no glow. -->
+                   colour inside the tint, no glow. It has the tint's exact shape and is uncovered from the very left edge up to
+                   the level (PeakMask), so it follows the pill's rounded start; squeezing it narrower left a thin bar at low levels. -->
               <Border x:Name="M" Height="26" CornerRadius="13" Margin="0,0,-13,0" VerticalAlignment="Center" Background="{Binding PillLevel}"
-                      RenderTransformOrigin="0,0.5" RenderTransform="{Binding PeakTransform}"/>
+                      OpacityMask="{Binding PeakMask}"/>
             </Grid>
             <ControlTemplate.Triggers>
               <DataTrigger Binding="{Binding Muted}" Value="True"><Setter TargetName="F" Property="Background" Value="{DynamicResource Off}"/><Setter TargetName="M" Property="Visibility" Value="Collapsed"/></DataTrigger>
@@ -196,9 +197,10 @@
         <Setter.Value>
           <ControlTemplate TargetType="Thumb">
             <Grid Width="26" Height="26" Background="Transparent">
-              <Ellipse x:Name="Knob" Fill="{Binding PillKnob}" Stroke="{Binding PillRing}" StrokeThickness="1.25" RenderTransformOrigin="0.5,0.5">
+              <!-- No light ring and only a faint shadow: a ring read as a thin gap between the knob and the bar around it. -->
+              <Ellipse x:Name="Knob" Fill="{Binding PillKnob}" RenderTransformOrigin="0.5,0.5">
                 <Ellipse.RenderTransform><ScaleTransform x:Name="KnobScale" ScaleX="1" ScaleY="1"/></Ellipse.RenderTransform>
-                <Ellipse.Effect><DropShadowEffect BlurRadius="6" ShadowDepth="1" Opacity="0.25"/></Ellipse.Effect>
+                <Ellipse.Effect><DropShadowEffect BlurRadius="4" ShadowDepth="0.5" Opacity="0.16"/></Ellipse.Effect>
               </Ellipse>
               <!-- The volume number, as on the standard slider: a 100 x 60 px area that ends at the top of the knob. -->
               <Border x:Name="Tip" Opacity="0" IsHitTestVisible="False" VerticalAlignment="Bottom" HorizontalAlignment="Center" Margin="-37,-60,-37,26" MinWidth="34" Padding="9,4" CornerRadius="8"
@@ -403,21 +405,21 @@
       </Setter>
     </Style>
 
-    <!-- An app's output button: a 30 px round button with the output's icon, the same as the media card's had
+    <!-- An app's output button: a 26 px rounded-square button (a squircle, like the mixer's other buttons) with the output's icon, the same as the media card's had
          (a soft fill, a gentle shade under the pointer). No arrow: it opens the outputs menu over the mixer. -->
     <Style x:Key="RouteBtn" TargetType="Button">
       <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
       <Setter Property="Background" Value="{DynamicResource Soft}"/>
       <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
-      <Setter Property="Width" Value="30"/>
-      <Setter Property="Height" Value="30"/>
+      <Setter Property="Width" Value="26"/>
+      <Setter Property="Height" Value="26"/>
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="Button">
             <Grid>
-              <Border x:Name="Bg" CornerRadius="15" Background="{TemplateBinding Background}"/>
-              <Border x:Name="Shade" CornerRadius="15" Background="{TemplateBinding Foreground}" Opacity="0"/>
-              <Border x:Name="Ring" CornerRadius="15" BorderThickness="1.5" BorderBrush="Transparent"/>
+              <Border x:Name="Bg" CornerRadius="8" Background="{TemplateBinding Background}"/>
+              <Border x:Name="Shade" CornerRadius="8" Background="{TemplateBinding Foreground}" Opacity="0"/>
+              <Border x:Name="Ring" CornerRadius="8" BorderThickness="1.5" BorderBrush="Transparent"/>
               <ContentPresenter x:Name="Glyph" HorizontalAlignment="Center" VerticalAlignment="Center"/>
             </Grid>
             <ControlTemplate.Triggers>
@@ -662,11 +664,11 @@
           </Button>
 
           <DockPanel Grid.Column="1" Grid.ColumnSpan="2" Margin="6,4,0,0" LastChildFill="True">
-            <!-- Where this app plays: just the output's icon in a round button, like the media card's (grey while it
+            <!-- Where this app plays: just the output's icon in a rounded-square button (grey while it
                  follows the default output, the accent colour once you picked one). Click for the outputs menu. -->
-            <Button DockPanel.Dock="Right" Style="{StaticResource RouteBtn}" Margin="0,-5,0,-5" Command="{Binding ToggleRoutes}" Visibility="{Binding CanRoute, Converter={StaticResource Vis}}"
+            <Button DockPanel.Dock="Right" Style="{StaticResource RouteBtn}" Margin="0,-3,2,-3" Command="{Binding ToggleRoutes}" Visibility="{Binding CanRoute, Converter={StaticResource Vis}}"
                     ToolTip="Change Output" AutomationProperties.Name="{Binding RouteTip}">
-              <Path Width="15" Height="15" Stretch="Uniform" Stroke="{Binding RouteInk}" StrokeThickness="1.6" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+              <Path Width="13" Height="13" Stretch="Uniform" Stroke="{Binding RouteInk}" StrokeThickness="1.6" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
                     Data="{Binding RouteGlyph}"/>
             </Button>
             <Border DockPanel.Dock="Right" Width="24" Height="24" Margin="0,0,4,0" CornerRadius="12" Background="Transparent" VerticalAlignment="Center"
@@ -842,7 +844,8 @@
     <!-- One player's card. In the middle it is the full card; to the side it shrinks to a pill showing a sliver of
          its picture, and what's on it fades away (the carousel sets Full and Open). -->
     <DataTemplate x:Key="MediaCardTpl">
-      <Border CornerRadius="16" Background="{DynamicResource MediaBg}" BorderBrush="{DynamicResource Line}" BorderThickness="1" MinHeight="150"
+      <Border CornerRadius="16" Background="{DynamicResource MediaBg}" BorderBrush="{DynamicResource Line}" BorderThickness="1"
+              MinHeight="{Binding DataContext.CardMin, RelativeSource={RelativeSource AncestorType=ItemsControl}, FallbackValue=178}"
               ToolTip="{Binding Tip}" ToolTipService.InitialShowDelay="2500" AutomationProperties.Name="{Binding Tip}">
         <Border.Effect>
           <DropShadowEffect BlurRadius="26" ShadowDepth="6" Direction="270" Opacity="0.30" Color="#000000"/>
@@ -1165,7 +1168,7 @@
                 </Style.Triggers></Style></Path.Style>
               </Path>
             </Button>
-            <Button Style="{StaticResource Flat}" Padding="6,5,10,5" HorizontalAlignment="Left" Command="{Binding DataContext.ToggleDevices, ElementName=Panel}"
+            <Button x:Name="OutputHeader" Style="{StaticResource Flat}" Padding="6,5,10,5" HorizontalAlignment="Left" Command="{Binding DataContext.ToggleDevices, ElementName=Panel}"
                     ToolTip="Choose where sound plays" AutomationProperties.Name="{Binding DataContext.DevicesTip, ElementName=Panel}">
               <StackPanel Orientation="Horizontal">
                 <Border Width="32" Height="32" CornerRadius="9" Background="{DynamicResource Accent}">
@@ -1253,7 +1256,7 @@
               <RowDefinition Height="Auto"/>
             </Grid.RowDefinitions>
             <Button Grid.RowSpan="2" Style="{StaticResource MicTile}" Command="{Binding ToggleMute}" AutomationProperties.Name="{Binding MuteTip}"/>
-            <DockPanel Grid.Column="1" Grid.ColumnSpan="2" Margin="6,4,0,0" LastChildFill="True">
+            <DockPanel x:Name="MicHeader" Grid.Column="1" Grid.ColumnSpan="2" Margin="6,4,0,0" LastChildFill="True">
               <!-- The microphone's options: just a settings icon (the shortcut shows inside the options). -->
               <Button DockPanel.Dock="Right" Style="{StaticResource Round}" Width="30" Height="30" Margin="0,-6,0,-6" Command="{Binding ToggleOptions}" AutomationProperties.Name="{Binding OptionsTip}">
                 <Path Width="15" Height="15" Stretch="Uniform" Stroke="{DynamicResource Ink2}" StrokeThickness="1.6" StrokeLineJoin="Round"
@@ -1296,7 +1299,7 @@
           </Grid>
 
           <!-- Every microphone that is plugged in: click one to use it everywhere (Windows' default input). -->
-          <Border Margin="8,0,8,8" CornerRadius="11" Background="{DynamicResource Card}" BorderBrush="{DynamicResource Line}" BorderThickness="1" Padding="4"
+          <Border Margin="12,0,12,8" CornerRadius="11" Background="{DynamicResource Card}" BorderBrush="{DynamicResource Line}" BorderThickness="1" Padding="4"
                   Visibility="Collapsed" ClipToBounds="True" sm:Reveal.Open="{Binding ShowInputs}">
             <ItemsControl ItemsSource="{Binding Inputs}" Focusable="False">
               <ItemsControl.ItemTemplate>
@@ -1317,8 +1320,9 @@
             </ItemsControl>
           </Border>
 
-          <!-- The microphone's options: the shortcut that mutes every app, and how it shows. -->
-          <Border Margin="56,0,18,8" CornerRadius="10" Background="{DynamicResource Card}" BorderBrush="{DynamicResource Line}" BorderThickness="1" Padding="12,8,12,6"
+          <!-- The microphone's options: the shortcut that mutes every app, and how it shows. Same 12 px insets as the
+               output list and the microphone list, so every expanded box spans the panel symmetrically. -->
+          <Border Margin="12,0,12,8" CornerRadius="11" Background="{DynamicResource Card}" BorderBrush="{DynamicResource Line}" BorderThickness="1" Padding="12,8,12,6"
                   Visibility="Collapsed" ClipToBounds="True" sm:Reveal.Open="{Binding ShowOptions}">
             <StackPanel>
               <DockPanel Margin="0,2,0,7">

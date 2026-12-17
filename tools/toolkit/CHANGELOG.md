@@ -1,5 +1,27 @@
 # Toolkit tray app changelog
 
+## 2.23
+- Sound Mixer's slider styles are now called Pills and Classic. Pills (thick sliders in each app's icon color) is the new default, including for everyone who never picked a style. If you chose the old Standard style, you keep it, now called Classic.
+
+## 2.22
+- "Support on Ko-fi" is now the very top item of the tray right-click menu, with a line under it.
+
+## 2.20
+- Help: "How do I hide an output or microphone I never use?" explains Sound Mixer's Hide from list, and how to bring a hidden one back.
+
+## 2.19
+- The tray icon's right-click menu now has "Support on Ko-fi", right above Quit, just like Sound Mixer's.
+- The click when you flip a switch or tile is now one single clean tap, a little lower for off than for on. The old sound was a tap with a thump right behind it, which could sound like a double click. A second click can't fire within a split second of the first either.
+- The microphone tile in the tray panel no longer plays the click, because Mic Mute already plays its own sound.
+
+## 2.18
+- The tools in the tray panel are squircles (rounded squares) instead of circles, to match the app icon and the rest of the toolkit. Settings and Help now call them tiles.
+
+## 2.17
+- Names under the circles in the tray panel ("Desktop mode", "Game Mode" and the rest) are never cut off at the edges any more. They use the full width of their spot and wrap onto a second line between words when they need to.
+- The built-in check that runs before every release now also fails when any text is cut off at its sides, so this can't come back unnoticed.
+- When a submenu in the tray menu or a circle's menu opens to the left (Profile, Game Mode), its arrow is on the left too and points left, like Windows' own menus.
+
 ## 2.16
 - "Colours" is now spelled "colors" everywhere in the settings.
 - New switch under Advanced on the Sound Mixer page: "Open links in their web app" (on by default).
