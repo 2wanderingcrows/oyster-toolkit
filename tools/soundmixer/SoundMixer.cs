@@ -14587,17 +14587,14 @@ namespace SoundMixer
                     "<p>Comment <button aria-label=\"Like this comment\">+</button></p>" +
                     "<div id=player-bar><button aria-label=\"Dislike\" aria-pressed=\"false\" " + tg + ">-</button>" +
                     "<button aria-label=\"Like\" aria-pressed=\"false\" " + tg + ">+</button><button aria-label=\"Shuffle\">~</button></div>");
-                string common = "--user-data-dir=\"" + Path.Combine(dir, "profile") + "\" --no-first-run --no-default-browser-check --new-window ";
+                string common = "--user-data-dir=\"" + Path.Combine(dir, "profile") + "\" --no-first-run --no-default-browser-check --new-window --disable-gpu --disable-extensions --disable-background-networking ";
                 string likeArgs = common + "\"" + new Uri(a).AbsoluteUri + "\"";
                 Process.Start(exe, likeArgs);
                 IntPtr win = IntPtr.Zero;
                 var wait = Stopwatch.StartNew();
-                int opened = 0;
-                while (win == IntPtr.Zero && wait.ElapsedMilliseconds < 45000)
+                while (win == IntPtr.Zero && wait.ElapsedMilliseconds < 60000)
                 {
                     Thread.Sleep(500);
-                    // On a slow runner the browser can show a window with no page in it (titled with its own path): ask again.
-                    if (opened < 2 && wait.ElapsedMilliseconds > 12000 * (opened + 1)) { opened++; try { Process.Start(exe, likeArgs); } catch { } }
                     foreach (var w in BrowserWindows(process))
                         if (Title(w).IndexOf("Like Sample Song", StringComparison.OrdinalIgnoreCase) >= 0) { win = w; break; }
                 }
@@ -14773,19 +14770,16 @@ namespace SoundMixer
                 string a = Path.Combine(dir, "video.html"), b = Path.Combine(dir, "other.html");
                 File.WriteAllText(a, "<!doctype html><title>Owner Video Sample Title - YouTube</title><p>video");
                 File.WriteAllText(b, "<!doctype html><title>Some Other Page</title><p>other");
-                string common = "--user-data-dir=\"" + Path.Combine(dir, "profile") + "\" --no-first-run --no-default-browser-check --disable-features=msEdgeTabPreview --enable-logging --v=1 ";
+                string common = "--user-data-dir=\"" + Path.Combine(dir, "profile") + "\" --no-first-run --no-default-browser-check --disable-features=msEdgeTabPreview --enable-logging --v=1 --disable-gpu --disable-extensions --disable-background-networking ";
                 // One window, two tabs: the browser shows the first address it's given, the video waits behind it.
                 string jumpArgs = common + "\"" + new Uri(b).AbsoluteUri + "\" \"" + new Uri(a).AbsoluteUri + "\"";
                 Process.Start(exe, jumpArgs);
                 IntPtr win = IntPtr.Zero;
                 var wait = Stopwatch.StartNew();
                 string titles = "";
-                int opened = 0;
-                while (win == IntPtr.Zero && wait.ElapsedMilliseconds < 45000)
+                while (win == IntPtr.Zero && wait.ElapsedMilliseconds < 60000)
                 {
                     Thread.Sleep(500);
-                    // On a slow runner the browser can show a window with no page in it (titled with its own path): ask again.
-                    if (opened < 2 && wait.ElapsedMilliseconds > 12000 * (opened + 1)) { opened++; try { Process.Start(exe, jumpArgs); } catch { } }
                     titles = "";
                     foreach (var w in BrowserWindows(process))
                     {
