@@ -68,7 +68,7 @@ namespace OysterToolkit
 
     static class Program
     {
-        public const string Version = "2.26";
+        public const string Version = "2.27";
         public const string Site = "https://2wanderingcrows.github.io/oyster-toolkit/";
         public const string Repo = "https://github.com/2wanderingcrows/oyster-toolkit";
         public const string Kofi = "https://ko-fi.com/wanderingcrow";
@@ -708,10 +708,10 @@ namespace OysterToolkit
 
         public static bool RunParked(string name) { return File.Exists(Path.Combine(P.Parked, name + ".run.txt")); }
 
-        public static void SetRun(string name, bool on)
+        public static void SetRun(string name, bool on, bool endWelcome = true)
         {
             if (Shell.Demo) return;
-            if (on) Welcome.End();
+            if (on && endWelcome) Welcome.End();
             string parked = Path.Combine(P.Parked, name + ".run.txt");
             try
             {
@@ -1102,6 +1102,16 @@ namespace OysterToolkit
         public static bool Enabled { get { return !Startup.RunParked(RunName); } }
         public static void Start() { Procs.StartTool("SoundMixer", P.SmxExe, ""); }
         public static void Stop() { Procs.StopTool("SoundMixer", P.SmxExe, 3000, 3000, true, null); }
+
+        // Sound Mixer is always on (2026-12-17). A PC where it was switched off (or a first install that parked it) gets
+        // its startup entry back and the mixer started, once, when the toolkit starts. Doesn't end the first-run welcome.
+        public static void KeepOn()
+        {
+            if (Shell.Demo || !Installed || !Startup.RunParked(RunName)) return;
+            Startup.SetRun(RunName, true, false);
+            Log.Write("Sound Mixer was off; turned it back on (it is always on now)");
+            if (!Procs.Running("SoundMixer")) Start();
+        }
         // Opens the mixer panel of the running copy (or starts it, which opens it).
         public static void Open() { Procs.Start(P.SmxExe, "--open"); }
         public static void UseOutput(string id) { Procs.RunAndWait(P.SmxExe, "--set-output \"" + id + "\"", 5000); }
@@ -4653,6 +4663,9 @@ namespace OysterToolkit
         public string GlyphData;
         public Func<bool> GetInstalled, GetOn, GetRunning;
         public Action<bool> SetOn;
+        // Sound Mixer is always on: no On/Off switch, not stopped by Pause, not counted in "N of M tools are on".
+        public bool AlwaysOn;
+        public bool CanSwitch { get { return Installed && SetOn != null && !AlwaysOn; } }
         public string Name { get { return NameText; } }
         public string Mono { get { return MonoText; } }
         public Brush Tile { get { return TileBrush; } }
@@ -4682,6 +4695,7 @@ namespace OysterToolkit
             {
                 if (GetInstalled == null) return "Coming soon";
                 if (!Installed) return Installing ? "Installing\u2026" : "Not installed";
+                if (AlwaysOn) return GetRunning() ? "Always on" : "Starting\u2026";
                 if (Shell.Paused) return "Paused";
                 if (!GetOn()) return "Off";
                 return GetRunning() ? "On" : "On, starting\u2026";
@@ -4692,15 +4706,15 @@ namespace OysterToolkit
         {
             get
             {
-                if (!Installed || Shell.Paused || !GetOn()) return (Brush)Application.Current.Resources["Off"];
+                if (!Installed || (!AlwaysOn && (Shell.Paused || !GetOn()))) return (Brush)Application.Current.Resources["Off"];
                 return (Brush)Application.Current.Resources[GetRunning() ? "Good" : "Warn"];
             }
         }
 
         public bool IsOn
         {
-            get { return Installed && GetOn() && !Shell.Paused; }
-            set { if (Installed && SetOn != null) SetOn(value); RaiseAll(); }
+            get { return Installed && (AlwaysOn || (GetOn() && !Shell.Paused)); }
+            set { if (Installed && SetOn != null && !AlwaysOn) SetOn(value); RaiseAll(); }
         }
     }
 
@@ -7485,7 +7499,6 @@ namespace OysterToolkit
             new Switch { Id = "glow", Label = null, Installed = s => s.MtjInstalled, Get = s => s.GlowOn, Set = (sh, on) => sh.SetGlowFile(on) },
             new Switch { Id = "autozoom", Label = "AutoZoom", Installed = s => s.AzInstalled, Get = s => s.AzEnabled, Set = (sh, on) => sh.SetAz(on) },
             new Switch { Id = "focusguard", Label = "Focus Guard", Installed = s => s.FgInstalled, Get = s => s.FgEnabled, Set = (sh, on) => sh.SetFocusGuard(on) },
-            new Switch { Id = "soundmixer", Label = "Sound Mixer", Installed = s => s.SmxInstalled, Get = s => s.SmxEnabled, Set = (sh, on) => sh.SetSoundMixer(on) },
             new Switch { Id = "windowtabs", Label = "Window Tabs", Installed = s => s.WtInstalled, Get = s => s.WtEnabled, Set = (sh, on) => sh.SetWindowTabs(on) },
             new Switch { Id = "gamemode", Label = "Game Mode", Installed = s => s.GmInstalled, Get = s => s.GmEnabled, Set = (sh, on) => sh.SetGameMode(on) },
         };
@@ -7800,7 +7813,7 @@ namespace OysterToolkit
         {
             var p = new Profile();
             p.Name = name; p.Color = color; p.Order = order;
-            p.On["leanback"] = lean; p.On["mouse"] = lean; p.On["mediatabjump"] = true; p.On["glow"] = true; p.On["autozoom"] = !lean; p.On["soundmixer"] = mic;
+            p.On["leanback"] = lean; p.On["mouse"] = lean; p.On["mediatabjump"] = true; p.On["glow"] = true; p.On["autozoom"] = !lean;
             p.Parts["leanback"] = new List<string> { "Mode=" + mode };
             return p;
         }
@@ -11912,7 +11925,7 @@ namespace OysterToolkit
 
             Groups.Add(new HelpGroup("Oyster Toolkit", "oyster")
                 .Q("How do I turn everything off quickly?",
-                   "Click the tray icon and press Turn off all. Every tool stops, and they stay off after a restart until you press it again. Pause 1 hour stops them for an hour and then turns them back on by itself. If the tray icon is gone, open Oyster Toolkit from the Start menu.")
+                   "Click the tray icon and press Turn off all. Every tool stops, and they stay off after a restart until you press it again. Pause 1 hour stops them for an hour and then turns them back on by itself. Sound Mixer keeps running either way, so your microphone switch always works. If the tray icon is gone, open Oyster Toolkit from the Start menu.")
                 .Q("Where are my settings and logs?",
                    "Each tool keeps its settings and a small log.txt in its own folder in %LOCALAPPDATA% (paste that into File Explorer's address bar): LeanbackMode, FocusGuard, SoundMixer, WindowTabs, AutoZoom and so on. The toolkit's own settings, profiles, log and update log are in the OysterToolkit folder, which the button opens.",
                    "Open logs folder", delegate { Directory.CreateDirectory(P.Data); Procs.Open(P.Data); })
@@ -12529,9 +12542,9 @@ namespace OysterToolkit
             smx.TileBrush = Theme.Tool("ToolTeal"); smx.GlyphData = Glyphs.Sound;
             smx.BlurbText = "A volume for every app in the tray, and any app on any speakers or headphones.";
             smx.GetInstalled = delegate { return shell.State.SmxInstalled; };
-            smx.GetOn = delegate { return shell.State.SmxEnabled; };
+            smx.GetOn = delegate { return true; };
             smx.GetRunning = delegate { return shell.State.SmxRunning; };
-            smx.SetOn = shell.SetSoundMixer;
+            smx.AlwaysOn = true; // no switch: the toolkit keeps it running (the microphone tile and media card need it)
             smx.Open = new Cmd(delegate { Page = "sound"; });
             Sound.Card = smx;
             Tools.Add(smx);
@@ -12638,7 +12651,7 @@ namespace OysterToolkit
             {
                 if (Shell.Paused) return "Everything is paused until " + Shell.PausedUntil.ToString("t", CultureInfo.CurrentCulture) + ".";
                 int installed = 0, on = 0;
-                foreach (var t in Tools) { if (!t.Installed || t.Folded) continue; installed++; if (t.GetOn()) on++; }
+                foreach (var t in Tools) { if (!t.Installed || t.Folded || t.AlwaysOn) continue; installed++; if (t.GetOn()) on++; }
                 if (installed == 0) return "No tools installed yet. Pick one below to get started.";
                 if (on == 0 && Welcome.Active) return "Your tools are installed and switched off, so nothing runs until you say so. Turn on the ones you want below.";
                 if (on == 0) return shell.IsAllOff ? "Every tool is off, and stays off after a restart, until you turn them back on." : "Every tool is off right now.";
@@ -12649,7 +12662,7 @@ namespace OysterToolkit
 
         bool AnyOn()
         {
-            foreach (var t in Tools) if (t.Installed && t.GetOn()) return true;
+            foreach (var t in Tools) if (t.Installed && !t.AlwaysOn && t.GetOn()) return true;
             return false;
         }
 
@@ -12702,10 +12715,26 @@ namespace OysterToolkit
             "location", "camera", "defender"
         };
 
+        // The tray panel's tiles have their own order (Max, 2026-12-17).
+        public static readonly string[] TileIds =
+        {
+            "leanback", "focusguard", "windowtabs", "gamemode", "mic", "autozoom", "defender", "location", "camera"
+        };
+
         public static int Rank(string id)
         {
             int i = Array.IndexOf(Ids, id);
             return i < 0 ? Ids.Length : i;
+        }
+
+        public static List<Tile> SortTiles(IEnumerable<Tile> tiles)
+        {
+            var list = new List<Tile>(tiles);
+            var at = new Dictionary<Tile, int>();
+            for (int i = 0; i < list.Count; i++) at[list[i]] = i;
+            Func<Tile, int> rank = delegate(Tile t) { int i = Array.IndexOf(TileIds, t.Id); return i < 0 ? TileIds.Length : i; };
+            list.Sort(delegate(Tile a, Tile b) { int c = rank(a).CompareTo(rank(b)); return c != 0 ? c : at[a].CompareTo(at[b]); });
+            return list;
         }
 
         // A stable sort by Rank (List.Sort isn't stable).
@@ -13281,9 +13310,9 @@ namespace OysterToolkit
             mic.Id = "mic"; mic.OnId = "micon"; mic.AlertId = "micoff"; mic.Label = "Microphone";
             mic.GetInstalled = delegate { return S.SmxInstalled; };
             mic.GlyphData = Glyphs.Mic; mic.ColorKey = "ToolRed";
-            mic.GetEnabled = delegate { return S.SmxInstalled && S.SmxEnabled && S.SmxRunning && !Shell.Paused; };
+            mic.GetEnabled = delegate { return S.SmxInstalled && S.SmxRunning; };
             // Lit green while the mic is on and red (with a slash) while it's muted; grey only when it can't be reached.
-            Func<bool> micReady = delegate { return S.SmxInstalled && S.SmxEnabled && S.SmxRunning && !Shell.Paused; };
+            Func<bool> micReady = delegate { return S.SmxInstalled && S.SmxRunning; };
             mic.GetOn = micReady;
             mic.GetAlert = delegate { return micReady() && S.MicMuted; };
             mic.GetLabel = delegate { return !micReady() ? "Microphone" : S.MicMuted ? "Muted" : "Mic on"; };
@@ -13291,8 +13320,6 @@ namespace OysterToolkit
             mic.GetSub = delegate
             {
                 if (!S.SmxInstalled) return "Needs Sound Mixer";
-                if (Shell.Paused) return "Paused";
-                if (!S.SmxEnabled) return "Sound Mixer is off";
                 if (!S.SmxRunning) return "Starting\u2026";
                 return S.MicMuted ? "Click to unmute every app" : "Click to mute every app";
             };
@@ -13332,17 +13359,7 @@ namespace OysterToolkit
                 else focus.SetMode("off");
             };
             Tiles.Add(fgTile);
-            Tiles.Add(MakeTile("soundmixer", "Sound Mixer", Glyphs.Sound, "ToolTeal",
-                delegate { return S.SmxInstalled; },
-                delegate { return S.SmxEnabled; },
-                delegate
-                {
-                    if (!S.SmxRunning) return "Starting\u2026";
-                    string o = Ini.Get(S.SmxStatus, "Output", "");
-                    if (o.Length == 0) return "On";
-                    return o + ", " + (Ini.Bool(S.SmxStatus, "Muted", false) ? "muted" : Ini.Get(S.SmxStatus, "Volume", "") + "%");
-                },
-                shell.SetSoundMixer));
+            // Sound Mixer has no tile: it is always on (2026-12-17). The microphone tile above is its quick switch.
             Tiles.Add(MakeTile("windowtabs", "Window Tabs", Glyphs.Tabs, "ToolIndigo",
                 delegate { return S.WtInstalled; },
                 delegate { return S.WtEnabled; },
@@ -13410,7 +13427,7 @@ namespace OysterToolkit
                 tile.GetOn = delegate { DateTime until; return !shell.ToolPausedUntil(id, out until) && on(); };
             }
 
-            var tileOrder = ToolOrder.Sort(Tiles, delegate(Tile t) { return t.Id; });
+            var tileOrder = ToolOrder.SortTiles(Tiles);
             Tiles.Clear();
             foreach (var t in tileOrder) Tiles.Add(t);
 
@@ -13422,9 +13439,9 @@ namespace OysterToolkit
             if (!Shell.Demo)
             {
                 // The order you dragged the circles into last time. Tools it doesn't name keep their usual place at the end.
-                // Once, the circles take the toolkit's new order (Sound Mixer first, 2026-12-12) whatever order they were dragged into before.
-                if (!Ini.Bool(Ini.Read(P.Settings), "PanelOrder2", false))
-                    Ini.Update(P.Settings, Ini.Pairs("PanelOrder", "", "PanelOrder2", "1"));
+                // Once, the tiles take the toolkit's new order (Leanback first, Sound Mixer's tile gone, 2026-12-17) whatever order they were dragged into before.
+                if (!Ini.Bool(Ini.Read(P.Settings), "PanelOrder3", false))
+                    Ini.Update(P.Settings, Ini.Pairs("PanelOrder", "", "PanelOrder2", "1", "PanelOrder3", "1"));
                 var saved = Ini.Get(Ini.Read(P.Settings), "PanelOrder", "").Split(',');
                 var mine = new List<Tile>();
                 foreach (var id in saved) foreach (var t in Tiles) if (t.Id == id.Trim() && !mine.Contains(t)) mine.Add(t);
@@ -13844,6 +13861,7 @@ namespace OysterToolkit
             vm.Profiles.Load();
             LoadAllOff();
             LoadToolPauses();
+            Procs.Background(Smx.KeepOn, Refresh);
             Defender.Changed += delegate { lastKey = null; Refresh(); };
             Privacy.Changed += delegate { lastKey = null; Refresh(); };
             Privacy.Poll();
@@ -14292,12 +14310,13 @@ namespace OysterToolkit
             Procs.Background(delegate { if (on) Fg.Start(); else Fg.Stop(); }, Refresh);
         }
 
+        // Sound Mixer is always on: this only ever turns it on (it ignores "off").
         public void SetSoundMixer(bool on)
         {
-            if (Paused) Resume();
-            Startup.SetRun(Smx.RunName, on);
-            Log.Write("Sound Mixer turned " + (on ? "on" : "off"));
-            Procs.Background(delegate { if (on) Smx.Start(); else Smx.Stop(); }, Refresh);
+            if (!on) { Log.Write("Sound Mixer stays on (it has no off switch)"); return; }
+            Startup.SetRun(Smx.RunName, true);
+            Log.Write("Sound Mixer turned on");
+            Procs.Background(delegate { Smx.Start(); }, Refresh);
         }
 
         public void SetGameMode(bool on)
@@ -14374,7 +14393,7 @@ namespace OysterToolkit
             get
             {
                 if (!allOffSaved) return false;
-                foreach (var t in vm.Tools) if (t.Installed && t.GetOn()) return false;
+                foreach (var t in vm.Tools) if (t.Installed && !t.AlwaysOn && t.GetOn()) return false;
                 return !State.AmxEnabled;
             }
         }
@@ -14435,7 +14454,7 @@ namespace OysterToolkit
             if (s.MtjRunning) pausedWhat.Add("mtj");
             if (s.AzRunning) pausedWhat.Add("az");
             if (s.FgRunning && !vm.Focus.Locked) pausedWhat.Add("fg");
-            if (s.SmxRunning) pausedWhat.Add("smx");
+            // Sound Mixer keeps running through a pause: it is always on.
             if (s.WtRunning) pausedWhat.Add("wt");
             if (s.GmRunning) pausedWhat.Add("gm");
             Log.Write("paused everything until " + PausedUntil.ToString("HH:mm", CultureInfo.InvariantCulture));
@@ -14447,7 +14466,6 @@ namespace OysterToolkit
                 if (what.Contains("mtj")) Mtj.Stop();
                 if (what.Contains("az")) Az.Stop();
                 if (what.Contains("fg")) Fg.Stop();
-                if (what.Contains("smx")) Smx.Stop();
                 if (what.Contains("wt")) Wt.Stop();
                 if (what.Contains("gm")) Gm.Stop();
             }, Refresh);

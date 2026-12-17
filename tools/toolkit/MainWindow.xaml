@@ -267,7 +267,7 @@
                 <Border x:Name="CardBg" Style="{StaticResource Card}" Margin="0,0,14,14" Padding="20,18" Opacity="{Binding CardOpacity}">
                   <DockPanel>
                     <DockPanel DockPanel.Dock="Top">
-                      <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" IsChecked="{Binding IsOn, Mode=TwoWay}" Visibility="{Binding Installed, Converter={StaticResource Vis}}" AutomationProperties.Name="{Binding Name}"/>
+                      <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" IsChecked="{Binding IsOn, Mode=TwoWay}" Visibility="{Binding CanSwitch, Converter={StaticResource Vis}}" AutomationProperties.Name="{Binding Name}"/>
                       <Image Style="{StaticResource BigIcon}" Source="{Binding Icon}"/>
                       <StackPanel Margin="14,0,10,0" VerticalAlignment="Center">
                         <TextBlock Text="{Binding Name}" Style="{StaticResource CardTitle}" FontSize="16"/>
@@ -1107,8 +1107,7 @@
           <DockPanel Margin="0,0,0,20">
             <Image DockPanel.Dock="Left" Style="{StaticResource BigIcon}" Source="{DynamicResource Icon.soundmixer}" Margin="0,0,14,0"/>
             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,0,0" DataContext="{Binding Card}" Visibility="{Binding Installed, Converter={StaticResource Vis}}">
-              <TextBlock Text="{Binding Status}" Style="{StaticResource Hint}" VerticalAlignment="Center" Margin="0,0,10,0"/>
-              <CheckBox Style="{StaticResource Switch}" IsChecked="{Binding IsOn, Mode=TwoWay}" AutomationProperties.Name="{Binding Name}"/>
+              <TextBlock Text="{Binding Status}" Style="{StaticResource Hint}" VerticalAlignment="Center"/>
             </StackPanel>
             <TextBlock Text="Sound Mixer" Style="{StaticResource H1}" VerticalAlignment="Center"/>
           </DockPanel>
