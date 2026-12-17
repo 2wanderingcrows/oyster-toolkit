@@ -2678,10 +2678,12 @@ function FindProxyForURL(url, host) { return FocusGuardFind(url, host); }
                 p = Launch(exe, proc, profile, true, "https://example.com/");
                 IntPtr win = IntPtr.Zero;
                 var sw = Stopwatch.StartNew();
-                while (sw.ElapsedMilliseconds < 30000)
+                bool asked = false;
+                while (sw.ElapsedMilliseconds < 45000)
                 {
                     Thread.Sleep(500);
                     win = FindWindow(proc);
+                    if (win == IntPtr.Zero && !asked && sw.ElapsedMilliseconds > 15000) { asked = true; p = Relaunch(exe, proc, profile, true, since, p); }
                     if (win != IntPtr.Zero && Title(win).Contains("Example Domain")) break;
                 }
                 report.AppendLine("      " + name + " shows: " + (win == IntPtr.Zero ? "(no window)" : Title(win)));
@@ -2782,6 +2784,17 @@ function FindProxyForURL(url, host) { return FocusGuardFind(url, host); }
                 + (priv ? (proc == "msedge" ? "--inprivate " : "--incognito ") : "") + "--new-window " + url);
         }
 
+        // A browser that has shown no window after 15 s (a slow start on a busy runner) is closed and started afresh once.
+        static Process Relaunch(string exe, string proc, string profile, bool priv, DateTime since, Process old)
+        {
+            foreach (var q in Process.GetProcessesByName(proc)) { try { if (q.StartTime >= since) q.Kill(); } catch { } q.Dispose(); }
+            if (old != null) old.Dispose();
+            Thread.Sleep(1500);
+            try { Directory.Delete(profile, true); } catch { }
+            report.AppendLine("      " + proc + " showed no window after 15 s: started it again");
+            return Launch(exe, proc, profile, priv, "https://example.com/");
+        }
+
         static void Browser(string name, string exe, string proc, string folder, bool priv)
         {
             int minimizedBefore = Blocker.Minimized, retriedBefore = Blocker.Retried;
@@ -2795,10 +2808,12 @@ function FindProxyForURL(url, host) { return FocusGuardFind(url, host); }
                 IntPtr win = IntPtr.Zero;
                 string address = null;
                 var sw = Stopwatch.StartNew();
-                while (sw.ElapsedMilliseconds < 30000)
+                bool asked = false;
+                while (sw.ElapsedMilliseconds < 45000)
                 {
                     Thread.Sleep(500);
                     win = FindWindow(proc);
+                    if (win == IntPtr.Zero && !asked && sw.ElapsedMilliseconds > 15000) { asked = true; p = Relaunch(exe, proc, profile, priv, since, p); }
                     if (win == IntPtr.Zero) continue;
                     Native.SetForegroundWindow(win);
                     address = Blocker.Address(win);
@@ -2877,10 +2892,12 @@ function FindProxyForURL(url, host) { return FocusGuardFind(url, host); }
                 IntPtr win = IntPtr.Zero;
                 string address = null;
                 var sw = Stopwatch.StartNew();
-                while (sw.ElapsedMilliseconds < 30000)
+                bool asked = false;
+                while (sw.ElapsedMilliseconds < 45000)
                 {
                     Thread.Sleep(500);
                     win = FindWindow(proc);
+                    if (win == IntPtr.Zero && !asked && sw.ElapsedMilliseconds > 15000) { asked = true; p = Relaunch(exe, proc, profile, false, since, p); }
                     if (win == IntPtr.Zero) continue;
                     Native.SetForegroundWindow(win);
                     address = Blocker.Address(win);
