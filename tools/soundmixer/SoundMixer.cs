@@ -10606,6 +10606,9 @@ namespace SoundMixer
                         string again = cdp.Call("PWA.install", "{\"manifestId\":" + Cdp.Js(id) + ",\"installUrlOrBundleUrl\":" + Cdp.Js(a.Url) + "}", null);
                         if (again.IndexOf("\"error\"", StringComparison.Ordinal) >= 0) return "the browser said " + Cdp.Short(res) + " / " + Cdp.Short(again);
                     }
+                    // Installed to open in a tab, the browser still offers it as an app of its own; so it opens in its own window.
+                    string mode = cdp.Call("PWA.changeAppUserSettings", "{\"manifestId\":" + Cdp.Js(id) + ",\"displayMode\":\"standalone\"}", null);
+                    if (mode.IndexOf("\"error\"", StringComparison.Ordinal) >= 0) Program.Log(a.Name + ": couldn't set it to open in its own window: " + Cdp.Short(mode));
                     // Did it take? The page is loaded again, listening for the browser's install offer.
                     cdp.Call("Page.enable", "{}", session);
                     cdp.Call("Page.addScriptToEvaluateOnNewDocument", "{\"source\":\"addEventListener('beforeinstallprompt',function(){window.__oysterOffer=1;});\"}", session);
