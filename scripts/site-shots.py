@@ -177,7 +177,8 @@ def overlay_media_dark(st):
     st.alpha_composite(m, (W - m.width - 60, H - m.height - 50))
 
 def mixers_dark(out='soundmixer'):
-    row(out, '#0e8fa3', ['mixer-dark-new.png', 'mixer-pills-dark.png', 'mixer-glass-dark.png'], 1200, gap=60)
+    # the default look first (pills on frosted glass), then pills, then the classic slim sliders
+    row(out, '#0e8fa3', ['mixer-glass-dark.png', 'mixer-pills-dark.png', 'mixer-dark-new.png'], 1200, gap=60)
 
 def overlay_tray_dark(st):
     m = trimmed('tray-menu-dark.png'); s = 1000 / m.height; m = m.resize((round(m.width * s), 1000), Image.LANCZOS)
@@ -202,4 +203,5 @@ page_card('privacy', '#3b6cf6', 'dark-settings-privacy.png', y0=1800)
 row('privacy-2', '#3b6cf6', ['tray-menu-dark.png'], 1160)
 page_card('privacy', '#3b6cf6', 'dark-settings-home.png', out='privacy-3')
 row('privacy-4', '#3b6cf6', ['updater-dark.png'], 1050, radius=20, shadow=0.3)
+page_card('privacy', '#3b6cf6', 'dark-settings-help.png', out='privacy-5')
 print('Now run: python scripts/site-images.py (the website serves WebP copies of these)')

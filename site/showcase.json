@@ -137,7 +137,7 @@
       "gallery": [
         {
           "image": "assets/privacy-2.png",
-          "alt": "The tray panel, with profiles and a round switch for each tool"
+          "alt": "The tray panel, with profiles and a tile for each tool"
         },
         {
           "image": "assets/privacy-3.png",
@@ -146,6 +146,10 @@
         {
           "image": "assets/privacy-4.png",
           "alt": "Updates, with the version of each installed tool"
+        },
+        {
+          "image": "assets/privacy-5.png",
+          "alt": "The Help page: common questions grouped by tool"
         }
       ]
     },
@@ -182,7 +186,7 @@
         "**One shortcut mutes your microphone** in every app, with a pill on screen while it's off, or hold to talk"
       ],
       "image": "assets/soundmixer.png",
-      "alt": "Sound Mixer in dark mode three ways: pills in each app's color, classic slim sliders, and frosted glass",
+      "alt": "Sound Mixer in dark mode three ways: pills on frosted glass (the default), plain pills, and classic slim sliders",
       "mockup": false,
       "accent": "#0e8fa3",
       "gallery": [
