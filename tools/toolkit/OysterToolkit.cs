@@ -4235,7 +4235,7 @@ namespace OysterToolkit
             {
                 int ms = (int)(DateTime.Now - started).TotalMilliseconds;
                 LastTrace += " " + ms;
-                if (++frames >= Frames && (!swapped || ms >= SwapHoldMs)) w.Dispatcher.BeginInvoke(DispatcherPriority.Background, reveal);
+                if (++frames >= Frames && (!swapped || ms >= SwapHoldMs)) w.Dispatcher.BeginInvoke(DispatcherPriority.Normal, reveal); // above Render, which these frames keep busy
             };
             CompositionTarget.Rendering += tick;
             giveUp.Tick += delegate { LastTrace += " gave up"; reveal(); };
