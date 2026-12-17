@@ -1,5 +1,9 @@
 # Toolkit tray app changelog
 
+## 2.26
+- Window Tabs page: new "Apps' own menu items" switch, for the per-app sections in a group's taskbar menu.
+- Help: "Where are my apps' own right-click items when they're grouped?"
+
 ## 2.25
 - Sound Mixer page: Soft white is now the default glow color for the media card. If you picked a glow color before, you keep it.
 

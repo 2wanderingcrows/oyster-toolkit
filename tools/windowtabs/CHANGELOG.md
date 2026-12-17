@@ -1,5 +1,16 @@
 # Window Tabs changelog
 
+## 1.35
+- Right-clicking a group's taskbar button now shows each app's own menu too. Every app in the group gets a section named after it, with what its own taskbar button would show: its tasks (like New window or New Private window), pinned and recent items, and its own extras (like Teams' status, or a browser's recently closed tabs). Ungroup and Save group come last. The group's own tabs are no longer listed there, which leaves more room for the apps' items (switch tabs from the previews or the tab row).
+- Store apps' items show their real names and their own icons (like Teams' status dots), not an internal app name.
+- Items run the app exactly as its own menu would. Store apps like the new Teams are started the same way Windows starts them.
+- The sections update when an app changes its own menu, like a new recently closed tab.
+- Windows only shows so many items above the tasks. When the apps have more than fit, each app keeps its tasks first, so no app's section disappears.
+- Turn it off with "Apps' own menu items" on the Window Tabs page in the toolkit (or AppMenus=false in settings.ini).
+- Taskbar previews of a group's tabs are now all the same size and shape, matching the group's window, every time you point at the button. A tab's picture is kept fresh while it's in front, so a tab you switch away from shows a real preview instead of its app icon.
+- Previews no longer flash white when they appear (seen with Aloha and other browsers): the last picture shows at once and a fresh one follows, and a blank picture never replaces a real one.
+- Pointing at the taskbar button no longer makes a browser-based app in front (like Aloha) flash white: Window Tabs copies what's on screen instead of asking the app to redraw itself, and leaves a covered browser window alone.
+
 ## 1.34
 - Smoother, sharper tab edges. The rounded corners, outlines and glass highlights of the tabs, the + button, the +N pill and the compact tab bar are now drawn at four times the detail and scaled down, so they no longer look jagged or stair-stepped, at any display scale.
 - Titles stay as crisp as before.

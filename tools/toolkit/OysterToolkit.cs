@@ -68,7 +68,7 @@ namespace OysterToolkit
 
     static class Program
     {
-        public const string Version = "2.22";
+        public const string Version = "2.26";
         public const string Site = "https://2wanderingcrows.github.io/oyster-toolkit/";
         public const string Repo = "https://github.com/2wanderingcrows/oyster-toolkit";
         public const string Kofi = "https://ko-fi.com/wanderingcrow";
@@ -10137,7 +10137,7 @@ namespace OysterToolkit
 
     class TabsVm : Obs
     {
-        static readonly string[] Known = { "DragToGroup", "HoldShift", "DropDelayMs", "NextTab", "PrevTab", "TopTabs", "Theme", "Glass", "CompactTabs", "HideDelayMs", "TabStyle", "TaskbarGroups", "BadgeSize", "BadgeIcons", "NewTabButton" };
+        static readonly string[] Known = { "DragToGroup", "HoldShift", "DropDelayMs", "NextTab", "PrevTab", "TopTabs", "Theme", "Glass", "CompactTabs", "HideDelayMs", "TabStyle", "TaskbarGroups", "BadgeSize", "BadgeIcons", "AppMenus", "NewTabButton" };
         readonly Shell shell;
         readonly Debounce save;
         readonly List<string> other = new List<string>(); // comments, Exclude= lines and other settings, kept as they are
@@ -10376,6 +10376,12 @@ namespace OysterToolkit
         {
             get { return Ini.Bool(values, "BadgeIcons", true); }
             set { Put("BadgeIcons", value ? "true" : "false"); }
+        }
+
+        public bool AppMenus
+        {
+            get { return Ini.Bool(values, "AppMenus", true); }
+            set { Put("AppMenus", value ? "true" : "false"); }
         }
 
         string Badge { get { return Ini.Get(values, "BadgeSize", "Medium"); } }
@@ -11975,6 +11981,9 @@ namespace OysterToolkit
                    "Open Window Tabs", delegate { go("tabs"); })
                 .Q("Where are the tabs?",
                    "Compact tabs are on by default, so a group's tabs tuck into a small bar on the window's top edge. Point at the bar and the tabs slide down; move away and they tuck back up. To keep the full row of tabs above each window, turn off Compact tabs on the Window Tabs page.",
+                   "Open Window Tabs", delegate { go("tabs"); })
+                .Q("Where are my apps' own right-click items when they're grouped?",
+                   "Right-click the group's taskbar button. Each app in the group has a section named after it, with what its own taskbar button would show: its tasks (like New window), pinned and recent items, and its own extras (like Teams' status). Ungroup and Save group come last. Windows only shows so many items above the tasks, so with long lists each app keeps its tasks first. Turn this off with Apps' own menu items on the Window Tabs page.",
                    "Open Window Tabs", delegate { go("tabs"); })
                 .Q("A window disappeared",
                    "Tabs you aren't looking at are hidden, not closed. Ungroup all brings every hidden window back. You'll also find it on the Window Tabs page and when you right-click the Window Tabs tile. Window Tabs shows every hidden window by itself whenever it stops or updates, too.",
