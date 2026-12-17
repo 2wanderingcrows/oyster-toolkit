@@ -1673,6 +1673,7 @@ namespace WindowTabs
         static Taskbar.PropKey KeySeparator = new Taskbar.PropKey(AppModel, 6);
         static Taskbar.PropKey KeyActivation = new Taskbar.PropKey(AppModel, 20);
 
+        public static int Unnamed; // items left out because they had no name (for the log)
         public static bool NoFit; // the self-test turns the fitting off once, to see what Explorer does with too many
 
         // One grouped app: its name and the items its own menu shows, in the order it shows them.
@@ -1746,9 +1747,55 @@ namespace WindowTabs
         {
             Taskbar.PropVar v;
             if (st == null || st.GetValue(ref k, out v) != 0) return null;
-            string s = v.vt == 31 ? Marshal.PtrToStringUni(v.p) : null;
+            // a string, whichever way it was stored (VT_LPWSTR or VT_BSTR)
+            string s = (v.vt == 31 || v.vt == 8) && v.p != IntPtr.Zero ? Marshal.PtrToStringUni(v.p) : null;
             PropVariantClear(ref v);
-            return s;
+            return string.IsNullOrEmpty(s) ? null : s;
+        }
+
+        static Taskbar.PropKey KeyName = new Taskbar.PropKey(new Guid("B725F130-47EF-101A-A5F1-02608C9EEBAC"), 10); // System.ItemNameDisplay
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern int GetPackagesByPackageFamily(string family, ref uint count, IntPtr names, ref uint bufLen, IntPtr buf);
+        static readonly Dictionary<string, string> packages = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+        // The installed package's full name for a Store app ID (Family_hash!App), or null.
+        static string PackageOf(string appId)
+        {
+            if (!Packaged(appId)) return null;
+            string fam = appId.Substring(0, appId.IndexOf('!'));
+            string full;
+            if (packages.TryGetValue(fam, out full)) return full;
+            full = null;
+            try
+            {
+                uint count = 0, len = 0;
+                GetPackagesByPackageFamily(fam, ref count, IntPtr.Zero, ref len, IntPtr.Zero);
+                if (count > 0 && len > 0)
+                {
+                    IntPtr names = Marshal.AllocHGlobal((int)count * IntPtr.Size), buf = Marshal.AllocHGlobal((int)len * 2);
+                    try { if (GetPackagesByPackageFamily(fam, ref count, names, ref len, buf) == 0) full = Marshal.PtrToStringUni(Marshal.ReadIntPtr(names)); }
+                    finally { Marshal.FreeHGlobal(names); Marshal.FreeHGlobal(buf); }
+                }
+            }
+            catch { }
+            packages[fam] = full;
+            return full;
+        }
+
+        // A Store app's "ms-resource:" text in the app's own words, the way Explorer looks it up.
+        static string Resource(string s, string appId)
+        {
+            if (string.IsNullOrEmpty(s) || !s.StartsWith("ms-resource:", StringComparison.OrdinalIgnoreCase)) return s;
+            string full = PackageOf(appId);
+            if (full == null) return null;
+            string name = full.Substring(0, Math.Max(0, full.IndexOf('_')));
+            string rest = s.Substring(12);
+            string uri;
+            if (rest.StartsWith("//")) uri = s;
+            else if (rest.StartsWith("/")) uri = "ms-resource://" + name + rest;
+            else uri = "ms-resource://" + name + "/Resources/" + rest;
+            string r = Indirect("@{" + full + "?" + uri + "}");
+            return r == null || r.StartsWith("@{") ? null : r;
         }
 
         static bool PropBool(Taskbar.IPropertyStore st, Taskbar.PropKey k)
@@ -1777,14 +1824,22 @@ namespace WindowTabs
             {
                 var st = o as Taskbar.IPropertyStore;
                 if (PropBool(st, KeySeparator)) return null; // a section can't hold lines
-                string title = Indirect(Prop(st, KeyTitle));
+                string linkId = Prop(st, KeyId), ctx = Prop(st, KeyActivation);
+                string owner = Packaged(linkId) ? linkId : appId;
+                // Its name: the title, else its display name or description (where Store apps' lists keep theirs).
+                string title = null;
+                foreach (var raw in new[] { Prop(st, KeyTitle), Prop(st, KeyName), Text(delegate(IntPtr b, int n) { return link.GetDescription(b, n); }) })
+                {
+                    string t = Resource(Indirect(raw), owner);
+                    if (!string.IsNullOrEmpty(t) && !t.StartsWith("@") && !t.StartsWith("ms-resource:", StringComparison.OrdinalIgnoreCase) && !Packaged(t)) { title = t; break; }
+                }
                 string path = Text(delegate(IntPtr b, int n) { return link.GetPath(b, n, IntPtr.Zero, 0); });
                 string args = Text(delegate(IntPtr b, int n) { return link.GetArguments(b, n); });
                 int idx = 0;
                 string icon = Text(delegate(IntPtr b, int n) { return link.GetIconLocation(b, n, out idx); });
-                if (string.IsNullOrEmpty(title) && !string.IsNullOrEmpty(path)) title = Path.GetFileNameWithoutExtension(path);
-                if (string.IsNullOrEmpty(title)) return null;
-                string linkId = Prop(st, KeyId), ctx = Prop(st, KeyActivation);
+                if (string.IsNullOrEmpty(title) && !string.IsNullOrEmpty(path) && File.Exists(path)) title = Path.GetFileNameWithoutExtension(path);
+                // No name Windows' own menu could show either: leave it out rather than show an ID.
+                if (string.IsNullOrEmpty(title)) { Unnamed++; return null; }
                 string store = Packaged(linkId) ? linkId : string.IsNullOrEmpty(linkId) && ctx != null && Packaged(appId) ? appId : null;
                 var it = new Taskbar.Item();
                 it.Title = title; it.Prio = prio;
@@ -2115,6 +2170,122 @@ namespace WindowTabs
             }
         }
 
+        static string Show(Taskbar.PropVar v)
+        {
+            switch (v.vt)
+            {
+                case 0: return "(empty)";
+                case 8: case 31: return v.p == IntPtr.Zero ? "(null)" : "\"" + Marshal.PtrToStringUni(v.p) + "\"";
+                case 11: return (v.p.ToInt64() & 0xFFFF) != 0 ? "true" : "false";
+                case 3: case 19: return ((int)v.p.ToInt64()).ToString(CultureInfo.InvariantCulture);
+                case 72: try { return ((Guid)Marshal.PtrToStructure(v.p, typeof(Guid))).ToString(); } catch { return "(guid)"; }
+                default: return "vt=" + v.vt;
+            }
+        }
+
+        static void DumpItem(StringBuilder sb, object o)
+        {
+            var link = o as Taskbar.IShellLinkW;
+            if (link != null)
+            {
+                int idx = 0;
+                sb.Append("    link path=").Append(Text(delegate(IntPtr b, int n) { return link.GetPath(b, n, IntPtr.Zero, 0); }))
+                  .Append(" args=").Append(Text(delegate(IntPtr b, int n) { return link.GetArguments(b, n); }))
+                  .Append(" icon=").Append(Text(delegate(IntPtr b, int n) { return link.GetIconLocation(b, n, out idx); })).Append(',').Append(idx)
+                  .Append(" desc=").Append(Text(delegate(IntPtr b, int n) { return link.GetDescription(b, n); })).AppendLine();
+                var st = o as Taskbar.IPropertyStore;
+                uint n2;
+                if (st != null && st.GetCount(out n2) == 0)
+                    for (uint i = 0; i < n2; i++)
+                    {
+                        Taskbar.PropKey k;
+                        if (st.GetAt(i, out k) != 0) continue;
+                        Taskbar.PropVar v;
+                        if (st.GetValue(ref k, out v) != 0) continue;
+                        sb.Append("      ").Append(k.Fmt.ToString("B").ToUpperInvariant()).Append(',').Append(k.Pid).Append(" = ").Append(Show(v)).AppendLine();
+                        PropVariantClear(ref v);
+                    }
+                return;
+            }
+            var si = o as IShellItem;
+            if (si != null)
+            {
+                IntPtr p;
+                sb.Append("    file ").Append(si.GetDisplayName(0x80028000, out p) == 0 ? TakeString(p) : "?").AppendLine();
+                return;
+            }
+            sb.AppendLine("    (something else)");
+        }
+
+        // Everything Windows keeps for the menus of the apps with windows open now, written to a file: what each item
+        // holds, for working out how an app stores its list (--jumpdump <file>).
+        public static int DumpAll(string file)
+        {
+            var sb = new StringBuilder();
+            var done = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var h in W.TopLevel())
+            {
+                if (!N.IsWindowVisible(h)) continue;
+                string id = Taskbar.GetId(h);
+                if (string.IsNullOrEmpty(id) || Taskbar.Ours(id)) id = ProcessAppId(W.Pid(h));
+                if (string.IsNullOrEmpty(id) || !done.Add(id)) continue;
+                sb.AppendLine("=== " + id + "  (" + (DisplayName(id) ?? "?") + ", window \"" + W.Title(h) + "\")");
+                IInternalCustomDestinationList custom = null;
+                IAutomaticDestinationList auto = null;
+                try
+                {
+                    custom = (IInternalCustomDestinationList)Activator.CreateInstance(Type.GetTypeFromCLSID(ClsidCustom));
+                    uint cats = 0;
+                    if (custom.SetApplicationID(id) == 0 && custom.GetCategoryCount(out cats) == 0)
+                    {
+                        IntPtr cat = Marshal.AllocCoTaskMem(64);
+                        try
+                        {
+                            for (uint i = 0; i < cats; i++)
+                            {
+                                for (int b = 0; b < 64; b += 4) Marshal.WriteInt32(cat, b, 0);
+                                if (custom.GetCategory(i, 1, cat) != 0) { sb.AppendLine("  category " + i + ": unreadable"); continue; }
+                                int type = Marshal.ReadInt32(cat, 0);
+                                string head = type == 0 ? "custom \"" + TakeString(Marshal.ReadIntPtr(cat, IntPtr.Size)) + "\"" : type == 2 ? "tasks" : "known " + Marshal.ReadInt32(cat, IntPtr.Size);
+                                sb.AppendLine("  category " + i + ": " + head);
+                                object o;
+                                if (type == 1 || custom.EnumerateCategoryDestinations(i, ref IidArray, out o) != 0) continue;
+                                var arr = o as Taskbar.IObjectArray;
+                                uint n;
+                                if (arr == null || arr.GetCount(out n) != 0) continue;
+                                var iu = new Guid("00000000-0000-0000-C000-000000000046");
+                                for (uint j = 0; j < n; j++) { object it; if (arr.GetAt(j, ref iu, out it) == 0 && it != null) { DumpItem(sb, it); Release(it); } }
+                                Release(arr);
+                            }
+                        }
+                        finally { Marshal.FreeCoTaskMem(cat); }
+                    }
+                    else sb.AppendLine("  no list of its own");
+                    auto = (IAutomaticDestinationList)Activator.CreateInstance(Type.GetTypeFromCLSID(ClsidAuto));
+                    if (auto.Initialize(id, IntPtr.Zero, IntPtr.Zero) == 0)
+                        foreach (int type in new[] { 0, 1 })
+                        {
+                            object o;
+                            if (auto.GetList(type, 5, 1, ref IidArray, out o) != 0) continue;
+                            var arr = o as Taskbar.IObjectArray;
+                            uint n;
+                            if (arr == null || arr.GetCount(out n) != 0 || n == 0) continue;
+                            sb.AppendLine("  " + (type == 0 ? "pinned" : "recent") + " (" + n + ")");
+                            var iu = new Guid("00000000-0000-0000-C000-000000000046");
+                            for (uint j = 0; j < Math.Min(n, 3u); j++) { object it; if (arr.GetAt(j, ref iu, out it) == 0 && it != null) { DumpItem(sb, it); Release(it); } }
+                            Release(arr);
+                        }
+                    var sec = Read(id, "?", null, Path.Combine(Path.GetTempPath(), "wt-jumpdump-icons"));
+                    sb.AppendLine("  as Window Tabs shows it: " + (sec == null ? "(nothing)" : sec.Name));
+                    if (sec != null) foreach (var it in sec.Items) sb.AppendLine("    - " + it.Title + (it.Link != null ? "  [app's own shortcut]" : "  [" + it.Args + "]"));
+                }
+                catch (Exception ex) { sb.AppendLine("  error: " + ex.Message); }
+                finally { Release(custom); Release(auto); }
+            }
+            File.WriteAllText(file, sb.ToString());
+            return 0;
+        }
+
         // A list as Explorer would read it, one line per section ("Name: item | item"), for the self-test.
         public static List<string> Dump(string appId)
         {
@@ -2346,6 +2517,7 @@ namespace WindowTabs
         public bool Asked;         // Explorer has asked it for a picture (logged once)
         public int LastHr = -1;    // what Windows said to the last preview (self-test)
         public int FreshHr = -1;   // and to the fresh picture sent right after it
+        static int asksLogged;
         int askW, askH;
         DateTime freshAt;
         string title;
@@ -2408,7 +2580,14 @@ namespace WindowTabs
                         Point at;
                         bool quick = mgr.HasShot(Tab);
                         using (var b = mgr.PreviewImage(Tab, w, h, false, out at, quick))
+                        {
                             LastHr = Send(b, Point.Empty, false);
+                            if (asksLogged < 60)
+                            {
+                                asksLogged++;
+                                Program.Log("Preview of \"" + title + "\": asked " + w + "x" + h + ", sent " + (b == null ? "nothing" : b.Width + "x" + b.Height) + (quick ? " (last picture)" : " (new picture)") + ", answer 0x" + LastHr.ToString("X8"));
+                            }
+                        }
                         if (quick && mgr.IsFront(Tab) && (DateTime.UtcNow - freshAt).TotalMilliseconds > 700) N.PostMessage(Handle, WM_FRESH, IntPtr.Zero, IntPtr.Zero);
                         m.Result = IntPtr.Zero;
                         return;
@@ -2421,7 +2600,10 @@ namespace WindowTabs
                         bool changed = mgr.Refresh(Tab);
                         if (!changed) return;
                         using (var b = mgr.PreviewImage(Tab, askW, askH, false, out at, true))
+                        {
                             FreshHr = Send(b, Point.Empty, false);
+                            if (asksLogged < 60) { asksLogged++; Program.Log("Preview of \"" + title + "\": fresh picture " + (b == null ? "none" : b.Width + "x" + b.Height) + ", answer 0x" + FreshHr.ToString("X8")); }
+                        }
                         // Windows only takes a picture while it's asking: if it didn't take this one, it asks again.
                         if (FreshHr != 0) Invalidate();
                         return;
@@ -10005,6 +10187,7 @@ namespace WindowTabs
             }
             if (first == "--open") return Send("open\t" + (args.Length > 1 ? args[1] : ""), 15000) ? 0 : 1;
             if (first == "--ungroup-all") return Send("ungroupall", 8000) ? 0 : 1;
+            if (first == "--jumpdump") return AppJumps.DumpAll(args.Length > 1 ? args[1] : Path.Combine(dir, "jumpdump.txt"));
             if (first == "--jump")
             {
                 // A Store app's item in a group's taskbar menu: start that app with the item's arguments.
