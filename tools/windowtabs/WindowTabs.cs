@@ -2363,6 +2363,17 @@ namespace WindowTabs
             if (wr.Width < 8 || wr.Height < 8 || wr.Width > 16384 || wr.Height > 16384) return null;
             var crop = Rectangle.Intersect(new Rectangle(fr.X - wr.X, fr.Y - wr.Y, fr.Width, fr.Height), new Rectangle(0, 0, wr.Width, wr.Height));
             if (crop.Width < 8 || crop.Height < 8) crop = new Rectangle(0, 0, wr.Width, wr.Height);
+            // Asking a window to draw itself (PrintWindow) makes apps built on a browser engine (Aloha, Chrome, Edge,
+            // Teams) repaint blank for a moment, on screen too: a white flash. So a window nothing covers is copied
+            // from the screen as you see it, and a covered browser-engine window isn't captured at all (its last
+            // picture stays).
+            if (Uncovered(h, fr))
+            {
+                var fromScreen = FromScreen(fr, max);
+                if (fromScreen != null) { at = new Point(fr.X - wr.X, fr.Y - wr.Y); Taken("screen"); return fromScreen; }
+            }
+            if (W.ClassOf(h).StartsWith("Chrome_WidgetWin", StringComparison.Ordinal)) { Taken("skipped"); return null; }
+            Taken("print");
             try
             {
                 using (var full = new Bitmap(wr.Width, wr.Height, PixelFormat.Format32bppRgb))
@@ -2386,6 +2397,57 @@ namespace WindowTabs
                         g.DrawImage(full, new Rectangle(0, 0, w, hh), crop, GraphicsUnit.Pixel);
                     }
                     at = crop.Location;
+                    return outp;
+                }
+            }
+            catch { return null; }
+        }
+
+        // How each picture was taken (for the self-test): "screen", "print" or "skipped".
+        public static readonly Dictionary<string, int> TakenCount = new Dictionary<string, int>();
+        static void Taken(string how) { int n; TakenCount.TryGetValue(how, out n); TakenCount[how] = n + 1; }
+
+        // True when every part of the window's frame is on a screen and nothing you can see is in front of it
+        // (its own popups and Window Tabs' own windows aside), so the screen shows exactly the window.
+        public static bool Uncovered(IntPtr h, Rectangle fr)
+        {
+            if (fr.Width < 8 || fr.Height < 8 || W.Cloaked(h)) return false;
+            if (!System.Windows.Forms.SystemInformation.VirtualScreen.Contains(fr)) return false;
+            bool onScreens = true;
+            foreach (var corner in new[] { fr.Location, new Point(fr.Right - 1, fr.Y), new Point(fr.X, fr.Bottom - 1), new Point(fr.Right - 1, fr.Bottom - 1) })
+                if (!System.Windows.Forms.Screen.FromPoint(corner).Bounds.Contains(corner)) onScreens = false;
+            if (!onScreens) return false;
+            IntPtr o = h;
+            for (int i = 0; i < 2000; i++)
+            {
+                o = N.GetWindow(o, N.GW_HWNDPREV);
+                if (o == IntPtr.Zero) return true;
+                if (!N.IsWindowVisible(o) || N.IsIconic(o) || W.Cloaked(o)) continue;
+                if (N.GetAncestor(o, N.GA_ROOTOWNER) == h || W.Pid(o) == W.MyPid) continue;
+                var r = W.Bounds(o);
+                if (r.Width <= 0 || r.Height <= 0 || !r.IntersectsWith(fr)) continue;
+                return false;
+            }
+            return false;
+        }
+
+        static Bitmap FromScreen(Rectangle fr, int max)
+        {
+            try
+            {
+                using (var full = new Bitmap(fr.Width, fr.Height, PixelFormat.Format32bppRgb))
+                {
+                    using (var g = Graphics.FromImage(full)) g.CopyFromScreen(fr.X, fr.Y, 0, 0, fr.Size, CopyPixelOperation.SourceCopy);
+                    double sc = Math.Min(1.0, max / (double)Math.Max(fr.Width, fr.Height));
+                    int w = Math.Max(1, (int)Math.Round(fr.Width * sc)), hh = Math.Max(1, (int)Math.Round(fr.Height * sc));
+                    var outp = new Bitmap(w, hh, PixelFormat.Format32bppArgb);
+                    using (var g = Graphics.FromImage(outp))
+                    {
+                        g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                        g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                        g.CompositingMode = CompositingMode.SourceCopy;
+                        g.DrawImage(full, new Rectangle(0, 0, w, hh), new Rectangle(0, 0, fr.Width, fr.Height), GraphicsUnit.Pixel);
+                    }
                     return outp;
                 }
             }
@@ -8927,6 +8989,19 @@ namespace WindowTabs
                                 using (var gw = Graphics.FromImage(white)) gw.Clear(Color.White);
                                 using (var gb = Graphics.FromImage(busy)) { gb.Clear(Color.White); gb.FillRectangle(Brushes.DarkBlue, 20, 20, 80, 30); }
                                 Check(Shots.Flat(white) && !Shots.Flat(busy), "a blank white picture is told apart from a real one");
+                            }
+                            {
+                                var front = g.Current;
+                                N.SetForegroundWindow(front.H); Pump(400);
+                                bool clear = Shots.Uncovered(front.H, W.Frame(front.H));
+                                int before; Shots.TakenCount.TryGetValue("screen", out before);
+                                Point fat;
+                                using (var shot = Shots.Take(front.H, 400, out fat))
+                                {
+                                    int after; Shots.TakenCount.TryGetValue("screen", out after);
+                                    Program.Log("test: front tab uncovered " + clear + ", picture " + (shot == null ? "none" : shot.Width + "x" + shot.Height) + ", from the screen " + (after > before));
+                                    if (clear) Check(shot != null && after > before && !Shots.Flat(shot), "a tab in front that nothing covers is pictured from the screen, without asking it to draw itself");
+                                }
                             }
                         }
                     }
