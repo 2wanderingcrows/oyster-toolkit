@@ -8547,6 +8547,7 @@ namespace WindowTabs
                 // a task, Bravo the same. Together they hold more than a menu's sections can show.
                 string jumpA = "Oyster.Test.Alpha", jumpB = "Oyster.Test.Bravo";
                 Taskbar.SetId(a, jumpA); Taskbar.SetId(b, jumpB);
+                Func<IntPtr, string> ownId = delegate(IntPtr h) { return h == a ? jumpA : h == b ? jumpB : null; };
                 {
                     var secA = new AppJumps.Section(); secA.Name = "Reopen";
                     for (int k = 1; k <= 9; k++) secA.Items.Add(new Taskbar.Item { Title = "Alpha page " + k, Args = "--testwindow \"Alpha page " + k + "\" 300 300" });
@@ -8728,6 +8729,22 @@ namespace WindowTabs
                         };
                         try { menuShot("jumplist-all.png", true); menuShot("jumplist.png", false); }
                         finally { AppJumps.NoFit = false; }
+                        // Windows' own "how many items" setting, raised: does the menu get more room at once?
+                        const string adv = @"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced";
+                        object was = null;
+                        try
+                        {
+                            using (var k = Registry.CurrentUser.CreateSubKey(adv)) { was = k.GetValue("JumpListItems_Maximum"); k.SetValue("JumpListItems_Maximum", 30, RegistryValueKind.DWord); }
+                            menuShot("jumplist-more.png", false);
+                            Program.Log("test: with JumpListItems_Maximum=30 the sections have room for " + Taskbar.LastSlots);
+                        }
+                        catch (Exception ex) { Program.Log("test: more room: " + ex.Message); }
+                        finally
+                        {
+                            try { using (var k = Registry.CurrentUser.CreateSubKey(adv)) { if (was == null) k.DeleteValue("JumpListItems_Maximum", false); else k.SetValue("JumpListItems_Maximum", was, RegistryValueKind.DWord); } } catch { }
+                            g.MenuKey = null; g.MenuPrint = null; g.MenuAt = DateTime.MinValue;
+                            Pump(600);
+                        }
                     }
                     {
                         // Three tabs; click a preview to switch, then point again: each tab should be there once.
@@ -9054,7 +9071,7 @@ namespace WindowTabs
                 Check(Taskbar.Ours(Taskbar.GetId(front)), "a window that closed to the tray keeps its taskbar ID while hidden (no stray button)");
                 N.ShowWindow(front, N.SW_SHOWNA);
                 Pump(400);
-                Check(Taskbar.GetId(front) == null, "when it shows again it gets its own taskbar button back");
+                Check(Taskbar.GetId(front) == ownId(front), "when it shows again it gets its own taskbar button back");
 
                 // Survive a restart (an update): save, show everything, then a new copy regroups.
                 var live = new List<IntPtr>();
@@ -9131,7 +9148,7 @@ namespace WindowTabs
                     m.Ungroup(m.Groups[0]);
                     Pump(300);
                     Check(m.Groups.Count == 0 && N.IsWindowVisible(live[0]) && N.IsWindowVisible(live[1]), "ungrouping shows both windows");
-                    Check(Taskbar.GetId(live[0]) == null && Taskbar.GetId(live[1]) == null, "ungrouped windows get their own taskbar buttons back");
+                    Check(Taskbar.GetId(live[0]) == ownId(live[0]) && Taskbar.GetId(live[1]) == ownId(live[1]), "ungrouped windows get their own taskbar buttons back");
                     m.Command("open\tTest group");
                     Pump(500);
                     Check(m.Groups.Count == 1 && m.Groups[0].Tabs.Count == 2 && m.Groups[0].Saved == "Test group", "opening a saved group regroups its windows");
