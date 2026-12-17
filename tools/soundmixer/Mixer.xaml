@@ -197,10 +197,11 @@
         <Setter.Value>
           <ControlTemplate TargetType="Thumb">
             <Grid Width="26" Height="26" Background="Transparent">
-              <!-- No light ring and only a faint shadow: a ring read as a thin gap between the knob and the bar around it. -->
-              <Ellipse x:Name="Knob" Fill="{Binding PillKnob}" RenderTransformOrigin="0.5,0.5">
+              <!-- Flush with the bar: no ring and no shadow (both read as a thin gap around the knob). The knob is drawn
+                   a hair wider than the bar (-0.75 margin) so its smoothed edge covers the bar's own smoothed edge; two
+                   soft edges on the same line let the background show through as a faint seam. -->
+              <Ellipse x:Name="Knob" Fill="{Binding PillKnob}" Margin="-0.75" RenderTransformOrigin="0.5,0.5">
                 <Ellipse.RenderTransform><ScaleTransform x:Name="KnobScale" ScaleX="1" ScaleY="1"/></Ellipse.RenderTransform>
-                <Ellipse.Effect><DropShadowEffect BlurRadius="4" ShadowDepth="0.5" Opacity="0.16"/></Ellipse.Effect>
               </Ellipse>
               <!-- The volume number, as on the standard slider: a 100 x 60 px area that ends at the top of the knob. -->
               <Border x:Name="Tip" Opacity="0" IsHitTestVisible="False" VerticalAlignment="Bottom" HorizontalAlignment="Center" Margin="-37,-60,-37,26" MinWidth="34" Padding="9,4" CornerRadius="8"
