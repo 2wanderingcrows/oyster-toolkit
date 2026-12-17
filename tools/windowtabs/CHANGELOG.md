@@ -1,5 +1,9 @@
 # Window Tabs changelog
 
+## 1.34
+- Smoother, sharper tab edges. The rounded corners, outlines and glass highlights of the tabs, the + button, the +N pill and the compact tab bar are now drawn at four times the detail and scaled down, so they no longer look jagged or stair-stepped, at any display scale.
+- Titles stay as crisp as before.
+
 ## 1.33
 - No longer a beta.
 - Its menus follow the toolkit's Tint setting: None takes the accent wash away, More makes it richer.
