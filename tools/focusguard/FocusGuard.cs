@@ -100,6 +100,7 @@ namespace FocusGuard
         [DllImport("user32.dll")] public static extern IntPtr GetAncestor(IntPtr hwnd, uint flags);
         [DllImport("user32.dll")] public static extern bool IsWindow(IntPtr hwnd);
         [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hwnd);
+        [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr hwnd, uint msg, IntPtr wParam, IntPtr lParam);
         [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr hwnd);
         [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassName(IntPtr hwnd, StringBuilder name, int max);
         [DllImport("user32.dll")] public static extern bool FlashWindowEx(ref FLASHWINFO info);
@@ -2979,7 +2980,7 @@ function FindProxyForURL(url, host) { return FocusGuardFind(url, host); }
             {
                 Blocker.Current = null;
                 Program.WriteState(null);
-                if (helper != null) { try { helper.Invoke(new Action(delegate { helper.Close(); })); } catch { } }
+                if (pad != IntPtr.Zero) Native.PostMessage(pad, 0x0010, IntPtr.Zero, IntPtr.Zero);   // WM_CLOSE, without waiting
                 Close(proc, since, p, profile);
             }
         }
@@ -3018,6 +3019,7 @@ function FindProxyForURL(url, host) { return FocusGuardFind(url, host); }
         static IntPtr OpenHelper(out WF.Form form)
         {
             WF.Form f = null;
+            IntPtr handle = IntPtr.Zero;
             var shown = new ManualResetEvent(false);
             var t = new Thread(delegate()
             {
@@ -3027,7 +3029,7 @@ function FindProxyForURL(url, host) { return FocusGuardFind(url, host); }
                 f.Location = new System.Drawing.Point(40, 40);
                 f.Size = new System.Drawing.Size(500, 360);
                 f.ShowInTaskbar = true;
-                f.Shown += delegate { shown.Set(); };
+                f.Shown += delegate { handle = f.Handle; shown.Set(); };
                 WF.Application.Run(f);
             });
             t.SetApartmentState(ApartmentState.STA);
@@ -3036,9 +3038,9 @@ function FindProxyForURL(url, host) { return FocusGuardFind(url, host); }
             form = null;
             if (!shown.WaitOne(10000)) return IntPtr.Zero;
             form = f;
-            IntPtr h = IntPtr.Zero;
-            f.Invoke(new Action(delegate { h = f.Handle; }));
-            return Native.IsWindowVisible(h) ? h : IntPtr.Zero;
+            // No calls across to the form's thread from here: Focus Guard attaches input queues when it brings a window
+            // forward, and waiting on that thread could then stall for good.
+            return Native.IsWindowVisible(handle) ? handle : IntPtr.Zero;
         }
 
         static IntPtr FindAny(string proc)
