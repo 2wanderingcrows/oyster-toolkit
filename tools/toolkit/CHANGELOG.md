@@ -1,5 +1,10 @@
 # Toolkit tray app changelog
 
+## 2.27
+- Sound Mixer is always on now. Its tray panel tile and its On/Off switches are gone, Pause 1 hour and Turn off all leave it running, and profiles no longer switch it. If you had turned it off, it comes back on by itself.
+- The microphone tile stays, and keeps working while the toolkit is paused.
+- New tray panel order: Desktop/Leanback mode, Focus Guard, Window Tabs, Game Mode, Microphone, AutoZoom, Defender. Your panel takes this order once; you can still drag tiles around afterward.
+
 ## 2.26
 - Settings pages are about settings now. The intro paragraphs under each tool's name are gone, apart from a short line where it explains how a page works (AutoZoom, Privacy and security, Profiles).
 - Sound Mixer's page no longer has the big "Playing on" banner or the note under it. "Open the mixer" is a small link beside the Sliders heading, so you can still watch style changes as you make them.
