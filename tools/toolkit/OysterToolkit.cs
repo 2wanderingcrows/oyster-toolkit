@@ -6997,7 +6997,7 @@ namespace OysterToolkit
             set { Put("MediaGlow", value ? "true" : "false"); if (Mtj != null && S.MtjInstalled && Mtj.GlowOn != value) Mtj.GlowOn = value; }
         }
         public bool GlowEnabled { get { return MediaCard && MediaGlow; } }
-        public string GlowStyle { get { return Ini.Get(cfg, "GlowStyle", "Shift"); } }
+        public string GlowStyle { get { return Ini.Get(cfg, "GlowStyle", "White"); } }
         public double GlowBrightness
         {
             get { return Math.Max(10, Math.Min(150, Ini.Num(cfg, "GlowBrightness", 100))); }

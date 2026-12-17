@@ -3,6 +3,7 @@
 ## 1.71
 - Pills sliders: the microphone, master volume and System sounds sliders are now a neutral graphite, so they never look like one of your apps.
 - Pills sliders: apps whose icons share a color (3CX, Edge and Steam are all the same blue) no longer get look-alike sliders. Going down the list, an app whose color is taken uses its icon's second color if it has one (Edge turns green), and colors that are still too close are nudged apart while staying near each icon's own color.
+- The media card's hover glow is now soft white by default. If you picked a glow color before, you keep it.
 
 ## 1.69
 - Pills (the thick sliders in each app's icon color, before called App colors) is now the default slider style, including for anyone who never picked one. Anyone who chose the old Standard style keeps it, now called Classic.

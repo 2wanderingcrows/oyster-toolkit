@@ -55,7 +55,7 @@
 //   MicLogClearedAt=              changes before this time (yyyy-MM-ddTHH:mm:ss) are cleared from the history
 //   MediaCard=true                what's playing, at the top of the mixer, like Windows' own media card
 //   MediaGlow=true                a soft glow around that card while the pointer is on it (from Media Tab Jump)
-//   GlowStyle=Shift               the glow's colours: Shift, Accent, Sunset, Ocean or White
+//   GlowStyle=White               the glow's colours: Shift, Accent, Sunset, Ocean or White
 //   GlowColor=#3B6CF6             the colour GlowStyle=Accent uses
 //   GlowBrightness=100            10 to 150 (percent)
 //   GlowSize=100                  50 to 200 (percent)
@@ -408,7 +408,7 @@ namespace SoundMixer
         // The media card and its glow.
         public bool MediaCard = true, MediaGlow = true;
         public bool SplitWebApps, WebAppLinks = true;
-        public string GlowStyle = "Shift", GlowColor = "";
+        public string GlowStyle = "White", GlowColor = "";
         public int GlowBrightness = 100, GlowSize = 100;
         // Apps hidden from the list: each is { key, name, path }. Their volume isn't touched.
         public List<string[]> HiddenApps = new List<string[]>();
@@ -464,7 +464,7 @@ namespace SoundMixer
             s.MicLogClearedAt = Ini.Get(d, "MicLogClearedAt", "");
             s.MediaCard = Ini.Bool(d, "MediaCard", true);
             s.MediaGlow = Ini.Bool(d, "MediaGlow", true);
-            s.GlowStyle = Ini.Get(d, "GlowStyle", "Shift");
+            s.GlowStyle = Ini.Get(d, "GlowStyle", "White");
             s.GlowColor = Ini.Get(d, "GlowColor", "");
             s.GlowBrightness = Ini.Int(d, "GlowBrightness", 100, 10, 150);
             s.GlowSize = Ini.Int(d, "GlowSize", 100, 50, 200);

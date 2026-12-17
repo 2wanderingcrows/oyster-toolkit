@@ -1,5 +1,8 @@
 # Toolkit tray app changelog
 
+## 2.25
+- Sound Mixer page: Soft white is now the default glow color for the media card. If you picked a glow color before, you keep it.
+
 ## 2.23
 - Sound Mixer's slider styles are now called Pills and Classic. Pills (thick sliders in each app's icon color) is the new default, including for everyone who never picked a style. If you chose the old Standard style, you keep it, now called Classic.
 
