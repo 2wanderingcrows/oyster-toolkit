@@ -1115,6 +1115,23 @@ namespace SoundMixer
         // The live level, as a transform the slider's fill uses (cheaper than a binding per frame).
         public readonly ScaleTransform PeakScale = new ScaleTransform(0, 1);
         public ScaleTransform PeakTransform { get { return PeakScale; } }
+        // The App colors pill draws the level differently: the shade has the tint's own pill shape, and a mask uncovers it
+        // from the very left edge up to the level, so it follows the pill's rounded start instead of being a squeezed bar.
+        readonly GradientStop maskOn = new GradientStop(Colors.Black, 0), maskEdge = new GradientStop(Colors.Black, 0), maskOff = new GradientStop(Colors.Transparent, 0);
+        LinearGradientBrush peakMask;
+        public Brush PeakMask
+        {
+            get
+            {
+                if (peakMask == null)
+                {
+                    peakMask = new LinearGradientBrush { StartPoint = new Point(0, 0.5), EndPoint = new Point(1, 0.5) };
+                    peakMask.GradientStops.Add(maskOn); peakMask.GradientStops.Add(maskEdge); peakMask.GradientStops.Add(maskOff);
+                    ShowPeak();
+                }
+                return peakMask;
+            }
+        }
 
         protected LevelVm() { ToggleMute = new Cmd(delegate { Touch(); SetMuted(!muted); }); }
 
@@ -1148,10 +1165,21 @@ namespace SoundMixer
             RaiseLevel();
         }
 
-        // The level is drawn by squeezing a rounded bar narrower. In the App colors pill that leaves a thin vertical sliver
-        // at a low level (a pill squeezed to a few pixels is just a bar), so the pill style shows no level until it is wide
-        // enough to read as a small pill.
-        void ShowPeak() { PeakScale.ScaleX = Look.Pills && peak < 0.12 ? 0 : peak; }
+        // The standard slider squeezes its level bar narrower. The App colors pill uncovers a pill-shaped shade instead
+        // (PeakMask): it starts at the pill's left edge and follows its rounded start, with a short soft edge on the right,
+        // and fades in over the first few percent, so a very low level is never a hard thin sliver. (1.65 started the
+        // shade 13 px in to avoid that sliver, which left it looking detached from the start of the pill.)
+        void ShowPeak()
+        {
+            PeakScale.ScaleX = peak;
+            if (peakMask == null) return;
+            double soft = 0.03, at = Math.Max(0, Math.Min(1, peak));
+            byte a = (byte)Math.Round(255 * Math.Max(0, Math.Min(1, (at - 0.015) / 0.045)));
+            var c = Color.FromArgb(a, 0, 0, 0);
+            maskOn.Color = c; maskEdge.Color = c;
+            maskEdge.Offset = Math.Max(0, at - soft);
+            maskOff.Offset = at;
+        }
 
         // Peak is the live sound level (0..1); the slider draws it over its fill.
         public double Peak

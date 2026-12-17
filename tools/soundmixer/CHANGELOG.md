@@ -3,6 +3,7 @@
 ## 1.68
 - The media card's play/pause button no longer blinks between play and pause after you click it. It changes once, right away, and stays that way while the player catches up. It only switches back if the player really didn't start or stop.
 - A quick play then pause on the media card now always ends paused, even when the player is slow to report back.
+- App colors sliders: the live sound level shade now starts right at the left end of the slider and follows its rounded start, instead of beginning a little way in. It fades in softly at very low levels, so there is never a thin bar.
 
 ## 1.67
 - Fixed a thin vertical bar at the start of App colors sliders (Microsoft Edge, Master volume) while sound was playing quietly. The live level shade now starts inside the bar and stays hidden until it is wide enough to look like a small pill.
