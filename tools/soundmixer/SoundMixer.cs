@@ -34,7 +34,7 @@
 //   ShowOsd=true                  show a small panel when a shortcut changes something
 //   VolumeSound=true              play Windows' volume sound when you change the main volume, like Windows does
 //   SliderColors=Accent           slider colours: Accent, Ocean, Sunset, Aurora, Forest, Graphite or #RRGGBB
-//   SliderStyle=Standard          Standard, or AppColors: thick pill sliders, each app in its icon's colour
+//   SliderStyle=AppColors         AppColors (shown as Pills, the default) or Standard (shown as Classic)
 //   GlassPanel=true               a frosted glass background with soft pools of color behind the rows
 //   HiddenApps=                   apps left out of the list (right-click an app, Hide from mixer): key>name>path, joined with |
 //   HiddenOutputs=                outputs left out of every list (right-click an output, Hide from list): id>name>, joined with |
@@ -439,7 +439,7 @@ namespace SoundMixer
             s.VolumeSound = Ini.Bool(d, "VolumeSound", true);
             s.KeepInView = Ini.Bool(d, "KeepIconInView", true);
             s.SliderColors = Ini.Get(d, "SliderColors", "Accent");
-            s.Pills = Ini.Get(d, "SliderStyle", "Standard").Equals("AppColors", StringComparison.OrdinalIgnoreCase);
+            s.Pills = !Ini.Get(d, "SliderStyle", "AppColors").Equals("Standard", StringComparison.OrdinalIgnoreCase);
             s.GlassPanel = Ini.Bool(d, "GlassPanel", true); // on unless you turn it off (2026-12-15)
             s.ScrollStep = Ini.Int(d, "ScrollStep", 2, 1, 20);
             s.HotkeyStep = Ini.Int(d, "HotkeyStep", 5, 1, 25);

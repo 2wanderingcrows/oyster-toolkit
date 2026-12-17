@@ -197,9 +197,10 @@
         <Setter.Value>
           <ControlTemplate TargetType="Thumb">
             <Grid Width="26" Height="26" Background="Transparent">
-              <Ellipse x:Name="Knob" Fill="{Binding PillKnob}" Stroke="{Binding PillRing}" StrokeThickness="1.25" RenderTransformOrigin="0.5,0.5">
+              <!-- No light ring and only a faint shadow: a ring read as a thin gap between the knob and the bar around it. -->
+              <Ellipse x:Name="Knob" Fill="{Binding PillKnob}" RenderTransformOrigin="0.5,0.5">
                 <Ellipse.RenderTransform><ScaleTransform x:Name="KnobScale" ScaleX="1" ScaleY="1"/></Ellipse.RenderTransform>
-                <Ellipse.Effect><DropShadowEffect BlurRadius="6" ShadowDepth="1" Opacity="0.25"/></Ellipse.Effect>
+                <Ellipse.Effect><DropShadowEffect BlurRadius="4" ShadowDepth="0.5" Opacity="0.16"/></Ellipse.Effect>
               </Ellipse>
               <!-- The volume number, as on the standard slider: a 100 x 60 px area that ends at the top of the knob. -->
               <Border x:Name="Tip" Opacity="0" IsHitTestVisible="False" VerticalAlignment="Bottom" HorizontalAlignment="Center" Margin="-37,-60,-37,26" MinWidth="34" Padding="9,4" CornerRadius="8"
