@@ -10606,6 +10606,16 @@ namespace SoundMixer
                         string again = cdp.Call("PWA.install", "{\"manifestId\":" + Cdp.Js(id) + ",\"installUrlOrBundleUrl\":" + Cdp.Js(a.Url) + "}", null);
                         if (again.IndexOf("\"error\"", StringComparison.Ordinal) >= 0) return "the browser said " + Cdp.Short(res) + " / " + Cdp.Short(again);
                     }
+                    // Did it take? The page is loaded again, listening for the browser's install offer.
+                    cdp.Call("Page.enable", "{}", session);
+                    cdp.Call("Page.addScriptToEvaluateOnNewDocument", "{\"source\":\"addEventListener('beforeinstallprompt',function(){window.__oysterOffer=1;});\"}", session);
+                    cdp.Call("Page.reload", "{}", session);
+                    for (int i = 0; i < 12; i++)
+                    {
+                        Thread.Sleep(500);
+                        string v = cdp.Call("Runtime.evaluate", "{\"expression\":\"window.__oysterOffer===1\",\"returnByValue\":true}", session);
+                        if (v.IndexOf("\"value\":true", StringComparison.Ordinal) >= 0) { cdp.Call("Browser.close", "{}", null, 5000); return "installed, but the site is still offered an install"; }
+                    }
                     cdp.Call("Browser.close", "{}", null, 5000);
                 }
                 return null;
