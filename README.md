@@ -11,7 +11,7 @@ every day. Install the ones you want, skip the rest. The world is your oyster!
 **[Install](#install)** ·
 [Releases](https://github.com/2wanderingcrows/oyster-toolkit/releases)
 
-<img src="site/assets/toolkit.png" alt="The toolkit's settings window on All tools, next to the tray panel with a round switch for each tool">
+<img src="site/assets/toolkit.png" alt="The toolkit's settings window on All tools, next to the tray panel with a tile for each tool">
 
 ## Tools
 
@@ -24,14 +24,15 @@ Music too loud, call too quiet, game on the wrong speakers. Set each app's volum
 
 - **A slider for every app**, with a live level so you see what's making noise
 - **Send any app to other speakers or headphones**, or switch where all sound plays
-- **What's playing on top**, with play, pause and skip
+- **What's playing on top**, in big picture cards you swipe between, with a timeline you can drag
+- **Like or dislike the song** in Spotify, YouTube Music and more, without switching windows
 - **Jump to the tab that's playing**: click the player in Windows' volume flyout, even if the tab is in another window or on another screen (Edge, Chrome, Brave, Firefox, Opera and Vivaldi, no extension)
 - **Media keys go to what's playing**, and it pauses when your headphones disconnect
 - **Lock your mic level** so apps can't turn it down, and see which one tried
-- Slim sliders, or thick pills in each app's own colour, on frosted glass if you like
-- Right-click an app you never touch to hide it from the list
+- **Web apps get their own slider**: YouTube Music, Spotify and other apps you installed from the browser
 - **Shortcuts for the app in front**, and scroll on the tray icon for volume
-- Pin your headphones or TV to switch to them when they connect
+- Pin your headphones or TV, rename outputs, and hide apps, speakers and mics you never use
+- Thick pills in each app's own color on frosted glass, or classic slim sliders
 - **One shortcut mutes your microphone** in every app, with a pill on screen while it's off, or hold to talk
 
 [More about Sound Mixer](tools/soundmixer) · [Install just this](https://oystertoolkit.com/install-soundmixer.cmd)
@@ -45,7 +46,8 @@ The media keys and headphone pause are Media Tab Jump, which installs on its own
 Chat, music and notes in three windows you keep hunting for. Drag them together and they become tabs, like in a browser.
 
 - **Hold Shift and drag a window onto another's title bar** to make tabs
-- One window and one taskbar button per group, with a count of its tabs
+- **One taskbar button per group**, badged with the other tabs' app icons and a preview of each tab
+- **Compact tabs** tuck into the window's top edge until you point at them
 - Switch with a click, the scroll wheel or Win+Alt+PageDown
 - **The + button opens any app** straight into the group
 - Store apps like Calculator, Photos and Settings work too
@@ -62,7 +64,7 @@ One more video, one quick look at chat, and the afternoon is gone. Focus Guard k
 
 - **Focus modes**: click the tray tile for Work, Study or Deep focus, and distractions stay blocked until you switch
 - **Ready-made block lists**: social media, news, video, gaming, shopping, gambling and adult content, or your own
-- Works in **every browser**, private and incognito windows included
+- Works in **every browser**, private windows included, and blocks sites already open right away
 - A built-in **Pomodoro timer**, and **locked** sessions that can't be stopped early
 - Windows that open by themselves **wait behind yours** while you type
 - Never records what you type or where you browse
@@ -79,12 +81,12 @@ Pick up a controller and Windows rearranges itself for the couch. Put it down an
 - Bigger text and a pointer you can see across the room
 - **Hold Y for a fast pointer** that crosses a big TV in a blink
 - Hold LT and tilt the right stick for volume or window switching
-- **Hold Home for a quick menu**: sound output, volume, keyboard, sleep, close app
+- **Hold Home for a quick menu**: sound output, volume, keyboard, sleep, controller off
 - Sound moves to the TV in Leanback mode, and back to your speakers after
 - **Plays nice with Playnite, Steam Big Picture and Kodi**, handing them the controls while they're in front
 - **Map any button** to a key combo, or to open an app
 - **Finds every button on your controller**: Home, D-pad, paddles and extras
-- Steps aside on its own when a game starts
+- **Steps aside for games**: never minimizes a full-screen game, and waits until you leave it
 - Monitor and TV? Only the screen you pick gets bigger
 - Xbox, PlayStation, Switch Pro, 8BitDo and generic Bluetooth or 2.4 GHz pads
 
@@ -145,8 +147,9 @@ Every tool behind one tray icon, with quick switches and a settings page for eac
 - **Privacy and security**: location and camera switches, and Microsoft Defender's status, in one place
 - **Profiles**: switch your Desk, Couch or Work setup in one click
 - Controller speed, buttons and key combos without config files
-- Light or dark, thirteen accent colours or your own, a tinted or see-through window
+- Light or dark, thirteen accent colors or your own, with a frosted glass look
 - Pause everything for an hour, or just one tool
+- **Help** answers the common questions for each tool, a click away in the tray
 
 [More about Tray app](tools/toolkit) · [Install just this](https://oystertoolkit.com/install-toolkit.cmd)
 </details>

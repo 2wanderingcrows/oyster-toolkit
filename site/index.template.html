@@ -219,13 +219,15 @@
   .kofi:hover::after, .kofi:focus-visible::after { opacity:1; transform:none; }
   @media (prefers-reduced-motion:reduce) { .kofi, .kofi::after, .kofi svg { transition:none; } }
 
-  /* the seabed: sand under the footer, at the very bottom of the page */
-  footer { position:relative; margin-top:40px; padding:clamp(150px, 15vw, 230px) 0 48px; font-size:.88rem; text-align:center; color:#4f4632;
+  /* the seabed: a reef at the very bottom of the page, under the footer */
+  footer { position:relative; margin-top:40px; padding:max(220px, calc(27.5vw - 90px)) 0 44px; font-size:.88rem; text-align:center; color:var(--muted);
            background:url(assets/seabed.svg) center bottom / cover no-repeat; }
-  footer::before { content:""; position:absolute; inset:auto 0 0; height:58%; background:linear-gradient(transparent, rgba(222,212,182,.0) 30%, rgba(222,212,182,.55)); pointer-events:none; }
   footer .wrap { position:relative; }
-  footer .made { font-size:1rem; color:#2c2618; font-weight:600; margin-bottom:6px; }
-  footer a { color:#1f4f86; font-weight:600; }
+  footer .made { font-size:1rem; color:var(--text); font-weight:600; margin-bottom:6px; }
+  footer a { color:var(--link); font-weight:600; }
+  footer p { text-shadow:0 1px 12px rgba(3,26,51,.9); }
+  /* phones: the scene sits above the text, showing the left reef (coral, kelp and the little oyster) rather than the empty middle */
+  @media (max-width:600px) { footer { padding-top:250px; background-size:auto 270px; background-position:18% top; } }
 
   /* a few bubbles drifting up the page */
   .bubbles { position:fixed; inset:0; pointer-events:none; z-index:0; overflow:hidden; }
