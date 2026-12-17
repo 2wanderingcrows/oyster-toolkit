@@ -4104,16 +4104,19 @@ namespace OysterToolkit
 
         // Before the settings window shows. A window keeps the way of drawing it was made with, so a window made
         // earlier is asked to set itself up again.
-        public static void Open(Window w)
+        // Returns true when a window that already existed was moved from the CPU to the graphics card (see FirstFrame).
+        public static bool Open(Window w)
         {
-            if (!cpuByDefault) return;
+            if (!cpuByDefault) return false;
             try
             {
+                bool wasCpu = RenderOptions.ProcessRenderMode == System.Windows.Interop.RenderMode.SoftwareOnly;
                 RenderOptions.ProcessRenderMode = System.Windows.Interop.RenderMode.Default;
-                var src = PresentationSource.FromVisual(w) as System.Windows.Interop.HwndSource;
+                var src = System.Windows.Interop.HwndSource.FromHwnd(new System.Windows.Interop.WindowInteropHelper(w).Handle);
                 if (src != null && src.CompositionTarget != null) src.CompositionTarget.RenderMode = System.Windows.Interop.RenderMode.Default;
+                return wasCpu && src != null;
             }
-            catch (Exception ex) { Log.Write("gpu drawing: " + ex.Message); }
+            catch (Exception ex) { Log.Write("gpu drawing: " + ex.Message); return false; }
         }
 
         public static void Closed()
@@ -4138,14 +4141,25 @@ namespace OysterToolkit
     // shown as far as Windows and WPF know, but not drawn on screen), WPF draws a few frames into it, and only then
     // is it revealed, with its contents fading in softly over the window's own background. A timer reveals it
     // anyway if frames never come, so it can't be left invisible.
+    // Opening the settings window without a white flash. Windows puts a window on screen as soon as it's shown,
+    // before WPF has drawn anything into it. On a PC where the window switches to the graphics card as it opens
+    // (GpuDrawing), it's worse when the window is opened again: it was drawn on the CPU while hidden, and once
+    // shown WPF swaps it to the graphics card, whose very first frame is blank white, about a tenth of a second in.
+    // So the window is shown hidden from view (cloaked: shown as far as Windows and WPF know, but not drawn on
+    // screen) and is only revealed once its own picture (read back from Windows, PrintWindow) shows real contents:
+    // after the blank frame, when it was swapped. Then its contents fade in softly over the window's background.
+    // A timer reveals it anyway if that never comes, so it can't be left invisible.
     static class FirstFrame
     {
         [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
         [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr hwnd, int attr, out int value, int size);
-        const int DWMWA_CLOAK = 13, DWMWA_CLOAKED = 14, Frames = 3, GiveUpMs = 500;
+        [DllImport("user32.dll")] static extern bool PrintWindow(IntPtr hwnd, IntPtr hdc, int flags);
+        [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr hwnd, out RECT r);
+        [StructLayout(LayoutKind.Sequential)] struct RECT { public int Left, Top, Right, Bottom; }
+        const int DWMWA_CLOAK = 13, DWMWA_CLOAKED = 14, PW_CLIENTONLY = 1, PW_RENDERFULLCONTENT = 2, Frames = 3, GiveUpMs = 700;
 
         public static int LastRevealMs = -1; // self-test: how long the window stayed cloaked
-        public static string LastTrace = "";  // self-test: when each frame came while it was cloaked
+        public static string LastTrace = "";  // self-test: what each look at the cloaked window saw
 
         static bool Cloak(IntPtr h, bool on)
         {
@@ -4163,7 +4177,52 @@ namespace OysterToolkit
             catch { return false; }
         }
 
-        public static void Show(Window w)
+        // Share of pixels whose red, green and blue are all at least min (every other pixel, every other row).
+        public static double WhiteShare(SD.Bitmap bmp, SD.Rectangle area, int min)
+        {
+            var d = bmp.LockBits(area, SD.Imaging.ImageLockMode.ReadOnly, SD.Imaging.PixelFormat.Format32bppArgb);
+            try
+            {
+                var px = new byte[d.Stride * d.Height];
+                Marshal.Copy(d.Scan0, px, 0, px.Length);
+                int n = 0, hit = 0;
+                for (int y = 0; y < d.Height; y += 2)
+                    for (int x = 0; x < d.Width; x += 2)
+                    {
+                        int i = y * d.Stride + x * 4;
+                        n++;
+                        if (px[i] >= min && px[i + 1] >= min && px[i + 2] >= min) hit++;
+                    }
+                return n == 0 ? 0 : (double)hit / n;
+            }
+            finally { bmp.UnlockBits(d); }
+        }
+
+        // What the cloaked window's own picture shows in its middle: 1 = drawn, 0 = blank white, -1 = can't tell.
+        static int Look(IntPtr h)
+        {
+            try
+            {
+                RECT r;
+                if (!GetClientRect(h, out r) || r.Right < 40 || r.Bottom < 40) return -1;
+                using (var bmp = new SD.Bitmap(r.Right, r.Bottom, SD.Imaging.PixelFormat.Format32bppArgb))
+                {
+                    using (var g = SD.Graphics.FromImage(bmp))
+                    {
+                        IntPtr dc = g.GetHdc();
+                        bool ok;
+                        try { ok = PrintWindow(h, dc, PW_CLIENTONLY | PW_RENDERFULLCONTENT); } finally { g.ReleaseHdc(dc); }
+                        if (!ok) return -1;
+                    }
+                    var mid = new SD.Rectangle(r.Right / 4, r.Bottom / 4, r.Right / 2, r.Bottom / 2);
+                    return WhiteShare(bmp, mid, 253) > 0.995 ? 0 : 1;
+                }
+            }
+            catch { return -1; }
+        }
+
+        // swapped: the window existed and GpuDrawing just moved it to the graphics card, so a blank frame is coming.
+        public static void Show(Window w, bool swapped)
         {
             IntPtr h = new System.Windows.Interop.WindowInteropHelper(w).EnsureHandle();
             bool cloaked = Cloak(h, true);
@@ -4172,12 +4231,12 @@ namespace OysterToolkit
             if (root != null) { root.BeginAnimation(UIElement.OpacityProperty, null); root.Opacity = fade ? 0 : 1; }
             var started = DateTime.Now;
             LastRevealMs = cloaked ? -1 : 0;
-            LastTrace = cloaked ? "" : "not cloaked";
+            LastTrace = cloaked ? (swapped ? "swapped," : "new,") : "not cloaked";
             w.Show();
             if (!cloaked) return;
 
             int frames = 0;
-            bool done = false;
+            bool done = false, sawBlank = false, looking = false;
             EventHandler tick = null;
             var giveUp = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(GiveUpMs) };
             Action reveal = delegate
@@ -4194,11 +4253,25 @@ namespace OysterToolkit
                 anim.Completed += delegate { root.BeginAnimation(UIElement.OpacityProperty, null); root.Opacity = 1; };
                 root.BeginAnimation(UIElement.OpacityProperty, anim);
             };
+            Action look = delegate
+            {
+                looking = false;
+                if (done) return;
+                int seen = Look(h);
+                LastTrace += " " + (int)(DateTime.Now - started).TotalMilliseconds + (seen > 0 ? "d" : seen == 0 ? "W" : "?");
+                if (seen == 0) sawBlank = true;
+                // Drawn, and past the blank frame if one was coming. Can't tell: go by frames, unless a blank is due.
+                if (seen > 0 ? (!swapped || sawBlank) : seen < 0 && !swapped) reveal();
+            };
             // Listening to Rendering keeps WPF drawing a frame every screen refresh until the window is revealed.
-            LastTrace = "frames at";
-            tick = delegate { LastTrace += " " + (int)(DateTime.Now - started).TotalMilliseconds; if (++frames >= Frames) w.Dispatcher.BeginInvoke(DispatcherPriority.Background, reveal); };
+            tick = delegate
+            {
+                if (++frames < Frames || looking) return;
+                looking = true;
+                w.Dispatcher.BeginInvoke(DispatcherPriority.Background, look);
+            };
             CompositionTarget.Rendering += tick;
-            giveUp.Tick += delegate { reveal(); };
+            giveUp.Tick += delegate { LastTrace += " gave up"; reveal(); };
             giveUp.Start();
             // Hidden again before it was revealed (closed at once): show it normally next time.
             DependencyPropertyChangedEventHandler hidden = null;
@@ -15490,9 +15563,9 @@ namespace OysterToolkit
             if (page != null) vm.Page = page;
             if (vm.Page == "privacy") { Privacy.Poll(); Defender.Poll(true); }
             Refresh();
-            GpuDrawing.Open(main);
+            bool swapped = GpuDrawing.Open(main);
             if (main.IsVisible) main.Show();
-            else FirstFrame.Show(main);
+            else FirstFrame.Show(main, swapped);
             if (main.WindowState == WindowState.Minimized) main.WindowState = WindowState.Normal;
             WtShowTab(main);
             main.Activate();
@@ -16819,9 +16892,15 @@ namespace OysterToolkit
                     w.Left = 40; w.Top = 40; w.Width = 1000; w.Height = 720;
                     for (int round = 1; round <= 2; round++)
                     {
-                        IntPtr h = new System.Windows.Interop.WindowInteropHelper(w).EnsureHandle();
+                        // Where it will be, without making its window yet: a first open makes it as it opens.
                         RECT r;
-                        GetWindowRect(h, out r);
+                        IntPtr h = new System.Windows.Interop.WindowInteropHelper(w).Handle;
+                        if (h == IntPtr.Zero || !GetWindowRect(h, out r))
+                        {
+                            double k;
+                            using (var sg = SD.Graphics.FromHwnd(IntPtr.Zero)) k = sg.DpiX / 96.0;
+                            r = new RECT { Left = (int)(w.Left * k), Top = (int)(w.Top * k), Right = (int)((w.Left + w.Width) * k), Bottom = (int)((w.Top + w.Height) * k) };
+                        }
                         int cw = Math.Min(400, (r.Right - r.Left) / 2), ch = Math.Min(300, (r.Bottom - r.Top) / 2);
                         var area = new SD.Rectangle((r.Left + r.Right - cw) / 2, (r.Top + r.Bottom - ch) / 2, cw, ch);
                         bool dark = mode == "Dark";
@@ -16838,7 +16917,7 @@ namespace OysterToolkit
                                 while (!Volatile.Read(ref stop))
                                 {
                                     try { g.CopyFromScreen(area.Left, area.Top, 0, 0, area.Size); } catch { Thread.Sleep(5); continue; }
-                                    double f = WhiteShare(bmp, dark ? 235 : 253);
+                                    double f = FirstFrame.WhiteShare(bmp, new SD.Rectangle(0, 0, bmp.Width, bmp.Height), dark ? 235 : 253);
                                     shots++;
                                     if (f > worst) worst = f;
                                     if (dark ? f > 0.5 : f > 0.995)
@@ -16879,27 +16958,6 @@ namespace OysterToolkit
                 Theme.Mode = wasMode; Theme.Apply();
             }
             return rc;
-        }
-
-        // Share of pixels whose red, green and blue are all at least min.
-        static double WhiteShare(SD.Bitmap bmp, int min)
-        {
-            var d = bmp.LockBits(new SD.Rectangle(0, 0, bmp.Width, bmp.Height), SD.Imaging.ImageLockMode.ReadOnly, SD.Imaging.PixelFormat.Format32bppArgb);
-            try
-            {
-                var px = new byte[d.Stride * d.Height];
-                Marshal.Copy(d.Scan0, px, 0, px.Length);
-                int n = 0, hit = 0;
-                for (int y = 0; y < d.Height; y += 2)
-                    for (int x = 0; x < d.Width; x += 2)
-                    {
-                        int i = y * d.Stride + x * 4;
-                        n++;
-                        if (px[i] >= min && px[i + 1] >= min && px[i + 2] >= min) hit++;
-                    }
-                return n == 0 ? 0 : (double)hit / n;
-            }
-            finally { bmp.UnlockBits(d); }
         }
 
         static int CheckPanelPlace(Shell shell, StringBuilder report)
