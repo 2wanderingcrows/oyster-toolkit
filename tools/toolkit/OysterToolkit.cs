@@ -4145,6 +4145,7 @@ namespace OysterToolkit
         const int DWMWA_CLOAK = 13, DWMWA_CLOAKED = 14, Frames = 3, GiveUpMs = 500;
 
         public static int LastRevealMs = -1; // self-test: how long the window stayed cloaked
+        public static string LastTrace = "";  // self-test: when each frame came while it was cloaked
 
         static bool Cloak(IntPtr h, bool on)
         {
@@ -4171,6 +4172,7 @@ namespace OysterToolkit
             if (root != null) { root.BeginAnimation(UIElement.OpacityProperty, null); root.Opacity = fade ? 0 : 1; }
             var started = DateTime.Now;
             LastRevealMs = cloaked ? -1 : 0;
+            LastTrace = cloaked ? "" : "not cloaked";
             w.Show();
             if (!cloaked) return;
 
@@ -4193,7 +4195,8 @@ namespace OysterToolkit
                 root.BeginAnimation(UIElement.OpacityProperty, anim);
             };
             // Listening to Rendering keeps WPF drawing a frame every screen refresh until the window is revealed.
-            tick = delegate { if (++frames >= Frames) w.Dispatcher.BeginInvoke(DispatcherPriority.Background, reveal); };
+            LastTrace = "frames at";
+            tick = delegate { LastTrace += " " + (int)(DateTime.Now - started).TotalMilliseconds; if (++frames >= Frames) w.Dispatcher.BeginInvoke(DispatcherPriority.Background, reveal); };
             CompositionTarget.Rendering += tick;
             giveUp.Tick += delegate { reveal(); };
             giveUp.Start();
@@ -16825,6 +16828,9 @@ namespace OysterToolkit
                         int shots = 0, white = 0;
                         double worst = 0;
                         bool stop = false;
+                        var clock = Stopwatch.StartNew();
+                        long shownAt = long.MaxValue;
+                        var whenWhite = new List<string>();
                         var t = new Thread(delegate()
                         {
                             using (var bmp = new SD.Bitmap(area.Width, area.Height, SD.Imaging.PixelFormat.Format32bppArgb))
@@ -16835,12 +16841,18 @@ namespace OysterToolkit
                                     double f = WhiteShare(bmp, dark ? 235 : 253);
                                     shots++;
                                     if (f > worst) worst = f;
-                                    if (dark ? f > 0.5 : f > 0.995) white++;
+                                    if (dark ? f > 0.5 : f > 0.995)
+                                    {
+                                        white++;
+                                        long at = clock.ElapsedMilliseconds - Interlocked.Read(ref shownAt);
+                                        lock (whenWhite) whenWhite.Add((at > 100000 ? "before showing" : at + " ms") + " (" + f.ToString("0.00", CultureInfo.InvariantCulture) + ")");
+                                    }
                                 }
                         });
                         t.IsBackground = true;
                         t.Start();
                         Ui.Pump(120); // what's behind, before the window
+                        Interlocked.Exchange(ref shownAt, clock.ElapsedMilliseconds);
                         shell.ShowSettings("home");
                         Ui.Pump(900);
                         Volatile.Write(ref stop, true);
@@ -16851,6 +16863,7 @@ namespace OysterToolkit
                         bool ok = white == 0 && shots >= 10 && !cloaked && w.IsVisible && op > 0.99;
                         report.AppendLine((ok ? "ok: " : "FAILED: ") + "open flash " + mode.ToLowerInvariant() + " open " + round + ": " + white + " white of " + shots +
                             " screen copies (whitest " + worst.ToString("0.00", CultureInfo.InvariantCulture) + "), revealed after " + FirstFrame.LastRevealMs + " ms" +
+                            (whenWhite.Count > 0 ? ", white at " + string.Join(", ", whenWhite.ToArray()) : "") + ", " + FirstFrame.LastTrace +
                             (cloaked ? ", STILL CLOAKED" : "") + (op > 0.99 ? "" : ", contents at opacity " + op.ToString("0.00", CultureInfo.InvariantCulture)));
                         if (!ok) rc |= 1;
                         w.Hide();
