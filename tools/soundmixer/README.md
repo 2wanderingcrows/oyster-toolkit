@@ -294,6 +294,11 @@ WHAT IT DOES (AND DOESN'T DO)
   (or uses a short built-in list of well-known ones). It changes that app's
   Start menu, desktop and taskbar shortcuts, and puts them back when you move
   it back or remove Sound Mixer.
+- So the site doesn't keep offering to install it, the web app is also
+  installed inside that copy, using the browser's own install (through its
+  DevTools, on a hidden copy that only listens on your PC and closes right
+  after). The extra shortcuts and Apps list entry the browser makes for it are
+  taken away.
 - It remembers each app's volume in %LOCALAPPDATA%\SoundMixer\volumes.ini, by
   program name (like spotify.exe). Delete a line to make it forget an app.
 - Sending an app to another output needs Windows 10 (April 2018 update) or
