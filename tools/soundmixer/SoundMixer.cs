@@ -3018,8 +3018,12 @@ namespace SoundMixer
                         }));
                     }
                 }
+                // Each one installed inside its own copy too, so its site stops offering to install it.
+                int waiting = 0;
+                try { waiting = WebApps.InstallMissing(); }
+                catch (Exception ex) { Program.Log("Web apps: " + ex.Message); }
                 last = on;
-                webAppWake.WaitOne(on ? 60000 : Timeout.Infinite);
+                webAppWake.WaitOne(on || waiting > 0 ? 60000 : Timeout.Infinite);
             }
         }
 
@@ -8265,6 +8269,15 @@ namespace SoundMixer
                     string split = SplitAllCheck();
                     report.AppendLine("split all installed web apps: " + split);
                     if (split.StartsWith("FAILED")) rc = 1;
+                    foreach (var browser in new[] {
+                        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), @"Google\Chrome\Application\chrome.exe"),
+                        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), @"Microsoft\Edge\Application\msedge.exe") })
+                    {
+                        if (!File.Exists(browser)) continue;
+                        string inst = InstallCheck(browser);
+                        report.AppendLine("web app installed inside its own copy (" + Path.GetFileName(browser) + "): " + inst);
+                        if (inst.StartsWith("FAILED")) rc = 1;
+                    }
                 }
 
                 // Windows can tell Sound Mixer about level changes the moment they happen, and the mic lock answers them.
@@ -8406,6 +8419,119 @@ namespace SoundMixer
                 try { Directory.Delete(a.Folder, true); } catch { }
             }
             return sb.ToString();
+        }
+
+        // A web app with its own slider is installed inside its own copy too, so its site stops offering to install
+        // it (YouTube Music's "Install" banner). A little web app is served from this PC: before, the copy's page
+        // hears the browser's install offer (beforeinstallprompt); after installing, it mustn't, and none of the
+        // browser's own shortcuts or Apps list entries for the copy may be left behind.
+        static string InstallCheck(string exe)
+        {
+            var fails = new List<string>();
+            var notes = new List<string>();
+            var a = new WebApps.App { Id = "selftest-install", Name = "Oyster Install Test", Browser = exe, AppId = "" };
+            int offers = 0;
+            bool stop = false;
+            var listener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+            listener.Start();
+            int port = ((System.Net.IPEndPoint)listener.LocalEndpoint).Port;
+            byte[] icon192 = TestIcon(192), icon512 = TestIcon(512);
+            var server = new Thread(delegate()
+            {
+                while (!stop)
+                {
+                    System.Net.Sockets.TcpClient c;
+                    try { c = listener.AcceptTcpClient(); } catch { return; }
+                    ThreadPool.QueueUserWorkItem(delegate
+                    {
+                        try
+                        {
+                            using (c)
+                            {
+                                var st = c.GetStream();
+                                var rd = new StreamReader(st, Encoding.ASCII);
+                                string line = rd.ReadLine() ?? "";
+                                while (!string.IsNullOrEmpty(rd.ReadLine())) { }
+                                string[] parts = line.Split(' ');
+                                string path = parts.Length > 1 ? parts[1] : "/";
+                                string type = "text/html";
+                                byte[] body;
+                                if (path.StartsWith("/offer")) { Interlocked.Increment(ref offers); body = new byte[0]; type = "text/plain"; }
+                                else if (path == "/m.json") { type = "application/manifest+json"; body = Encoding.UTF8.GetBytes("{\"name\":\"Oyster Install Test\",\"short_name\":\"Oyster Test\",\"start_url\":\"/\",\"display\":\"standalone\",\"icons\":[{\"src\":\"/i192.png\",\"sizes\":\"192x192\",\"type\":\"image/png\"},{\"src\":\"/i512.png\",\"sizes\":\"512x512\",\"type\":\"image/png\"}]}"); }
+                                else if (path == "/i192.png") { type = "image/png"; body = icon192; }
+                                else if (path == "/i512.png") { type = "image/png"; body = icon512; }
+                                else body = Encoding.UTF8.GetBytes("<!doctype html><html><head><title>Oyster Install Test</title><link rel=\"manifest\" href=\"/m.json\"><script>addEventListener('beforeinstallprompt',function(){fetch('/offer?'+Date.now());});</script></head><body><p>Sound Mixer self-test</p></body></html>");
+                                var head = Encoding.ASCII.GetBytes("HTTP/1.1 200 OK\r\nContent-Type: " + type + "\r\nContent-Length: " + body.Length + "\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n");
+                                st.Write(head, 0, head.Length);
+                                st.Write(body, 0, body.Length);
+                            }
+                        }
+                        catch { }
+                    });
+                }
+            }) { IsBackground = true };
+            server.Start();
+            Action close = delegate
+            {
+                foreach (var p in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(exe)))
+                    try { if (Procs.CommandLine((uint)p.Id).IndexOf(a.Profile, StringComparison.OrdinalIgnoreCase) >= 0) p.Kill(); } catch { }
+                for (int i = 0; i < 20 && WebApps.Running(a); i++) Thread.Sleep(250);
+            };
+            try
+            {
+                try { Directory.Delete(a.Folder, true); } catch { }
+                Directory.CreateDirectory(a.Profile);
+                a.Url = "http://127.0.0.1:" + port + "/";
+                File.WriteAllText(Path.Combine(a.Folder, "app.ini"), "Name=" + a.Name + "\r\nUrl=" + a.Url + "\r\nBrowser=" + exe + "\r\n");
+                WebApps.Reset();
+
+                // Before: the copy hears the install offer, as YouTube Music did.
+                WebApps.Launch(a);
+                for (int i = 0; i < 40 && offers == 0; i++) Thread.Sleep(250);
+                int before = offers;
+                notes.Add("before: " + (before > 0 ? "offered install" : "no install offer heard") + ", window app id " + WebApps.WindowAumid(a));
+                close();
+
+                var sw = Stopwatch.StartNew();
+                string problem = WebApps.InstallInCopy(a);
+                notes.Add("installed in " + sw.ElapsedMilliseconds + " ms");
+                if (problem != null) fails.Add("install: " + problem);
+                if (!a.InCopy) fails.Add("not marked as installed");
+                var d = Ini.Read(Path.Combine(a.Folder, "app.ini"));
+                if (!Ini.Bool(d, "InCopy", false)) fails.Add("app.ini doesn't say it's installed");
+                foreach (var left in WebApps.Leftovers(a)) fails.Add("left behind: " + left);
+                if (WebApps.Running(a)) fails.Add("the hidden copy is still running");
+
+                // After: the same page in the copy hears no offer.
+                Interlocked.Exchange(ref offers, 0);
+                WebApps.Launch(a);
+                Thread.Sleep(8000);
+                notes.Add("after: window app id " + WebApps.WindowAumid(a) + ", windows " + WebApps.Describe(a));
+                if (offers > 0) fails.Add("its page still hears the browser's install offer");
+                else if (before == 0) notes.Add("(no offer before either, so this can't tell)");
+                close();
+                if (WebApps.NeedsInstall(a)) fails.Add("would install again");
+            }
+            catch (Exception ex) { fails.Add("error: " + ex.Message); }
+            finally
+            {
+                close();
+                stop = true;
+                try { listener.Stop(); } catch { }
+                Thread.Sleep(1000);
+                try { Directory.Delete(a.Folder, true); } catch { }
+                WebApps.Reset();
+            }
+            return (fails.Count == 0 ? "ok" : "FAILED: " + string.Join("; ", fails.ToArray())) + " (" + string.Join("; ", notes.ToArray()) + ")";
+        }
+
+        static byte[] TestIcon(int size)
+        {
+            using (var bmp = new SD.Bitmap(size, size))
+            {
+                using (var g = SD.Graphics.FromImage(bmp)) g.Clear(SD.Color.FromArgb(255, 40, 120, 220));
+                using (var ms = new MemoryStream()) { bmp.Save(ms, SD.Imaging.ImageFormat.Png); return ms.ToArray(); }
+            }
         }
 
         // "Split all installed web apps": a web app's Start menu shortcut is pointed at a copy of its own when the
@@ -9777,6 +9903,7 @@ namespace SoundMixer
         {
             public string Id = "", Name = "", Url = "", Browser = "", Icon = "", AppId = "", Aumid = "";
             public bool Auto;   // split by "Split all installed web apps": moved back when that's turned off
+            public bool InCopy; // installed as a web app inside its own copy too, so sites don't offer to install it
             public List<string> Links = new List<string>();   // path>target>args>aumid>icon, as each shortcut was
             public string Folder { get { return Path.Combine(Root, Id); } }
             // The browser names its windows on the taskbar after this folder's name, so it's the app's own id.
@@ -9823,7 +9950,7 @@ namespace SoundMixer
                             {
                                 Id = Path.GetFileName(dir), Name = Ini.Get(d, "Name", ""), Url = Ini.Get(d, "Url", ""), Browser = Ini.Get(d, "Browser", ""),
                                 Icon = Ini.Get(d, "Icon", ""), AppId = Ini.Get(d, "AppId", ""), Aumid = Ini.Get(d, "Aumid", ""),
-                                Auto = Ini.Bool(d, "Auto", false)
+                                Auto = Ini.Bool(d, "Auto", false), InCopy = Ini.Bool(d, "InCopy", false)
                             };
                             for (int i = 0; i < 16; i++) { string l = Ini.Get(d, "Link" + i, ""); if (l.Length > 0) a.Links.Add(l); }
                             if (a.Name.Length > 0 && a.Url.Length > 0) list.Add(a);
@@ -9844,6 +9971,7 @@ namespace SoundMixer
                 "Name=" + a.Name, "Url=" + a.Url, "Browser=" + a.Browser, "Icon=" + a.Icon, "AppId=" + a.AppId, "Aumid=" + a.Aumid
             };
             if (a.Auto) lines.Add("Auto=true");
+            if (a.InCopy) lines.Add("InCopy=true");
             for (int i = 0; i < a.Links.Count; i++) lines.Add("Link" + i + "=" + a.Links[i]);
             Directory.CreateDirectory(a.Folder);
             File.WriteAllLines(Path.Combine(a.Folder, "app.ini"), lines.ToArray());
@@ -10250,7 +10378,7 @@ namespace SoundMixer
             }
             Program.Log("Gave " + a.Name + " (" + a.Url + ") its own slider: it runs in " + a.Folder + ".");
             lock (gate) found = null;
-            if (!auto) Launch(a);
+            if (!auto) { InstallInCopy(a); Launch(a); }
             made = a;
             return null;
         }
@@ -10369,6 +10497,289 @@ namespace SoundMixer
         {
             try { Process.Start(new ProcessStartInfo(a.Browser, a.Args) { UseShellExecute = false }); }
             catch (Exception ex) { Program.Log("Couldn't start " + a.Name + ": " + ex.Message); }
+        }
+
+        // ---- the web app installed inside its own copy
+        //
+        // The separate copy is a browser profile of its own that never installed the app, so the browser tells
+        // the site it can be installed and sites like YouTube Music show an "Install" banner in their own window.
+        // The browser offers no switch to stop that; only the app being installed in that profile does. So the
+        // copy is started once, hidden, and asked to install the app through the browser's own DevTools
+        // (PWA.install, the same install as its menu's). The browser then also makes shortcuts and an Apps list
+        // entry of its own for that copy; those are taken away again, and any of yours it wrote over go back.
+
+        static readonly Dictionary<string, int> installTries = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+
+        // Does it still need installing inside its copy (and is it worth trying now)?
+        public static bool NeedsInstall(App a)
+        {
+            if (a.InCopy || !File.Exists(a.Browser) || !a.Url.StartsWith("http", StringComparison.OrdinalIgnoreCase)) return false;
+            int n;
+            lock (installTries) installTries.TryGetValue(a.Id, out n);
+            return n < 3;
+        }
+
+        // Installs every web app with its own slider that isn't installed in its copy yet and isn't open now.
+        // Returns how many still wait (open ones are tried again later).
+        public static int InstallMissing()
+        {
+            int waiting = 0;
+            foreach (var a in All().ToList())
+            {
+                if (!NeedsInstall(a)) continue;
+                if (Running(a)) { waiting++; continue; }
+                InstallInCopy(a);
+                if (NeedsInstall(a)) waiting++;
+            }
+            return waiting;
+        }
+
+        // Is the separate copy running (its window open, or still closing)?
+        public static bool Running(App a)
+        {
+            foreach (var p in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(a.Browser)))
+                try { if (Procs.CommandLine((uint)p.Id).IndexOf(a.Profile, StringComparison.OrdinalIgnoreCase) >= 0) return true; } catch { }
+            return false;
+        }
+
+        // Returns null when it's installed in its copy, or what went wrong.
+        public static string InstallInCopy(App a)
+        {
+            lock (installTries) { int n; installTries.TryGetValue(a.Id, out n); installTries[a.Id] = n + 1; }
+            if (Running(a)) return "its window is open";
+            var links = LinkFiles();
+            var entries = UninstallEntries();
+            string problem = null;
+            for (int pass = 0; pass < 2; pass++)
+            {
+                // Hidden first; a browser that can't install without a window gets one far off screen.
+                problem = InstallOnce(a, pass == 0);
+                if (problem == null) break;
+                Program.Log(a.Name + ": installing it in its own copy" + (pass == 0 ? " (hidden)" : "") + " didn't work: " + problem);
+            }
+            TidyAfterInstall(a, links, entries);
+            if (problem != null) return problem;
+            a.InCopy = true;
+            try { Save(a); } catch { }
+            Program.Log(a.Name + " is installed in its own copy, so its site no longer offers to install it.");
+            return null;
+        }
+
+        static string InstallOnce(App a, bool hidden)
+        {
+            string portFile = Path.Combine(a.Profile, "DevToolsActivePort");
+            try { File.Delete(portFile); } catch { }
+            Process browser = null;
+            try
+            {
+                Directory.CreateDirectory(a.Profile);
+                string args = "--user-data-dir=\"" + a.Profile + "\" --remote-debugging-port=0 --enable-devtools-pwa-handler --no-first-run --no-default-browser-check --no-startup-window " +
+                              (hidden ? "--headless=new " : "--window-position=-32000,-32000 --window-size=200,200 ") + "about:blank";
+                browser = Process.Start(new ProcessStartInfo(a.Browser, args) { UseShellExecute = false });
+                string[] port = null;
+                for (int i = 0; i < 60 && port == null; i++)
+                {
+                    Thread.Sleep(250);
+                    try { if (File.Exists(portFile)) { var l = File.ReadAllLines(portFile); if (l.Length >= 2 && l[1].Length > 0) port = l; } } catch { }
+                    if (browser.HasExited && port == null && i > 8) return "the browser closed (exit " + browser.ExitCode + ")";
+                }
+                if (port == null) return "the browser didn't open DevTools";
+                using (var cdp = new Cdp("ws://127.0.0.1:" + port[0].Trim() + port[1].Trim()))
+                {
+                    string target = Cdp.Str(cdp.Call("Target.createTarget", "{\"url\":" + Cdp.Js(a.Url) + (hidden ? "" : ",\"left\":-32000,\"top\":-32000,\"width\":200,\"height\":200") + "}", null), "targetId");
+                    if (target == null) return "couldn't open its page";
+                    string session = Cdp.Str(cdp.Call("Target.attachToTarget", "{\"targetId\":" + Cdp.Js(target) + ",\"flatten\":true}", null), "sessionId");
+                    if (session == null) return "couldn't reach its page";
+                    // The app's id comes from the site's manifest, once the page has loaded it.
+                    string id = null, last = "";
+                    for (int i = 0; i < 40 && id == null; i++)
+                    {
+                        last = cdp.Call("Page.getAppId", "{}", session);
+                        id = Cdp.Str(last, "appId");
+                        if (id == null) Thread.Sleep(750);
+                    }
+                    if (id == null) return "its page has no web app manifest (" + Cdp.Short(last) + ")";
+                    string res = cdp.Call("PWA.install", "{\"manifestId\":" + Cdp.Js(id) + "}", session);
+                    if (res.IndexOf("\"error\"", StringComparison.Ordinal) >= 0)
+                    {
+                        // From its address instead of the open page.
+                        string again = cdp.Call("PWA.install", "{\"manifestId\":" + Cdp.Js(id) + ",\"installUrlOrBundleUrl\":" + Cdp.Js(a.Url) + "}", null);
+                        if (again.IndexOf("\"error\"", StringComparison.Ordinal) >= 0) return "the browser said " + Cdp.Short(res) + " / " + Cdp.Short(again);
+                    }
+                    // Installed to open in a tab, the browser still offers it as an app of its own; so it opens in its own window.
+                    string mode = cdp.Call("PWA.changeAppUserSettings", "{\"manifestId\":" + Cdp.Js(id) + ",\"displayMode\":\"standalone\"}", null);
+                    if (mode.IndexOf("\"error\"", StringComparison.Ordinal) >= 0) Program.Log(a.Name + ": couldn't set it to open in its own window: " + Cdp.Short(mode));
+                    // Did it take? The page is loaded again, listening for the browser's install offer.
+                    cdp.Call("Page.enable", "{}", session);
+                    cdp.Call("Page.addScriptToEvaluateOnNewDocument", "{\"source\":\"addEventListener('beforeinstallprompt',function(){window.__oysterOffer=1;});\"}", session);
+                    cdp.Call("Page.reload", "{}", session);
+                    for (int i = 0; i < 12; i++)
+                    {
+                        Thread.Sleep(500);
+                        string v = cdp.Call("Runtime.evaluate", "{\"expression\":\"window.__oysterOffer===1\",\"returnByValue\":true}", session);
+                        if (v.IndexOf("\"value\":true", StringComparison.Ordinal) >= 0) { cdp.Call("Browser.close", "{}", null, 5000); return "installed, but the site is still offered an install"; }
+                    }
+                    cdp.Call("Browser.close", "{}", null, 5000);
+                }
+                return null;
+            }
+            catch (Exception ex) { return ex.Message; }
+            finally
+            {
+                if (browser != null) { try { browser.WaitForExit(10000); } catch { } }
+                // Whatever is left of the hidden copy (nothing else runs this folder: it wasn't open when this began).
+                foreach (var p in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(a.Browser)))
+                    try { if (Procs.CommandLine((uint)p.Id).IndexOf(a.Profile, StringComparison.OrdinalIgnoreCase) >= 0) p.Kill(); } catch { }
+                for (int i = 0; i < 20 && Running(a); i++) Thread.Sleep(250);
+                try { File.Delete(portFile); } catch { }
+            }
+        }
+
+        // Every shortcut the browser might write, as it is now.
+        static Dictionary<string, byte[]> LinkFiles()
+        {
+            var d = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
+            foreach (var f in Shortcuts()) try { d[f] = File.ReadAllBytes(f); } catch { }
+            return d;
+        }
+
+        const string UninstallKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall";
+        static HashSet<string> UninstallEntries()
+        {
+            var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            try { using (var k = Registry.CurrentUser.OpenSubKey(UninstallKey)) if (k != null) foreach (var n in k.GetSubKeyNames()) set.Add(n); } catch { }
+            return set;
+        }
+
+        // Takes away the shortcuts and Apps list entry the browser made for the copy, and puts back any shortcut it wrote over.
+        static void TidyAfterInstall(App a, Dictionary<string, byte[]> before, HashSet<string> entries)
+        {
+            foreach (var f in Shortcuts())
+            {
+                byte[] was, now;
+                try { now = File.ReadAllBytes(f); } catch { continue; }
+                if (before.TryGetValue(f, out was))
+                {
+                    if (was.SequenceEqual(now)) continue;
+                    try { File.WriteAllBytes(f, was); Program.Log("Put back " + f + " after installing " + a.Name + " in its copy."); } catch { }
+                    continue;
+                }
+                var l = Shortcut.Read(f);
+                if (l == null || (l.Args + " " + l.Target).IndexOf(a.Profile, StringComparison.OrdinalIgnoreCase) < 0) continue;
+                try
+                {
+                    File.Delete(f);
+                    Program.Log("Took away the browser's extra shortcut " + f + ".");
+                    string dir = Path.GetDirectoryName(f);
+                    if (Directory.Exists(dir) && !Directory.EnumerateFileSystemEntries(dir).Any() && !before.Keys.Any(k => k.StartsWith(dir + "\\", StringComparison.OrdinalIgnoreCase))) Directory.Delete(dir);
+                }
+                catch { }
+            }
+            try
+            {
+                using (var k = Registry.CurrentUser.OpenSubKey(UninstallKey, true))
+                    if (k != null)
+                        foreach (var n in k.GetSubKeyNames())
+                        {
+                            if (entries.Contains(n)) continue;
+                            bool ours = false;
+                            using (var e = k.OpenSubKey(n))
+                                if (e != null) foreach (var v in e.GetValueNames()) { var s = e.GetValue(v) as string; if (s != null && s.IndexOf(a.Profile, StringComparison.OrdinalIgnoreCase) >= 0) ours = true; }
+                            if (!ours) continue;
+                            k.DeleteSubKeyTree(n, false);
+                            Program.Log("Took away the browser's extra Apps list entry for " + a.Name + ".");
+                        }
+            }
+            catch (Exception ex) { Program.Log("Web apps: " + ex.Message); }
+        }
+
+        // Shortcuts and Apps list entries that start this copy but aren't Sound Mixer's own (the self-test's check).
+        public static List<string> Leftovers(App a)
+        {
+            var list = new List<string>();
+            var mine = new HashSet<string>(a.Links.Select(x => x.Split('>')[0]), StringComparer.OrdinalIgnoreCase);
+            foreach (var f in Shortcuts())
+            {
+                if (mine.Contains(f)) continue;
+                var l = Shortcut.Read(f);
+                if (l != null && (l.Args + " " + l.Target).IndexOf(a.Profile, StringComparison.OrdinalIgnoreCase) >= 0) list.Add(f);
+            }
+            try
+            {
+                using (var k = Registry.CurrentUser.OpenSubKey(UninstallKey))
+                    if (k != null)
+                        foreach (var n in k.GetSubKeyNames())
+                            using (var e = k.OpenSubKey(n))
+                                if (e != null && e.GetValueNames().Any(v => { var s = e.GetValue(v) as string; return s != null && s.IndexOf(a.Profile, StringComparison.OrdinalIgnoreCase) >= 0; })) list.Add("Apps list entry " + n);
+            }
+            catch { }
+            return list;
+        }
+
+        // A DevTools connection to a browser (one command at a time).
+        sealed class Cdp : IDisposable
+        {
+            readonly System.Net.WebSockets.ClientWebSocket ws = new System.Net.WebSockets.ClientWebSocket();
+            int next;
+
+            public Cdp(string url)
+            {
+                if (!ws.ConnectAsync(new Uri(url), CancellationToken.None).Wait(10000)) throw new TimeoutException("DevTools didn't answer");
+            }
+
+            // Sends a command and waits for its answer (events in between are skipped). Returns the raw answer.
+            public string Call(string method, string json, string session, int ms = 60000)
+            {
+                int id = ++next;
+                string msg = "{\"id\":" + id + ",\"method\":" + Js(method) + ",\"params\":" + json + (session != null ? ",\"sessionId\":" + Js(session) : "") + "}";
+                var bytes = Encoding.UTF8.GetBytes(msg);
+                ws.SendAsync(new ArraySegment<byte>(bytes), System.Net.WebSockets.WebSocketMessageType.Text, true, CancellationToken.None).Wait(10000);
+                var until = DateTime.UtcNow.AddMilliseconds(ms);
+                var buf = new byte[65536];
+                string head = "{\"id\":" + id + ",";
+                while (DateTime.UtcNow < until)
+                {
+                    var all = new MemoryStream();
+                    System.Net.WebSockets.WebSocketReceiveResult r;
+                    do
+                    {
+                        var left = until - DateTime.UtcNow;
+                        if (left <= TimeSpan.Zero) return "{\"error\":\"timed out\"}";
+                        var t = ws.ReceiveAsync(new ArraySegment<byte>(buf), CancellationToken.None);
+                        if (!t.Wait(left)) return "{\"error\":\"timed out\"}";
+                        r = t.Result;
+                        if (r.MessageType == System.Net.WebSockets.WebSocketMessageType.Close) return "{\"error\":\"closed\"}";
+                        all.Write(buf, 0, r.Count);
+                    } while (!r.EndOfMessage);
+                    string text = Encoding.UTF8.GetString(all.ToArray());
+                    if (text.StartsWith(head, StringComparison.Ordinal)) return text;
+                }
+                return "{\"error\":\"timed out\"}";
+            }
+
+            public void Dispose() { try { ws.Dispose(); } catch { } }
+
+            public static string Js(string s)
+            {
+                var sb = new StringBuilder("\"");
+                foreach (char c in s ?? "")
+                {
+                    if (c == '"' || c == '\\') sb.Append('\\').Append(c);
+                    else if (c < ' ') sb.Append("\\u").Append(((int)c).ToString("x4"));
+                    else sb.Append(c);
+                }
+                return sb.Append('"').ToString();
+            }
+
+            // A string value from an answer, or null.
+            public static string Str(string json, string key)
+            {
+                var m = System.Text.RegularExpressions.Regex.Match(json ?? "", "\"" + key + "\":\"((?:[^\"\\\\]|\\\\.)*)\"");
+                if (!m.Success || m.Groups[1].Value.Length == 0) return null;
+                return System.Text.RegularExpressions.Regex.Unescape(m.Groups[1].Value);
+            }
+
+            public static string Short(string s) { s = s ?? ""; return s.Length > 200 ? s.Substring(0, 200) : s; }
         }
 
         // The taskbar groups windows by their app id. Once the separate copy's window is up, its id goes on the
