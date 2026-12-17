@@ -1,5 +1,10 @@
 # Toolkit tray app changelog
 
+## 2.29
+- Leanback Mode's quick menu is now yours to set up. Under Quick menu, a small dial shows your menu: click a spot to choose what it does (an action, an app to open or keys to press), its icon and its color, move it left or right, or remove it. Add a spot (up to 8) or reset to the menu it came with.
+- Pressing Y in the quick menu on the TV opens this page at the quick menu.
+- Help has a new entry on changing the quick menu.
+
 ## 2.28
 - Scrolling in the settings window is smoother. On PCs with an NVIDIA graphics card, the settings window drew everything on the CPU, which couldn't redraw the glass look fast enough to keep up with the screen; it now uses the graphics card while it's open. The tray panel, menus and tooltips still draw on the CPU.
 - A mouse wheel notch now eases in and out, and quick notches in a row build up speed and coast to a stop instead of starting over each time. Touchpad scrolling stays right under your fingers.

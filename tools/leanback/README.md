@@ -168,9 +168,9 @@ screen. Point the left stick (or the D-pad) at an item and press **A**:
 | Desktop mode / Leanback | Switches between Leanback and desktop mode |
 | Sound | Plays sound on the next output (TV, speakers, headphones). The menu stays open so you can keep going |
 | Keyboard | Opens the Windows touch keyboard, for typing in a search box or a password |
-| Windows | Shows all open windows (Task view) |
+| Task view | Shows all open windows |
 | Sleep | Puts the PC to sleep. Press A twice, so it never happens by accident |
-| Close | Closes the app in front. Press A twice; the app can still ask to save |
+| Close app | Closes the app in front. Press A twice; the app can still ask to save |
 | Show desktop | Minimizes everything |
 | Controller off | Switches the controller off and goes back to desktop mode (Xbox-style controllers; others have their own power button) |
 
@@ -178,6 +178,13 @@ While it's open, the right stick changes the volume (the ring in the middle
 shows it), **X** mutes, and **B** or Home closes the menu. It also shows the
 time, where the sound is playing, and the controller's battery when the
 controller reports it. It closes by itself after 20 seconds without input.
+The menu follows the toolkit's light or dark look.
+
+The menu is yours to change. In the toolkit app, on the Leanback Mode page
+under Quick menu, click a spot on the dial to choose what it does (any item
+above, Mute, Screenshot, Lock, an app to open or keys to press), its icon and
+its color, or move it around. It holds 2 to 8 spots. Press **Y** while the
+menu is open to jump straight to those settings.
 
 A quick tap of Home works as before. If your controller layout opened an app
 on Home (Playnite, say), Leanback Mode now opens it on a quick tap instead, so
@@ -238,7 +245,7 @@ as you save. The file explains each option. The main ones:
 - `IgnoreControllers`: devices that should never count as a controller.
 - `LayerTap`: what a quick tap of the layer button presses (default `Space`). Keys like `Ctrl+Shift+T`, `BrowserBack` or `MediaPlayPause`.
 - `VolumeSpeed`: how fast the volume moves with the right stick tilted all the way, in percent per second (default 50).
-- `QuickMenu`, `QuickMenuItems`: hold Home for the quick menu, and which items it has (up to 8, clockwise from the top, separated by `;`).
+- `QuickMenu`, `QuickMenuItems`: hold Home for the quick menu, and which items it has (up to 8, clockwise from the top, separated by `;`). Each item can end in `|icon|#RRGGBB` for its own icon and color; `Keys:Ctrl+Shift+T` presses keys.
 - `HomeTap`: what a quick tap of Home does, like `LayerTap`, or `Run:C:\path\to\app.exe`.
 - `TvAudio`: sound in Leanback mode. `Auto` (the Leanback screen's speakers), `Off`, or an output's name (part of it is enough).
 - `TvHdr`: turn HDR on for the Leanback screen in Leanback mode.

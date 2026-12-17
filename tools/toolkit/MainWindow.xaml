@@ -570,7 +570,7 @@
           </Border>
 
           <!-- Quick menu, and sound / HDR following Leanback mode -->
-          <Border Style="{StaticResource Card}">
+          <Border Style="{StaticResource Card}" x:Name="QuickMenuCard">
             <StackPanel>
               <Border Style="{StaticResource RowFirst}">
                 <DockPanel>
@@ -580,32 +580,136 @@
               </Border>
               <Border Style="{StaticResource Row}" Visibility="{Binding QuickMenuOn, Converter={StaticResource Vis}}">
                 <StackPanel>
-                  <TextBlock Text="In the menu" Style="{StaticResource Label}"/>
-                  <TextBlock Text="Up to 8, placed clockwise from the top." Style="{StaticResource Hint}" Margin="0,2,0,10"/>
-                  <ItemsControl ItemsSource="{Binding MenuChips}" Focusable="False">
-                    <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
-                    <ItemsControl.ItemTemplate>
-                      <DataTemplate>
-                        <CheckBox IsChecked="{Binding IsOn, Mode=TwoWay}" Margin="0,0,8,8" FocusVisualStyle="{x:Null}" AutomationProperties.Name="{Binding Label}">
-                          <CheckBox.Template>
-                            <ControlTemplate TargetType="CheckBox">
-                              <Border x:Name="Bg" CornerRadius="16" Padding="14,6" BorderThickness="1" BorderBrush="{DynamicResource Line}" Background="Transparent">
-                                <TextBlock Text="{Binding Label}" FontSize="13" Foreground="{DynamicResource Ink}"/>
-                              </Border>
-                              <ControlTemplate.Triggers>
-                                <Trigger Property="IsChecked" Value="True">
-                                  <Setter TargetName="Bg" Property="BorderBrush" Value="{DynamicResource Accent}"/>
-                                  <Setter TargetName="Bg" Property="Background" Value="{DynamicResource Soft}"/>
-                                </Trigger>
-                                <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Bg" Property="BorderBrush" Value="{DynamicResource Mut}"/></Trigger>
-                                <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Bg" Property="BorderBrush" Value="{DynamicResource Ink}"/></Trigger>
-                              </ControlTemplate.Triggers>
-                            </ControlTemplate>
-                          </CheckBox.Template>
-                        </CheckBox>
-                      </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                  </ItemsControl>
+                  <TextBlock Text="Your menu" Style="{StaticResource Label}"/>
+                  <TextBlock Text="Pick a spot to change what it does, its icon and its color. Pressing Y while the menu is open on the TV brings you here." Style="{StaticResource Hint}" TextWrapping="Wrap" Margin="0,2,0,12"/>
+                  <WrapPanel>
+                    <WrapPanel.Resources>
+                      <Style x:Key="SpotButton" TargetType="Button" BasedOn="{StaticResource Secondary}">
+                        <Setter Property="Height" Value="32"/>
+                        <Setter Property="Padding" Value="12,0"/>
+                        <Setter Property="Margin" Value="0,0,8,0"/>
+                        <Style.Triggers><Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.45"/></Trigger></Style.Triggers>
+                      </Style>
+                    </WrapPanel.Resources>
+                    <!-- The dial: one wedge per spot, clockwise from the top -->
+                    <StackPanel Width="300" Margin="0,0,28,16">
+                      <Grid Width="300" Height="300">
+                        <Ellipse Width="280" Height="280" Fill="{DynamicResource Line}"/>
+                        <ItemsControl ItemsSource="{Binding MenuSpots}" Focusable="False">
+                          <ItemsControl.ItemsPanel><ItemsPanelTemplate><Grid/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                          <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                              <Button Command="{Binding Select}" FocusVisualStyle="{x:Null}" AutomationProperties.Name="{Binding Aria}" ToolTip="{Binding Label}">
+                                <Button.Template>
+                                  <ControlTemplate TargetType="Button">
+                                    <Grid Width="300" Height="300">
+                                      <Path x:Name="Wedge" Data="{Binding Wedge}" Fill="{DynamicResource Soft}" StrokeThickness="2" StrokeLineJoin="Round"/>
+                                      <Path x:Name="Tinted" Data="{Binding Wedge}" Fill="{Binding Tint}" Visibility="{Binding IsSelected, Converter={StaticResource Vis}}"/>
+                                      <Path x:Name="Hover" Data="{Binding Wedge}" Fill="{DynamicResource Ink}" Opacity="0"/>
+                                      <Grid Width="34" Height="34" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="{Binding DiscAt}" IsHitTestVisible="False">
+                                        <TextBlock Text="{Binding Glyph}" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="20" Foreground="{Binding GlyphBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                      </Grid>
+                                    </Grid>
+                                    <ControlTemplate.Triggers>
+                                      <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Hover" Property="Opacity" Value="0.06"/></Trigger>
+                                      <Trigger Property="IsPressed" Value="True"><Setter TargetName="Hover" Property="Opacity" Value="0.1"/></Trigger>
+                                      <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Wedge" Property="Stroke" Value="{DynamicResource Ink}"/></Trigger>
+                                    </ControlTemplate.Triggers>
+                                  </ControlTemplate>
+                                </Button.Template>
+                              </Button>
+                            </DataTemplate>
+                          </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <Ellipse Width="112" Height="112" Fill="{DynamicResource BgCard}" Stroke="{DynamicResource Line}" IsHitTestVisible="False"/>
+                        <StackPanel Width="96" VerticalAlignment="Center" HorizontalAlignment="Center" IsHitTestVisible="False">
+                          <TextBlock Text="{Binding SpotTitle}" FontSize="12" Foreground="{DynamicResource Mut}" HorizontalAlignment="Center"/>
+                          <TextBlock Text="{Binding SpotLabel}" FontSize="13.5" FontWeight="SemiBold" Foreground="{DynamicResource Ink}" TextWrapping="Wrap" TextAlignment="Center" Margin="0,1,0,0"/>
+                        </StackPanel>
+                      </Grid>
+                      <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,12,0,0">
+                        <Button Style="{StaticResource SpotButton}" Command="{Binding AddSpot}" IsEnabled="{Binding CanAddSpot}" AutomationProperties.Name="Add a spot">
+                          <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE710;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="12" VerticalAlignment="Center" Margin="0,0,7,0"/><TextBlock Text="Add a spot"/></StackPanel>
+                        </Button>
+                        <Button Style="{StaticResource SpotButton}" Margin="0" Command="{Binding ResetMenu}" AutomationProperties.Name="Reset the quick menu">
+                          <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE72C;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="12" VerticalAlignment="Center" Margin="0,0,7,0"/><TextBlock Text="Reset"/></StackPanel>
+                        </Button>
+                      </StackPanel>
+                      <TextBlock Text="{Binding SpotCountText}" Style="{StaticResource Hint}" HorizontalAlignment="Center" Margin="0,8,0,0"/>
+                    </StackPanel>
+                    <!-- The chosen spot -->
+                    <StackPanel Width="368" Margin="0,0,0,16">
+                      <TextBlock Text="Does" Style="{StaticResource Label}" Margin="0,0,0,6"/>
+                      <Button Style="{StaticResource Secondary}" HorizontalContentAlignment="Stretch" Command="{Binding PickSpotAction}" AutomationProperties.Name="What this spot does">
+                        <DockPanel>
+                          <TextBlock DockPanel.Dock="Right" Text="&#xE70D;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="12" Foreground="{DynamicResource Mut}" VerticalAlignment="Center" Margin="10,0,0,0"/>
+                          <TextBlock Text="{Binding SpotActionText}" TextWrapping="Wrap" VerticalAlignment="Center"/>
+                        </DockPanel>
+                      </Button>
+                      <TextBlock Text="{Binding SpotActionHint}" Style="{StaticResource Hint}" TextWrapping="Wrap" Margin="0,6,0,0"/>
+                      <TextBlock Text="Icon" Style="{StaticResource Label}" Margin="0,16,0,6"/>
+                      <ItemsControl ItemsSource="{Binding SpotIcons}" Focusable="False">
+                        <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                          <DataTemplate>
+                            <CheckBox IsChecked="{Binding IsOn, Mode=TwoWay}" Margin="0,0,6,6" FocusVisualStyle="{x:Null}" AutomationProperties.Name="{Binding Aria}">
+                              <CheckBox.Template>
+                                <ControlTemplate TargetType="CheckBox">
+                                  <Border x:Name="Bg" Width="40" Height="40" CornerRadius="8" BorderThickness="1" BorderBrush="{DynamicResource Line}" Background="Transparent">
+                                    <TextBlock Text="{Binding Glyph}" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="18" Foreground="{DynamicResource Ink}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                  </Border>
+                                  <ControlTemplate.Triggers>
+                                    <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Bg" Property="Background" Value="{DynamicResource Soft}"/></Trigger>
+                                    <Trigger Property="IsChecked" Value="True">
+                                      <Setter TargetName="Bg" Property="BorderBrush" Value="{DynamicResource Accent}"/>
+                                      <Setter TargetName="Bg" Property="BorderThickness" Value="2"/>
+                                      <Setter TargetName="Bg" Property="Background" Value="{DynamicResource Soft}"/>
+                                    </Trigger>
+                                    <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Bg" Property="BorderBrush" Value="{DynamicResource Ink}"/></Trigger>
+                                  </ControlTemplate.Triggers>
+                                </ControlTemplate>
+                              </CheckBox.Template>
+                            </CheckBox>
+                          </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                      </ItemsControl>
+                      <TextBlock Text="Color" Style="{StaticResource Label}" Margin="0,10,0,6"/>
+                      <ItemsControl ItemsSource="{Binding SpotColors}" Focusable="False">
+                        <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                          <DataTemplate>
+                            <CheckBox IsChecked="{Binding IsOn, Mode=TwoWay}" Margin="0,0,6,6" FocusVisualStyle="{x:Null}" AutomationProperties.Name="{Binding Aria}" ToolTip="{Binding Aria}">
+                              <CheckBox.Template>
+                                <ControlTemplate TargetType="CheckBox">
+                                  <Grid Width="30" Height="30" Background="Transparent">
+                                    <Ellipse x:Name="Ring" Stroke="{DynamicResource Ink}" StrokeThickness="2" Visibility="Hidden"/>
+                                    <Ellipse x:Name="Dot" Width="22" Height="22" Fill="{Binding Swatch}"/>
+                                  </Grid>
+                                  <ControlTemplate.Triggers>
+                                    <Trigger Property="IsChecked" Value="True"><Setter TargetName="Ring" Property="Visibility" Value="Visible"/></Trigger>
+                                    <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Dot" Property="Width" Value="24"/><Setter TargetName="Dot" Property="Height" Value="24"/></Trigger>
+                                    <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Ring" Property="Visibility" Value="Visible"/><Setter TargetName="Ring" Property="Stroke" Value="{DynamicResource Accent}"/></Trigger>
+                                  </ControlTemplate.Triggers>
+                                </ControlTemplate>
+                              </CheckBox.Template>
+                            </CheckBox>
+                          </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                      </ItemsControl>
+                      <TextBlock Text="Position" Style="{StaticResource Label}" Margin="0,10,0,6"/>
+                      <WrapPanel>
+                        <Button Style="{StaticResource SpotButton}" Margin="0,0,8,8" Command="{Binding MoveSpotLeft}" AutomationProperties.Name="Move this spot counterclockwise">
+                          <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE7A7;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="12" VerticalAlignment="Center" Margin="0,0,7,0"/><TextBlock Text="Move left"/></StackPanel>
+                        </Button>
+                        <Button Style="{StaticResource SpotButton}" Margin="0,0,8,8" Command="{Binding MoveSpotRight}" AutomationProperties.Name="Move this spot clockwise">
+                          <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE7A6;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="12" VerticalAlignment="Center" Margin="0,0,7,0"/><TextBlock Text="Move right"/></StackPanel>
+                        </Button>
+                        <Button Style="{StaticResource SpotButton}" Margin="0,0,8,8" Command="{Binding RemoveSpot}" IsEnabled="{Binding CanRemoveSpot}" AutomationProperties.Name="Remove this spot">
+                          <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE74D;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="12" VerticalAlignment="Center" Margin="0,0,7,0"/><TextBlock Text="Remove"/></StackPanel>
+                        </Button>
+                      </WrapPanel>
+                    </StackPanel>
+                  </WrapPanel>
                 </StackPanel>
               </Border>
               <Border Style="{StaticResource Row}">

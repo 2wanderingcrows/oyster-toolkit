@@ -68,7 +68,7 @@ namespace OysterToolkit
 
     static class Program
     {
-        public const string Version = "2.28";
+        public const string Version = "2.29";
         public const string Site = "https://2wanderingcrows.github.io/oyster-toolkit/";
         public const string Repo = "https://github.com/2wanderingcrows/oyster-toolkit";
         public const string Kofi = "https://ko-fi.com/wanderingcrow";
@@ -4830,20 +4830,83 @@ namespace OysterToolkit
         }
     }
 
-    // An item you can put in Leanback Mode's quick menu.
-    class MenuChip : Obs
+    // One spot of Leanback Mode's quick menu, as the editor's small dial draws it (300 x 300, clockwise from the top).
+    class MenuSpot : Obs
     {
-        readonly Action<MenuChip, bool> toggled;
-        bool on;
-        public string Id { get; private set; }
+        public const double Box = 300, Outer = 140, Inner = 62, DiscRadius = 17; // DiscRadius: the icon's box, half its size
+        public int Index { get; private set; }
         public string Label { get; private set; }
-        public MenuChip(string id, string label, bool on, Action<MenuChip, bool> toggled) { Id = id; Label = label; this.on = on; this.toggled = toggled; }
+        public string Glyph { get; private set; }
+        public Brush Tint { get; private set; }
+        readonly Color tint;
+        // The icon: the spot's color (deepened on the light theme), or white / near-black on the filled chosen spot.
+        public Brush GlyphBrush { get { return Freeze(new SolidColorBrush(IsSelected ? OnTint(tint) : Theme.Dark ? tint : Deep(tint))); } }
+        public Geometry Wedge { get; private set; }
+        public Thickness DiscAt { get; private set; }
+        public bool IsSelected { get; private set; }
+        public ICommand Select { get; private set; }
+        public string Aria { get { return "Spot " + (Index + 1) + ": " + Label; } }
+
+        public MenuSpot(int index, int count, string label, string glyph, Color tint, bool selected, Action<int> select)
+        {
+            Index = index; Label = label; Glyph = glyph; IsSelected = selected;
+            Tint = Freeze(new SolidColorBrush(tint));
+            this.tint = tint;
+            double step = 360.0 / count, gap = 1.6, c = Box / 2;
+            double a0 = -90 + index * step - step / 2 + gap / 2, a1 = a0 + step - gap;
+            Wedge = MakeWedge(c, c, Outer, Inner, a0, a1);
+            double mid = (-90 + index * step) * Math.PI / 180, rad = (Outer + Inner) / 2;
+            DiscAt = new Thickness(c + Math.Cos(mid) * rad - DiscRadius, c + Math.Sin(mid) * rad - DiscRadius, 0, 0);
+            Select = new Cmd(delegate { select(Index); });
+        }
+
+        static Brush Freeze(SolidColorBrush b) { b.Freeze(); return b; }
+
+        // Same as Leanback Mode's quick menu (QuickMenu.OnTint and Deep there).
+        static double Lin(byte v) { double x = v / 255.0; return x <= 0.04045 ? x / 12.92 : Math.Pow((x + 0.055) / 1.055, 2.4); }
+        static double Lum(Color c) { return 0.2126 * Lin(c.R) + 0.7152 * Lin(c.G) + 0.0722 * Lin(c.B); }
+        static Color OnTint(Color c)
+        {
+            double l = Lum(c);
+            return 1.05 / (l + 0.05) >= (l + 0.05) / (Lum(Color.FromRgb(27, 27, 33)) + 0.05) ? Colors.White : Color.FromRgb(27, 27, 33);
+        }
+        static Color Deep(Color c)
+        {
+            for (int i = 0; i < 12 && 1.05 / (Lum(c) + 0.05) < 3.0; i++) c = Color.FromRgb((byte)(c.R * 0.9), (byte)(c.G * 0.9), (byte)(c.B * 0.9));
+            return c;
+        }
+
+        static Geometry MakeWedge(double cx, double cy, double R, double r, double a0, double a1)
+        {
+            Func<double, double, Point> at = delegate(double rad, double deg) { double t = deg * Math.PI / 180; return new Point(cx + rad * Math.Cos(t), cy + rad * Math.Sin(t)); };
+            bool large = a1 - a0 > 180;
+            var f = new PathFigure { StartPoint = at(R, a0), IsClosed = true };
+            f.Segments.Add(new ArcSegment(at(R, a1), new Size(R, R), 0, large, SweepDirection.Clockwise, true));
+            f.Segments.Add(new LineSegment(at(r, a1), true));
+            f.Segments.Add(new ArcSegment(at(r, a0), new Size(r, r), 0, large, SweepDirection.Counterclockwise, true));
+            var g = new PathGeometry();
+            g.Figures.Add(f);
+            g.Freeze();
+            return g;
+        }
+    }
+
+    // An icon or a color you can pick for a quick menu spot.
+    class SpotChoice : Obs
+    {
+        public string Key { get; private set; }
+        public string Glyph { get; private set; }
+        public Brush Swatch { get; private set; }
+        public string Aria { get; private set; }
+        readonly Action<string> pick;
+        bool on;
+        public SpotChoice(string key, string glyph, Brush swatch, string aria, Action<string> pick) { Key = key; Glyph = glyph; Swatch = swatch; Aria = aria; this.pick = pick; }
         public bool IsOn
         {
             get { return on; }
-            set { if (value == on) return; toggled(this, value); }
+            set { if (value && !on) pick(Key); else Raise("IsOn"); } // clicking the chosen one keeps it chosen
         }
-        public void Mark(bool value) { on = value; Raise("IsOn"); } // always, so a refused click springs back
+        public void Mark(bool value) { on = value; Raise("IsOn"); }
     }
 
     class Device : Obs
@@ -4883,7 +4946,7 @@ namespace OysterToolkit
             Devices = new ObservableCollection<Device>();
             ScreenChips = new ObservableCollection<ScreenChip>();
             SoundChips = new ObservableCollection<ScreenChip>();
-            MenuChips = new ObservableCollection<MenuChip>();
+            InitMenuEditor();
             ToggleTv = new Cmd(shell.ToggleTv);
             ChangeHotkey = new Cmd(delegate { Capturing = !Capturing; });
             PickOpenApp = new Cmd(ShowOpenAppMenu);
@@ -4910,7 +4973,7 @@ namespace OysterToolkit
             foreach (var kv in pending) cfg[kv.Key] = kv.Value; // keep edits that haven't been written yet
             RebuildScreens();
             RebuildSound();
-            RebuildMenuChips();
+            RebuildMenuSpots();
             RaiseAll();
         }
 
@@ -5205,6 +5268,7 @@ namespace OysterToolkit
         // Called by the settings window while Capturing. Returns true if the key was used.
         public bool OfferKey(Key key, ModifierKeys mods)
         {
+            if (OfferSpotKeys(key, mods)) return true;
             if (OfferRecording(key, mods)) return true;
             if (!capturing) return false;
             if (key == Key.Escape) { Capturing = false; return true; }
@@ -5517,18 +5581,7 @@ namespace OysterToolkit
         {
             get
             {
-                string items = C("QuickMenuItems", DefaultMenuItems);
-                var names = new List<string>();
-                foreach (var raw in items.Split(';'))
-                {
-                    string t = raw.Trim(), l = t.ToLowerInvariant();
-                    if (t.Length == 0) continue;
-                    names.Add(l == "mode" ? "Leanback / desktop mode" : l == "sound" ? "sound output" : l == "keyboard" ? "touch keyboard" :
-                              l == "windows" ? "window switcher" : l == "sleep" ? "sleep" : l == "close" ? "close app" : l == "desktop" ? "show desktop" :
-                              l == "controlleroff" ? "controller off" : l == "mute" ? "mute" : l == "screenshot" ? "screenshot" : l == "lock" ? "lock" :
-                              t.StartsWith("Run:", StringComparison.OrdinalIgnoreCase) ? MouseLayout.AppName(t.Substring(4).Trim()) : t);
-                }
-                string hint = "Hold the Home button for a round menu: " + string.Join(", ", names) + ". Point the left stick and press A. The right stick changes the volume.";
+                string hint = "Hold the Home button for a round menu. Point the left stick and press A.";
                 if (!XInputPad) hint += " Needs an Xbox-style controller (most pads have an X-input mode).";
                 return hint;
             }
@@ -5536,51 +5589,346 @@ namespace OysterToolkit
 
         // Leanback Mode's default (Settings.DefaultMenuItems there). Before Leanback 1.27 Mute was where Controller off is.
         const string DefaultMenuItems = "Mode;Sound;Keyboard;Windows;Sleep;Close;Desktop;ControllerOff";
+        public const int MaxSpots = 8, MinSpots = 2;
 
-        static readonly string[][] MenuItemNames =
+        // What a spot can do: id, name in settings, what it does, its icon and color unless you pick others.
+        // Leanback Mode has the same list (TrayApp.MenuLayout there): keep the icons and colors in step.
+        static readonly string[][] SpotActions =
         {
-            new[] { "Mode", "Leanback / desktop" }, new[] { "Sound", "Sound output" }, new[] { "Keyboard", "Keyboard" },
-            new[] { "Windows", "Task view" }, new[] { "Sleep", "Sleep" }, new[] { "Close", "Close app" },
-            new[] { "Desktop", "Show desktop" }, new[] { "ControllerOff", "Controller off" }, new[] { "Mute", "Mute" }, new[] { "Screenshot", "Screenshot" }, new[] { "Lock", "Lock" }
+            new[] { "Mode", "Leanback / desktop mode", "Switches between Leanback mode and desktop mode.", "tv", "#4F86FF" },
+            new[] { "Sound", "Sound output", "Plays sound on the next output each time you press A.", "sound", "#22C3E6" },
+            new[] { "Keyboard", "Touch keyboard", "Opens the touch keyboard for typing with the controller.", "keyboard", "#B07CFF" },
+            new[] { "Windows", "Task view", "Shows your open windows to pick one.", "windows", "#7C8CFF" },
+            new[] { "Sleep", "Sleep", "Puts the PC to sleep (press A twice).", "sleep", "#98A2B5" },
+            new[] { "Close", "Close app", "Closes the app in front (press A twice). The app can still ask to save.", "close", "#FF5E6C" },
+            new[] { "Desktop", "Show desktop", "Minimizes everything and shows the desktop.", "home", "#FFB938" },
+            new[] { "ControllerOff", "Controller off", "Switches the controller off and goes back to desktop mode.", "power", "#2FC98E" },
+            new[] { "Mute", "Mute", "Mutes or unmutes the sound.", "mute", "#FF8A4C" },
+            new[] { "Screenshot", "Screenshot", "Saves a screenshot to Pictures > Screenshots.", "camera", "#FF7AC6" },
+            new[] { "Lock", "Lock", "Locks the PC.", "lock", "#7C8CFF" }
         };
 
-        public ObservableCollection<MenuChip> MenuChips { get; private set; }
-
-        List<string> MenuItems()
+        // Leanback Mode's icon names (QuickMenu.Icons there) and their Segoe Fluent Icons characters.
+        public static readonly string[][] SpotIconList =
         {
-            var list = new List<string>();
+            new[] { "tv", "\uE7F4", "TV" }, new[] { "desktop", "\uE770", "Monitor" }, new[] { "sound", "\uE7F5", "Speaker" }, new[] { "mute", "\uE74F", "Muted speaker" },
+            new[] { "keyboard", "\uE765", "Keyboard" }, new[] { "windows", "\uE7C4", "Windows" }, new[] { "sleep", "\uE708", "Moon" }, new[] { "power", "\uE7E8", "Power" },
+            new[] { "close", "\uE711", "Close" }, new[] { "home", "\uE80F", "Home" }, new[] { "camera", "\uE722", "Camera" }, new[] { "lock", "\uE72E", "Lock" },
+            new[] { "apps", "\uE71D", "Apps" }, new[] { "game", "\uE7FC", "Game" }, new[] { "music", "\uE8D6", "Music" }, new[] { "video", "\uE714", "Video" },
+            new[] { "globe", "\uE774", "Globe" }, new[] { "settings", "\uE713", "Settings" }, new[] { "star", "\uE734", "Star" }, new[] { "mic", "\uE720", "Microphone" },
+            new[] { "folder", "\uE8B7", "Folder" }, new[] { "chat", "\uE8BD", "Chat" }, new[] { "brightness", "\uE706", "Brightness" }, new[] { "search", "\uE721", "Search" }
+        };
+
+        static readonly string[][] SpotColorList =
+        {
+            new[] { "#4F86FF", "Blue" }, new[] { "#22C3E6", "Cyan" }, new[] { "#2FC98E", "Green" }, new[] { "#A3D93B", "Lime" },
+            new[] { "#FFB938", "Yellow" }, new[] { "#FF8A4C", "Orange" }, new[] { "#FF5E6C", "Red" }, new[] { "#FF7AC6", "Pink" },
+            new[] { "#B07CFF", "Purple" }, new[] { "#7C8CFF", "Indigo" }, new[] { "#98A2B5", "Gray" }
+        };
+
+        class SpotEntry
+        {
+            public string Id = "", Icon = "", Color = "";
+            public static SpotEntry Parse(string raw)
+            {
+                var p = raw.Split('|');
+                var e = new SpotEntry { Id = p[0].Trim() };
+                if (p.Length > 1) e.Icon = p[1].Trim();
+                if (p.Length > 2) e.Color = p[2].Trim();
+                return e;
+            }
+            public override string ToString()
+            {
+                if (Color.Length > 0) return Id + "|" + Icon + "|" + Color;
+                if (Icon.Length > 0) return Id + "|" + Icon;
+                return Id;
+            }
+        }
+
+        static string[] ActionFor(string id)
+        {
+            foreach (var a in SpotActions) if (a[0].Equals(id, StringComparison.OrdinalIgnoreCase)) return a;
+            return null;
+        }
+
+        static string DefaultIcon(string id)
+        {
+            var a = ActionFor(id);
+            if (a != null) return a[3];
+            return id.StartsWith("Keys:", StringComparison.OrdinalIgnoreCase) ? "keyboard" : "apps";
+        }
+
+        static string DefaultColor(string id)
+        {
+            var a = ActionFor(id);
+            if (a != null) return a[4];
+            return id.StartsWith("Keys:", StringComparison.OrdinalIgnoreCase) ? "#FF8A4C" : "#A3D93B";
+        }
+
+        static string SpotName(string id)
+        {
+            var a = ActionFor(id);
+            if (a != null) return a[1];
+            if (id.StartsWith("Run:", StringComparison.OrdinalIgnoreCase)) return "Open " + MouseLayout.AppName(id.Substring(4).Trim());
+            if (id.StartsWith("Keys:", StringComparison.OrdinalIgnoreCase)) return "Press " + id.Substring(5).Trim();
+            return id;
+        }
+
+        static string SpotShortName(string id)
+        {
+            var a = ActionFor(id);
+            if (a != null) return a[0] == "Mode" ? "Leanback / desktop" : a[1];
+            if (id.StartsWith("Run:", StringComparison.OrdinalIgnoreCase)) return MouseLayout.AppName(id.Substring(4).Trim());
+            if (id.StartsWith("Keys:", StringComparison.OrdinalIgnoreCase)) return id.Substring(5).Trim();
+            return id;
+        }
+
+        static Color SpotColor(string hex)
+        {
+            try { var c = (Color)ColorConverter.ConvertFromString(hex); return Color.FromRgb(c.R, c.G, c.B); } catch { return Color.FromRgb(0x4F, 0x86, 0xFF); }
+        }
+
+        static string GlyphOf(string icon)
+        {
+            foreach (var i in SpotIconList) if (i[0].Equals(icon, StringComparison.OrdinalIgnoreCase)) return i[1];
+            return "\uE71D";
+        }
+
+        List<SpotEntry> Spots()
+        {
+            var list = new List<SpotEntry>();
             foreach (var raw in C("QuickMenuItems", DefaultMenuItems).Split(';'))
-                if (raw.Trim().Length > 0) list.Add(raw.Trim());
+            {
+                var e = SpotEntry.Parse(raw);
+                if (e.Id.Length == 0) continue;
+                bool known = ActionFor(e.Id) != null || (e.Id.StartsWith("Run:", StringComparison.OrdinalIgnoreCase) && e.Id.Length > 4) ||
+                             (e.Id.StartsWith("Keys:", StringComparison.OrdinalIgnoreCase) && e.Id.Length > 5);
+                if (known) list.Add(e);
+                if (list.Count == MaxSpots) break;
+            }
+            if (list.Count == 0) foreach (var raw in DefaultMenuItems.Split(';')) list.Add(SpotEntry.Parse(raw));
             return list;
         }
 
-        static bool Has(List<string> items, string id)
+        void SaveSpots(List<SpotEntry> list)
         {
-            foreach (var x in items) if (x.Equals(id, StringComparison.OrdinalIgnoreCase)) return true;
-            return false;
+            var parts = new List<string>();
+            foreach (var e in list) parts.Add(e.ToString());
+            Put("QuickMenuItems", string.Join(";", parts), "MenuSpots");
+            RebuildMenuSpots();
         }
 
-        void RebuildMenuChips()
+        int spot;
+        bool recordingSpot;
+
+        public ObservableCollection<MenuSpot> MenuSpots { get; private set; }
+        public ObservableCollection<SpotChoice> SpotIcons { get; private set; }
+        public ObservableCollection<SpotChoice> SpotColors { get; private set; }
+        public ICommand PickSpotAction { get; private set; }
+        public ICommand MoveSpotLeft { get; private set; }
+        public ICommand MoveSpotRight { get; private set; }
+        public ICommand RemoveSpot { get; private set; }
+        public ICommand AddSpot { get; private set; }
+        public ICommand ResetMenu { get; private set; }
+
+        void InitMenuEditor()
         {
-            var items = MenuItems();
-            if (MenuChips.Count == 0)
-                foreach (var n in MenuItemNames)
-                    MenuChips.Add(new MenuChip(n[0], n[1], false, ToggleMenuItem));
-            foreach (var c in MenuChips) c.Mark(Has(items, c.Id));
+            MenuSpots = new ObservableCollection<MenuSpot>();
+            SpotIcons = new ObservableCollection<SpotChoice>();
+            SpotColors = new ObservableCollection<SpotChoice>();
+            foreach (var i in SpotIconList) SpotIcons.Add(new SpotChoice(i[0], i[1], null, i[2] + " icon", SetSpotIcon));
+            foreach (var c in SpotColorList)
+            {
+                var b = new SolidColorBrush(SpotColor(c[0]));
+                b.Freeze();
+                SpotColors.Add(new SpotChoice(c[0], null, b, c[1], SetSpotColor));
+            }
+            PickSpotAction = new Cmd(ShowSpotActionMenu);
+            MoveSpotLeft = new Cmd(delegate { MoveSpot(-1); });
+            MoveSpotRight = new Cmd(delegate { MoveSpot(1); });
+            RemoveSpot = new Cmd(delegate
+            {
+                var list = Spots();
+                if (list.Count <= MinSpots) return;
+                list.RemoveAt(Math.Min(spot, list.Count - 1));
+                spot = Math.Min(spot, list.Count - 1);
+                SaveSpots(list);
+            });
+            AddSpot = new Cmd(delegate
+            {
+                var list = Spots();
+                if (list.Count >= MaxSpots) return;
+                // the first action that isn't in the menu yet, right after the chosen spot
+                string id = "Mute";
+                foreach (var a in SpotActions)
+                {
+                    bool used = false;
+                    foreach (var e in list) if (e.Id.Equals(a[0], StringComparison.OrdinalIgnoreCase)) used = true;
+                    if (!used) { id = a[0]; break; }
+                }
+                spot = Math.Min(spot + 1, list.Count);
+                list.Insert(spot, new SpotEntry { Id = id });
+                SaveSpots(list);
+            });
+            ResetMenu = new Cmd(delegate { spot = 0; Put("QuickMenuItems", DefaultMenuItems, "MenuSpots"); RebuildMenuSpots(); });
         }
 
-        // Turning one on adds it where it sits in the list above (apps you added by hand stay at the end); 8 at most.
-        void ToggleMenuItem(MenuChip chip, bool on)
+        void RebuildMenuSpots()
         {
-            var items = MenuItems();
-            if ((on && items.Count >= 8) || (!on && items.Count <= 1)) { RebuildMenuChips(); return; }
-            var next = new List<string>();
-            foreach (var n in MenuItemNames)
-                if (n[0] == chip.Id ? on : Has(items, n[0])) next.Add(n[0]);
-            foreach (var x in items) if (x.StartsWith("Run:", StringComparison.OrdinalIgnoreCase)) next.Add(x);
-            Put("QuickMenuItems", string.Join(";", next), "MenuChips");
-            RebuildMenuChips();
+            var list = Spots();
+            if (spot >= list.Count) spot = list.Count - 1;
+            if (spot < 0) spot = 0;
+            MenuSpots.Clear();
+            for (int i = 0; i < list.Count; i++)
+            {
+                var e = list[i];
+                string icon = e.Icon.Length > 0 ? e.Icon : DefaultIcon(e.Id);
+                string color = e.Color.Length > 0 ? e.Color : DefaultColor(e.Id);
+                MenuSpots.Add(new MenuSpot(i, list.Count, SpotShortName(e.Id), GlyphOf(icon), SpotColor(color), i == spot, SelectSpot));
+            }
+            var cur = list[spot];
+            string curIcon = cur.Icon.Length > 0 ? cur.Icon : DefaultIcon(cur.Id), curColor = cur.Color.Length > 0 ? cur.Color : DefaultColor(cur.Id);
+            foreach (var c in SpotIcons) c.Mark(c.Key.Equals(curIcon, StringComparison.OrdinalIgnoreCase));
+            foreach (var c in SpotColors) c.Mark(c.Key.Equals(curColor, StringComparison.OrdinalIgnoreCase));
             RaiseAll();
+        }
+
+        void SelectSpot(int i) { spot = i; recordingSpot = false; RebuildMenuSpots(); }
+
+        SpotEntry CurrentEntry { get { var l = Spots(); return l[Math.Min(spot, l.Count - 1)]; } }
+
+        public string SpotTitle { get { var l = Spots(); return "Spot " + (Math.Min(spot, l.Count - 1) + 1) + " of " + l.Count; } }
+        public string SpotLabel { get { return SpotShortName(CurrentEntry.Id); } }
+        public string SpotActionText { get { return recordingSpot ? "Press keys\u2026 (Esc cancels)" : SpotName(CurrentEntry.Id); } }
+        public string SpotActionHint
+        {
+            get
+            {
+                if (recordingSpot) return "Press the keys this spot should press, such as Ctrl+Shift+T.";
+                string id = CurrentEntry.Id;
+                var a = ActionFor(id);
+                if (a != null) return a[2];
+                if (id.StartsWith("Run:", StringComparison.OrdinalIgnoreCase)) return "Opens " + MouseLayout.AppName(id.Substring(4).Trim()) + ".";
+                return "Presses " + id.Substring(5).Trim() + " in the app in front.";
+            }
+        }
+        public bool CanAddSpot { get { return Spots().Count < MaxSpots; } }
+        public bool CanRemoveSpot { get { return Spots().Count > MinSpots; } }
+        public string SpotCountText
+        {
+            get
+            {
+                int n = Spots().Count;
+                return n >= MaxSpots ? n + " spots, the most that fit" : n + " spots, up to " + MaxSpots;
+            }
+        }
+
+        void ChangeSpot(Action<SpotEntry> change)
+        {
+            var list = Spots();
+            change(list[Math.Min(spot, list.Count - 1)]);
+            SaveSpots(list);
+        }
+
+        void SetSpotIcon(string key) { ChangeSpot(delegate(SpotEntry e) { e.Icon = key.Equals(DefaultIcon(e.Id), StringComparison.OrdinalIgnoreCase) ? "" : key; }); }
+        void SetSpotColor(string key)
+        {
+            ChangeSpot(delegate(SpotEntry e)
+            {
+                e.Color = key.Equals(DefaultColor(e.Id), StringComparison.OrdinalIgnoreCase) ? "" : key;
+                if (e.Color.Length > 0 && e.Icon.Length == 0) e.Icon = DefaultIcon(e.Id); // the color sits after the icon
+            });
+        }
+
+        // A new action keeps the spot's own icon and color only if you picked them; otherwise it takes the action's.
+        void SetSpotId(string id)
+        {
+            recordingSpot = false;
+            ChangeSpot(delegate(SpotEntry e) { e.Id = id; });
+        }
+
+        void MoveSpot(int by)
+        {
+            var list = Spots();
+            int from = Math.Min(spot, list.Count - 1), to = (from + by + list.Count) % list.Count;
+            var e = list[from];
+            list.RemoveAt(from);
+            list.Insert(to, e);
+            spot = to;
+            SaveSpots(list);
+        }
+
+        void ShowSpotActionMenu()
+        {
+            if (recordingSpot) { recordingSpot = false; RaiseAll(); return; }
+            string cur = CurrentEntry.Id;
+            var menu = new ContextMenu();
+            foreach (var a in SpotActions)
+            {
+                var item = new MenuItem();
+                item.Header = a[1];
+                item.IsCheckable = true;
+                item.IsChecked = a[0].Equals(cur, StringComparison.OrdinalIgnoreCase);
+                string id = a[0];
+                item.Click += delegate { SetSpotId(id); };
+                menu.Items.Add(item);
+            }
+            menu.Items.Add(new Separator());
+            var apps = SuggestedApps();
+            if (cur.StartsWith("Run:", StringComparison.OrdinalIgnoreCase) && !apps.Contains(cur.Substring(4).Trim())) apps.Insert(0, cur.Substring(4).Trim());
+            foreach (var app in apps)
+            {
+                var item = new MenuItem();
+                item.Header = "Open " + MouseLayout.AppName(app);
+                item.IsCheckable = true;
+                item.IsChecked = cur.Equals("Run:" + app, StringComparison.OrdinalIgnoreCase);
+                string id = "Run:" + app;
+                item.Click += delegate { SetSpotId(id); };
+                menu.Items.Add(item);
+            }
+            var other = new MenuItem();
+            other.Header = "Open an app\u2026";
+            other.Click += delegate
+            {
+                var dlg = new Microsoft.Win32.OpenFileDialog();
+                dlg.Title = "Choose an app for the quick menu";
+                dlg.Filter = "Apps (*.exe)|*.exe";
+                dlg.InitialDirectory = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+                dlg.DereferenceLinks = true;
+                if (dlg.ShowDialog() == true) SetSpotId("Run:" + dlg.FileName);
+            };
+            menu.Items.Add(other);
+            if (cur.StartsWith("Keys:", StringComparison.OrdinalIgnoreCase))
+            {
+                var mine = new MenuItem();
+                mine.Header = "Press " + cur.Substring(5).Trim();
+                mine.IsCheckable = true;
+                mine.IsChecked = true;
+                menu.Items.Add(mine);
+            }
+            var record = new MenuItem();
+            record.Header = "Press keys\u2026";
+            record.Click += delegate { Capturing = false; if (RecordingFor != null) StopRecording(); recordingSpot = true; RaiseAll(); };
+            menu.Items.Add(record);
+            menu.Placement = System.Windows.Controls.Primitives.PlacementMode.MousePoint;
+            menu.IsOpen = true;
+        }
+
+        // While "Press keys..." waits: the next key, with Ctrl / Alt / Shift / Win held, becomes the spot's keys.
+        bool OfferSpotKeys(Key key, ModifierKeys mods)
+        {
+            if (!recordingSpot) return false;
+            if (key == Key.Escape && mods == ModifierKeys.None) { recordingSpot = false; RaiseAll(); return true; }
+            if (key == Key.LeftCtrl || key == Key.RightCtrl || key == Key.LeftAlt || key == Key.RightAlt ||
+                key == Key.LeftShift || key == Key.RightShift || key == Key.System || key == Key.LWin || key == Key.RWin) return true; // wait for the main key
+            var parts = new List<string>();
+            if ((mods & ModifierKeys.Control) != 0) parts.Add("Ctrl");
+            if ((mods & ModifierKeys.Alt) != 0) parts.Add("Alt");
+            if ((mods & ModifierKeys.Shift) != 0) parts.Add("Shift");
+            if ((mods & ModifierKeys.Windows) != 0) parts.Add("Win");
+            parts.Add(((WF.Keys)KeyInterop.VirtualKeyFromKey(key)).ToString());
+            SetSpotId("Keys:" + string.Join("+", parts));
+            return true;
         }
 
         // ---- open an app when Leanback mode starts
@@ -11919,6 +12267,9 @@ namespace OysterToolkit
                    "That's on purpose. While a game fills the screen, Leanback Mode waits: switching under a full-screen game makes many games minimize, and the controller would stop reaching it. The controller stays with the game, and Leanback mode (or desktop mode) comes on as soon as you leave the game or close it. The controller then works as a mouse again by itself.")
                 .Q("How do I turn the controller off?",
                    "Hold the Home button for the round menu, point at Controller off and press A. Xbox-style controllers switch off and the PC goes back to desktop mode. Other controllers have their own power button for it, usually held for a few seconds.")
+                .Q("How do I change the round Home menu?",
+                   "On the Leanback Mode page, under Quick menu, click a spot on the dial and choose what it does (an action, an app to open or keys to press), its icon and its color. Add a spot, move one around or remove it; the menu holds 2 to 8. Pressing Y while the menu is open on the TV brings you straight there. Reset puts back the menu it came with.",
+                   "Open Leanback Mode", delegate { go("lean"); })
                 .Q("How do I switch windows with the controller?",
                    "Press Select to jump back to the last window, like Alt+Tab. To pick any window, hold LT and tilt the right stick left or right, then let go of LT. Both can be changed on the Leanback Mode page.",
                    "Open Leanback Mode", delegate { go("lean"); }));
@@ -15034,6 +15385,9 @@ namespace OysterToolkit
             HideFlyout();
             if (main == null) main = BuildMain();
             if (page == "mic") { page = "sound"; vm.Sound.MicOpen = true; } // Mic Mute's page moved into Sound Mixer's
+            if (page == "leanback") page = "lean";
+            bool toQuickMenu = page == "quickmenu"; // Y in Leanback Mode's quick menu: its editor on Leanback's page
+            if (toQuickMenu) page = "lean";
             if (page != null) vm.Page = page;
             if (vm.Page == "privacy") { Privacy.Poll(); Defender.Poll(true); }
             Refresh();
@@ -15042,6 +15396,12 @@ namespace OysterToolkit
             if (main.WindowState == WindowState.Minimized) main.WindowState = WindowState.Normal;
             WtShowTab(main);
             main.Activate();
+            if (toQuickMenu)
+                main.Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(delegate
+                {
+                    var card = main.FindName("QuickMenuCard") as FrameworkElement;
+                    if (card != null && card.IsVisible) card.BringIntoView();
+                }));
             MaybeThank();
         }
 
