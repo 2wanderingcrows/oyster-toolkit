@@ -13219,7 +13219,7 @@ namespace SoundMixer
         LinearGradientBrush brush;
         bool on = true, lit, inside, overButton;
         double bright = 1, size = 1;
-        string style = "Shift";
+        string style = "White";
         Color colour = Color.FromRgb(0x3B, 0x6C, 0xF6);
 
         static readonly string[] Shift = { "#8D9FFF", "#BC82F3", "#F5B9EA", "#FF6778", "#FFBA71", "#C686FF" };
@@ -13247,7 +13247,7 @@ namespace SoundMixer
 
         public void Configure(bool enabled, string glowStyle, string glowColor, int brightness, int glowSize)
         {
-            string s = string.IsNullOrEmpty(glowStyle) ? "Shift" : glowStyle;
+            string s = string.IsNullOrEmpty(glowStyle) ? "White" : glowStyle;
             Color c = Look.Accent;
             try { if (!string.IsNullOrEmpty(glowColor)) c = (Color)ColorConverter.ConvertFromString(glowColor); } catch { }
             double b = Math.Max(0.1, Math.Min(1.5, brightness / 100.0)), z = Math.Max(0.5, Math.Min(2.0, glowSize / 100.0));
