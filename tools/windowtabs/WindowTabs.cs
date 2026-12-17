@@ -33,6 +33,8 @@
 //     BadgeSize=Medium        Small|Medium|Large: how big the tab count on that button is
 //     BadgeIcons=true         the badge shows the other tabs' app icons (one icon for two tabs, a
 //                             stack of the next two for more); false: the number of tabs
+//     AppMenus=true           right-clicking a group's taskbar button also shows each app's own menu
+//                             items (its tasks, pinned and recent items), in a section per app
 //     Exclude=<process name>  never tab this app (one line per app)
 //   groups.ini     saved groups ([Name], Color=, Keep=true|false, Tab=<exe path>|<window title>)
 //   state.ini      the groups open right now, so they survive an update (written by this program)
@@ -626,6 +628,7 @@ namespace WindowTabs
         public bool IconTabs = false; // TabStyle=Icons: each tab is just its app's icon, like a pinned browser tab
         public int BadgeSize = 1; // the tab count on the taskbar: 0 small, 1 medium, 2 large
         public bool BadgeIcons = true; // the badge shows the other tabs' app icons instead of a number
+        public bool AppMenus = true; // the group's taskbar menu has a section with each app's own menu items
         public bool NewTabButton = true; // a "+" at the end of the tab row that opens an app as a new tab
         public string NextTab = "Win+Alt+PageDown", PrevTab = "Win+Alt+PageUp";
         public string Theme = "Auto", Accent = "Auto", TopTabs = "Hover";
@@ -655,6 +658,7 @@ namespace WindowTabs
                         { string b = v.Trim().ToLowerInvariant(); s.BadgeSize = b == "small" ? 0 : b == "large" ? 2 : 1; break; }
                     case "newtabbutton": s.NewTabButton = Bool(v, true); break;
                     case "badgeicons": s.BadgeIcons = Bool(v, true); break;
+                    case "appmenus": s.AppMenus = Bool(v, true); break;
                     case "tabstyle": s.IconTabs = v.Trim().Equals("Icons", StringComparison.OrdinalIgnoreCase); break;
                     case "glass": s.Glass = Math.Max(0, Math.Min(100, Int(v, 60))); break;
                     case "maxtabwidth": s.MaxTabWidth = Math.Max(100, Math.Min(400, Int(v, 220))); break;
@@ -1498,10 +1502,17 @@ namespace WindowTabs
             p.CloseFigure(); return p;
         }
 
-        public struct Item { public string Title, Args, Icon; public int IconIndex; public bool Separator; }
+        public struct Item
+        {
+            public string Title, Args, Icon; public int IconIndex; public bool Separator;
+            public object Link;  // an app's own menu item, used as it is
+            public int Prio;     // which items stay when there are too many (lower first, see AppJumps.Fit)
+            public string Key;   // what it does, to tell items apart
+        }
 
         static object Link(string exe, Item it)
         {
+            if (it.Link != null) return it.Link;
             var link = (IShellLinkW)Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("00021401-0000-0000-C000-000000000046")));
             var store = (IPropertyStore)link;
             if (it.Separator)
@@ -1522,8 +1533,10 @@ namespace WindowTabs
             return link;
         }
 
-        // Replaces the right-click menu of the taskbar button for "id" with these items (under Tasks).
-        public static bool SetMenu(string id, string exe, List<Item> items)
+        // Replaces the right-click menu of the taskbar button for "id" with these items (under Tasks), after a
+        // section for each app in "apps".
+        public static bool SetMenu(string id, string exe, List<Item> items) { return SetMenu(id, exe, items, null); }
+        public static bool SetMenu(string id, string exe, List<Item> items, List<AppJumps.Section> apps)
         {
             ICustomDestinationList dl = null;
             IObjectCollection col = null;
@@ -1534,6 +1547,25 @@ namespace WindowTabs
                 uint slots; object removed;
                 if (dl.BeginList(out slots, ref IidArray, out removed) != 0) return false;
                 Release(removed);
+                if (apps != null && apps.Count > 0)
+                {
+                    var fit = AppJumps.Fit(apps, (int)slots);
+                    for (int k = 0; k < apps.Count; k++)
+                    {
+                        if (fit[k].Count == 0) continue;
+                        IObjectCollection cc = null;
+                        try
+                        {
+                            cc = (IObjectCollection)Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("2D3468C1-36A7-43B6-AC24-D3F02FD9607A")));
+                            foreach (var it in fit[k]) cc.AddObject(Link(exe, it));
+                            int hr = dl.AppendCategory(apps[k].Name, (IObjectArray)cc);
+                            if (hr != 0) Program.Log("Couldn't add " + apps[k].Name + "'s items to a group's taskbar menu (0x" + hr.ToString("X8") + ")");
+                        }
+                        catch (Exception ex) { Program.Log("Couldn't add " + apps[k].Name + "'s items to a group's taskbar menu: " + ex.Message); }
+                        finally { Release(cc); }
+                    }
+                    LastSlots = (int)slots;
+                }
                 col = (IObjectCollection)Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("2D3468C1-36A7-43B6-AC24-D3F02FD9607A")));
                 foreach (var it in items) col.AddObject(Link(exe, it));
                 if (dl.AddUserTasks((IObjectArray)col) != 0) { dl.AbortList(); return false; }
@@ -1542,6 +1574,8 @@ namespace WindowTabs
             catch { try { if (dl != null) dl.AbortList(); } catch { } return false; }
             finally { Release(col); Release(dl); }
         }
+
+        public static int LastSlots; // how many items Windows said the last menu's sections can show
 
         public static void DropMenu(string id)
         {
@@ -1553,6 +1587,570 @@ namespace WindowTabs
             }
             catch { }
             finally { Release(dl); }
+        }
+    }
+
+    // ======================================================================
+    // Each grouped app's own items in the group's taskbar menu
+    // ======================================================================
+    //
+    // Right-clicking an app's taskbar button shows that app's jump list: its pinned and recent items, its own
+    // sections (Teams' status, a browser's recently closed tabs) and its tasks (New window). Windows keeps each
+    // list under the app's taskbar ID, and grouped windows carry the group's ID instead, so the group's menu gets
+    // one section per app, named after it, with what that app's own menu would show. Explorer reads the lists
+    // through interfaces Windows doesn't document (the same ones Open-Shell and other taskbars use); if they
+    // ever change, the group's menu simply goes back to tabs, Ungroup and Save group.
+    //
+    // The items are the app's own shortcuts, so picking one runs the app just as its own menu would. Store apps
+    // (like the new Teams) are started through Windows' app activation with the item's arguments, by a copy of
+    // this program the menu starts (--jump). An item that changes, like Teams' status, shows what the app last
+    // saved, the same as on its own button.
+
+    static class AppJumps
+    {
+        [ComImport, Guid("DE25675A-72DE-44B4-9373-05170450C140"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        interface IApplicationResolver
+        {
+            [PreserveSig] int GetAppIDForShortcut(IntPtr item, out IntPtr id);
+            [PreserveSig] int GetAppIDForShortcutObject(IntPtr link, IntPtr item, out IntPtr id);
+            [PreserveSig] int GetAppIDForWindow(IntPtr h, out IntPtr id, out int noPin, out int explicitId, out int shortcut);
+            [PreserveSig] int GetAppIDForProcess(uint pid, out IntPtr id, out int noPin, out int explicitId, out int shortcut);
+        }
+
+        // What Explorer reads the lists apps write with ICustomDestinationList through (Windows 10 1511 and later).
+        [ComImport, Guid("507101CD-F6AD-46C8-8E20-EEB9E6BAC47F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        interface IInternalCustomDestinationList
+        {
+            [PreserveSig] int SetMinItems(uint n);
+            [PreserveSig] int SetApplicationID([MarshalAs(UnmanagedType.LPWStr)] string id);
+            [PreserveSig] int GetSlotCount(out uint n);
+            [PreserveSig] int GetCategoryCount(out uint n);
+            [PreserveSig] int GetCategory(uint i, int flags, IntPtr cat);
+            [PreserveSig] int DeleteCategory(uint i, int permanently);
+            [PreserveSig] int EnumerateCategoryDestinations(uint i, ref Guid riid, [MarshalAs(UnmanagedType.Interface)] out object o);
+        }
+
+        // The pinned, recent and frequent items Windows keeps for each app.
+        [ComImport, Guid("E9C5EF8D-FD41-4F72-BA87-EB03BAD5817C"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        interface IAutomaticDestinationList
+        {
+            [PreserveSig] int Initialize([MarshalAs(UnmanagedType.LPWStr)] string id, IntPtr lnk, IntPtr reserved);
+            [PreserveSig] int HasList(out int has);
+            [PreserveSig] int GetList(int type, int max, int flags, ref Guid riid, [MarshalAs(UnmanagedType.Interface)] out object o);
+        }
+
+        [ComImport, Guid("43826D1E-E718-42EE-BC55-A1E261C37BFE"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        interface IShellItem
+        {
+            [PreserveSig] int BindToHandler(IntPtr bc, ref Guid bhid, ref Guid riid, out IntPtr o);
+            [PreserveSig] int GetParent(out IntPtr parent);
+            [PreserveSig] int GetDisplayName(uint sigdn, out IntPtr name);
+        }
+
+        [ComImport, Guid("2E941141-7F97-4756-BA1D-9DECDE894A3D"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        interface IApplicationActivationManager
+        {
+            [PreserveSig] int ActivateApplication([MarshalAs(UnmanagedType.LPWStr)] string appId, [MarshalAs(UnmanagedType.LPWStr)] string args, int options, out uint pid);
+        }
+
+        [DllImport("shell32.dll")] static extern int SHGetIDListFromObject([MarshalAs(UnmanagedType.IUnknown)] object o, out IntPtr pidl);
+        [DllImport("shell32.dll", CharSet = CharSet.Unicode)] static extern int SHCreateItemInKnownFolder(ref Guid folder, uint flags, string name, ref Guid riid, out IShellItem item);
+        [DllImport("shlwapi.dll", CharSet = CharSet.Unicode)] static extern int SHLoadIndirectString(string src, StringBuilder outBuf, int cch, IntPtr reserved);
+        [DllImport("ole32.dll")] static extern void CoTaskMemFree(IntPtr p);
+        [DllImport("ole32.dll")] static extern int PropVariantClear(ref Taskbar.PropVar v);
+
+        static readonly Guid ClsidResolver = new Guid("660B90C8-73A9-4B58-8CAE-355B7F55341B");
+        static readonly Guid ClsidCustom = new Guid("77F10CF0-3DB5-4966-B520-B7C54FD35ED6");
+        static readonly Guid ClsidAuto = new Guid("F0AE1542-F497-484B-A175-A20DB09144BA");
+        static readonly Guid ClsidLink = new Guid("00021401-0000-0000-C000-000000000046");
+        static readonly Guid ClsidActivation = new Guid("45BA127D-10A8-46EA-8AB7-56EA9078943C");
+        static Guid IidArray = new Guid("92CA9DCD-5622-4BBA-A805-5E9F541BD8C9");
+        static Guid IidItem = new Guid("43826D1E-E718-42EE-BC55-A1E261C37BFE");
+        static Guid AppsFolder = new Guid("1E87508D-89C2-42F0-8A7E-645A0F50CA58");
+        static readonly Guid AppModel = new Guid("9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3");
+        static Taskbar.PropKey KeyTitle = new Taskbar.PropKey(new Guid("F29F85E0-4FF9-1068-AB91-08002B27B3D9"), 2);
+        static Taskbar.PropKey KeyId = new Taskbar.PropKey(AppModel, 5);
+        static Taskbar.PropKey KeySeparator = new Taskbar.PropKey(AppModel, 6);
+        static Taskbar.PropKey KeyActivation = new Taskbar.PropKey(AppModel, 20);
+
+        public static bool NoFit; // the self-test turns the fitting off once, to see what Explorer does with too many
+
+        // One grouped app: its name and the items its own menu shows, in the order it shows them.
+        public class Section
+        {
+            public string AppId, Name;
+            public readonly List<Taskbar.Item> Items = new List<Taskbar.Item>();
+            public string Print = ""; // what it shows, to tell when that changed
+        }
+
+        static void Release(object o) { try { if (o != null && Marshal.IsComObject(o)) Marshal.ReleaseComObject(o); } catch { } }
+
+        static string TakeString(IntPtr p)
+        {
+            if (p == IntPtr.Zero) return null;
+            try { return Marshal.PtrToStringUni(p); } finally { CoTaskMemFree(p); }
+        }
+
+        static string Indirect(string s)
+        {
+            if (string.IsNullOrEmpty(s) || s[0] != '@') return s;
+            var sb = new StringBuilder(1024);
+            return SHLoadIndirectString(s, sb, sb.Capacity, IntPtr.Zero) == 0 ? sb.ToString() : s;
+        }
+
+        // A Store app's ID looks like Family_publisherhash!App.
+        public static bool Packaged(string id)
+        {
+            if (string.IsNullOrEmpty(id)) return false;
+            int bang = id.IndexOf('!');
+            if (bang <= 0) return false;
+            int us = id.LastIndexOf('_', bang);
+            return us > 0 && bang - us - 1 == 13;
+        }
+
+        static IApplicationResolver resolver;
+        static bool resolverFailed;
+
+        // The taskbar ID Windows gives a process's windows when they don't set their own: the app's Store ID, the
+        // ID the program set for itself, or one made from where the program lives.
+        public static string ProcessAppId(int pid)
+        {
+            if (pid <= 0 || resolverFailed) return null;
+            try
+            {
+                if (resolver == null) resolver = (IApplicationResolver)Activator.CreateInstance(Type.GetTypeFromCLSID(ClsidResolver));
+                IntPtr p; int a, b, c;
+                if (resolver.GetAppIDForProcess((uint)pid, out p, out a, out b, out c) != 0) return null;
+                return TakeString(p);
+            }
+            catch (Exception ex) { resolverFailed = true; Program.Log("Couldn't ask Windows for apps' taskbar IDs: " + ex.Message); return null; }
+        }
+
+        // The app's name as the Start menu shows it, or null.
+        public static string DisplayName(string appId)
+        {
+            IShellItem it = null;
+            try
+            {
+                if (SHCreateItemInKnownFolder(ref AppsFolder, 0, appId, ref IidItem, out it) != 0 || it == null) return null;
+                IntPtr p;
+                if (it.GetDisplayName(0, out p) != 0) return null;
+                string s = TakeString(p);
+                return string.IsNullOrEmpty(s) || s == appId ? null : s;
+            }
+            catch { return null; }
+            finally { Release(it); }
+        }
+
+        static string Prop(Taskbar.IPropertyStore st, Taskbar.PropKey k)
+        {
+            Taskbar.PropVar v;
+            if (st == null || st.GetValue(ref k, out v) != 0) return null;
+            string s = v.vt == 31 ? Marshal.PtrToStringUni(v.p) : null;
+            PropVariantClear(ref v);
+            return s;
+        }
+
+        static bool PropBool(Taskbar.IPropertyStore st, Taskbar.PropKey k)
+        {
+            Taskbar.PropVar v;
+            if (st == null || st.GetValue(ref k, out v) != 0) return false;
+            bool on = v.vt == 11 && (v.p.ToInt64() & 0xFFFF) != 0;
+            PropVariantClear(ref v);
+            return on;
+        }
+
+        delegate int Getter(IntPtr buf, int cch);
+        static string Text(Getter get)
+        {
+            IntPtr buf = Marshal.AllocCoTaskMem(2048 * 2);
+            try { Marshal.WriteInt16(buf, 0); return get(buf, 2048) == 0 ? Marshal.PtrToStringUni(buf) : null; }
+            catch { return null; }
+            finally { Marshal.FreeCoTaskMem(buf); }
+        }
+
+        // One destination of the app's list as an item for the group's menu, or null to leave it out.
+        static Taskbar.Item? ItemOf(object o, string appId, string appExe, string iconDir, int prio)
+        {
+            var link = o as Taskbar.IShellLinkW;
+            if (link != null)
+            {
+                var st = o as Taskbar.IPropertyStore;
+                if (PropBool(st, KeySeparator)) return null; // a section can't hold lines
+                string title = Indirect(Prop(st, KeyTitle));
+                string path = Text(delegate(IntPtr b, int n) { return link.GetPath(b, n, IntPtr.Zero, 0); });
+                string args = Text(delegate(IntPtr b, int n) { return link.GetArguments(b, n); });
+                int idx = 0;
+                string icon = Text(delegate(IntPtr b, int n) { return link.GetIconLocation(b, n, out idx); });
+                if (string.IsNullOrEmpty(title) && !string.IsNullOrEmpty(path)) title = Path.GetFileNameWithoutExtension(path);
+                if (string.IsNullOrEmpty(title)) return null;
+                string linkId = Prop(st, KeyId), ctx = Prop(st, KeyActivation);
+                string store = Packaged(linkId) ? linkId : string.IsNullOrEmpty(linkId) && ctx != null && Packaged(appId) ? appId : null;
+                var it = new Taskbar.Item();
+                it.Title = title; it.Prio = prio;
+                if (store != null)
+                {
+                    // A Store app's item runs through Windows' app activation, with the arguments the app gave it.
+                    it.Args = "--jump " + store + " " + Convert.ToBase64String(Encoding.UTF8.GetBytes(ctx ?? args ?? ""));
+                    it.Icon = IconFile(icon, idx, appExe, iconDir, out it.IconIndex);
+                    it.Key = "s|" + it.Args + "|" + it.Icon;
+                }
+                else
+                {
+                    it.Link = o;
+                    it.Key = "l|" + path + "|" + args + "|" + icon + "," + idx;
+                }
+                return it;
+            }
+            var si = o as IShellItem;
+            if (si != null)
+            {
+                // A file or folder: a shortcut to it, which opens it the way double-clicking it would.
+                IntPtr p, pidl;
+                string name = si.GetDisplayName(0, out p) == 0 ? TakeString(p) : null;
+                if (string.IsNullOrEmpty(name) || SHGetIDListFromObject(o, out pidl) != 0) return null;
+                try
+                {
+                    string parse = si.GetDisplayName(0x80028000, out p) == 0 ? TakeString(p) : name;
+                    var nl = (Taskbar.IShellLinkW)Activator.CreateInstance(Type.GetTypeFromCLSID(ClsidLink));
+                    nl.SetIDList(pidl);
+                    var nst = (Taskbar.IPropertyStore)nl;
+                    var t = new Taskbar.PropVar(); t.vt = 31; t.p = Marshal.StringToCoTaskMemUni(name);
+                    nst.SetValue(ref KeyTitle, ref t);
+                    PropVariantClear(ref t);
+                    nst.Commit();
+                    var it = new Taskbar.Item();
+                    it.Title = name; it.Prio = prio; it.Link = nl; it.Key = "f|" + parse;
+                    return it;
+                }
+                finally { CoTaskMemFree(pidl); }
+            }
+            return null;
+        }
+
+        // A file the taskbar menu can take an icon from (it can't show a .png, or a Store app's ms-appx: path).
+        static string IconFile(string loc, int idx, string appExe, string iconDir, out int index)
+        {
+            index = idx;
+            try
+            {
+                if (!string.IsNullOrEmpty(loc)) loc = Environment.ExpandEnvironmentVariables(loc);
+                if (!string.IsNullOrEmpty(loc) && loc.StartsWith("ms-appx:", StringComparison.OrdinalIgnoreCase))
+                {
+                    string root = PackageRoot(appExe);
+                    string rel = loc.Substring(8).TrimStart('/').Replace('/', '\\');
+                    if (rel.StartsWith("\\")) rel = rel.TrimStart('\\');
+                    int dbl = rel.IndexOf('\\'); // ms-appx://package/path: skip the package name
+                    if (loc.StartsWith("ms-appx://", StringComparison.OrdinalIgnoreCase) && !loc.StartsWith("ms-appx:///", StringComparison.OrdinalIgnoreCase) && dbl > 0) rel = rel.Substring(dbl + 1);
+                    loc = root == null ? null : Scaled(Path.Combine(root, rel));
+                    index = 0;
+                }
+                if (!string.IsNullOrEmpty(loc) && File.Exists(loc))
+                {
+                    string ext = Path.GetExtension(loc).ToLowerInvariant();
+                    if (ext == ".png" || ext == ".jpg" || ext == ".jpeg" || ext == ".bmp") { index = 0; return Ico(loc, iconDir) ?? appExe; }
+                    return loc;
+                }
+            }
+            catch { }
+            index = 0;
+            return appExe;
+        }
+
+        static string PackageRoot(string exe)
+        {
+            try
+            {
+                for (string d = Path.GetDirectoryName(exe); !string.IsNullOrEmpty(d); d = Path.GetDirectoryName(d))
+                    if (File.Exists(Path.Combine(d, "AppxManifest.xml"))) return d;
+            }
+            catch { }
+            return null;
+        }
+
+        // Store apps keep pictures in several sizes (name.scale-200.png): the biggest one there is.
+        static string Scaled(string path)
+        {
+            if (File.Exists(path)) return path;
+            try
+            {
+                string dir = Path.GetDirectoryName(path), stem = Path.GetFileNameWithoutExtension(path), ext = Path.GetExtension(path);
+                if (!Directory.Exists(dir)) return null;
+                string best = null; long size = -1;
+                foreach (var f in Directory.GetFiles(dir, stem + ".*" + ext))
+                {
+                    string n = Path.GetFileName(f).ToLowerInvariant();
+                    if (n.Contains("contrast-") || n.Contains("altform-lightunplated")) continue;
+                    long len = new FileInfo(f).Length;
+                    if (len > size) { size = len; best = f; }
+                }
+                return best;
+            }
+            catch { return null; }
+        }
+
+        // A picture made into an .ico in Window Tabs' data folder (once per picture), for the taskbar menu.
+        static string Ico(string picture, string iconDir)
+        {
+            try
+            {
+                var fi = new FileInfo(picture);
+                string name = "app-" + ((uint)(picture.ToLowerInvariant().GetHashCode())).ToString("x8") + "-" + fi.Length.ToString(CultureInfo.InvariantCulture) + ".ico";
+                string dir = Path.Combine(iconDir, "apps");
+                string path = Path.Combine(dir, name);
+                if (File.Exists(path)) return path;
+                Directory.CreateDirectory(dir);
+                int[] sizes = { 16, 20, 24, 32, 40, 48, 64 };
+                var pngs = new List<byte[]>();
+                using (var src = new Bitmap(picture))
+                    foreach (int px in sizes)
+                        using (var bmp = new Bitmap(px, px, PixelFormat.Format32bppArgb))
+                        {
+                            using (var g = Graphics.FromImage(bmp))
+                            {
+                                g.Clear(Color.Transparent);
+                                g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                                g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                                double sc = Math.Min(px / (double)src.Width, px / (double)src.Height);
+                                float w = (float)(src.Width * sc), h = (float)(src.Height * sc);
+                                g.DrawImage(src, (px - w) / 2, (px - h) / 2, w, h);
+                            }
+                            using (var ms = new MemoryStream()) { bmp.Save(ms, ImageFormat.Png); pngs.Add(ms.ToArray()); }
+                        }
+                string tmp = path + ".tmp";
+                using (var fs = new FileStream(tmp, FileMode.Create))
+                using (var w = new BinaryWriter(fs))
+                {
+                    w.Write((short)0); w.Write((short)1); w.Write((short)sizes.Length);
+                    int offset = 6 + 16 * sizes.Length;
+                    for (int i = 0; i < sizes.Length; i++)
+                    {
+                        w.Write((byte)sizes[i]); w.Write((byte)sizes[i]);
+                        w.Write((byte)0); w.Write((byte)0); w.Write((short)1); w.Write((short)32);
+                        w.Write(pngs[i].Length); w.Write(offset);
+                        offset += pngs[i].Length;
+                    }
+                    foreach (var b in pngs) w.Write(b);
+                }
+                if (File.Exists(path)) File.Delete(path);
+                File.Move(tmp, path);
+                return path;
+            }
+            catch { return null; }
+        }
+
+        static void Add(Section s, object array, string appId, string appExe, string iconDir, int prio, HashSet<string> skip, HashSet<string> seen)
+        {
+            var arr = array as Taskbar.IObjectArray;
+            if (arr == null) return;
+            try
+            {
+                uint n;
+                if (arr.GetCount(out n) != 0) return;
+                var iu = new Guid("00000000-0000-0000-C000-000000000046");
+                for (uint i = 0; i < n; i++)
+                {
+                    object o;
+                    if (arr.GetAt(i, ref iu, out o) != 0 || o == null) continue;
+                    Taskbar.Item? it = null;
+                    try { it = ItemOf(o, appId, appExe, iconDir, prio); } catch { }
+                    if (it == null) { Release(o); continue; }
+                    // a pinned item isn't shown again under Recent
+                    if (skip != null && skip.Contains(it.Value.Key)) continue;
+                    if (seen != null) seen.Add(it.Value.Key);
+                    s.Items.Add(it.Value);
+                    s.Print += "\n" + it.Value.Title + "|" + it.Value.Key;
+                }
+            }
+            finally { Release(arr); }
+        }
+
+        static bool TrackDocs()
+        {
+            try
+            {
+                using (var k = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced"))
+                {
+                    object v = k == null ? null : k.GetValue("Start_TrackDocs");
+                    return !(v is int) || (int)v != 0;
+                }
+            }
+            catch { return true; }
+        }
+
+        // The app's own menu: pinned items, its sections in its order (Recent or Frequent where it asked for
+        // them), then its tasks, as Explorer lays them out. Null if Windows has nothing for it.
+        public static Section Read(string appId, string name, string appExe, string iconDir)
+        {
+            if (string.IsNullOrEmpty(appId) || Taskbar.Ours(appId)) return null;
+            var s = new Section();
+            s.AppId = appId;
+            s.Name = DisplayName(appId) ?? name;
+            s.Print = s.Name;
+            IInternalCustomDestinationList custom = null;
+            IAutomaticDestinationList auto = null;
+            try
+            {
+                try { custom = (IInternalCustomDestinationList)Activator.CreateInstance(Type.GetTypeFromCLSID(ClsidCustom)); if (custom.SetApplicationID(appId) != 0) { Release(custom); custom = null; } }
+                catch { Release(custom); custom = null; }
+                try { auto = (IAutomaticDestinationList)Activator.CreateInstance(Type.GetTypeFromCLSID(ClsidAuto)); if (auto.Initialize(appId, IntPtr.Zero, IntPtr.Zero) != 0) { Release(auto); auto = null; } }
+                catch { Release(auto); auto = null; }
+                if (custom == null && auto == null) return null;
+                bool docs = TrackDocs();
+                var pinned = new HashSet<string>();
+                object o;
+                if (auto != null && auto.GetList(0, 50, 1, ref IidArray, out o) == 0) Add(s, o, appId, appExe, iconDir, 1, null, pinned);
+                uint cats = 0;
+                if (custom != null && custom.GetCategoryCount(out cats) != 0) cats = 0;
+                int tasks = -1;
+                IntPtr cat = Marshal.AllocCoTaskMem(64);
+                try
+                {
+                    for (uint i = 0; i < cats; i++)
+                    {
+                        for (int b = 0; b < 64; b += 4) Marshal.WriteInt32(cat, b, 0);
+                        if (custom.GetCategory(i, 1, cat) != 0) continue;
+                        int type = Marshal.ReadInt32(cat, 0);
+                        if (type == 0)
+                        {
+                            CoTaskMemFree(Marshal.ReadIntPtr(cat, IntPtr.Size)); // its own name: the section is named after the app
+                            if (custom.EnumerateCategoryDestinations(i, ref IidArray, out o) == 0) Add(s, o, appId, appExe, iconDir, 2, pinned, null);
+                        }
+                        else if (type == 1)
+                        {
+                            int known = Marshal.ReadInt32(cat, IntPtr.Size); // 1 frequent, 2 recent
+                            if (docs && auto != null && (known == 1 || known == 2) && auto.GetList(known == 1 ? 2 : 1, 10, 1, ref IidArray, out o) == 0) Add(s, o, appId, appExe, iconDir, 3, pinned, null);
+                        }
+                        else if (type == 2 && tasks < 0) tasks = (int)i;
+                    }
+                }
+                finally { Marshal.FreeCoTaskMem(cat); }
+                // No list of its own: Windows shows its recent items.
+                if (cats == 0 && docs && auto != null && auto.GetList(1, 10, 1, ref IidArray, out o) == 0) Add(s, o, appId, appExe, iconDir, 3, pinned, null);
+                if (tasks >= 0 && custom.EnumerateCategoryDestinations((uint)tasks, ref IidArray, out o) == 0) Add(s, o, appId, appExe, iconDir, 0, null, null);
+                return s.Items.Count > 0 ? s : null;
+            }
+            finally { Release(custom); Release(auto); }
+        }
+
+        // Windows shows only so many items in a menu's sections (the slots; tasks don't count). With more than
+        // that, each app gets its turn until they're used up, starting with its tasks, then pinned items, its
+        // own sections and recent items, so no app's section is cut off entirely.
+        public static List<List<Taskbar.Item>> Fit(List<Section> secs, int slots)
+        {
+            var outp = new List<List<Taskbar.Item>>();
+            int total = 0;
+            foreach (var s in secs) total += s.Items.Count;
+            if (NoFit || slots <= 0 || total <= slots)
+            {
+                foreach (var s in secs) outp.Add(new List<Taskbar.Item>(s.Items));
+                return outp;
+            }
+            var order = new List<List<int>>();
+            var keep = new List<bool[]>();
+            foreach (var s in secs)
+            {
+                var ix = new List<int>();
+                for (int i = 0; i < s.Items.Count; i++) ix.Add(i);
+                var items = s.Items;
+                ix.Sort(delegate(int x, int y) { int c = items[x].Prio.CompareTo(items[y].Prio); return c != 0 ? c : x.CompareTo(y); });
+                order.Add(ix);
+                keep.Add(new bool[s.Items.Count]);
+            }
+            int left = slots;
+            for (int round = 0; left > 0; round++)
+            {
+                bool any = false;
+                for (int k = 0; k < secs.Count && left > 0; k++)
+                    if (round < order[k].Count) { keep[k][order[k][round]] = true; left--; any = true; }
+                if (!any) break;
+            }
+            for (int k = 0; k < secs.Count; k++)
+            {
+                var l = new List<Taskbar.Item>();
+                for (int i = 0; i < secs[k].Items.Count; i++) if (keep[k][i]) l.Add(secs[k].Items[i]);
+                outp.Add(l);
+            }
+            return outp;
+        }
+
+        // From a Store app's item in a group's menu: start the app with the item's arguments.
+        public static int Run(string appId, string b64)
+        {
+            try
+            {
+                string args = string.IsNullOrEmpty(b64) ? "" : Encoding.UTF8.GetString(Convert.FromBase64String(b64));
+                var am = (IApplicationActivationManager)Activator.CreateInstance(Type.GetTypeFromCLSID(ClsidActivation));
+                uint pid;
+                int hr = am.ActivateApplication(appId, args, 0, out pid);
+                if (hr != 0) Program.Log("Couldn't start " + appId + " from a group's menu (0x" + hr.ToString("X8") + ")");
+                Release(am);
+                return hr == 0 ? 0 : 1;
+            }
+            catch (Exception ex) { Program.Log("Couldn't start " + appId + " from a group's menu: " + ex.Message); return 1; }
+        }
+
+        // Changes to any app's list (Windows keeps them in two folders), counted so the group menus are read again.
+        public static int Changes;
+        static readonly List<FileSystemWatcher> watchers = new List<FileSystemWatcher>();
+        public static void Watch()
+        {
+            if (watchers.Count > 0) return;
+            string recent = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), @"Microsoft\Windows\Recent");
+            foreach (var sub in new[] { "CustomDestinations", "AutomaticDestinations" })
+            {
+                try
+                {
+                    string d = Path.Combine(recent, sub);
+                    if (!Directory.Exists(d)) continue;
+                    var w = new FileSystemWatcher(d);
+                    w.NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.FileName | NotifyFilters.Size;
+                    FileSystemEventHandler bump = delegate { Interlocked.Increment(ref Changes); };
+                    w.Changed += bump; w.Created += bump; w.Deleted += bump;
+                    w.Renamed += delegate { Interlocked.Increment(ref Changes); };
+                    w.EnableRaisingEvents = true;
+                    watchers.Add(w);
+                }
+                catch (Exception ex) { Program.Log("Couldn't watch the apps' taskbar menus: " + ex.Message); }
+            }
+        }
+
+        // A list as Explorer would read it, one line per section ("Name: item | item"), for the self-test.
+        public static List<string> Dump(string appId)
+        {
+            var lines = new List<string>();
+            IInternalCustomDestinationList custom = null;
+            try
+            {
+                custom = (IInternalCustomDestinationList)Activator.CreateInstance(Type.GetTypeFromCLSID(ClsidCustom));
+                if (custom.SetApplicationID(appId) != 0) return lines;
+                uint cats;
+                if (custom.GetCategoryCount(out cats) != 0) return lines;
+                IntPtr cat = Marshal.AllocCoTaskMem(64);
+                try
+                {
+                    for (uint i = 0; i < cats; i++)
+                    {
+                        for (int b = 0; b < 64; b += 4) Marshal.WriteInt32(cat, b, 0);
+                        if (custom.GetCategory(i, 1, cat) != 0) continue;
+                        int type = Marshal.ReadInt32(cat, 0);
+                        string head = type == 0 ? TakeString(Marshal.ReadIntPtr(cat, IntPtr.Size)) : type == 2 ? "Tasks" : "Known " + Marshal.ReadInt32(cat, IntPtr.Size);
+                        var sb = new StringBuilder(head).Append(':');
+                        object o;
+                        if (custom.EnumerateCategoryDestinations(i, ref IidArray, out o) == 0)
+                        {
+                            var tmp = new Section();
+                            Add(tmp, o, appId, null, null, 0, null, null);
+                            foreach (var it in tmp.Items) sb.Append(' ').Append(it.Title).Append(" |");
+                        }
+                        lines.Add(sb.ToString());
+                    }
+                }
+                finally { Marshal.FreeCoTaskMem(cat); }
+            }
+            catch (Exception ex) { lines.Add("error: " + ex.Message); }
+            finally { Release(custom); }
+            return lines;
         }
     }
 
@@ -1665,23 +2263,55 @@ namespace WindowTabs
             finally { if (sw.ElapsedMilliseconds > 120) slow = true; }
         }
 
-        // "img" fitted inside w x h (keeping its shape), or a card with the app's icon when there's no picture yet.
-        public static Bitmap Fit(Bitmap img, Bitmap icon, int w, int h, bool dark)
+        // "img" fitted inside w x h, or a card with the app's icon when there's no picture yet. "shape" (width over
+        // height) is the group's window: every tab's preview takes that shape, so they're all the same size side by
+        // side and from one look to the next. A picture of another shape (taken when its window was another size)
+        // fills it, trimmed evenly at the sides or at the bottom, never squashed.
+        public static Bitmap Fit(Bitmap img, Bitmap icon, int w, int h, bool dark) { return Fit(img, icon, w, h, dark, 0); }
+
+        // Whether a picture is all one colour: a window that hadn't drawn yet (browsers often give a white page
+        // for a moment), not worth showing over an older picture of it.
+        public static bool Flat(Bitmap b)
+        {
+            if (b == null || b.Width < 4 || b.Height < 4) return true;
+            try
+            {
+                Color first = b.GetPixel(b.Width / 2, b.Height / 2);
+                for (int y = 1; y < 12; y++)
+                    for (int x = 1; x < 12; x++)
+                    {
+                        var c = b.GetPixel(x * (b.Width - 1) / 12, y * (b.Height - 1) / 12);
+                        if (Math.Abs(c.R - first.R) + Math.Abs(c.G - first.G) + Math.Abs(c.B - first.B) > 12) return false;
+                    }
+                return true;
+            }
+            catch { return false; }
+        }
+        public static Bitmap Fit(Bitmap img, Bitmap icon, int w, int h, bool dark, double shape)
         {
             if (w < 1 || h < 1) return null;
-            int ow, oh;
-            if (img != null)
-            {
-                double sc = Math.Min(w / (double)img.Width, h / (double)img.Height);
-                ow = Math.Max(1, (int)(img.Width * sc)); oh = Math.Max(1, (int)(img.Height * sc));
-            }
-            else { ow = Math.Min(w, Math.Max(1, h * 16 / 10)); oh = Math.Min(h, Math.Max(1, ow * 10 / 16)); }
+            if (shape <= 0.05 || shape > 20) shape = img != null ? img.Width / (double)Math.Max(1, img.Height) : 16 / 10.0;
+            int ow = w, oh = (int)Math.Round(w / shape);
+            if (oh > h) { oh = h; ow = (int)Math.Round(h * shape); }
+            ow = Math.Max(1, Math.Min(w, ow)); oh = Math.Max(1, Math.Min(h, oh));
             var b = new Bitmap(ow, oh, PixelFormat.Format32bppArgb);
             using (var g = Graphics.FromImage(b))
             {
                 g.InterpolationMode = InterpolationMode.HighQualityBicubic;
                 g.PixelOffsetMode = PixelOffsetMode.HighQuality;
-                if (img != null) { g.CompositingMode = CompositingMode.SourceCopy; g.DrawImage(img, 0, 0, ow, oh); }
+                if (img != null)
+                {
+                    g.CompositingMode = CompositingMode.SourceCopy;
+                    double want = ow / (double)oh, have = img.Width / (double)img.Height;
+                    var src = new RectangleF(0, 0, img.Width, img.Height);
+                    if (have > want * 1.002) { float cw = (float)(img.Height * want); src = new RectangleF((img.Width - cw) / 2, 0, cw, img.Height); }
+                    else if (have < want / 1.002) src = new RectangleF(0, 0, img.Width, (float)(img.Width / want)); // keep the top: title bar and tabs
+                    using (var ia = new ImageAttributes())
+                    {
+                        ia.SetWrapMode(WrapMode.TileFlipXY);
+                        g.DrawImage(img, new Rectangle(0, 0, ow, oh), src.X, src.Y, src.Width, src.Height, GraphicsUnit.Pixel, ia);
+                    }
+                }
                 else
                 {
                     g.Clear(dark ? Color.FromArgb(255, 43, 43, 46) : Color.FromArgb(255, 243, 243, 245));
@@ -1699,7 +2329,7 @@ namespace WindowTabs
     class TabProxy : NativeWindow
     {
         const int WM_ACTIVATE = 0x06, WM_SYSCOMMAND = 0x112, WM_SETICON = 0x80, WM_PICKED = 0x8000 + 0x51,
-                  WM_DWMSENDICONICTHUMBNAIL = 0x323, WM_DWMSENDICONICLIVEPREVIEWBITMAP = 0x326,
+                  WM_DWMSENDICONICTHUMBNAIL = 0x323, WM_DWMSENDICONICLIVEPREVIEWBITMAP = 0x326, WM_FRESH = 0x8000 + 0x52,
                   SC_CLOSE = 0xF060, SC_RESTORE = 0xF120, SC_MAXIMIZE = 0xF030;
 
         [DllImport("dwmapi.dll")] static extern int DwmSetIconicThumbnail(IntPtr h, IntPtr bmp, uint flags);
@@ -1715,6 +2345,9 @@ namespace WindowTabs
         public string Id;          // the taskbar ID it carries (its group's)
         public bool Asked;         // Explorer has asked it for a picture (logged once)
         public int LastHr = -1;    // what Windows said to the last preview (self-test)
+        public int FreshHr = -1;   // and to the fresh picture sent right after it
+        int askW, askH;
+        DateTime freshAt;
         string title;
         IntPtr icon;
         Bitmap iconFrom;
@@ -1769,10 +2402,28 @@ namespace WindowTabs
                         long lp = m.LParam.ToInt64();
                         int w = (int)((lp >> 16) & 0xFFFF), h = (int)(lp & 0xFFFF);
                         if (!Asked) { Asked = true; Program.Log("Taskbar asked for a preview of a tab (" + w + "x" + h + ")."); }
+                        askW = w; askH = h;
+                        // Answer at once with the last picture (taking a new one of a browser can take a moment, and
+                        // until there's an answer the preview shows blank white), then send a fresh one right after.
                         Point at;
-                        using (var b = mgr.PreviewImage(Tab, w, h, false, out at))
+                        bool quick = mgr.HasShot(Tab);
+                        using (var b = mgr.PreviewImage(Tab, w, h, false, out at, quick))
                             LastHr = Send(b, Point.Empty, false);
+                        if (quick && mgr.IsFront(Tab) && (DateTime.UtcNow - freshAt).TotalMilliseconds > 700) N.PostMessage(Handle, WM_FRESH, IntPtr.Zero, IntPtr.Zero);
                         m.Result = IntPtr.Zero;
+                        return;
+                    }
+                    case WM_FRESH:
+                    {
+                        freshAt = DateTime.UtcNow;
+                        if (askW < 1 || askH < 1) return;
+                        Point at;
+                        bool changed = mgr.Refresh(Tab);
+                        if (!changed) return;
+                        using (var b = mgr.PreviewImage(Tab, askW, askH, false, out at, true))
+                            FreshHr = Send(b, Point.Empty, false);
+                        // Windows only takes a picture while it's asking: if it didn't take this one, it asks again.
+                        if (FreshHr != 0) Invalidate();
                         return;
                     }
                     case WM_DWMSENDICONICLIVEPREVIEWBITMAP:
@@ -1826,6 +2477,7 @@ namespace WindowTabs
     class Tab
     {
         public string AppId;     // the taskbar ID we gave the window (its group's)
+        public string JumpId;    // the taskbar ID its app keeps its own menu under
         public IntPtr H;
         public int Pid;
         public string Exe = "", Title = "";
@@ -1853,6 +2505,8 @@ namespace WindowTabs
         public DateTime RevealUntil;
         public DateTime RowTopUntil; // the tab row stays always-on-top until then, right after a switch (see SwitchTo)
         public string AppId, MenuKey, BadgeKey; // its taskbar button: ID, and what its menu and badge show now
+        public string MenuPrint;   // what its menu holds, the apps' own items included
+        public string MenuSaid;    // the last line about it in the log
         public string PreviewKey;  // the window in front and the tab order its taskbar previews were set up for
         public DateTime PreviewAgain = DateTime.MinValue; // set the previews up once more then (after a switch)
         public Rectangle SizedTo; public Rectangle SeenRect; public DateTime SeenAt; // hidden tabs kept at the front tab's size
@@ -5075,6 +5729,7 @@ namespace WindowTabs
             hooks.Add(N.SetWinEventHook(N.EVENT_OBJECT_DESTROY, N.EVENT_OBJECT_HIDE, IntPtr.Zero, evProc, 0, 0, N.WINEVENT_OUTOFCONTEXT | N.WINEVENT_SKIPOWNPROCESS));
             hooks.Add(N.SetWinEventHook(N.EVENT_OBJECT_LOCATIONCHANGE, N.EVENT_OBJECT_NAMECHANGE, IntPtr.Zero, evProc, 0, 0, N.WINEVENT_OUTOFCONTEXT | N.WINEVENT_SKIPOWNPROCESS));
             if (restore) RestoreState();
+            AppJumps.Watch();
             tick.Start();
             WriteStatus();
         }
@@ -5351,13 +6006,31 @@ namespace WindowTabs
                 // The badge belongs to the button of the window in front; it's redrawn now and then in case Explorer restarted.
                 if ((now - g.BadgeAt).TotalSeconds > 20) g.BadgeKey = null;
                 BadgeNow(g);
-                var mk = new StringBuilder(g.AppId).Append(Taskbar.DarkTaskbar() ? "|d" : "|l");
+                var mk = new StringBuilder(g.AppId).Append(Taskbar.DarkTaskbar() ? "|d" : "|l").Append(S.AppMenus ? "|a" : "|-");
                 foreach (var t in g.Tabs) mk.Append('|').Append(t.H.ToInt64()).Append(MenuTitle(t));
-                string key = mk.ToString();
+                string baseKey = mk.ToString();
+                // An app saving a new list of its own (Teams' status, a browser's closed tabs) reads them all again.
+                string key = baseKey + (S.AppMenus ? "|j" + AppJumps.Changes : "");
                 if (key != g.MenuKey && (now - g.MenuAt).TotalMilliseconds > 1500)
                 {
                     g.MenuAt = now;
-                    if (SetGroupMenu(g)) { g.MenuKey = key; menus.Add(g.AppId); }
+                    var apps = S.AppMenus ? AppSections(g) : null;
+                    var pr = new StringBuilder(baseKey);
+                    if (apps != null) foreach (var a in apps) pr.Append("\n#").Append(a.Print);
+                    string print = pr.ToString();
+                    // (Our own menu being saved counts as a change too: then nothing is different and it's left as it is.)
+                    if (print == g.MenuPrint && menus.Contains(g.AppId)) g.MenuKey = key;
+                    else if (SetGroupMenu(g, apps))
+                    {
+                        g.MenuKey = key; g.MenuPrint = print; menus.Add(g.AppId);
+                        if (apps != null)
+                        {
+                            var said = new StringBuilder("Taskbar menu for a group: ");
+                            foreach (var a in apps) said.Append(a.Name).Append(" (").Append(a.Items.Count).Append(") ");
+                            said.Append(apps.Count == 0 ? "no app items" : "; room for " + Taskbar.LastSlots);
+                            if (said.ToString() != g.MenuSaid) { g.MenuSaid = said.ToString(); Program.Log(g.MenuSaid); }
+                        }
+                    }
                 }
             }
             if (menus.Count > live.Count || menus.Count > 0)
@@ -5446,7 +6119,51 @@ namespace WindowTabs
             catch (Exception ex) { Program.Log("Couldn't make a taskbar menu icon: " + ex.Message); return null; }
         }
 
-        bool SetGroupMenu(Group g)
+        // The taskbar ID a tab's app keeps its own menu under: the window's own ID from before it joined the
+        // group, or else the one Windows gives its program.
+        string JumpIdOf(Tab t)
+        {
+            if (t.JumpId != null) return t.JumpId;
+            string own;
+            if (!tagged.TryGetValue(t.H, out own))
+            {
+                own = Taskbar.GetId(t.H);
+                if (Taskbar.Ours(own)) own = null;
+            }
+            string id = !string.IsNullOrEmpty(own) ? own : AppJumps.ProcessAppId(t.Pid > 0 ? t.Pid : W.Pid(t.H));
+            if (!string.IsNullOrEmpty(id)) t.JumpId = id;
+            return id;
+        }
+
+        readonly HashSet<string> jumpFailed = new HashSet<string>();
+
+        // A section for each app in the group (once per app) with what its own taskbar menu shows.
+        List<AppJumps.Section> AppSections(Group g)
+        {
+            var list = new List<AppJumps.Section>();
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var t in g.Tabs)
+            {
+                string id = JumpIdOf(t);
+                if (string.IsNullOrEmpty(id) || !seen.Add(id)) continue;
+                try
+                {
+                    var s = AppJumps.Read(id, Program.AppName(t.Exe), File.Exists(t.Exe) ? t.Exe : Application.ExecutablePath, Path.Combine(Dir, "icons"));
+                    if (s == null) continue;
+                    // two sections can't share a name (two profiles of one browser, say)
+                    string nm = s.Name; int n = 2;
+                    while (names.Contains(nm)) nm = s.Name + " (" + n++ + ")";
+                    names.Add(nm); s.Name = nm;
+                    list.Add(s);
+                }
+                catch (Exception ex) { if (jumpFailed.Add(id)) Program.Log("Couldn't read the taskbar menu of " + id + ": " + ex.Message); }
+            }
+            return list;
+        }
+
+        bool SetGroupMenu(Group g) { return SetGroupMenu(g, null); }
+        bool SetGroupMenu(Group g, List<AppJumps.Section> apps)
         {
             string exe = Application.ExecutablePath;
             string q = "\"" + g.AppId + "\"";
@@ -5464,7 +6181,7 @@ namespace WindowTabs
             bool dark = Taskbar.DarkTaskbar();
             items.Add(new Taskbar.Item { Title = "Ungroup", Args = "--group " + q + " ungroup", Icon = MenuIcon("ungroup", "\uE7A7", dark) ?? exe });
             items.Add(new Taskbar.Item { Title = g.Saved.Length > 0 ? "Save group again..." : "Save group...", Args = "--group " + q + " save", Icon = MenuIcon("save", "\uE74E", dark) ?? exe });
-            bool ok = Taskbar.SetMenu(g.AppId, exe, items);
+            bool ok = Taskbar.SetMenu(g.AppId, exe, items, apps);
             if (!ok) Program.Log("Couldn't set the taskbar menu for a group.");
             return ok;
         }
@@ -5492,6 +6209,8 @@ namespace WindowTabs
             Point at;
             var b = Shots.Take(t.H, ShotMax, out at);
             if (b == null) { if (!t.ShotFailLogged) { t.ShotFailLogged = true; Program.Log("Couldn't take a picture of \"" + t.Title + "\" for its preview."); } return; }
+            // a browser caught between frames gives a blank page: keep the real picture it had
+            if (t.Shot != null && Shots.Flat(b) && !Shots.Flat(t.Shot)) { b.Dispose(); return; }
             if (t.Shot != null) t.Shot.Dispose();
             t.Shot = b; t.ShotAt = at;
         }
@@ -5591,7 +6310,36 @@ namespace WindowTabs
 
         // What a tab's preview shows: the tab in front as it looks now, others as they looked when they last showed.
         // live: full size, for peeking at it (drawn where the window in front is).
-        public Bitmap PreviewImage(Tab t, int w, int h, bool live, out Point at)
+        public Bitmap PreviewImage(Tab t, int w, int h, bool live, out Point at) { return PreviewImage(t, w, h, live, out at, false); }
+
+        public bool HasShot(Tab t) { return t.Shot != null; }
+        public bool IsFront(Tab t) { var g = GroupOf(t.H); return g != null && g.Current == t && N.IsWindowVisible(t.H) && !N.IsIconic(t.H); }
+
+        // A new picture of the tab in front, kept for its preview unless it came out blank. True if it changed.
+        public bool Refresh(Tab t)
+        {
+            if (!IsFront(t)) return false;
+            Point a2;
+            var own = Shots.Take(t.H, ShotMax, out a2);
+            if (own == null) return false;
+            if (t.Shot != null && Shots.Flat(own) && !Shots.Flat(t.Shot)) { own.Dispose(); return false; }
+            if (t.Shot != null) t.Shot.Dispose();
+            t.Shot = own; t.ShotAt = a2;
+            return true;
+        }
+
+        // The shape (width over height) every preview in a group takes: its window's, as it is now.
+        double PreviewShape(Group g)
+        {
+            Rectangle fr = Rectangle.Empty;
+            var cur = g == null ? null : g.Current;
+            if (cur != null && N.IsWindowVisible(cur.H) && !N.IsIconic(cur.H)) fr = W.Frame(cur.H);
+            if ((fr.Width < 40 || fr.Height < 40) && g != null) fr = g.Spot;
+            return fr.Width >= 40 && fr.Height >= 40 ? fr.Width / (double)fr.Height : 0;
+        }
+
+        // quick: use the last picture of the tab in front, if there is one, instead of taking a new one.
+        public Bitmap PreviewImage(Tab t, int w, int h, bool live, out Point at, bool quick)
         {
             at = t.ShotAt;
             var g = GroupOf(t.H);
@@ -5600,17 +6348,19 @@ namespace WindowTabs
             Bitmap own = null;
             try
             {
-                if (cur == t && N.IsWindowVisible(t.H) && !N.IsIconic(t.H))
+                if (cur == t && N.IsWindowVisible(t.H) && !N.IsIconic(t.H) && !(quick && !live && t.Shot != null))
                 {
                     Point a2;
                     own = Shots.Take(t.H, live ? 16384 : ShotMax, out a2);
+                    // a blank page (a browser between frames) isn't shown over an older real picture
+                    if (own != null && t.Shot != null && Shots.Flat(own) && !Shots.Flat(t.Shot)) { own.Dispose(); own = null; }
                     if (own != null)
                     {
                         img = own; at = a2;
                         if (!live) { if (t.Shot != null) t.Shot.Dispose(); t.Shot = own; t.ShotAt = a2; own = null; img = t.Shot; }
                     }
                 }
-                bool dark = Look.Dark(S);
+                bool dark = Taskbar.DarkTaskbar(); // the previews sit on the taskbar
                 if (live)
                 {
                     if (img == null || cur == null) return null;
@@ -5628,7 +6378,7 @@ namespace WindowTabs
                     at = new Point(fr.X - wr.X, fr.Y - wr.Y);
                     return b;
                 }
-                return Shots.Fit(img, t.Icon, w, h, dark);
+                return Shots.Fit(img, t.Icon, w, h, dark, PreviewShape(g));
             }
             finally { if (own != null) own.Dispose(); }
         }
@@ -7793,6 +8543,26 @@ namespace WindowTabs
                 Rectangle frameA = W.Frame(a);
                 // Browsers put a relaunch icon on their windows; give Bravo one to check the group's button still follows the tab in front.
                 Taskbar.SetRelaunch(b, new[] { "\"" + exe + "\"", "WT Test Bravo", Path.Combine(Environment.SystemDirectory, "shell32.dll") + ",-16" });
+                // Each app's own taskbar menu, under IDs standing in for real apps': Alpha has a section of its own and
+                // a task, Bravo the same. Together they hold more than a menu's sections can show.
+                string jumpA = "Oyster.Test.Alpha", jumpB = "Oyster.Test.Bravo";
+                Taskbar.SetId(a, jumpA); Taskbar.SetId(b, jumpB);
+                {
+                    var secA = new AppJumps.Section(); secA.Name = "Reopen";
+                    for (int k = 1; k <= 9; k++) secA.Items.Add(new Taskbar.Item { Title = "Alpha page " + k, Args = "--testwindow \"Alpha page " + k + "\" 300 300" });
+                    var tasksA = new List<Taskbar.Item> { new Taskbar.Item { Title = "Alpha new window", Args = "--testwindow \"Alpha new\" 300 300" } };
+                    Check(Taskbar.SetMenu(jumpA, exe, tasksA, new List<AppJumps.Section> { secA }), "a test app's own taskbar menu is saved");
+                    var secB = new AppJumps.Section(); secB.Name = "Recent";
+                    for (int k = 1; k <= 6; k++) secB.Items.Add(new Taskbar.Item { Title = "Bravo page " + k, Args = "--testwindow \"Bravo page " + k + "\" 300 300" });
+                    var tasksB = new List<Taskbar.Item> { new Taskbar.Item { Title = "Bravo compose", Args = "--testwindow \"Bravo compose\" 300 300" } };
+                    Taskbar.SetMenu(jumpB, exe, tasksB, new List<AppJumps.Section> { secB });
+                    var ownMenu = AppJumps.Dump(jumpA);
+                    foreach (var line in ownMenu) Program.Log("test: Alpha's own menu: " + line);
+                    Check(string.Join("\n", ownMenu.ToArray()).Contains("Alpha page 1"), "Windows' own reader reads an app's taskbar menu back");
+                    string pa = AppJumps.ProcessAppId(W.Pid(c));
+                    Program.Log("test: taskbar ID Windows gives the test program: " + pa);
+                    Check(!string.IsNullOrEmpty(pa), "Windows says which taskbar ID a program's windows get");
+                }
                 var g = m.Join(b, a);
                 Pump(400);
                 Check(g != null && m.Groups.Count == 1 && g.Tabs.Count == 2, "dropping Bravo on Alpha makes a group of two");
@@ -7803,6 +8573,19 @@ namespace WindowTabs
                     Program.Log("test: taskbar IDs " + ida + " / " + idb + ", menu " + (g.MenuKey != null));
                     Check(idb != null && idb.StartsWith(Taskbar.Prefix) && ida == idb, "both tabs share one taskbar button");
                     Check(g.MenuKey != null, "the group's taskbar button has its menu");
+                    {
+                        List<string> menu = null;
+                        for (int k = 0; k < 30; k++) { menu = AppJumps.Dump(g.AppId); if (string.Join("\n", menu.ToArray()).Contains("Bravo compose")) break; Pump(200); }
+                        foreach (var line in menu) Program.Log("test: group menu: " + line);
+                        Program.Log("test: the menu's sections have room for " + Taskbar.LastSlots + " items");
+                        string all = string.Join("\n", menu.ToArray());
+                        string tasks = ""; foreach (var line in menu) if (line.StartsWith("Tasks:")) tasks = line;
+                        Check(all.Contains("Alpha page 1") && all.Contains("Alpha new window"), "the group's taskbar menu has Alpha's own items and tasks");
+                        Check(all.Contains("Bravo page 1") && all.Contains("Bravo compose"), "and Bravo's, in a section of its own");
+                        Check(tasks.Contains("Ungroup") && !tasks.Contains("page"), "Ungroup and Save group stay under Tasks, after the apps' sections");
+                        int shown = 0; foreach (var line in menu) if (!line.StartsWith("Tasks:")) shown += line.Split('|').Length - 1;
+                        Check(Taskbar.LastSlots <= 0 || shown <= Taskbar.LastSlots, "the apps' sections hold no more than the menu can show (" + shown + " of " + Taskbar.LastSlots + ")");
+                    }
                     {
                         string icd = Path.Combine(dir, "icons");
                         string[] icf = Directory.Exists(icd) ? Directory.GetFiles(icd, "*.ico") : new string[0];
@@ -7884,6 +8667,24 @@ namespace WindowTabs
                             Point pat;
                             using (var pic = m.PreviewImage(ta, 240, 160, false, out pat))
                                 Check(pic != null && pic.Width <= 240 && pic.Height <= 160 && pic.Width > 40, "the hidden tab's preview picture fits the size the taskbar asks for");
+                            using (var p1 = m.PreviewImage(g.Tabs[0], 240, 160, false, out pat))
+                            using (var p2 = m.PreviewImage(g.Tabs[1], 240, 160, false, out pat))
+                            {
+                                Program.Log("test: preview sizes " + (p1 == null ? "none" : p1.Width + "x" + p1.Height) + " / " + (p2 == null ? "none" : p2.Width + "x" + p2.Height));
+                                Check(p1 != null && p2 != null && p1.Size == p2.Size, "every tab's preview has the same size and shape");
+                            }
+                            using (var wide = new Bitmap(400, 100))
+                            using (var tall = new Bitmap(100, 400))
+                            using (var f1 = Shots.Fit(wide, null, 240, 160, true, 1.5))
+                            using (var f2 = Shots.Fit(tall, null, 240, 160, true, 1.5))
+                                Check(f1.Size == f2.Size && Math.Abs(f1.Width / (double)f1.Height - 1.5) < 0.02, "pictures of any shape come out in the group's shape");
+                            using (var white = new Bitmap(200, 120))
+                            using (var busy = new Bitmap(200, 120))
+                            {
+                                using (var gw = Graphics.FromImage(white)) gw.Clear(Color.White);
+                                using (var gb = Graphics.FromImage(busy)) { gb.Clear(Color.White); gb.FillRectangle(Brushes.DarkBlue, 20, 20, 80, 30); }
+                                Check(Shots.Flat(white) && !Shots.Flat(busy), "a blank white picture is told apart from a real one");
+                            }
                         }
                     }
                     Pump(1200);
@@ -7898,6 +8699,35 @@ namespace WindowTabs
                         bool askedAny = SweepTaskbar(dir, "taskbar-hover.png", delegate { foreach (var t in g.Tabs) { var px = m.ProxyOf(t.H); if (px != null && px.Asked) return true; } return false; });
                         Program.Log("test: pointing along the taskbar, Explorer asked the group's tab stand-ins for previews: " + askedAny);
                         Check(askedAny, "pointing at the group's taskbar button shows a preview of every tab");
+                    }
+                    {
+                        // The menu itself, right-clicked on the real taskbar: once with every item (to see what Windows
+                        // does with too many), then as Window Tabs fits it.
+                        Action<string, bool> menuShot = delegate(string name, bool every)
+                        {
+                            AppJumps.NoFit = every;
+                            g.MenuKey = null; g.MenuPrint = null; g.MenuAt = DateTime.MinValue;
+                            Pump(900);
+                            foreach (var t in g.Tabs) { var px0 = m.ProxyOf(t.H); if (px0 != null) px0.Asked = false; }
+                            bool found = SweepTaskbar(dir, "taskbar-find.png", delegate { foreach (var t in g.Tabs) { var px = m.ProxyOf(t.H); if (px != null && px.Asked) return true; } return false; }, true);
+                            if (!found) { Program.Log("test: couldn't find the group's taskbar button for " + name); return; }
+                            var frontPx = m.ProxyOf(g.Current.H);
+                            Pump(600);
+                            if (frontPx != null) Program.Log("test: preview answers: first 0x" + frontPx.LastHr.ToString("X8") + ", fresh 0x" + frontPx.FreshHr.ToString("X8"));
+                            N.POINT mq; N.GetCursorPos(out mq);
+                            N.mouse_event(0x8, 0, 0, 0, IntPtr.Zero); Pump(60); N.mouse_event(0x10, 0, 0, 0, IntPtr.Zero);
+                            Pump(1600);
+                            var mbar = Screen.PrimaryScreen.Bounds; var mwork = Screen.PrimaryScreen.WorkingArea;
+                            int mtop = Math.Max(mbar.Top, mwork.Bottom - 720);
+                            int mleft = Math.Max(mbar.Left, Math.Min(mbar.Right - 560, mq.X - 280));
+                            Shot(dir, name, new Rectangle(mleft, mtop, 560, mbar.Bottom - mtop));
+                            keybd_event(0x1B, 0, 0, IntPtr.Zero); keybd_event(0x1B, 0, 2, IntPtr.Zero);
+                            Pump(500);
+                            MoveTo(new Point(mbar.Left + mbar.Width / 2, mbar.Top + mbar.Height / 3));
+                            Pump(400);
+                        };
+                        try { menuShot("jumplist-all.png", true); menuShot("jumplist.png", false); }
+                        finally { AppJumps.NoFit = false; }
                     }
                     {
                         // Three tabs; click a preview to switch, then point again: each tab should be there once.
@@ -9158,6 +9988,13 @@ namespace WindowTabs
             }
             if (first == "--open") return Send("open\t" + (args.Length > 1 ? args[1] : ""), 15000) ? 0 : 1;
             if (first == "--ungroup-all") return Send("ungroupall", 8000) ? 0 : 1;
+            if (first == "--jump")
+            {
+                // A Store app's item in a group's taskbar menu: start that app with the item's arguments.
+                try { AllowSetForegroundWindow(-1); } catch { }
+                SetLog(Path.Combine(dir, "log.txt"));
+                return args.Length > 1 ? AppJumps.Run(args[1], args.Length > 2 ? args[2] : "") : 1;
+            }
             if (first == "--group")
             {
                 // From a group's taskbar menu: Windows let this copy come to the front, so pass that on to the running one.

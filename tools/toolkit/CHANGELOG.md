@@ -1,5 +1,9 @@
 # Toolkit tray app changelog
 
+## 2.24
+- Window Tabs page: new "Apps' own menu items" switch, for the per-app sections in a group's taskbar menu.
+- Help: "Where are my apps' own right-click items when they're grouped?"
+
 ## 2.22
 - "Support on Ko-fi" is now the very top item of the tray right-click menu, with a line under it.
 

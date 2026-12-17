@@ -48,9 +48,18 @@ stacked like cards. Turn off "App icons on the badge" in the toolkit to see the
 number of tabs instead, and pick that number's size with "Badge size".
 The button stays in the same spot while you switch tabs. Point at it to see a
 preview of every tab side by side, each with its title; click one to switch to
-it, or use its close button to close that window. Right-click the button to
-jump to any tab, ungroup, or save the group. Turn all of this off with
+it, or use its close button to close that window. Every preview has the same
+size and shape as the group's window. Right-click the button to jump to any
+tab, ungroup, or save the group. Turn all of this off with
 "One taskbar button per group".
+
+Each app's own menu: right-clicking a group's button also shows what each
+app's own button would, in a section named after the app: its tasks (New
+window, say), pinned and recent items, and extras like Teams' status or a
+browser's recently closed tabs. Picking one does exactly what it does in the
+app's own menu. Windows shows only so many items above the tasks; when the
+apps have more, each one keeps its tasks first. Turn it off with "Apps' own
+menu items" (AppMenus=false in settings.ini).
 
 Taskbar icon: the group's button shows the icon of the tab in front and
 changes when you switch tabs. (Browsers like Edge put their own icon on their
@@ -130,7 +139,11 @@ open with the + button are remembered (just their names in Windows' app list)
 in recent-apps.txt next to it, so they can be listed first. For the
 taskbar previews it keeps a picture of each tab in a group as it last looked;
 those pictures stay in memory, are never saved to disk, and are gone when the
-window leaves its group. It never goes online. The only thing it changes on
+window leaves its group. To show each app's own menu items in a group's
+menu it reads the lists Windows already keeps for each app's taskbar button
+(nothing is copied anywhere else, and the group's menu goes away with the
+group); Store app icons for those items are made into small icon files in its
+icons folder. It never goes online. The only thing it changes on
 other apps' windows is which taskbar button they belong to while they're in a
 group (and, for the same reason, the icon an app asks the taskbar to show for
 it); they get their own back when they leave it, or when Window Tabs stops.
