@@ -68,7 +68,7 @@ namespace OysterToolkit
 
     static class Program
     {
-        public const string Version = "2.22";
+        public const string Version = "2.25";
         public const string Site = "https://2wanderingcrows.github.io/oyster-toolkit/";
         public const string Repo = "https://github.com/2wanderingcrows/oyster-toolkit";
         public const string Kofi = "https://ko-fi.com/wanderingcrow";
@@ -3825,7 +3825,6 @@ namespace OysterToolkit
             r["Good"] = Brush(Dark ? "#3DD68C" : "#16A37B");
             r["Warn"] = Brush(Dark ? "#F5B045" : "#C2410C");
             foreach (var t in ToolColors) r[t[0]] = Tool(t[0]);
-            r["HeroTeal"] = ForWhite(Tool("ToolTeal"), HeroContrast);
             // Every text colour reads on the surfaces it sits on, in both themes and with any accent and tint: muted
             // text on the soft grey of switches and chips, accent text, warnings, the Ko-fi link on its pink pill.
             Color soft = ((SolidColorBrush)r["Soft"]).Color, cardC = ((SolidColorBrush)r["BgCard"]).Color, side = ((SolidColorBrush)r["BgSide"]).Color;
@@ -7408,27 +7407,9 @@ namespace OysterToolkit
             }
         }
 
-        // ---- the banner
+        // ---- Open the mixer, beside the Sliders heading
 
         public bool CanOpen { get { return S.SmxRunning && !Shell.Paused; } }
-        public string HeroTitle
-        {
-            get
-            {
-                if (!S.SmxRunning) return "Sound Mixer isn't running";
-                string o = Ini.Get(S.SmxStatus, "Output", "");
-                return o.Length == 0 ? "No speakers or headphones found" : "Playing on " + o;
-            }
-        }
-        public string HeroSub
-        {
-            get
-            {
-                if (!S.SmxRunning) return "Turn it on with the switch at the top of this page to get the mixer in the tray.";
-                if (Ini.Bool(S.SmxStatus, "Muted", false)) return "Muted. Click the Sound Mixer icon in the tray to set each app's volume.";
-                return "Volume " + Ini.Get(S.SmxStatus, "Volume", "0") + "%. Click the Sound Mixer icon in the tray to set each app's volume.";
-            }
-        }
         public bool PerApp { get { return !S.SmxRunning || Ini.Bool(S.SmxStatus, "PerAppOutput", true); } }
         public bool NoPerApp { get { return !PerApp; } }
         public string IconProblem { get { return S.SmxRunning && ReplaceIcon ? Ini.Get(S.SmxStatus, "IconProblem", "") : ""; } }
@@ -10463,31 +10444,15 @@ namespace OysterToolkit
                 return g == 0 ? "No groups open" : g == 1 ? "1 group open" : g + " groups open";
             }
         }
-        public string HeroTitle
+        // The row at the top of the page: what's grouped now, beside Ungroup all.
+        public string GroupsLine
         {
             get
             {
-                if (!On) return "Window Tabs isn\u2019t running";
+                if (!On) return Shell.Paused ? "The toolkit is paused, so every window is on its own until it resumes." : "None while Window Tabs is off.";
                 int g = GroupsOpen;
-                return g == 0 ? "Ready for tabs" : (g == 1 ? "1 group" : g + " groups") + " of tabs open";
-            }
-        }
-        public string HeroSub
-        {
-            get
-            {
-                if (!On) return Shell.Paused ? "The toolkit is paused. Your tabs are separate windows until it resumes." : "Turn it on with the switch at the top of this page.";
-                if (GroupsOpen == 0) return "Drag a window by its title bar onto the top of another window, wait for it to light up, and let go.";
-                return TabsOpen + " windows are tabs right now. Pull a tab down off its row to take it out.";
-            }
-        }
-        public Brush HeroBrush { get { return Theme.ForWhite(HeroBase, Theme.HeroContrast); } }
-        Brush HeroBase
-        {
-            get
-            {
-                if (!On) return Theme.Gradient(Theme.Parse("#5B6472", Colors.Gray), Theme.Parse("#2A2F3A", Colors.Black));
-                return Theme.Tool("ToolIndigo");
+                if (g == 0) return "None right now.";
+                return (g == 1 ? "1 group" : g + " groups") + ", " + TabsOpen + " tabs";
             }
         }
         public bool CanUngroup { get { return On && GroupsOpen > 0; } }
@@ -11236,41 +11201,6 @@ namespace OysterToolkit
         }
 
         public string TileText { get { return On ? ActiveName + " on" : "Ready · " + HotkeyMode; } }
-
-        public string HeroTitle
-        {
-            get
-            {
-                if (!S.GmRunning) return "Game Mode isn't running";
-                if (Busy) return "Turning " + Ini.Get(S.GmStatus, "Mode", "") + " on…";
-                return On ? ActiveName + " is on" : "Everything is running normally";
-            }
-        }
-        public string HeroSub
-        {
-            get
-            {
-                if (!S.GmRunning) return Shell.Paused ? "The toolkit is paused." : "Turn it on with the switch at the top of this page.";
-                if (On)
-                {
-                    string auto = Ini.Get(S.GmStatus, "Auto", "");
-                    return Counts + (auto.Length > 0 ? ". Turns off when " + GmRules.Friendly(auto) + " closes." : ". Press " + Hotkey.Replace("+", " + ") + " to put everything back.");
-                }
-                return "Press " + Hotkey.Replace("+", " + ") + " anywhere to turn " + HotkeyMode + " on.";
-            }
-        }
-        public string HeroCta { get { return On ? "Turn off" : "Turn on " + HotkeyMode; } }
-        public Brush HeroBrush { get { return Theme.ForWhite(HeroBase, Theme.HeroContrast); } }
-        Brush HeroBase
-        {
-            get
-            {
-                if (!S.GmRunning || !On) return Theme.Gradient(Theme.Parse("#3A4256", Colors.Gray), Theme.Parse("#1F2430", Colors.Black));
-                var m = ModeNamed(ActiveName);
-                string c = m != null ? m.Color : "#22C55E";
-                return Theme.Gradient(Theme.Parse(c, Colors.Green), Theme.Parse(Darker(Darker(c)), Colors.Black));
-            }
-        }
 
         public bool HasSelected { get { return Selected != null; } }
         public bool NoModes { get { return Rows.Count == 0; } }
@@ -12713,7 +12643,7 @@ namespace OysterToolkit
                 if (on == 0 && Welcome.Active) return "Your tools are installed and switched off, so nothing runs until you say so. Turn on the ones you want below.";
                 if (on == 0) return shell.IsAllOff ? "Every tool is off, and stays off after a restart, until you turn them back on." : "Every tool is off right now.";
                 string n = on == installed ? (on == 1 ? "Your tool is" : "All " + on + " tools are") : on + " of " + installed + " tools are";
-                return n + " on, working quietly in the background.";
+                return n + " on.";
             }
         }
 

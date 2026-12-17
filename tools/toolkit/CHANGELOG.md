@@ -1,5 +1,10 @@
 # Toolkit tray app changelog
 
+## 2.25
+- Settings pages are about settings now. The intro paragraphs under each tool's name are gone, apart from a short line where it explains how a page works (AutoZoom, Privacy and security, Profiles).
+- Sound Mixer's page no longer has the big "Playing on" banner or the note under it. "Open the mixer" is a small link beside the Sliders heading, so you can still watch style changes as you make them.
+- Game Mode's banner is gone; turn a mode on or off from its own card. Window Tabs' banner is a plain "Open groups" row with Ungroup all.
+- Shorter notes at the bottom of Sound Mixer, Window Tabs, Game Mode and Privacy and security, and the All tools banner just says how many tools are on.
 ## 2.23
 - Sound Mixer's slider styles are now called Pills and Classic. Pills (thick sliders in each app's icon color) is the new default, including for everyone who never picked a style. If you chose the old Standard style, you keep it, now called Classic.
 
