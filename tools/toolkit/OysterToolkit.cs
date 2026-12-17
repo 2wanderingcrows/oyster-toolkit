@@ -7063,7 +7063,7 @@ namespace OysterToolkit
         public string SliderColors { get { return Ini.Get(cfg, "SliderColors", "Accent"); } }
         public bool SliderPills
         {
-            get { return Ini.Get(cfg, "SliderStyle", "Standard").Equals("AppColors", StringComparison.OrdinalIgnoreCase); }
+            get { return !Ini.Get(cfg, "SliderStyle", "AppColors").Equals("Standard", StringComparison.OrdinalIgnoreCase); }
             set { if (value) Put("SliderStyle", "AppColors"); }
         }
         public bool SliderStandard { get { return !SliderPills; } set { if (value) Put("SliderStyle", "Standard"); } }
