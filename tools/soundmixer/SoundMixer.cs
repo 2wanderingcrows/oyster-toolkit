@@ -864,16 +864,78 @@ namespace SoundMixer
             return hit;
         }
 
+        // The microphone, the master volume and System sounds: a neutral graphite pill, so they never look like an
+        // app's row whatever colours the apps' icons have. Light silver with a dark knob in dark mode, deep graphite
+        // with a white knob in light mode.
+        static Brush[] graphite;
+        static bool graphiteDark;
+        public static Brush[] GraphitePills()
+        {
+            if (graphite != null && graphiteDark == Dark) return graphite;
+            graphiteDark = Dark;
+            graphite = Dark
+                ? new Brush[] { Brush(FromHsl(220, 0.06, 0.86)), Brush(FromHsl(220, 0.05, 0.36)), Brush(Color.FromRgb(24, 25, 28)), Brush(Color.FromArgb(110, 255, 255, 255)), Brush(FromHsl(220, 0.06, 0.77)) }
+                : new Brush[] { Brush(FromHsl(220, 0.06, 0.30)), Brush(FromHsl(220, 0.05, 0.80)), Brush(Colors.White), Brush(Color.FromArgb(60, 0, 0, 0)), Brush(FromHsl(220, 0.06, 0.39)) };
+            return graphite;
+        }
+
+        // How far apart (degrees) two app colours must be to tell apart as light tints, and how far one may move
+        // from its icon's own hue to get there.
+        public const double HueGap = 30, HueReach = 32;
+
+        public static double Hue(Color c) { double h, s, l; ToHsl(c, out h, out s, out l); return h; }
+        public static double HueDistance(double a, double b) { double d = Math.Abs(((a - b) % 360 + 360) % 360); return Math.Min(d, 360 - d); }
+        public static Color WithHue(Color c, double hue) { double h, s, l; ToHsl(c, out h, out s, out l); return FromHsl(hue, s, l); }
+
+        // Pulls hues that are too close apart, each staying within HueReach of where it started (so a row keeps
+        // its icon's colour family). Returns the new hues, in the same order.
+        public static double[] SpreadHues(double[] start)
+        {
+            int n = start.Length;
+            var h = (double[])start.Clone();
+            for (int round = 0; round < 200; round++)
+            {
+                bool moved = false;
+                for (int i = 0; i < n; i++)
+                    for (int j = i + 1; j < n; j++)
+                    {
+                        double d = ((h[j] - h[i] + 540) % 360) - 180;   // signed, -180..180
+                        if (Math.Abs(d) >= HueGap - 0.01) continue;
+                        double push = (HueGap - Math.Abs(d)) / 2 + 0.01, sg = d >= 0 ? 1 : -1;
+                        double hi = Clamp(h[i] - sg * push, start[i]), hj = Clamp(h[j] + sg * push, start[j]);
+                        if (Math.Abs(hi - h[i]) + Math.Abs(hj - h[j]) > 0.001) moved = true;
+                        h[i] = hi; h[j] = hj;
+                    }
+                if (!moved) break;
+            }
+            for (int i = 0; i < n; i++) h[i] = (h[i] % 360 + 360) % 360;
+            return h;
+        }
+        static double Clamp(double v, double around)
+        {
+            // v and around may sit on either side of 0/360: compare along the short way round
+            double d = ((v - around + 540) % 360) - 180;
+            return around + Math.Max(-HueReach, Math.Min(HueReach, d));
+        }
+
         // The main colour of an app's icon: the most common vivid hue, weighted by how vivid each pixel is. Null for
         // an icon that is mostly grey, black or white (those rows use the slider colour instead).
-        static readonly Dictionary<ImageSource, Color?> iconColors = new Dictionary<ImageSource, Color?>();
         public static Color? IconColor(ImageSource img)
         {
+            var all = IconColors(img);
+            return all.Length > 0 ? all[0] : (Color?)null;
+        }
+
+        // The icon's main colour and, when the icon clearly has one, a second colour of another hue (Edge's green
+        // beside its blue). Empty for a grey icon.
+        static readonly Dictionary<ImageSource, Color[]> iconColors = new Dictionary<ImageSource, Color[]>();
+        public static Color[] IconColors(ImageSource img)
+        {
             var src = img as BitmapSource;
-            if (src == null) return null;
-            Color? hit;
+            if (src == null) return new Color[0];
+            Color[] hit;
             if (iconColors.TryGetValue(img, out hit)) return hit;
-            hit = null;
+            var found = new List<Color>();
             try
             {
                 var bgra = new FormatConvertedBitmap(src, PixelFormats.Bgra32, null, 0);
@@ -910,10 +972,28 @@ namespace SoundMixer
                         if (sc > bestW) { bestW = sc; best = k; }
                     }
                     double tw = weight[best];
-                    if (tw > 0) hit = Color.FromRgb((byte)(sumR[best] / tw), (byte)(sumG[best] / tw), (byte)(sumB[best] / tw));
+                    if (tw > 0)
+                    {
+                        found.Add(Color.FromRgb((byte)(sumR[best] / tw), (byte)(sumG[best] / tw), (byte)(sumB[best] / tw)));
+                        // The second colour: the strongest bucket at least HueGap + a bit away, with a real share of the icon.
+                        int second = -1; double secondW = 0;
+                        for (int k = 0; k < Buckets; k++)
+                        {
+                            int apart = Math.Min(Math.Abs(k - best), Buckets - Math.Abs(k - best));
+                            if (apart * (360.0 / Buckets) < HueGap + 15) continue;
+                            double sc = weight[k] + 0.5 * (weight[(k + 1) % Buckets] + weight[(k + Buckets - 1) % Buckets]);
+                            if (sc > secondW) { secondW = sc; second = k; }
+                        }
+                        if (second >= 0 && weight[second] > 0 && secondW >= bestW * 0.3)
+                        {
+                            double w2 = weight[second];
+                            found.Add(Color.FromRgb((byte)(sumR[second] / w2), (byte)(sumG[second] / w2), (byte)(sumB[second] / w2)));
+                        }
+                    }
                 }
             }
-            catch { hit = null; }
+            catch { found.Clear(); }
+            hit = found.ToArray();
             iconColors[img] = hit;
             return hit;
         }
@@ -1218,13 +1298,14 @@ namespace SoundMixer
         protected abstract void ApplyVolume(double v01);
         protected abstract void ApplyMute(bool on);
 
-        // The "App colours" slider style: the bar's colours. Apps use their icon's colour; the rest the slider colour.
-        protected virtual Color PillBase { get { return Look.SliderBase; } }
-        public Brush PillFill { get { return Look.PillBrushes(PillBase)[0]; } }
-        public Brush PillTrack { get { return Look.PillBrushes(PillBase)[1]; } }
-        public Brush PillKnob { get { return Look.PillBrushes(PillBase)[2]; } }
-        public Brush PillRing { get { return Look.PillBrushes(PillBase)[3]; } }
-        public Brush PillLevel { get { return Look.PillBrushes(PillBase)[4]; } }
+        // The pill slider style: the bar's colours. Apps use their icon's colour (pulled apart from look-alikes);
+        // the microphone, the outputs and System sounds a neutral graphite, so they never look like an app.
+        protected virtual Brush[] Pills { get { return Look.GraphitePills(); } }
+        public Brush PillFill { get { return Pills[0]; } }
+        public Brush PillTrack { get { return Pills[1]; } }
+        public Brush PillKnob { get { return Pills[2]; } }
+        public Brush PillRing { get { return Pills[3]; } }
+        public Brush PillLevel { get { return Pills[4]; } }
         public void RaisePills() { ShowPeak(); Raise("PillFill"); Raise("PillTrack"); Raise("PillKnob"); Raise("PillRing"); Raise("PillLevel"); }
 
         public string VolumeText { get { return volume.ToString("0", CultureInfo.InvariantCulture); } }
@@ -1573,7 +1654,7 @@ namespace SoundMixer
         }
 
         ImageSource icon;
-        public ImageSource Icon { get { return icon; } set { if (icon == value) return; icon = value; Raise("Icon"); Raise("HasIcon"); Raise("ShowInitial"); RaisePills(); } }
+        public ImageSource Icon { get { return icon; } set { if (icon == value) return; icon = value; Raise("Icon"); Raise("HasIcon"); Raise("ShowInitial"); if (owner != null) owner.Vm.PillsChanged(); else RaisePills(); } }
         public bool HasIcon { get { return Icon != null; } }
         public bool ShowInitial { get { return Icon == null; } }
         public Brush Tint { get; set; }
@@ -1598,16 +1679,24 @@ namespace SoundMixer
         // The browser's own name, even while its row goes by a web app.
         public string OwnName { get { return ownName ?? Name; } }
 
-        // The icon's own colour; an app without an icon has the coloured letter tile, so its colour; System sounds
-        // and grey icons get the slider colour.
-        protected override Color PillBase
+        // The icon's own colour; an app without an icon has the coloured letter tile, so its colour; a grey icon gets
+        // the slider colour. These are the starting points: the mixer pulls look-alike rows apart (PillColor).
+        public bool IsSystemSounds { get { return Key == "#system"; } }
+        public Color[] PillChoices
         {
             get
             {
-                if (Key == "#system") return base.PillBase;
-                if (Icon != null) { var c = Look.IconColor(Icon); return c.HasValue ? c.Value : base.PillBase; }
+                if (Icon != null) { var all = Look.IconColors(Icon); return all.Length > 0 ? all : new[] { Look.SliderBase }; }
                 var t = Tint as SolidColorBrush;
-                return t != null ? t.Color : base.PillBase;
+                return new[] { t != null ? t.Color : Look.SliderBase };
+            }
+        }
+        protected override Brush[] Pills
+        {
+            get
+            {
+                if (IsSystemSounds) return base.Pills;
+                return Look.PillBrushes(owner != null ? owner.Vm.PillColor(this) : PillChoices[0]);
             }
         }
 
@@ -1714,6 +1803,7 @@ namespace SoundMixer
         {
             Devices = new ObservableCollection<DeviceVm>();
             Apps = new ObservableCollection<AppVm>();
+            Apps.CollectionChanged += delegate { PillsChanged(); };
             output = new DeviceVm(null);
             Mic = new MicVm();
             Media = new MediaVm();
@@ -1732,6 +1822,41 @@ namespace SoundMixer
 
         public ObservableCollection<DeviceVm> Devices { get; private set; }
         public ObservableCollection<AppVm> Apps { get; private set; }
+
+        // Each app row's pill colour. Rows whose icons share a colour family (3CX, Edge and Steam are all one blue)
+        // are told apart: going down the list, a row whose colour is taken uses its icon's second colour when that is
+        // free, then hues still too close are pulled apart, none more than Look.HueReach from its own.
+        Dictionary<AppVm, Color> pillColors;
+        public Color PillColor(AppVm app)
+        {
+            if (pillColors == null) pillColors = SpreadPills();
+            Color c;
+            return pillColors.TryGetValue(app, out c) ? c : app.PillChoices[0];
+        }
+        public void PillsChanged()
+        {
+            pillColors = null;
+            foreach (var a in Apps) a.RaisePills();
+        }
+        Dictionary<AppVm, Color> SpreadPills()
+        {
+            var rows = Apps.Where(a => !a.IsSystemSounds).ToList();
+            var picked = new List<Color>();
+            foreach (var a in rows)
+            {
+                var choices = a.PillChoices;
+                Color pick = choices[0];
+                if (picked.Any(p => Look.HueDistance(Look.Hue(p), Look.Hue(pick)) < Look.HueGap))
+                    foreach (var alt in choices.Skip(1))
+                        if (!picked.Any(p => Look.HueDistance(Look.Hue(p), Look.Hue(alt)) < Look.HueGap)) { pick = alt; break; }
+                picked.Add(pick);
+            }
+            var hues = Look.SpreadHues(picked.Select(Look.Hue).ToArray());
+            var map = new Dictionary<AppVm, Color>();
+            for (int i = 0; i < rows.Count; i++) map[rows[i]] = Look.WithHue(picked[i], hues[i]);
+            return map;
+        }
+
         public MicVm Mic { get; private set; }
         public MediaVm Media { get; private set; }
         public ICommand ToggleDevices { get; private set; }
@@ -3010,7 +3135,7 @@ namespace SoundMixer
         {
             if (Vm.Output != null) Vm.Output.RaisePills();
             Vm.Mic.RaisePills();
-            foreach (var a in Vm.Apps) a.RaisePills();
+            Vm.PillsChanged();
         }
 
         public void Show()
@@ -7817,8 +7942,22 @@ namespace SoundMixer
                 Save(Detach(mixer.BuildPanel()), W, Path.Combine(outDir, "mixer-dark-new.png"), report);
 
                 // The "App colours" sliders, then with the glass background, dark and light.
+                // Look-alike app colours are pulled apart: three icons in one blue (3CX, Edge, Steam) end up at least
+                // HueGap apart, each within HueReach of its own hue.
+                {
+                    var st = new[] { 198.0, 204.0, 202.0, 245.0, 14.0 };
+                    var sp = Look.SpreadHues(st);
+                    for (int i = 0; i < sp.Length; i++)
+                    {
+                        if (Look.HueDistance(sp[i], st[i]) > Look.HueReach + 0.5) { report.AppendLine("FAIL pill hue " + i + " moved too far: " + st[i] + " -> " + sp[i]); rc = 1; }
+                        for (int j = i + 1; j < sp.Length; j++)
+                            if (Look.HueDistance(sp[i], sp[j]) < Look.HueGap - 1) { report.AppendLine("FAIL pill hues too close: " + sp[i].ToString("0") + " and " + sp[j].ToString("0")); rc = 1; }
+                    }
+                    report.AppendLine("pill hue spread: " + string.Join(", ", st.Select((h, i) => h.ToString("0") + "->" + sp[i].ToString("0"))));
+                }
                 foreach (var a in vm.Apps)
                 {
+                    report.AppendLine("pill colour " + a.Name + ": " + (a.IsSystemSounds ? "graphite" : vm.PillColor(a).ToString()));
                     var ic = Look.IconColor(a.Icon);
                     report.AppendLine("icon colour " + a.Name + ": " + (a.Icon == null ? "no icon" : ic.HasValue ? ic.Value.ToString() : "grey, uses the slider colour"));
                 }
