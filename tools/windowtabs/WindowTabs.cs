@@ -1753,6 +1753,9 @@ namespace WindowTabs
             return string.IsNullOrEmpty(s) ? null : s;
         }
 
+        // Where Store apps' lists keep an item's name and its picture (ms-appx:/// or ms-appdata:///local/).
+        static Taskbar.PropKey KeyStoreName = new Taskbar.PropKey(AppModel, 27);
+        static Taskbar.PropKey KeyStoreLogo = new Taskbar.PropKey(AppModel, 29);
         static Taskbar.PropKey KeyName = new Taskbar.PropKey(new Guid("B725F130-47EF-101A-A5F1-02608C9EEBAC"), 10); // System.ItemNameDisplay
 
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern int GetPackagesByPackageFamily(string family, ref uint count, IntPtr names, ref uint bufLen, IntPtr buf);
@@ -1828,7 +1831,7 @@ namespace WindowTabs
                 string owner = Packaged(linkId) ? linkId : appId;
                 // Its name: the title, else its display name or description (where Store apps' lists keep theirs).
                 string title = null;
-                foreach (var raw in new[] { Prop(st, KeyTitle), Prop(st, KeyName), Text(delegate(IntPtr b, int n) { return link.GetDescription(b, n); }) })
+                foreach (var raw in new[] { Prop(st, KeyTitle), Prop(st, KeyStoreName), Prop(st, KeyName), Text(delegate(IntPtr b, int n) { return link.GetDescription(b, n); }) })
                 {
                     string t = Resource(Indirect(raw), owner);
                     if (!string.IsNullOrEmpty(t) && !t.StartsWith("@") && !t.StartsWith("ms-resource:", StringComparison.OrdinalIgnoreCase) && !Packaged(t)) { title = t; break; }
@@ -1847,7 +1850,8 @@ namespace WindowTabs
                 {
                     // A Store app's item runs through Windows' app activation, with the arguments the app gave it.
                     it.Args = "--jump " + store + " " + Convert.ToBase64String(Encoding.UTF8.GetBytes(ctx ?? args ?? ""));
-                    it.Icon = IconFile(icon, idx, appExe, iconDir, out it.IconIndex);
+                    string logo = Prop(st, KeyStoreLogo);
+                    it.Icon = IconFile(!string.IsNullOrEmpty(logo) ? logo : icon, string.IsNullOrEmpty(logo) ? idx : 0, appExe, iconDir, store, out it.IconIndex);
                     it.Key = "s|" + it.Args + "|" + it.Icon;
                 }
                 else
@@ -1884,12 +1888,19 @@ namespace WindowTabs
         }
 
         // A file the taskbar menu can take an icon from (it can't show a .png, or a Store app's ms-appx: path).
-        static string IconFile(string loc, int idx, string appExe, string iconDir, out int index)
+        static string IconFile(string loc, int idx, string appExe, string iconDir, string storeId, out int index)
         {
             index = idx;
             try
             {
                 if (!string.IsNullOrEmpty(loc)) loc = Environment.ExpandEnvironmentVariables(loc);
+                // a Store app's own data folder: %LOCALAPPDATA%\Packages\<family>\LocalState
+                if (!string.IsNullOrEmpty(loc) && loc.StartsWith("ms-appdata:///local/", StringComparison.OrdinalIgnoreCase) && Packaged(storeId))
+                {
+                    string fam = storeId.Substring(0, storeId.IndexOf('!'));
+                    loc = Scaled(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Packages", fam, "LocalState", loc.Substring(20).Replace('/', '\\')));
+                    index = 0;
+                }
                 if (!string.IsNullOrEmpty(loc) && loc.StartsWith("ms-appx:", StringComparison.OrdinalIgnoreCase))
                 {
                     string root = PackageRoot(appExe);
@@ -2054,7 +2065,7 @@ namespace WindowTabs
                 bool docs = TrackDocs();
                 var pinned = new HashSet<string>();
                 object o;
-                if (auto != null && auto.GetList(0, 50, 1, ref IidArray, out o) == 0) Add(s, o, appId, appExe, iconDir, 1, null, pinned);
+                if (auto != null && auto.GetList(0, 50, 1, ref IidArray, out o) == 0) Add(s, o, appId, appExe, iconDir, 2, null, pinned);
                 uint cats = 0;
                 if (custom != null && custom.GetCategoryCount(out cats) != 0) cats = 0;
                 int tasks = -1;
@@ -2068,8 +2079,11 @@ namespace WindowTabs
                         int type = Marshal.ReadInt32(cat, 0);
                         if (type == 0)
                         {
-                            CoTaskMemFree(Marshal.ReadIntPtr(cat, IntPtr.Size)); // its own name: the section is named after the app
-                            if (custom.EnumerateCategoryDestinations(i, ref IidArray, out o) == 0) Add(s, o, appId, appExe, iconDir, 2, pinned, null);
+                            // Its own name goes (the section is named after the app). A section the app calls Tasks
+                            // (Store apps' lists) holds its actions, which stay first when there isn't room for all.
+                            string cname = TakeString(Marshal.ReadIntPtr(cat, IntPtr.Size)) ?? "";
+                            bool actions = Indirect(cname).Trim().Equals("Tasks", StringComparison.OrdinalIgnoreCase);
+                            if (custom.EnumerateCategoryDestinations(i, ref IidArray, out o) == 0) Add(s, o, appId, appExe, iconDir, actions ? 0 : 1, pinned, null);
                         }
                         else if (type == 1)
                         {
@@ -2089,8 +2103,8 @@ namespace WindowTabs
         }
 
         // Windows shows only so many items in a menu's sections (the slots; tasks don't count). With more than
-        // that, each app gets its turn until they're used up, starting with its tasks, then pinned items, its
-        // own sections and recent items, so no app's section is cut off entirely.
+        // that, each app gets its turn until they're used up, starting with its tasks, then its own sections
+        // (like Teams' status), pinned items and last recent items, so no app's section is cut off entirely.
         public static List<List<Taskbar.Item>> Fit(List<Section> secs, int slots)
         {
             var outp = new List<List<Taskbar.Item>>();
@@ -2465,9 +2479,13 @@ namespace WindowTabs
             int ow = w, oh = (int)Math.Round(w / shape);
             if (oh > h) { oh = h; ow = (int)Math.Round(h * shape); }
             ow = Math.Max(1, Math.Min(w, ow)); oh = Math.Max(1, Math.Min(h, oh));
-            var b = new Bitmap(ow, oh, PixelFormat.Format32bppArgb);
+            // The picture always fills the whole size the taskbar asks for, see-through around the window's shape:
+            // the taskbar lays previews out by their picture's size, so every tab's takes the same room.
+            var b = new Bitmap(w, h, PixelFormat.Format32bppArgb);
             using (var g = Graphics.FromImage(b))
             {
+                g.Clear(Color.Transparent);
+                g.TranslateTransform((w - ow) / 2, (h - oh) / 2);
                 g.InterpolationMode = InterpolationMode.HighQualityBicubic;
                 g.PixelOffsetMode = PixelOffsetMode.HighQuality;
                 if (img != null)
@@ -2485,7 +2503,7 @@ namespace WindowTabs
                 }
                 else
                 {
-                    g.Clear(dark ? Color.FromArgb(255, 43, 43, 46) : Color.FromArgb(255, 243, 243, 245));
+                    using (var bg = new SolidBrush(dark ? Color.FromArgb(255, 43, 43, 46) : Color.FromArgb(255, 243, 243, 245))) g.FillRectangle(bg, 0, 0, ow, oh);
                     if (icon != null)
                     {
                         int s = Math.Min(48, Math.Min(ow, oh) / 2);
@@ -2640,14 +2658,40 @@ namespace WindowTabs
             base.WndProc(ref m);
         }
 
+        [StructLayout(LayoutKind.Sequential)]
+        struct BITMAPINFOHEADER { public int biSize, biWidth, biHeight; public short biPlanes, biBitCount; public int biCompression, biSizeImage, biXPelsPerMeter, biYPelsPerMeter, biClrUsed, biClrImportant; }
+        [DllImport("gdi32.dll")] static extern IntPtr CreateDIBSection(IntPtr dc, ref BITMAPINFOHEADER bmi, uint usage, out IntPtr bits, IntPtr section, uint offset);
+
+        // A 32-bit bitmap with its see-through parts kept, colours premultiplied by their opacity, as the
+        // taskbar's previews need (GetHbitmap would flatten the see-through margins).
+        static IntPtr Premultiplied(Bitmap b)
+        {
+            var bi = new BITMAPINFOHEADER { biSize = 40, biWidth = b.Width, biHeight = -b.Height, biPlanes = 1, biBitCount = 32 };
+            IntPtr bits;
+            IntPtr hb = CreateDIBSection(IntPtr.Zero, ref bi, 0, out bits, IntPtr.Zero, 0);
+            if (hb == IntPtr.Zero) return IntPtr.Zero;
+            var bd = b.LockBits(new Rectangle(0, 0, b.Width, b.Height), ImageLockMode.ReadOnly, PixelFormat.Format32bppPArgb);
+            try
+            {
+                var row = new byte[b.Width * 4];
+                for (int y = 0; y < b.Height; y++)
+                {
+                    Marshal.Copy(new IntPtr(bd.Scan0.ToInt64() + (long)y * bd.Stride), row, 0, row.Length);
+                    Marshal.Copy(row, 0, new IntPtr(bits.ToInt64() + (long)y * b.Width * 4), row.Length);
+                }
+            }
+            finally { b.UnlockBits(bd); }
+            return hb;
+        }
+
         int Send(Bitmap b, Point offset, bool live)
         {
             if (b == null) return -1;
             IntPtr hb = IntPtr.Zero;
             try
             {
+                if (!live) { hb = Premultiplied(b); return hb == IntPtr.Zero ? -1 : DwmSetIconicThumbnail(Handle, hb, 0); }
                 hb = b.GetHbitmap(Color.FromArgb(0, 0, 0, 0));
-                if (!live) return DwmSetIconicThumbnail(Handle, hb, 0);
                 var at = new N.POINT { X = offset.X, Y = offset.Y };
                 return DwmSetIconicLivePreviewBitmap(Handle, hb, ref at, 0);
             }
@@ -2668,6 +2712,7 @@ namespace WindowTabs
         public bool Hidden;      // hidden by us because another tab is showing
         public Bitmap Shot;      // how it looked the last time it showed (for the taskbar previews), or null
         public Point ShotAt;     // where its visible frame sits inside its window rectangle (for peeking)
+        public DateTime ShotTime; // when that picture was taken
         public DateTime Grace;   // ignore visibility changes until then (we just changed it)
         public DateTime GoneAt;  // when the tab in front was first seen hidden by its app
         public bool ShotFailLogged;
@@ -6350,15 +6395,19 @@ namespace WindowTabs
             string exe = Application.ExecutablePath;
             string q = "\"" + g.AppId + "\"";
             var items = new List<Taskbar.Item>();
-            foreach (var t in g.Tabs)
+            // With the apps' own items on, the tabs aren't listed again (their previews switch to them): a shorter menu.
+            if (apps == null)
             {
-                var it = new Taskbar.Item();
-                it.Title = MenuTitle(t);
-                it.Args = "--group " + q + " switch " + t.H.ToInt64().ToString(CultureInfo.InvariantCulture);
-                it.Icon = File.Exists(t.Exe) ? t.Exe : exe;
-                items.Add(it);
+                foreach (var t in g.Tabs)
+                {
+                    var it = new Taskbar.Item();
+                    it.Title = MenuTitle(t);
+                    it.Args = "--group " + q + " switch " + t.H.ToInt64().ToString(CultureInfo.InvariantCulture);
+                    it.Icon = File.Exists(t.Exe) ? t.Exe : exe;
+                    items.Add(it);
+                }
+                items.Add(new Taskbar.Item { Separator = true });
             }
-            items.Add(new Taskbar.Item { Separator = true });
             // Window Tabs has no icon of its own, so these get glyph icons like Windows' own End task and Close window.
             bool dark = Taskbar.DarkTaskbar();
             items.Add(new Taskbar.Item { Title = "Ungroup", Args = "--group " + q + " ungroup", Icon = MenuIcon("ungroup", "\uE7A7", dark) ?? exe });
@@ -6392,9 +6441,9 @@ namespace WindowTabs
             var b = Shots.Take(t.H, ShotMax, out at);
             if (b == null) { if (!t.ShotFailLogged) { t.ShotFailLogged = true; Program.Log("Couldn't take a picture of \"" + t.Title + "\" for its preview."); } return; }
             // a browser caught between frames gives a blank page: keep the real picture it had
-            if (t.Shot != null && Shots.Flat(b) && !Shots.Flat(t.Shot)) { b.Dispose(); return; }
+            if (t.Shot != null && Shots.Flat(b) && !Shots.Flat(t.Shot)) { b.Dispose(); Program.Log("Kept the earlier picture of \"" + t.Title + "\": the new one came out blank."); return; }
             if (t.Shot != null) t.Shot.Dispose();
-            t.Shot = b; t.ShotAt = at;
+            t.Shot = b; t.ShotAt = at; t.ShotTime = DateTime.UtcNow;
         }
 
         // Each group's tabs have stand-ins registered to the window in front, in tab order, so its taskbar button
@@ -6474,7 +6523,14 @@ namespace WindowTabs
                 if ((DateTime.UtcNow - previewsAt).TotalMilliseconds > 1500)
                 {
                     previewsAt = DateTime.UtcNow;
-                    foreach (var g in Groups) { var cur = g.Current; TabProxy p; if (cur != null && proxies.TryGetValue(cur.H, out p)) p.Invalidate(); }
+                    foreach (var g in Groups)
+                    {
+                        var cur = g.Current; TabProxy p;
+                        if (cur != null && proxies.TryGetValue(cur.H, out p)) p.Invalidate();
+                        // Keep a recent picture of the tab in front, so it has a real preview as soon as it goes behind
+                        // another one, even if the picture taken right then fails (or after Window Tabs restarted).
+                        if (cur != null && (cur.Shot == null || (DateTime.UtcNow - cur.ShotTime).TotalSeconds > 8)) Refresh(cur);
+                    }
                 }
             }
             if (proxies.Count == 0) return;
@@ -6506,7 +6562,7 @@ namespace WindowTabs
             if (own == null) return false;
             if (t.Shot != null && Shots.Flat(own) && !Shots.Flat(t.Shot)) { own.Dispose(); return false; }
             if (t.Shot != null) t.Shot.Dispose();
-            t.Shot = own; t.ShotAt = a2;
+            t.Shot = own; t.ShotAt = a2; t.ShotTime = DateTime.UtcNow;
             return true;
         }
 
@@ -6539,7 +6595,7 @@ namespace WindowTabs
                     if (own != null)
                     {
                         img = own; at = a2;
-                        if (!live) { if (t.Shot != null) t.Shot.Dispose(); t.Shot = own; t.ShotAt = a2; own = null; img = t.Shot; }
+                        if (!live) { if (t.Shot != null) t.Shot.Dispose(); t.Shot = own; t.ShotAt = a2; t.ShotTime = DateTime.UtcNow; own = null; img = t.Shot; }
                     }
                 }
                 bool dark = Taskbar.DarkTaskbar(); // the previews sit on the taskbar
@@ -8854,13 +8910,17 @@ namespace WindowTabs
                             using (var p2 = m.PreviewImage(g.Tabs[1], 240, 160, false, out pat))
                             {
                                 Program.Log("test: preview sizes " + (p1 == null ? "none" : p1.Width + "x" + p1.Height) + " / " + (p2 == null ? "none" : p2.Width + "x" + p2.Height));
-                                Check(p1 != null && p2 != null && p1.Size == p2.Size, "every tab's preview has the same size and shape");
+                                Check(p1 != null && p2 != null && p1.Size == p2.Size && p1.Width == 240 && p1.Height == 160, "every tab's preview has the same size and shape");
                             }
                             using (var wide = new Bitmap(400, 100))
                             using (var tall = new Bitmap(100, 400))
-                            using (var f1 = Shots.Fit(wide, null, 240, 160, true, 1.5))
-                            using (var f2 = Shots.Fit(tall, null, 240, 160, true, 1.5))
-                                Check(f1.Size == f2.Size && Math.Abs(f1.Width / (double)f1.Height - 1.5) < 0.02, "pictures of any shape come out in the group's shape");
+                            {
+                            using (var gw = Graphics.FromImage(wide)) gw.Clear(Color.SteelBlue);
+                            using (var gt = Graphics.FromImage(tall)) gt.Clear(Color.SteelBlue);
+                            using (var f1 = Shots.Fit(wide, null, 240, 160, true, 1.0))
+                            using (var f2 = Shots.Fit(tall, null, 240, 160, true, 1.0))
+                                Check(f1.Size == f2.Size && f1.Width == 240 && f1.Height == 160 && f1.GetPixel(2, 80).A == 0 && f1.GetPixel(120, 80).A == 255, "every preview fills the size the taskbar asks for, the window's shape inside it");
+                            }
                             using (var white = new Bitmap(200, 120))
                             using (var busy = new Bitmap(200, 120))
                             {

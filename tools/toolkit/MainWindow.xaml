@@ -2486,7 +2486,7 @@
               <Border Style="{StaticResource Row}">
                 <DockPanel>
                   <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" IsChecked="{Binding AppMenus, Mode=TwoWay}" AutomationProperties.Name="Apps' own menu items"/>
-                  <StackPanel Margin="0,0,12,0"><TextBlock Text="Apps' own menu items" Style="{StaticResource Label}"/><TextBlock Text="Right-clicking a group's taskbar button also shows each app's own items, in a section named after it: New window, recent and pinned items, Teams' status and so on. Its tabs, Ungroup and Save group come last." Style="{StaticResource Hint}" TextWrapping="Wrap"/></StackPanel>
+                  <StackPanel Margin="0,0,12,0"><TextBlock Text="Apps' own menu items" Style="{StaticResource Label}"/><TextBlock Text="Right-clicking a group's taskbar button also shows each app's own items, in a section named after it: New window, recent and pinned items, Teams' status and so on. Ungroup and Save group come last." Style="{StaticResource Hint}" TextWrapping="Wrap"/></StackPanel>
                 </DockPanel>
               </Border>
               <Border Style="{StaticResource Row}">

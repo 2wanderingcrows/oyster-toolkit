@@ -49,8 +49,7 @@ number of tabs instead, and pick that number's size with "Badge size".
 The button stays in the same spot while you switch tabs. Point at it to see a
 preview of every tab side by side, each with its title; click one to switch to
 it, or use its close button to close that window. Every preview has the same
-size and shape as the group's window. Right-click the button to jump to any
-tab, ungroup, or save the group. Turn all of this off with
+size and shape as the group's window. Right-click the button to ungroup or save the group. Turn all of this off with
 "One taskbar button per group".
 
 Each app's own menu: right-clicking a group's button also shows what each
