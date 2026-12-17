@@ -254,7 +254,6 @@
 
           <DockPanel Margin="2,0,0,12">
             <TextBlock Text="Your tools" FontFamily="{StaticResource DisplayFont}" FontSize="20" FontWeight="SemiBold"/>
-            <TextBlock Text="Turn one off and it stays off until you turn it back on." Style="{StaticResource Hint}" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,14,2"/>
           </DockPanel>
           <ItemsControl ItemsSource="{Binding Tools}" Focusable="False">
             <ItemsControl.ItemsPanel>
@@ -268,7 +267,7 @@
                 <Border x:Name="CardBg" Style="{StaticResource Card}" Margin="0,0,14,14" Padding="20,18" Opacity="{Binding CardOpacity}">
                   <DockPanel>
                     <DockPanel DockPanel.Dock="Top">
-                      <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" IsChecked="{Binding IsOn, Mode=TwoWay}" Visibility="{Binding Installed, Converter={StaticResource Vis}}" AutomationProperties.Name="{Binding Name}"/>
+                      <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" IsChecked="{Binding IsOn, Mode=TwoWay}" Visibility="{Binding CanSwitch, Converter={StaticResource Vis}}" AutomationProperties.Name="{Binding Name}"/>
                       <Image Style="{StaticResource BigIcon}" Source="{Binding Icon}"/>
                       <StackPanel Margin="14,0,10,0" VerticalAlignment="Center">
                         <TextBlock Text="{Binding Name}" Style="{StaticResource CardTitle}" FontSize="16"/>
@@ -327,7 +326,6 @@
                   </StackPanel>
                 </DockPanel>
                 <TextBlock Text="Leanback Mode" Style="{StaticResource H1}" Margin="0,8,0,0"/>
-                <TextBlock Text="Turn on a controller and your PC gets big and couch-friendly. Turn it off and everything goes back." Style="{StaticResource Lede}"/>
                 <WrapPanel Margin="0,14,0,0">
                   <Button Style="{StaticResource Primary}" Content="{Binding CtaText}" Command="{Binding ToggleTv}" IsEnabled="{Binding Running}" Margin="0,0,12,0"/>
                   <TextBlock Text="{Binding HotkeyHint}" Style="{StaticResource Hint}" VerticalAlignment="Center"/>
@@ -566,13 +564,13 @@
                 </DockPanel>
               </Border>
               <Border Style="{StaticResource Row}" Visibility="{Binding LayerWarn, Converter={StaticResource Vis}}">
-                <TextBlock Style="{StaticResource Hint}" TextWrapping="Wrap" Text="Heads up: volume and window switching need an Xbox-style controller (most 8BitDo and 2.4 GHz pads have an X-input mode). With other controllers, turn this off so the button works normally again."/>
+                <TextBlock Style="{StaticResource Hint}" TextWrapping="Wrap" Text="Volume and window switching need an Xbox-style controller (most 8BitDo and 2.4 GHz pads have an X-input mode). With other controllers, turn this off so the button works normally again."/>
               </Border>
             </StackPanel>
           </Border>
 
           <!-- Quick menu, and sound / HDR following Leanback mode -->
-          <Border Style="{StaticResource Card}">
+          <Border Style="{StaticResource Card}" x:Name="QuickMenuCard">
             <StackPanel>
               <Border Style="{StaticResource RowFirst}">
                 <DockPanel>
@@ -582,73 +580,136 @@
               </Border>
               <Border Style="{StaticResource Row}" Visibility="{Binding QuickMenuOn, Converter={StaticResource Vis}}">
                 <StackPanel>
-                  <TextBlock Text="In the menu" Style="{StaticResource Label}"/>
-                  <TextBlock Text="Up to 8, placed clockwise from the top." Style="{StaticResource Hint}" Margin="0,2,0,10"/>
-                  <ItemsControl ItemsSource="{Binding MenuChips}" Focusable="False">
-                    <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
-                    <ItemsControl.ItemTemplate>
-                      <DataTemplate>
-                        <CheckBox IsChecked="{Binding IsOn, Mode=TwoWay}" Margin="0,0,8,8" FocusVisualStyle="{x:Null}" AutomationProperties.Name="{Binding Label}">
-                          <CheckBox.Template>
-                            <ControlTemplate TargetType="CheckBox">
-                              <Border x:Name="Bg" CornerRadius="16" Padding="14,6" BorderThickness="1" BorderBrush="{DynamicResource Line}" Background="Transparent">
-                                <TextBlock Text="{Binding Label}" FontSize="13" Foreground="{DynamicResource Ink}"/>
-                              </Border>
-                              <ControlTemplate.Triggers>
-                                <Trigger Property="IsChecked" Value="True">
-                                  <Setter TargetName="Bg" Property="BorderBrush" Value="{DynamicResource Accent}"/>
-                                  <Setter TargetName="Bg" Property="Background" Value="{DynamicResource Soft}"/>
-                                </Trigger>
-                                <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Bg" Property="BorderBrush" Value="{DynamicResource Mut}"/></Trigger>
-                                <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Bg" Property="BorderBrush" Value="{DynamicResource Ink}"/></Trigger>
-                              </ControlTemplate.Triggers>
-                            </ControlTemplate>
-                          </CheckBox.Template>
-                        </CheckBox>
-                      </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                  </ItemsControl>
-                  <!-- Preview: the menu as it opens on the TV, in the order above, clockwise from the top. -->
-                  <Border CornerRadius="10" Height="330" MaxWidth="500" ClipToBounds="True" Margin="0,8,0,0" AutomationProperties.Name="Preview of the quick menu">
-                    <Border.Background>
-                      <RadialGradientBrush GradientOrigin="0.5,0.48" Center="0.5,0.48" RadiusX="0.62" RadiusY="0.8"><GradientStop Color="#2A3258" Offset="0"/><GradientStop Color="#0B0D15" Offset="1"/></RadialGradientBrush>
-                    </Border.Background>
-                    <ItemsControl ItemsSource="{Binding PvMenu}" Focusable="False" Width="360" Height="320" HorizontalAlignment="Center" VerticalAlignment="Center">
-                      <ItemsControl.ItemsPanel><ItemsPanelTemplate><Canvas/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
-                      <ItemsControl.Template>
-                        <ControlTemplate TargetType="ItemsControl">
-                          <Grid>
-                            <ItemsPresenter/>
-                            <!-- The middle: the time and the volume ring -->
-                            <Grid Width="86" Height="86" Margin="137,117,0,0" HorizontalAlignment="Left" VerticalAlignment="Top" IsHitTestVisible="False">
-                              <Ellipse Fill="#F810121A"/>
-                              <Ellipse Margin="5" Stroke="#22FFFFFF" StrokeThickness="2.5"/>
-                              <Path Margin="5" Stroke="#4D8DFF" StrokeThickness="2.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Data="M38,0 A38,38 0 1 1 15.7,68.7" Stretch="None"/>
-                              <StackPanel VerticalAlignment="Center">
-                                <TextBlock Text="{Binding DataContext.PvMenuTime, RelativeSource={RelativeSource TemplatedParent}}" FontSize="15" FontWeight="Bold" Foreground="White" HorizontalAlignment="Center"/>
-                                <TextBlock Text="Volume 60%" FontSize="9" Foreground="#AADCE1F0" HorizontalAlignment="Center" Margin="0,1,0,0"/>
-                              </StackPanel>
-                            </Grid>
-                          </Grid>
-                        </ControlTemplate>
-                      </ItemsControl.Template>
-                      <ItemsControl.ItemContainerStyle>
-                        <Style TargetType="ContentPresenter"><Setter Property="Canvas.Left" Value="0"/><Setter Property="Canvas.Top" Value="0"/></Style>
-                      </ItemsControl.ItemContainerStyle>
-                      <ItemsControl.ItemTemplate>
-                        <DataTemplate>
-                          <Canvas>
-                            <Path Data="{Binding Data}" Fill="{Binding Fill}" Stroke="#16FFFFFF" StrokeThickness="1"/>
-                            <StackPanel Canvas.Left="{Binding X}" Canvas.Top="{Binding Y}" Width="90">
-                              <TextBlock Text="{Binding Glyph}" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="15" Foreground="{Binding Ink}" HorizontalAlignment="Center"/>
-                              <TextBlock Text="{Binding Label}" FontSize="10.5" Foreground="{Binding Ink}" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" Margin="0,3,0,0"/>
-                            </StackPanel>
-                          </Canvas>
-                        </DataTemplate>
-                      </ItemsControl.ItemTemplate>
-                    </ItemsControl>
-                  </Border>
-                  <TextBlock Text="As it opens on the TV. The first one is picked when it opens." Style="{StaticResource Hint}" HorizontalAlignment="Center" Margin="0,8,0,0"/>
+                  <TextBlock Text="Your menu" Style="{StaticResource Label}"/>
+                  <TextBlock Text="Pick a spot to change what it does, its icon and its color. Pressing Y while the menu is open on the TV brings you here." Style="{StaticResource Hint}" TextWrapping="Wrap" Margin="0,2,0,12"/>
+                  <WrapPanel>
+                    <WrapPanel.Resources>
+                      <Style x:Key="SpotButton" TargetType="Button" BasedOn="{StaticResource Secondary}">
+                        <Setter Property="Height" Value="32"/>
+                        <Setter Property="Padding" Value="12,0"/>
+                        <Setter Property="Margin" Value="0,0,8,0"/>
+                        <Style.Triggers><Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.45"/></Trigger></Style.Triggers>
+                      </Style>
+                    </WrapPanel.Resources>
+                    <!-- The dial: one wedge per spot, clockwise from the top -->
+                    <StackPanel Width="300" Margin="0,0,28,16">
+                      <Grid Width="300" Height="300">
+                        <Ellipse Width="280" Height="280" Fill="{DynamicResource Line}"/>
+                        <ItemsControl ItemsSource="{Binding MenuSpots}" Focusable="False">
+                          <ItemsControl.ItemsPanel><ItemsPanelTemplate><Grid/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                          <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                              <Button Command="{Binding Select}" FocusVisualStyle="{x:Null}" AutomationProperties.Name="{Binding Aria}" ToolTip="{Binding Label}">
+                                <Button.Template>
+                                  <ControlTemplate TargetType="Button">
+                                    <Grid Width="300" Height="300">
+                                      <Path x:Name="Wedge" Data="{Binding Wedge}" Fill="{DynamicResource Soft}" StrokeThickness="2" StrokeLineJoin="Round"/>
+                                      <Path x:Name="Tinted" Data="{Binding Wedge}" Fill="{Binding Tint}" Visibility="{Binding IsSelected, Converter={StaticResource Vis}}"/>
+                                      <Path x:Name="Hover" Data="{Binding Wedge}" Fill="{DynamicResource Ink}" Opacity="0"/>
+                                      <Grid Width="34" Height="34" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="{Binding DiscAt}" IsHitTestVisible="False">
+                                        <TextBlock Text="{Binding Glyph}" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="20" Foreground="{Binding GlyphBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                      </Grid>
+                                    </Grid>
+                                    <ControlTemplate.Triggers>
+                                      <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Hover" Property="Opacity" Value="0.06"/></Trigger>
+                                      <Trigger Property="IsPressed" Value="True"><Setter TargetName="Hover" Property="Opacity" Value="0.1"/></Trigger>
+                                      <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Wedge" Property="Stroke" Value="{DynamicResource Ink}"/></Trigger>
+                                    </ControlTemplate.Triggers>
+                                  </ControlTemplate>
+                                </Button.Template>
+                              </Button>
+                            </DataTemplate>
+                          </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <Ellipse Width="112" Height="112" Fill="{DynamicResource BgCard}" Stroke="{DynamicResource Line}" IsHitTestVisible="False"/>
+                        <StackPanel Width="96" VerticalAlignment="Center" HorizontalAlignment="Center" IsHitTestVisible="False">
+                          <TextBlock Text="{Binding SpotTitle}" FontSize="12" Foreground="{DynamicResource Mut}" HorizontalAlignment="Center"/>
+                          <TextBlock Text="{Binding SpotLabel}" FontSize="13.5" FontWeight="SemiBold" Foreground="{DynamicResource Ink}" TextWrapping="Wrap" TextAlignment="Center" Margin="0,1,0,0"/>
+                        </StackPanel>
+                      </Grid>
+                      <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,12,0,0">
+                        <Button Style="{StaticResource SpotButton}" Command="{Binding AddSpot}" IsEnabled="{Binding CanAddSpot}" AutomationProperties.Name="Add a spot">
+                          <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE710;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="12" VerticalAlignment="Center" Margin="0,0,7,0"/><TextBlock Text="Add a spot"/></StackPanel>
+                        </Button>
+                        <Button Style="{StaticResource SpotButton}" Margin="0" Command="{Binding ResetMenu}" AutomationProperties.Name="Reset the quick menu">
+                          <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE72C;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="12" VerticalAlignment="Center" Margin="0,0,7,0"/><TextBlock Text="Reset"/></StackPanel>
+                        </Button>
+                      </StackPanel>
+                      <TextBlock Text="{Binding SpotCountText}" Style="{StaticResource Hint}" HorizontalAlignment="Center" Margin="0,8,0,0"/>
+                    </StackPanel>
+                    <!-- The chosen spot -->
+                    <StackPanel Width="368" Margin="0,0,0,16">
+                      <TextBlock Text="Does" Style="{StaticResource Label}" Margin="0,0,0,6"/>
+                      <Button Style="{StaticResource Secondary}" HorizontalContentAlignment="Stretch" Command="{Binding PickSpotAction}" AutomationProperties.Name="What this spot does">
+                        <DockPanel>
+                          <TextBlock DockPanel.Dock="Right" Text="&#xE70D;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="12" Foreground="{DynamicResource Mut}" VerticalAlignment="Center" Margin="10,0,0,0"/>
+                          <TextBlock Text="{Binding SpotActionText}" TextWrapping="Wrap" VerticalAlignment="Center"/>
+                        </DockPanel>
+                      </Button>
+                      <TextBlock Text="{Binding SpotActionHint}" Style="{StaticResource Hint}" TextWrapping="Wrap" Margin="0,6,0,0"/>
+                      <TextBlock Text="Icon" Style="{StaticResource Label}" Margin="0,16,0,6"/>
+                      <ItemsControl ItemsSource="{Binding SpotIcons}" Focusable="False">
+                        <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                          <DataTemplate>
+                            <CheckBox IsChecked="{Binding IsOn, Mode=TwoWay}" Margin="0,0,6,6" FocusVisualStyle="{x:Null}" AutomationProperties.Name="{Binding Aria}">
+                              <CheckBox.Template>
+                                <ControlTemplate TargetType="CheckBox">
+                                  <Border x:Name="Bg" Width="40" Height="40" CornerRadius="8" BorderThickness="1" BorderBrush="{DynamicResource Line}" Background="Transparent">
+                                    <TextBlock Text="{Binding Glyph}" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="18" Foreground="{DynamicResource Ink}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                  </Border>
+                                  <ControlTemplate.Triggers>
+                                    <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Bg" Property="Background" Value="{DynamicResource Soft}"/></Trigger>
+                                    <Trigger Property="IsChecked" Value="True">
+                                      <Setter TargetName="Bg" Property="BorderBrush" Value="{DynamicResource Accent}"/>
+                                      <Setter TargetName="Bg" Property="BorderThickness" Value="2"/>
+                                      <Setter TargetName="Bg" Property="Background" Value="{DynamicResource Soft}"/>
+                                    </Trigger>
+                                    <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Bg" Property="BorderBrush" Value="{DynamicResource Ink}"/></Trigger>
+                                  </ControlTemplate.Triggers>
+                                </ControlTemplate>
+                              </CheckBox.Template>
+                            </CheckBox>
+                          </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                      </ItemsControl>
+                      <TextBlock Text="Color" Style="{StaticResource Label}" Margin="0,10,0,6"/>
+                      <ItemsControl ItemsSource="{Binding SpotColors}" Focusable="False">
+                        <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                          <DataTemplate>
+                            <CheckBox IsChecked="{Binding IsOn, Mode=TwoWay}" Margin="0,0,5,6" FocusVisualStyle="{x:Null}" AutomationProperties.Name="{Binding Aria}" ToolTip="{Binding Aria}">
+                              <CheckBox.Template>
+                                <ControlTemplate TargetType="CheckBox">
+                                  <Grid Width="28" Height="28" Background="Transparent">
+                                    <Ellipse x:Name="Ring" Stroke="{DynamicResource Ink}" StrokeThickness="2" Visibility="Hidden"/>
+                                    <Ellipse x:Name="Dot" Width="20" Height="20" Fill="{Binding Swatch}"/>
+                                  </Grid>
+                                  <ControlTemplate.Triggers>
+                                    <Trigger Property="IsChecked" Value="True"><Setter TargetName="Ring" Property="Visibility" Value="Visible"/></Trigger>
+                                    <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Dot" Property="Width" Value="22"/><Setter TargetName="Dot" Property="Height" Value="22"/></Trigger>
+                                    <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Ring" Property="Visibility" Value="Visible"/><Setter TargetName="Ring" Property="Stroke" Value="{DynamicResource Accent}"/></Trigger>
+                                  </ControlTemplate.Triggers>
+                                </ControlTemplate>
+                              </CheckBox.Template>
+                            </CheckBox>
+                          </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                      </ItemsControl>
+                      <TextBlock Text="Position" Style="{StaticResource Label}" Margin="0,10,0,6"/>
+                      <WrapPanel>
+                        <Button Style="{StaticResource SpotButton}" Margin="0,0,8,8" Command="{Binding MoveSpotLeft}" AutomationProperties.Name="Move this spot counterclockwise">
+                          <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE7A7;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="12" VerticalAlignment="Center" Margin="0,0,7,0"/><TextBlock Text="Move left"/></StackPanel>
+                        </Button>
+                        <Button Style="{StaticResource SpotButton}" Margin="0,0,8,8" Command="{Binding MoveSpotRight}" AutomationProperties.Name="Move this spot clockwise">
+                          <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE7A6;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="12" VerticalAlignment="Center" Margin="0,0,7,0"/><TextBlock Text="Move right"/></StackPanel>
+                        </Button>
+                        <Button Style="{StaticResource SpotButton}" Margin="0,0,8,8" Command="{Binding RemoveSpot}" IsEnabled="{Binding CanRemoveSpot}" AutomationProperties.Name="Remove this spot">
+                          <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE74D;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="12" VerticalAlignment="Center" Margin="0,0,7,0"/><TextBlock Text="Remove"/></StackPanel>
+                        </Button>
+                      </WrapPanel>
+                    </StackPanel>
+                  </WrapPanel>
                 </StackPanel>
               </Border>
               <Border Style="{StaticResource Row}">
@@ -721,93 +782,8 @@
             </StackPanel>
             <TextBlock Text="Media Tab Jump" Style="{StaticResource H1}" VerticalAlignment="Center"/>
           </DockPanel>
-          <TextBlock Text="Click the now-playing card in the volume flyout to jump to the tab that's playing it." Style="{StaticResource Lede}" Margin="0,6,0,20"/>
+          <TextBlock Text="Media keys go to what's playing, and playback pauses when your headphones disconnect. Windows' own media card is left just as Windows made it." Style="{StaticResource Lede}" TextWrapping="Wrap" Margin="0,6,0,20"/>
           <TextBlock Text="{Binding Problem}" Style="{StaticResource Hint}" Foreground="{DynamicResource Warn}" Margin="0,0,0,14" Visibility="{Binding HasProblem, Converter={StaticResource Vis}}"/>
-          <Border CornerRadius="14" Margin="0,0,0,16" Padding="20,44,20,36">
-            <Border.Background>
-              <LinearGradientBrush StartPoint="0,0" EndPoint="1,1"><GradientStop Color="#3B4152" Offset="0"/><GradientStop Color="#1F2330" Offset="1"/></LinearGradientBrush>
-            </Border.Background>
-            <StackPanel HorizontalAlignment="Center" Width="360">
-              <Grid>
-                <Border CornerRadius="18" Margin="-8" Background="{Binding GlowBrush}" Opacity="{Binding GlowOpacity}">
-                  <Border.Effect><BlurEffect Radius="{Binding GlowBlur}"/></Border.Effect>
-                </Border>
-                <Border CornerRadius="12" Background="#F0202028" BorderBrush="#14FFFFFF" BorderThickness="1" Padding="14">
-                  <DockPanel>
-                    <Border Width="52" Height="52" CornerRadius="8" DockPanel.Dock="Left">
-                      <Border.Background>
-                        <LinearGradientBrush StartPoint="0,0" EndPoint="1,1"><GradientStop Color="#FF8A5B" Offset="0"/><GradientStop Color="#EF4F7B" Offset="0.55"/><GradientStop Color="#7B4DFF" Offset="1"/></LinearGradientBrush>
-                      </Border.Background>
-                    </Border>
-                    <StackPanel Margin="12,0,0,0" VerticalAlignment="Center">
-                      <TextBlock Text="Microsoft Edge" FontSize="12.5" Foreground="#B3FFFFFF"/>
-                      <TextBlock Text="Lo-fi beats to code to" FontSize="14" FontWeight="SemiBold" Foreground="#FFFFFF"/>
-                      <TextBlock Text="Sample media card" FontSize="12" Foreground="#80FFFFFF" Margin="0,4,0,0"/>
-                    </StackPanel>
-                  </DockPanel>
-                </Border>
-              </Grid>
-              <TextBlock Text="Preview of the hover glow" FontSize="12.5" Foreground="#C7FFFFFF" HorizontalAlignment="Center" Margin="0,22,0,0"/>
-            </StackPanel>
-          </Border>
-
-          <Border Style="{StaticResource Card}">
-            <StackPanel>
-              <Border Style="{StaticResource RowFirst}">
-                <DockPanel>
-                  <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" IsChecked="{Binding GlowOn, Mode=TwoWay}" AutomationProperties.Name="Hover glow"/>
-                  <StackPanel Margin="0,0,12,0"><TextBlock Text="Hover glow" Style="{StaticResource CardTitle}"/><TextBlock Text="A soft light around the card while your pointer is on it." Style="{StaticResource Hint}"/></StackPanel>
-                </DockPanel>
-              </Border>
-              <Border Style="{StaticResource Row}">
-                <StackPanel>
-                  <TextBlock Text="Glow color" Style="{StaticResource Label}" Margin="0,0,0,10"/>
-                  <ItemsControl ItemsSource="{Binding Styles}" Focusable="False">
-                    <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
-                    <ItemsControl.ItemTemplate>
-                      <DataTemplate>
-                        <RadioButton GroupName="GlowStyle" IsChecked="{Binding IsSelected, Mode=TwoWay}" Margin="0,0,8,8" FocusVisualStyle="{x:Null}" AutomationProperties.Name="{Binding Label}">
-                          <RadioButton.Template>
-                            <ControlTemplate TargetType="RadioButton">
-                              <Border x:Name="Bg" CornerRadius="18" Height="36" Padding="5,0,13,0" BorderThickness="1" BorderBrush="{DynamicResource Line}" Background="Transparent">
-                                <StackPanel Orientation="Horizontal">
-                                  <Ellipse Width="24" Height="24" Fill="{Binding Swatch}" Stroke="{DynamicResource Line}" StrokeThickness="1"/>
-                                  <TextBlock Text="{Binding Label}" Margin="8,0,0,0" VerticalAlignment="Center" FontSize="13.5" Foreground="{DynamicResource Ink}"/>
-                                </StackPanel>
-                              </Border>
-                              <ControlTemplate.Triggers>
-                                <Trigger Property="IsChecked" Value="True">
-                                  <Setter TargetName="Bg" Property="BorderBrush" Value="{DynamicResource Accent}"/>
-                                  <Setter TargetName="Bg" Property="Background" Value="{DynamicResource Soft}"/>
-                                </Trigger>
-                                <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Bg" Property="Background" Value="{DynamicResource Soft}"/></Trigger>
-                                <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Bg" Property="BorderBrush" Value="{DynamicResource Ink}"/></Trigger>
-                              </ControlTemplate.Triggers>
-                            </ControlTemplate>
-                          </RadioButton.Template>
-                        </RadioButton>
-                      </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                  </ItemsControl>
-                </StackPanel>
-              </Border>
-              <Border Style="{StaticResource Row}">
-                <DockPanel>
-                  <TextBlock DockPanel.Dock="Right" Text="{Binding BrightnessText}" Style="{StaticResource Value}"/>
-                  <Slider DockPanel.Dock="Right" Style="{StaticResource Range}" Minimum="10" Maximum="150" TickFrequency="5" Value="{Binding Brightness, Mode=TwoWay}" AutomationProperties.Name="Glow brightness"/>
-                  <TextBlock Text="Brightness" Style="{StaticResource Label}" VerticalAlignment="Center"/>
-                </DockPanel>
-              </Border>
-              <Border Style="{StaticResource Row}">
-                <DockPanel>
-                  <TextBlock DockPanel.Dock="Right" Text="{Binding SizeText}" Style="{StaticResource Value}"/>
-                  <Slider DockPanel.Dock="Right" Style="{StaticResource Range}" Minimum="50" Maximum="200" TickFrequency="10" Value="{Binding Size, Mode=TwoWay}" AutomationProperties.Name="Glow size"/>
-                  <TextBlock Text="Glow size" Style="{StaticResource Label}" VerticalAlignment="Center"/>
-                </DockPanel>
-              </Border>
-            </StackPanel>
-          </Border>
-
           <Border Style="{StaticResource Card}">
             <StackPanel>
               <Border Style="{StaticResource RowFirst}">
@@ -853,7 +829,7 @@
             </StackPanel>
             <TextBlock Text="AutoZoom" Style="{StaticResource H1}" VerticalAlignment="Center"/>
           </DockPanel>
-          <TextBlock Text="Pick how big each app is when its window is maximized, and when it isn't. AutoZoom presses the app's own zoom keys for you as you maximize and restore it." Style="{StaticResource Lede}" Margin="0,6,0,20"/>
+          <TextBlock Text="AutoZoom presses each app's own zoom keys as you maximize and restore it." Style="{StaticResource Lede}" Margin="0,6,0,20"/>
           <TextBlock Text="{Binding Problem}" Style="{StaticResource Hint}" Foreground="{DynamicResource Warn}" Margin="0,0,0,14" Visibility="{Binding HasProblem, Converter={StaticResource Vis}}"/>
           <Border Style="{StaticResource Card}">
             <StackPanel>
@@ -932,7 +908,7 @@
         <!-- Startup Minimizer -->
         <Border Visibility="{Binding IsSm, Converter={StaticResource Vis}}">
         <StackPanel DataContext="{Binding Sm}">
-          <DockPanel>
+          <DockPanel Margin="0,0,0,20">
             <Image DockPanel.Dock="Left" Style="{StaticResource BigIcon}" Source="{DynamicResource Icon.startupminimizer}" Margin="0,0,14,0"/>
             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,0,0" DataContext="{Binding Card}" Visibility="{Binding Installed, Converter={StaticResource Vis}}">
               <TextBlock Text="{Binding Status}" Style="{StaticResource Hint}" VerticalAlignment="Center" Margin="0,0,10,0"/>
@@ -940,7 +916,6 @@
             </StackPanel>
             <TextBlock Text="Startup Minimizer" Style="{StaticResource H1}" VerticalAlignment="Center"/>
           </DockPanel>
-          <TextBlock Text="Sign in to a calm desktop. Pick which apps open minimized, and which wait a moment so your PC is ready to use straight away." Style="{StaticResource Lede}" Margin="0,6,0,20"/>
           <TextBlock Text="{Binding Problem}" Style="{StaticResource Hint}" Foreground="{DynamicResource Warn}" Margin="0,0,0,14" Visibility="{Binding HasProblem, Converter={StaticResource Vis}}"/>
           <Border Style="{StaticResource Card}">
             <StackPanel>
@@ -1048,7 +1023,7 @@
             <Image DockPanel.Dock="Left" Style="{StaticResource BigIcon}" Source="{DynamicResource Icon.privacy}" Margin="0,0,14,0"/>
             <TextBlock Text="Privacy and security" Style="{StaticResource H1}" VerticalAlignment="Center"/>
           </DockPanel>
-          <TextBlock Text="Quick switches for what apps may use, and Microsoft Defender's status at a glance. They're the same switches Windows Settings has, so the two always agree." Style="{StaticResource Lede}" Margin="0,6,0,20"/>
+          <TextBlock Text="The same switches as Windows Settings, so the two always agree." Style="{StaticResource Lede}" Margin="0,6,0,20"/>
 
           <Border Style="{StaticResource Card}">
             <StackPanel>
@@ -1065,7 +1040,7 @@
               <Border Style="{StaticResource Row}">
                 <StackPanel>
                   <TextBlock Text="Changing Defender's settings" Style="{StaticResource Label}"/>
-                  <TextBlock Text="Real-time protection, cloud protection, exclusions and protection history are all in Windows Security. The toolkit only shows Defender's status, so it never needs administrator rights for it and never changes your protection." Style="{StaticResource Hint}" TextWrapping="Wrap"/>
+                  <TextBlock Text="Real-time protection, exclusions and protection history are in Windows Security. The toolkit only shows Defender's status." Style="{StaticResource Hint}" TextWrapping="Wrap"/>
                 </StackPanel>
               </Border>
             </StackPanel>
@@ -1136,7 +1111,7 @@
             <Image DockPanel.Dock="Left" Style="{StaticResource BigIcon}" Source="{DynamicResource Icon.profiles}" Margin="0,0,14,0"/>
             <TextBlock Text="Profiles" Style="{StaticResource H1}" VerticalAlignment="Center"/>
           </DockPanel>
-          <TextBlock Text="Save how your tools are set up, then switch everything at once from the tray menu. One for the desk, one for the couch, one for work." Style="{StaticResource Lede}" Margin="0,6,0,20"/>
+          <TextBlock Text="Save how your tools are set up, then switch everything at once from the tray menu." Style="{StaticResource Lede}" Margin="0,6,0,20"/>
 
           <Border CornerRadius="10" Background="{DynamicResource Soft}" Padding="16,10" Margin="0,0,0,14" Visibility="{Binding HasNote, Converter={StaticResource Vis}}">
             <DockPanel>
@@ -1233,31 +1208,15 @@
         <!-- Sound Mixer -->
         <Border Visibility="{Binding IsSound, Converter={StaticResource Vis}}">
         <StackPanel DataContext="{Binding Sound}">
-          <DockPanel>
+          <DockPanel Margin="0,0,0,20">
             <Image DockPanel.Dock="Left" Style="{StaticResource BigIcon}" Source="{DynamicResource Icon.soundmixer}" Margin="0,0,14,0"/>
             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,0,0" DataContext="{Binding Card}" Visibility="{Binding Installed, Converter={StaticResource Vis}}">
-              <TextBlock Text="{Binding Status}" Style="{StaticResource Hint}" VerticalAlignment="Center" Margin="0,0,10,0"/>
-              <CheckBox Style="{StaticResource Switch}" IsChecked="{Binding IsOn, Mode=TwoWay}" AutomationProperties.Name="{Binding Name}"/>
+              <TextBlock Text="{Binding Status}" Style="{StaticResource Hint}" VerticalAlignment="Center"/>
             </StackPanel>
             <TextBlock Text="Sound Mixer" Style="{StaticResource H1}" VerticalAlignment="Center"/>
           </DockPanel>
-          <TextBlock Text="A volume for every app, right in the tray. Send any app to other speakers or headphones, switch where all sound plays in one click, and mute your microphone in every app with one shortcut." Style="{StaticResource Lede}" Margin="0,6,0,20"/>
           <TextBlock Text="{Binding Problem}" Style="{StaticResource Hint}" Foreground="{DynamicResource Warn}" Margin="0,0,0,14" Visibility="{Binding HasProblem, Converter={StaticResource Vis}}"/>
-          <Border CornerRadius="14" Margin="0,0,0,16" Padding="26,26,26,26" Background="{DynamicResource HeroTeal}">
-            <DockPanel>
-              <Button DockPanel.Dock="Right" Style="{StaticResource Secondary}" Content="Open the mixer" Command="{Binding OpenMixer}" IsEnabled="{Binding CanOpen}" VerticalAlignment="Center" MinWidth="130"/>
-              <Border Width="52" Height="52" CornerRadius="26" Background="#33FFFFFF" VerticalAlignment="Center">
-                <Path Width="24" Height="24" Stretch="Uniform" Data="M 3.5,9 H 7.5 L 12.5,4.5 V 19.5 L 7.5,15 H 3.5 Z M 15.5,9.5 A 3.5,3.5 0 0 1 15.5,14.5 M 18,6.5 A 7.5,7.5 0 0 1 18,17.5" Stroke="#FFFFFF" StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
-              </Border>
-              <StackPanel Margin="16,0,16,0" VerticalAlignment="Center">
-                <TextBlock Text="{Binding HeroTitle}" FontSize="19" FontWeight="SemiBold" Foreground="#FFFFFF" TextWrapping="Wrap"/>
-                <TextBlock Text="{Binding HeroSub}" FontSize="13" Foreground="#E6FFFFFF" TextWrapping="Wrap" Margin="0,3,0,0"/>
-              </StackPanel>
-            </DockPanel>
-          </Border>
-          <TextBlock Text="The mixer stays open beside this window, so you can see each change here as you make it." Style="{StaticResource Hint}" TextWrapping="Wrap" Margin="4,-6,0,0"/>
-
-          <TextBlock Text="Speakers and headphones" Style="{StaticResource PageSection}"/>
+          <TextBlock Text="Speakers and headphones" Style="{StaticResource PageSection}" Margin="4,0,0,10"/>
           <Border Style="{StaticResource Card}">
             <StackPanel>
               <Border Style="{StaticResource RowFirst}">
@@ -1346,7 +1305,7 @@
               <Border Style="{StaticResource Row}" IsEnabled="{Binding MediaCard}">
                 <DockPanel>
                   <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" IsChecked="{Binding MediaGlow, Mode=TwoWay}" AutomationProperties.Name="Hover glow"/>
-                  <StackPanel Margin="0,0,12,0"><TextBlock Text="Hover glow" Style="{StaticResource Label}"/><TextBlock Text="A soft light around the card while your pointer is on it. Media Tab Jump's glow on Windows' volume flyout follows these choices too." Style="{StaticResource Hint}" TextWrapping="Wrap"/></StackPanel>
+                  <StackPanel Margin="0,0,12,0"><TextBlock Text="Hover glow" Style="{StaticResource Label}"/><TextBlock Text="A soft light around the card while your pointer is on it." Style="{StaticResource Hint}" TextWrapping="Wrap"/></StackPanel>
                 </DockPanel>
               </Border>
               <Border Style="{StaticResource Row}" IsEnabled="{Binding GlowEnabled}">
@@ -1407,7 +1366,7 @@
                 <Border Style="{StaticResource RowFirst}">
                   <DockPanel>
                     <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" DataContext="{Binding Card}" IsChecked="{Binding IsOn, Mode=TwoWay}" AutomationProperties.Name="Media Tab Jump"/>
-                    <StackPanel Margin="0,0,12,0"><TextBlock Text="Jump from Windows' volume flyout" Style="{StaticResource CardTitle}"/><TextBlock Text="Click the now-playing card in Windows' own volume flyout to go to the tab that's playing it. Also needed for the switches below." Style="{StaticResource Hint}" TextWrapping="Wrap"/></StackPanel>
+                    <StackPanel Margin="0,0,12,0"><TextBlock Text="Media keys and headphones" Style="{StaticResource CardTitle}"/><TextBlock Text="Turns on the switches below. Windows' own media card in quick settings is left just as Windows made it; clicking Sound Mixer's card is what takes you to the playing tab." Style="{StaticResource Hint}" TextWrapping="Wrap"/></StackPanel>
                   </DockPanel>
                 </Border>
                 <Border Style="{StaticResource Row}">
@@ -1439,7 +1398,10 @@
           </StackPanel>
           </Border>
 
-          <TextBlock Text="Sliders" Style="{StaticResource PageSection}"/>
+          <DockPanel>
+            <Button DockPanel.Dock="Right" Style="{StaticResource Link}" Content="Open the mixer" Command="{Binding OpenMixer}" IsEnabled="{Binding CanOpen}" VerticalAlignment="Bottom" Margin="12,0,4,12" AutomationProperties.Name="Open the mixer to see these changes"/>
+            <TextBlock Text="Sliders" Style="{StaticResource PageSection}"/>
+          </DockPanel>
           <Border Style="{StaticResource Card}">
             <StackPanel>
               <!-- The slider style: Windows' own thin slider, or thick pills in each app's icon colour. -->
@@ -1447,11 +1409,11 @@
                 <DockPanel>
                   <Border DockPanel.Dock="Right" Style="{StaticResource SegmentBox}" VerticalAlignment="Center">
                     <StackPanel Orientation="Horizontal">
-                      <RadioButton Style="{StaticResource Seg}" GroupName="SliderStyle" Content="Standard" IsChecked="{Binding SliderStandard, Mode=TwoWay}"/>
-                      <RadioButton Style="{StaticResource Seg}" GroupName="SliderStyle" Content="App colors" IsChecked="{Binding SliderPills, Mode=TwoWay}"/>
+                      <RadioButton Style="{StaticResource Seg}" GroupName="SliderStyle" Content="Classic" IsChecked="{Binding SliderStandard, Mode=TwoWay}"/>
+                      <RadioButton Style="{StaticResource Seg}" GroupName="SliderStyle" Content="Pills" IsChecked="{Binding SliderPills, Mode=TwoWay}"/>
                     </StackPanel>
                   </Border>
-                  <StackPanel Margin="0,0,16,0"><TextBlock Text="Style" Style="{StaticResource CardTitle}"/><TextBlock Text="App colors: thick pill sliders, each app's in the color of its icon." Style="{StaticResource Hint}" TextWrapping="Wrap"/></StackPanel>
+                  <StackPanel Margin="0,0,16,0"><TextBlock Text="Style" Style="{StaticResource CardTitle}"/><TextBlock Text="Pills: thick sliders, each app's in the color of its icon. Classic: thin sliders." Style="{StaticResource Hint}" TextWrapping="Wrap"/></StackPanel>
                 </DockPanel>
               </Border>
               <!-- A preview of the pill sliders, in a few apps' colours. -->
@@ -1809,7 +1771,7 @@
                 </Border>
               </StackPanel>
             </Border>
-            <TextBlock Style="{StaticResource Hint}" TextWrapping="Wrap" Margin="4,0,0,16" Text="It uses the same microphone switch as Windows Settings, so apps hear nothing even if their own mute button still shows on. A microphone you plug in while muted is muted too. It never records or listens to anything."/>
+            <TextBlock Style="{StaticResource Hint}" TextWrapping="Wrap" Margin="4,0,0,16" Text="It uses the same microphone switch as Windows Settings, so apps hear nothing even if their own mute button still shows on. A microphone you plug in while muted is muted too."/>
           </StackPanel>
 
           <!-- Advanced: every installed web app gets its own slider. Off by default; the costs are spelled out. -->
@@ -1849,14 +1811,14 @@
           </Border>
 
           <TextBlock Style="{StaticResource Hint}" TextWrapping="Wrap" Margin="4,14,0,0" Visibility="{Binding NoPerApp, Converter={StaticResource Vis}}" Text="Sending single apps to other outputs needs Windows 10 (April 2018 update) or newer, so the mixer leaves that out on this PC."/>
-          <TextBlock Style="{StaticResource Hint}" TextWrapping="Wrap" Margin="4,14,0,0" Text="Sound Mixer changes the same settings as Windows' own volume mixer. It never records or sends any sound, and doesn't go online. Some apps, like Discord and many games, pick their output themselves; set those in the app."/>
+          <TextBlock Style="{StaticResource Hint}" TextWrapping="Wrap" Margin="4,14,0,0" Text="Some apps, like Discord and many games, pick their output themselves; set those in the app."/>
         </StackPanel>
         </Border>
 
         <!-- Focus Guard -->
         <Border Visibility="{Binding IsFocus, Converter={StaticResource Vis}}">
         <StackPanel DataContext="{Binding Focus}">
-          <DockPanel>
+          <DockPanel Margin="0,0,0,20">
             <Image DockPanel.Dock="Left" Style="{StaticResource BigIcon}" Source="{DynamicResource Icon.focusguard}" Margin="0,0,14,0"/>
             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,0,0" DataContext="{Binding Card}" Visibility="{Binding Installed, Converter={StaticResource Vis}}">
               <TextBlock Text="{Binding Status}" Style="{StaticResource Hint}" VerticalAlignment="Center" Margin="0,0,10,0"/>
@@ -1864,7 +1826,6 @@
             </StackPanel>
             <TextBlock Text="Focus Guard" Style="{StaticResource H1}" VerticalAlignment="Center"/>
           </DockPanel>
-          <TextBlock Text="Block distracting sites and apps. Pick a focus mode and it blocks that mode's lists until you switch, or start a timer for Pomodoro rounds. Typing guard, further down, keeps windows from jumping in front while you type." Style="{StaticResource Lede}" Margin="0,6,0,20"/>
           <TextBlock Text="{Binding Problem}" Style="{StaticResource Hint}" Foreground="{DynamicResource Warn}" Margin="0,0,0,14" Visibility="{Binding HasProblem, Converter={StaticResource Vis}}"/>
 
           <!-- The session: a big timer while one runs, the plan and a Start button while none does. -->
@@ -2444,7 +2405,7 @@
         <!-- Window Tabs -->
         <Border Visibility="{Binding IsWinTabs, Converter={StaticResource Vis}}">
         <StackPanel DataContext="{Binding WinTabs}">
-          <DockPanel>
+          <DockPanel Margin="0,0,0,20">
             <Image DockPanel.Dock="Left" Style="{StaticResource BigIcon}" Source="{DynamicResource Icon.windowtabs}" Margin="0,0,14,0"/>
             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,0,0" DataContext="{Binding Card}" Visibility="{Binding Installed, Converter={StaticResource Vis}}">
               <TextBlock Text="{Binding Status}" Style="{StaticResource Hint}" VerticalAlignment="Center" Margin="0,0,10,0"/>
@@ -2452,19 +2413,17 @@
             </StackPanel>
             <TextBlock Text="Window Tabs" Style="{StaticResource H1}" VerticalAlignment="Center"/>
           </DockPanel>
-          <TextBlock Text="Put any windows together as tabs, like tabs in a browser: one window, one taskbar button, and a small row of tabs just above it." Style="{StaticResource Lede}" Margin="0,6,0,20"/>
           <TextBlock Text="{Binding Problem}" Style="{StaticResource Hint}" Foreground="{DynamicResource Warn}" Margin="0,0,0,14" Visibility="{Binding HasProblem, Converter={StaticResource Vis}}"/>
-          <Border CornerRadius="14" Margin="0,0,0,16" Padding="26,26,26,26" Background="{Binding HeroBrush}">
-            <DockPanel>
-              <Button DockPanel.Dock="Right" Style="{StaticResource Secondary}" Content="Ungroup all" Command="{Binding UngroupAll}" IsEnabled="{Binding CanUngroup}" VerticalAlignment="Center" MinWidth="110" Margin="16,0,0,0" AutomationProperties.Name="Ungroup all"/>
-              <Border Width="52" Height="52" CornerRadius="26" Background="#33FFFFFF" VerticalAlignment="Center">
-                <Path Width="24" Height="24" Stretch="Uniform" Data="M 3,9 V 6.5 A 1.5,1.5 0 0 1 4.5,5 H 9.5 A 1.5,1.5 0 0 1 11,6.5 V 9 M 11,9 V 6.5 A 1.5,1.5 0 0 1 12.5,5 H 17.5 A 1.5,1.5 0 0 1 19,6.5 V 9 M 3,9 H 21 V 18.5 A 1.5,1.5 0 0 1 19.5,20 H 4.5 A 1.5,1.5 0 0 1 3,18.5 Z" Stroke="#FFFFFF" StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
-              </Border>
-              <StackPanel Margin="16,0,0,0" VerticalAlignment="Center">
-                <TextBlock Text="{Binding HeroTitle}" FontSize="19" FontWeight="SemiBold" Foreground="#FFFFFF"/>
-                <TextBlock Text="{Binding HeroSub}" FontSize="13" Foreground="#D9FFFFFF" TextWrapping="Wrap" Margin="0,3,0,0"/>
-              </StackPanel>
-            </DockPanel>
+          <Border Style="{StaticResource Card}">
+            <Border Style="{StaticResource RowFirst}">
+              <DockPanel>
+                <Button DockPanel.Dock="Right" Style="{StaticResource Secondary}" Content="Ungroup all" Command="{Binding UngroupAll}" IsEnabled="{Binding CanUngroup}" VerticalAlignment="Center" Margin="16,0,0,0" AutomationProperties.Name="Ungroup all"/>
+                <StackPanel Margin="0,0,12,0" VerticalAlignment="Center">
+                  <TextBlock Text="Open groups" Style="{StaticResource CardTitle}"/>
+                  <TextBlock Text="{Binding GroupsLine}" Style="{StaticResource Hint}" TextWrapping="Wrap"/>
+                </StackPanel>
+              </DockPanel>
+            </Border>
           </Border>
 
           <Border Style="{StaticResource Card}">
@@ -2704,7 +2663,7 @@
               </Border>
             </StackPanel>
           </Border>
-          <TextBlock Style="{StaticResource Hint}" TextWrapping="Wrap" Margin="4,14,0,0" Text="Tabs you aren't looking at are hidden windows in the same place and size. If Window Tabs stops or updates, every one of them is shown again first. To take a window out, drag its tab down off the row. Window Tabs reads window titles and icons to draw the tabs and never goes online."/>
+          <TextBlock Style="{StaticResource Hint}" TextWrapping="Wrap" Margin="4,14,0,0" Text="Tabs you aren't looking at are hidden windows in the same place and size. If Window Tabs stops or updates, every one of them is shown again first. To take a window out, drag its tab down off the row."/>
         </StackPanel>
         </Border>
 
@@ -2787,7 +2746,7 @@
             </DataTemplate>
           </StackPanel.Resources>
 
-          <DockPanel>
+          <DockPanel Margin="0,0,0,20">
             <Image DockPanel.Dock="Left" Style="{StaticResource BigIcon}" Source="{DynamicResource Icon.gamemode}" Margin="0,0,14,0"/>
             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,0,0" DataContext="{Binding Card}" Visibility="{Binding Installed, Converter={StaticResource Vis}}">
               <TextBlock Text="{Binding Status}" Style="{StaticResource Hint}" VerticalAlignment="Center" Margin="0,0,10,0"/>
@@ -2795,23 +2754,10 @@
             </StackPanel>
             <TextBlock Text="Game Mode" Style="{StaticResource H1}" VerticalAlignment="Center"/>
           </DockPanel>
-          <TextBlock Text="One press pauses or slows down the apps you pick, so a game or a stream gets their memory and CPU. Press again and everything is back exactly as it was." Style="{StaticResource Lede}" Margin="0,6,0,20"/>
           <TextBlock Text="{Binding Problem}" Style="{StaticResource Hint}" Foreground="{DynamicResource Warn}" Margin="0,0,0,14" Visibility="{Binding HasProblem, Converter={StaticResource Vis}}"/>
-          <Border CornerRadius="14" Margin="0,0,0,16" Padding="26,26,26,26" Background="{Binding HeroBrush}">
-            <DockPanel>
-              <Button DockPanel.Dock="Right" Style="{StaticResource Secondary}" Content="{Binding HeroCta}" Command="{Binding Toggle}" IsEnabled="{Binding CanToggle}" VerticalAlignment="Center" MinWidth="120" Margin="16,0,0,0"/>
-              <Border Width="52" Height="52" CornerRadius="26" Background="#33FFFFFF" VerticalAlignment="Center">
-                <Path Width="24" Height="24" Stretch="Uniform" Data="M 13.5,2.5 L 5,13.5 H 11.5 L 10.5,21.5 L 19,10.5 H 12.5 Z" Stroke="#FFFFFF" StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
-              </Border>
-              <StackPanel Margin="16,0,0,0" VerticalAlignment="Center">
-                <TextBlock Text="{Binding HeroTitle}" FontSize="19" FontWeight="SemiBold" Foreground="#FFFFFF"/>
-                <TextBlock Text="{Binding HeroSub}" FontSize="13" Foreground="#D9FFFFFF" TextWrapping="Wrap" Margin="0,3,0,0"/>
-              </StackPanel>
-            </DockPanel>
-          </Border>
 
           <!-- Modes -->
-          <DockPanel Margin="2,6,0,10">
+          <DockPanel Margin="2,0,0,10">
             <Button DockPanel.Dock="Right" Style="{StaticResource Link}" Content="New mode" Command="{Binding NewMode}" VerticalAlignment="Center" AutomationProperties.Name="Make a new mode"/>
             <TextBlock Text="Your modes" Style="{StaticResource CardTitle}" VerticalAlignment="Center"/>
           </DockPanel>
@@ -2958,18 +2904,17 @@
               </Border>
             </StackPanel>
           </Border>
-          <TextBlock Style="{StaticResource Hint}" TextWrapping="Wrap" Margin="4,14,0,0" Text="Windows itself, sound, antivirus, anti-cheat and the app you're using are never touched. If Game Mode stops unexpectedly, everything it paused wakes up. It looks only at which apps are running and never goes online."/>
+          <TextBlock Style="{StaticResource Hint}" TextWrapping="Wrap" Margin="4,14,0,0" Text="Windows itself, sound, antivirus, anti-cheat and the app you're using are never touched. If Game Mode stops unexpectedly, everything it paused wakes up."/>
         </StackPanel>
         </Border>
 
         <!-- Appearance -->
         <Border Visibility="{Binding IsLook, Converter={StaticResource Vis}}">
         <StackPanel DataContext="{Binding Look}">
-          <DockPanel>
+          <DockPanel Margin="0,0,0,20">
             <Image DockPanel.Dock="Left" Style="{StaticResource BigIcon}" Source="{DynamicResource Icon.appearance}" Margin="0,0,14,0"/>
             <TextBlock Text="Appearance" Style="{StaticResource H1}" VerticalAlignment="Center"/>
           </DockPanel>
-          <TextBlock Text="Make the toolkit yours. Changes apply right away to this window, the tray panel, the tray icon and the tools themselves." Style="{StaticResource Lede}" Margin="0,6,0,20"/>
 
           <!-- Preview: a little toolkit window drawn with the current colours. -->
           <Border Style="{StaticResource Card}" Padding="22" Background="{DynamicResource BgWin}">
@@ -3137,11 +3082,10 @@
         <!-- Updates and about -->
         <Border Visibility="{Binding IsAbout, Converter={StaticResource Vis}}">
         <StackPanel DataContext="{Binding About}">
-          <DockPanel>
+          <DockPanel Margin="0,0,0,20">
             <Image DockPanel.Dock="Left" Style="{StaticResource BigIcon}" Source="{DynamicResource Icon.about}" Margin="0,0,14,0"/>
             <TextBlock Text="Updates and about" Style="{StaticResource H1}" VerticalAlignment="Center"/>
           </DockPanel>
-          <TextBlock Text="Free and open source. Every tool is readable code on GitHub." Style="{StaticResource Lede}" Margin="0,6,0,20"/>
           <Border Style="{StaticResource Card}">
             <StackPanel>
               <Border Style="{StaticResource RowFirst}">
@@ -3184,11 +3128,10 @@
         <!-- Help: questions grouped by tool, each folded like a Windows 11 Settings expander until it's clicked. -->
         <Border Visibility="{Binding IsHelp, Converter={StaticResource Vis}}">
         <StackPanel DataContext="{Binding Help}">
-          <DockPanel>
+          <DockPanel Margin="0,0,0,8">
             <Image DockPanel.Dock="Left" Style="{StaticResource BigIcon}" Source="{DynamicResource Icon.help}" Margin="0,0,14,0"/>
             <TextBlock Text="Help" Style="{StaticResource H1}" VerticalAlignment="Center"/>
           </DockPanel>
-          <TextBlock Text="Answers to the things that most often catch people out. Click a question to open it." Style="{StaticResource Lede}" Margin="0,6,0,8"/>
           <ItemsControl ItemsSource="{Binding Groups}" Focusable="False">
             <ItemsControl.ItemTemplate>
               <DataTemplate>

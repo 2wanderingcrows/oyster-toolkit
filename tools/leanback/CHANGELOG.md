@@ -1,5 +1,14 @@
 # Leanback Mode changelog
 
+## 1.32
+- The quick menu (hold Home) has a new look: colored icons with a name under each, the chosen spot fills with its color, and the middle shows the time, the chosen item, the A and B buttons, and the volume. It follows the toolkit's light or dark look.
+- The quick menu can be changed in the toolkit app: what each spot does, its icon and its color, and how many spots there are (2 to 8). Spots can also open an app or press keys.
+- Press Y while the quick menu is open to jump to its settings.
+- Long app names and window titles in the quick menu wrap instead of being cut off.
+
+## 1.31
+- "Support on Ko-fi" is now the very top item of the tray right-click menu, with a line under it.
+
 ## 1.30
 - When a submenu in the tray menu opens to the left, its arrow is on the left too and points left, like Windows' own menus.
 
