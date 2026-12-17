@@ -13575,7 +13575,7 @@ namespace SoundMixer
         [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr hwnd, int cmd);
         [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr hwnd);
         [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
-        [DllImport("user32.dll")] static extern bool LockSetForegroundWindow(uint code);
+        [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int cx, int cy, uint flags);
         [DllImport("user32.dll")] static extern bool AttachThreadInput(uint a, uint b, bool attach);
         [DllImport("user32.dll")] static extern void SwitchToThisWindow(IntPtr hwnd, bool unknown);
         [DllImport("user32.dll")] static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
@@ -13661,20 +13661,14 @@ namespace SoundMixer
             finally { Interlocked.Exchange(ref busy, 0); }
         }
 
+        // Chrome and Edge bring their window forward when a tab or a page button is used through UI Automation (UI
+        // Automation lets them, so locking the foreground doesn't stop it). So whatever was in front is put back at
+        // once after each step (each step says if it was needed), and at the end the browser window goes back to its
+        // place in the stack of windows, and back to the taskbar if it was minimized. The mixer stays open meanwhile.
         static string PlayInPlaceNow(MediaItem item, Func<bool> playing, Func<bool> stillWanted)
         {
-            // Chrome and Edge bring their window forward when a tab or a page button is used through UI Automation.
-            // While the mixer is in front (its press was the last input), Sound Mixer can lock the foreground so
-            // they can't take it; whatever still gets through is put back at once, and each step says if it did.
-            bool locked = false;
-            try { locked = LockSetForegroundWindow(1); } catch { }
-            try { return PlayInPlaceLocked(item, playing, stillWanted) + (locked ? "" : " Foreground couldn't be locked."); }
-            finally { if (locked) try { LockSetForegroundWindow(2); } catch { } }
-        }
-
-        static string PlayInPlaceLocked(MediaItem item, Func<bool> playing, Func<bool> stillWanted)
-        {
             var timer = Stopwatch.StartNew();
+            Likes.LastPress = DateTime.UtcNow;
             IntPtr front = GetForegroundWindow();
             string process = (item.Process ?? "").ToLowerInvariant();
             bool browser = Browsers.Contains(process);
@@ -13696,6 +13690,8 @@ namespace SoundMixer
                 int seen;
                 picked = FindTab(item, order, out seen);
                 if (picked == null) return "none of " + seen + " tabs matched, so its Play button couldn't be reached.";
+                // A minimized browser doesn't show UI Automation a tab's page until its window is on screen again.
+                if (IsIconic(picked.Window)) return "its tab is behind another one in a minimized window, where its Play button can't be reached without showing the window.";
                 before = SelectedTab(picked.Window);
                 how = SelectQuietly(picked);
                 if (how == null) return "its tab couldn't be selected without clicking, so its Play button couldn't be reached." + KeepFront(front, "Selecting its tab");
@@ -13703,7 +13699,10 @@ namespace SoundMixer
                 w = picked.Window;
             }
             if (w == IntPtr.Zero) return "no window found for the player.";
+            IntPtr above = Above(w);
+            bool wasMin = IsIconic(w);
             string pressed = "";
+            Likes.LastPress = DateTime.UtcNow;
             lock (pageLock)
             {
                 if (pageAutomation == null) pageAutomation = CreateAutomation();
@@ -13728,6 +13727,7 @@ namespace SoundMixer
                     {
                         string name = "";
                         try { name = button.GetCurrentPropertyValue(NameProperty) as string ?? ""; } catch { }
+                        Likes.LastPress = DateTime.UtcNow;
                         pressed = PressElement(button) ? "pressed its own \"" + name + "\" button" + how + "." : "its \"" + name + "\" button couldn't be pressed.";
                     }
                 }
@@ -13739,10 +13739,37 @@ namespace SoundMixer
                 // to sleep), then select the tab that was in front.
                 var t = Stopwatch.StartNew();
                 while (t.ElapsedMilliseconds < 3000 && !(playing != null && playing())) Thread.Sleep(100);
+                Likes.LastPress = DateTime.UtcNow;
                 string back = SelectQuietly(before);
                 pressed += " Put back the tab that was showing (" + (back ?? "couldn't") + ")." + KeepFront(front, "Putting the tab back");
             }
+            pressed += PutBack(w, above, wasMin);
+            Likes.LastPress = DateTime.UtcNow;
             return pressed + " (" + timer.ElapsedMilliseconds + " ms)";
+        }
+
+        // The window just above this one in the stack of top-level windows (zero: it's the top one).
+        static IntPtr Above(IntPtr w)
+        {
+            try { return GetWindow(w, 3); } catch { return IntPtr.Zero; }   // GW_HWNDPREV
+        }
+
+        // Puts a window back where it was in the stack (under the window that was above it), without activating it,
+        // and minimizes it again if it was minimized.
+        static string PutBack(IntPtr w, IntPtr above, bool wasMin)
+        {
+            string said = "";
+            try
+            {
+                if (wasMin && !IsIconic(w)) { ShowWindow(w, 7); said += " Minimized its window again."; }   // SW_SHOWMINNOACTIVE
+                else if (!wasMin && above != IntPtr.Zero && Above(w) != above)
+                {
+                    const uint NoMoveSizeActivate = 0x0001 | 0x0002 | 0x0010 | 0x0200;   // NOSIZE, NOMOVE, NOACTIVATE, NOOWNERZORDER
+                    said += SetWindowPos(w, above, 0, 0, 0, 0, NoMoveSizeActivate) ? " Put its window back behind the windows that were in front of it." : " Couldn't put its window back in its place.";
+                }
+            }
+            catch { }
+            return said;
         }
 
         // The tab showing in a browser window now (null if none could be told).
@@ -14472,7 +14499,7 @@ namespace SoundMixer
                 var item = new MediaItem { Process = process, Id = id, Title = "Video Sample Title", AppName = "Browser" };
                 var item2 = new MediaItem { Process = process, Id = id, Title = "Second Sample Clip", AppName = "Browser" };
                 string said = "", said2 = "", tabs = "", tabs2 = "", titleAfter = "";
-                bool played = false, played2 = false;
+                bool played = false, played2 = false, stillMin = false;
                 IntPtr frontAfter = IntPtr.Zero;
                 var t = new Thread(delegate()
                 {
@@ -14493,6 +14520,8 @@ namespace SoundMixer
                         ShowWindow(win, 6); // minimize
                         Thread.Sleep(1000);
                         said2 = PlayInPlace(item2, delegate { return false; }, delegate { return true; });
+                        Thread.Sleep(500);
+                        stillMin = IsIconic(win);
                         ShowWindow(win, 9);
                         Thread.Sleep(1200);
                         played2 = tabPlayed("Second Sample Clip");
@@ -14505,10 +14534,10 @@ namespace SoundMixer
                 t.Join(60000);
                 bool backOk = titleAfter.IndexOf("Some Other Page", StringComparison.OrdinalIgnoreCase) >= 0;
                 bool frontOk = frontAfter == frontBefore && frontAfter != win;
-                bool ok = played && backOk && frontOk;
+                bool ok = played && backOk && frontOk && stillMin;
                 sb.Append((ok ? "ok" : "FAILED") + " (" + said + " page played: " + played + ", window shows: " + titleAfter + ", window in front " +
                           (frontOk ? "unchanged" : "CHANGED") + (otherWin == IntPtr.Zero ? " (no other window could be opened)" : "") + "; tabs: " + tabs +
-                          "; minimized: " + said2 + " page played: " + played2 + "; tabs: " + tabs2 + ")");
+                          "; minimized: " + said2 + " page played: " + played2 + ", window " + (stillMin ? "stayed minimized" : "CAME BACK") + "; tabs: " + tabs2 + ")");
             }
             catch (Exception ex) { sb.Append("FAILED: " + ex.Message); }
             finally
