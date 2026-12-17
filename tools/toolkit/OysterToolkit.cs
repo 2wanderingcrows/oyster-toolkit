@@ -68,7 +68,7 @@ namespace OysterToolkit
 
     static class Program
     {
-        public const string Version = "2.29";
+        public const string Version = "2.30";
         public const string Site = "https://2wanderingcrows.github.io/oyster-toolkit/";
         public const string Repo = "https://github.com/2wanderingcrows/oyster-toolkit";
         public const string Kofi = "https://ko-fi.com/wanderingcrow";
@@ -4120,6 +4120,87 @@ namespace OysterToolkit
         {
             if (!cpuByDefault) return;
             try { RenderOptions.ProcessRenderMode = System.Windows.Interop.RenderMode.SoftwareOnly; } catch { }
+        }
+
+        // Self-test: act as a PC with an NVIDIA driver (CPU by default, graphics card in the settings window), or not.
+        public static bool Emulate(bool nvidia)
+        {
+            bool was = cpuByDefault;
+            cpuByDefault = nvidia;
+            try { RenderOptions.ProcessRenderMode = nvidia ? System.Windows.Interop.RenderMode.SoftwareOnly : System.Windows.Interop.RenderMode.Default; } catch { }
+            return was;
+        }
+    }
+
+    // Opening the settings window without a white flash. Windows puts a window on screen as soon as it's shown,
+    // before WPF has drawn anything into it, and on a PC where the window switches to the graphics card as it opens
+    // (GpuDrawing) that first frame is a blank, white surface. So the window is shown hidden from view (cloaked:
+    // shown as far as Windows and WPF know, but not drawn on screen), WPF draws a few frames into it, and only then
+    // is it revealed, with its contents fading in softly over the window's own background. A timer reveals it
+    // anyway if frames never come, so it can't be left invisible.
+    static class FirstFrame
+    {
+        [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
+        [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr hwnd, int attr, out int value, int size);
+        const int DWMWA_CLOAK = 13, DWMWA_CLOAKED = 14, Frames = 3, GiveUpMs = 500;
+
+        public static int LastRevealMs = -1; // self-test: how long the window stayed cloaked
+
+        static bool Cloak(IntPtr h, bool on)
+        {
+            try { int v = on ? 1 : 0; return DwmSetWindowAttribute(h, DWMWA_CLOAK, ref v, 4) == 0; } catch { return false; }
+        }
+
+        public static bool IsCloaked(Window w)
+        {
+            try
+            {
+                IntPtr h = new System.Windows.Interop.WindowInteropHelper(w).Handle;
+                int v;
+                return h != IntPtr.Zero && DwmGetWindowAttribute(h, DWMWA_CLOAKED, out v, 4) == 0 && v != 0;
+            }
+            catch { return false; }
+        }
+
+        public static void Show(Window w)
+        {
+            IntPtr h = new System.Windows.Interop.WindowInteropHelper(w).EnsureHandle();
+            bool cloaked = Cloak(h, true);
+            var root = w.Content as UIElement;
+            bool fade = cloaked && Theme.Animate && root != null;
+            if (root != null) { root.BeginAnimation(UIElement.OpacityProperty, null); root.Opacity = fade ? 0 : 1; }
+            var started = DateTime.Now;
+            LastRevealMs = cloaked ? -1 : 0;
+            w.Show();
+            if (!cloaked) return;
+
+            int frames = 0;
+            bool done = false;
+            EventHandler tick = null;
+            var giveUp = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(GiveUpMs) };
+            Action reveal = delegate
+            {
+                if (done) return;
+                done = true;
+                CompositionTarget.Rendering -= tick;
+                giveUp.Stop();
+                Cloak(h, false);
+                LastRevealMs = (int)(DateTime.Now - started).TotalMilliseconds;
+                if (!fade) return;
+                var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+                var anim = new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(Fx.OpenMs)) { EasingFunction = ease };
+                anim.Completed += delegate { root.BeginAnimation(UIElement.OpacityProperty, null); root.Opacity = 1; };
+                root.BeginAnimation(UIElement.OpacityProperty, anim);
+            };
+            // Listening to Rendering keeps WPF drawing a frame every screen refresh until the window is revealed.
+            tick = delegate { if (++frames >= Frames) w.Dispatcher.BeginInvoke(DispatcherPriority.Background, reveal); };
+            CompositionTarget.Rendering += tick;
+            giveUp.Tick += delegate { reveal(); };
+            giveUp.Start();
+            // Hidden again before it was revealed (closed at once): show it normally next time.
+            DependencyPropertyChangedEventHandler hidden = null;
+            hidden = delegate { w.IsVisibleChanged -= hidden; if (!done) { reveal(); } };
+            w.IsVisibleChanged += hidden;
         }
     }
 
@@ -15389,6 +15470,12 @@ namespace OysterToolkit
             return w;
         }
 
+        // Self-test: the settings window ShowSettings opens, made ahead so the test can place it, and let go after.
+        public Window SettingsWindow { get { if (main == null) main = BuildMain(); return main; } }
+        public void DropSettingsWindow() { if (main != null) { main.Close(); main = null; } }
+
+        // Every way into the settings window comes through here (the tray menu's Open Oyster Toolkit, the panel's
+        // gear, a second start of the app, Help, a tool's page), so they all open it the same way: see FirstFrame.
         public void ShowSettings(string page)
         {
             HideFlyout();
@@ -15401,7 +15488,8 @@ namespace OysterToolkit
             if (vm.Page == "privacy") { Privacy.Poll(); Defender.Poll(true); }
             Refresh();
             GpuDrawing.Open(main);
-            main.Show();
+            if (main.IsVisible) main.Show();
+            else FirstFrame.Show(main);
             if (main.WindowState == WindowState.Minimized) main.WindowState = WindowState.Normal;
             WtShowTab(main);
             main.Activate();
@@ -16527,6 +16615,7 @@ namespace OysterToolkit
                 shell.Fvm.MoreOpen = false;
                 shell.Fvm.Refresh();
                 rc |= CheckPanelPlace(shell, report);
+                rc |= CheckOpenFlash(shell, report);
 
                 // Every page and every view of the tray panel again in the dark theme (with a lighter accent too), so
                 // the legibility check reads all text in both themes. Fresh windows, since a theme change only reaches
@@ -16701,6 +16790,105 @@ namespace OysterToolkit
         // The real tray panel, on screen above the taskbar: taking circles out of it and adding them back (from the
         // "more" list too, as Max did when the Defender circle overlapped the taskbar) changes its number of rows. After
         // every change, the edge next to the taskbar must stay where it was, inside the work area.
+        // Opening the settings window never shows a white frame (Max, 2026-12-17: a white flash from the tray menu's
+        // Open Oyster Toolkit). The real window is opened the way the menu and the gear do it (ShowSettings), as on a
+        // PC with an NVIDIA driver, where it switches to the graphics card as it opens, in the dark and light themes,
+        // first open and opened again. A thread copies the middle of the window from the screen as fast as it can
+        // while it opens: in dark mode no copy may be mostly white, and in light mode none may be blank white. Every
+        // open must end with the window revealed (not left cloaked) and fully drawn.
+        [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out RECT r);
+        [StructLayout(LayoutKind.Sequential)] struct RECT { public int Left, Top, Right, Bottom; }
+
+        static int CheckOpenFlash(Shell shell, StringBuilder report)
+        {
+            int rc = 0;
+            bool wasNvidia = GpuDrawing.Emulate(true);
+            string wasMode = Theme.Mode;
+            report.AppendLine("open flash: drawing tier " + (RenderCapability.Tier >> 16) + " (0 = no graphics card here, so CI can't show a GPU-only flash; the cloak and reveal are still checked)");
+            try
+            {
+                foreach (var mode in new[] { "Dark", "Light" })
+                {
+                    Theme.Mode = mode; Theme.Apply();
+                    shell.DropSettingsWindow();
+                    var w = shell.SettingsWindow;
+                    w.WindowStartupLocation = WindowStartupLocation.Manual;
+                    w.Left = 40; w.Top = 40; w.Width = 1000; w.Height = 720;
+                    for (int round = 1; round <= 2; round++)
+                    {
+                        IntPtr h = new System.Windows.Interop.WindowInteropHelper(w).EnsureHandle();
+                        RECT r;
+                        GetWindowRect(h, out r);
+                        int cw = Math.Min(400, (r.Right - r.Left) / 2), ch = Math.Min(300, (r.Bottom - r.Top) / 2);
+                        var area = new SD.Rectangle((r.Left + r.Right - cw) / 2, (r.Top + r.Bottom - ch) / 2, cw, ch);
+                        bool dark = mode == "Dark";
+                        int shots = 0, white = 0;
+                        double worst = 0;
+                        bool stop = false;
+                        var t = new Thread(delegate()
+                        {
+                            using (var bmp = new SD.Bitmap(area.Width, area.Height, SD.Imaging.PixelFormat.Format32bppArgb))
+                            using (var g = SD.Graphics.FromImage(bmp))
+                                while (!Volatile.Read(ref stop))
+                                {
+                                    try { g.CopyFromScreen(area.Left, area.Top, 0, 0, area.Size); } catch { Thread.Sleep(5); continue; }
+                                    double f = WhiteShare(bmp, dark ? 235 : 253);
+                                    shots++;
+                                    if (f > worst) worst = f;
+                                    if (dark ? f > 0.5 : f > 0.995) white++;
+                                }
+                        });
+                        t.IsBackground = true;
+                        t.Start();
+                        Ui.Pump(120); // what's behind, before the window
+                        shell.ShowSettings("home");
+                        Ui.Pump(900);
+                        Volatile.Write(ref stop, true);
+                        t.Join(2000);
+                        bool cloaked = FirstFrame.IsCloaked(w);
+                        var root = w.Content as UIElement;
+                        double op = root == null ? 1 : root.Opacity;
+                        bool ok = white == 0 && shots >= 10 && !cloaked && w.IsVisible && op > 0.99;
+                        report.AppendLine((ok ? "ok: " : "FAILED: ") + "open flash " + mode.ToLowerInvariant() + " open " + round + ": " + white + " white of " + shots +
+                            " screen copies (whitest " + worst.ToString("0.00", CultureInfo.InvariantCulture) + "), revealed after " + FirstFrame.LastRevealMs + " ms" +
+                            (cloaked ? ", STILL CLOAKED" : "") + (op > 0.99 ? "" : ", contents at opacity " + op.ToString("0.00", CultureInfo.InvariantCulture)));
+                        if (!ok) rc |= 1;
+                        w.Hide();
+                        Ui.Pump(150);
+                    }
+                }
+            }
+            catch (Exception ex) { report.AppendLine("FAILED: open flash: " + ex.Message); rc |= 1; }
+            finally
+            {
+                shell.DropSettingsWindow();
+                GpuDrawing.Emulate(wasNvidia);
+                Theme.Mode = wasMode; Theme.Apply();
+            }
+            return rc;
+        }
+
+        // Share of pixels whose red, green and blue are all at least min.
+        static double WhiteShare(SD.Bitmap bmp, int min)
+        {
+            var d = bmp.LockBits(new SD.Rectangle(0, 0, bmp.Width, bmp.Height), SD.Imaging.ImageLockMode.ReadOnly, SD.Imaging.PixelFormat.Format32bppArgb);
+            try
+            {
+                var px = new byte[d.Stride * d.Height];
+                Marshal.Copy(d.Scan0, px, 0, px.Length);
+                int n = 0, hit = 0;
+                for (int y = 0; y < d.Height; y += 2)
+                    for (int x = 0; x < d.Width; x += 2)
+                    {
+                        int i = y * d.Stride + x * 4;
+                        n++;
+                        if (px[i] >= min && px[i + 1] >= min && px[i + 2] >= min) hit++;
+                    }
+                return n == 0 ? 0 : (double)hit / n;
+            }
+            finally { bmp.UnlockBits(d); }
+        }
+
         static int CheckPanelPlace(Shell shell, StringBuilder report)
         {
             int rc = 0;

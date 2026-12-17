@@ -1,5 +1,8 @@
 # Toolkit tray app changelog
 
+## 2.30
+- The settings window no longer flashes white as it opens, whether you open it from the tray menu's Open Oyster Toolkit or the panel's gear. It now waits until it's fully drawn before it appears, then fades in softly.
+
 ## 2.29
 - Leanback Mode's quick menu is now yours to set up. Under Quick menu, a small dial shows your menu: click a spot to choose what it does (an action, an app to open or keys to press), its icon and its color, move it left or right, or remove it. Add a spot (up to 8) or reset to the menu it came with.
 - Pressing Y in the quick menu on the TV opens this page at the quick menu.
