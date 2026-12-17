@@ -4,6 +4,9 @@
 - Window Tabs page: new "Apps' own menu items" switch, for the per-app sections in a group's taskbar menu.
 - Help: "Where are my apps' own right-click items when they're grouped?"
 
+## 2.23
+- Sound Mixer's slider styles are now called Pills and Classic. Pills (thick sliders in each app's icon color) is the new default, including for everyone who never picked a style. If you chose the old Standard style, you keep it, now called Classic.
+
 ## 2.22
 - "Support on Ko-fi" is now the very top item of the tray right-click menu, with a line under it.
 

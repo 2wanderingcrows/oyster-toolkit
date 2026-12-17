@@ -1406,11 +1406,11 @@
                 <DockPanel>
                   <Border DockPanel.Dock="Right" Style="{StaticResource SegmentBox}" VerticalAlignment="Center">
                     <StackPanel Orientation="Horizontal">
-                      <RadioButton Style="{StaticResource Seg}" GroupName="SliderStyle" Content="Standard" IsChecked="{Binding SliderStandard, Mode=TwoWay}"/>
-                      <RadioButton Style="{StaticResource Seg}" GroupName="SliderStyle" Content="App colors" IsChecked="{Binding SliderPills, Mode=TwoWay}"/>
+                      <RadioButton Style="{StaticResource Seg}" GroupName="SliderStyle" Content="Classic" IsChecked="{Binding SliderStandard, Mode=TwoWay}"/>
+                      <RadioButton Style="{StaticResource Seg}" GroupName="SliderStyle" Content="Pills" IsChecked="{Binding SliderPills, Mode=TwoWay}"/>
                     </StackPanel>
                   </Border>
-                  <StackPanel Margin="0,0,16,0"><TextBlock Text="Style" Style="{StaticResource CardTitle}"/><TextBlock Text="App colors: thick pill sliders, each app's in the color of its icon." Style="{StaticResource Hint}" TextWrapping="Wrap"/></StackPanel>
+                  <StackPanel Margin="0,0,16,0"><TextBlock Text="Style" Style="{StaticResource CardTitle}"/><TextBlock Text="Pills: thick sliders, each app's in the color of its icon. Classic: thin sliders." Style="{StaticResource Hint}" TextWrapping="Wrap"/></StackPanel>
                 </DockPanel>
               </Border>
               <!-- A preview of the pill sliders, in a few apps' colours. -->
