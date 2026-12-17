@@ -180,11 +180,10 @@
               <!-- Runs on under the knob to its middle, so the tint meets the knob with no gap. -->
               <Border x:Name="F" Height="26" CornerRadius="13" Margin="0,0,-13,0" VerticalAlignment="Center" Background="{Binding PillFill}"/>
               <!-- The live sound level, like the standard slider's but quieter: a slightly deeper shade of the same
-                   colour growing from the left inside the tint, no glow. It starts 13 px in, where the tint is full height: scaled down
-                   to a low level its rounded ends squash flat, and from the very edge they showed as a thin bar poking out
-                   of the tint's rounded start. -->
-              <Border x:Name="M" Height="26" CornerRadius="13" Margin="13,0,-13,0" VerticalAlignment="Center" Background="{Binding PillLevel}"
-                      RenderTransformOrigin="0,0.5" RenderTransform="{Binding PeakTransform}"/>
+                   colour inside the tint, no glow. It has the tint's exact shape and is uncovered from the very left edge up to
+                   the level (PeakMask), so it follows the pill's rounded start; squeezing it narrower left a thin bar at low levels. -->
+              <Border x:Name="M" Height="26" CornerRadius="13" Margin="0,0,-13,0" VerticalAlignment="Center" Background="{Binding PillLevel}"
+                      OpacityMask="{Binding PeakMask}"/>
             </Grid>
             <ControlTemplate.Triggers>
               <DataTrigger Binding="{Binding Muted}" Value="True"><Setter TargetName="F" Property="Background" Value="{DynamicResource Off}"/><Setter TargetName="M" Property="Visibility" Value="Collapsed"/></DataTrigger>

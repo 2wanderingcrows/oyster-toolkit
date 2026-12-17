@@ -1115,6 +1115,23 @@ namespace SoundMixer
         // The live level, as a transform the slider's fill uses (cheaper than a binding per frame).
         public readonly ScaleTransform PeakScale = new ScaleTransform(0, 1);
         public ScaleTransform PeakTransform { get { return PeakScale; } }
+        // The App colors pill draws the level differently: the shade has the tint's own pill shape, and a mask uncovers it
+        // from the very left edge up to the level, so it follows the pill's rounded start instead of being a squeezed bar.
+        readonly GradientStop maskOn = new GradientStop(Colors.Black, 0), maskEdge = new GradientStop(Colors.Black, 0), maskOff = new GradientStop(Colors.Transparent, 0);
+        LinearGradientBrush peakMask;
+        public Brush PeakMask
+        {
+            get
+            {
+                if (peakMask == null)
+                {
+                    peakMask = new LinearGradientBrush { StartPoint = new Point(0, 0.5), EndPoint = new Point(1, 0.5) };
+                    peakMask.GradientStops.Add(maskOn); peakMask.GradientStops.Add(maskEdge); peakMask.GradientStops.Add(maskOff);
+                    ShowPeak();
+                }
+                return peakMask;
+            }
+        }
 
         protected LevelVm() { ToggleMute = new Cmd(delegate { Touch(); SetMuted(!muted); }); }
 
@@ -1148,10 +1165,21 @@ namespace SoundMixer
             RaiseLevel();
         }
 
-        // The level is drawn by squeezing a rounded bar narrower. In the App colors pill that leaves a thin vertical sliver
-        // at a low level (a pill squeezed to a few pixels is just a bar), so the pill style shows no level until it is wide
-        // enough to read as a small pill.
-        void ShowPeak() { PeakScale.ScaleX = Look.Pills && peak < 0.12 ? 0 : peak; }
+        // The standard slider squeezes its level bar narrower. The App colors pill uncovers a pill-shaped shade instead
+        // (PeakMask): it starts at the pill's left edge and follows its rounded start, with a short soft edge on the right,
+        // and fades in over the first few percent, so a very low level is never a hard thin sliver. (1.65 started the
+        // shade 13 px in to avoid that sliver, which left it looking detached from the start of the pill.)
+        void ShowPeak()
+        {
+            PeakScale.ScaleX = peak;
+            if (peakMask == null) return;
+            double soft = 0.03, at = Math.Max(0, Math.Min(1, peak));
+            byte a = (byte)Math.Round(255 * Math.Max(0, Math.Min(1, (at - 0.015) / 0.045)));
+            var c = Color.FromArgb(a, 0, 0, 0);
+            maskOn.Color = c; maskEdge.Color = c;
+            maskEdge.Offset = Math.Max(0, at - soft);
+            maskOff.Offset = at;
+        }
 
         // Peak is the live sound level (0..1); the slider draws it over its fill.
         public double Peak
@@ -2024,7 +2052,7 @@ namespace SoundMixer
         {
             Vm.Media.Send = delegate(MediaItem item, string what)
             {
-                NowPlaying.Command(item.Id, what);
+                NowPlaying.Command(item.Id, what, item.Playing);   // for a toggle: the state the card now shows
                 if (what == "toggle" && item.Playing) ListenAfterPlay(item.Id);   // the card has already flipped to Playing
             };
             Vm.Media.Changed = LabelOutput;
@@ -7685,6 +7713,49 @@ namespace SoundMixer
                     if (!hidOk) rc = 1;
                 }
 
+                // Play/pause must change the icon once and hold it, whatever order Windows' reports arrive in (Max, 1.67:
+                // the button blinked between play and pause before settling). Late and out-of-order reports are fed in.
+                {
+                    var phPf = new List<string>();
+                    var phT0 = new DateTime(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc);
+                    Func<double, DateTime> phAt = phSec => phT0.AddSeconds(phSec);
+                    var phH = new CardVm.PlayHold { Want = true, Until = phAt(0) + CardVm.PlayHoldFor };
+                    if (!CardVm.Settle(phH, false, phAt(0.05))) phPf.Add("old 'paused' right after pressing play flipped it back");
+                    if (!CardVm.Settle(phH, false, phAt(0.6))) phPf.Add("late 'paused' flipped it back");
+                    if (!CardVm.Settle(phH, true, phAt(0.9))) phPf.Add("'playing' not shown");
+                    if (!CardVm.Settle(phH, false, phAt(1.4))) phPf.Add("out-of-order 'paused' just after 'playing' flipped it back");
+                    if (CardVm.Settle(phH, false, phAt(2.5))) phPf.Add("a player that really paused again was ignored");
+                    var phH2 = new CardVm.PlayHold { Want = false, Until = phAt(10) + CardVm.PlayHoldFor };
+                    if (CardVm.Settle(phH2, true, phAt(13))) phPf.Add("old 'playing' after pressing pause flipped it back");
+                    if (!CardVm.Settle(phH2, true, phAt(10) + CardVm.PlayHoldFor + TimeSpan.FromSeconds(0.1))) phPf.Add("a player that never paused still showed paused after the hold");
+                    if (CardVm.Settle(null, true, phAt(20)) != true || CardVm.Settle(null, false, phAt(20)) != false) phPf.Add("no press: reports not shown as they are");
+
+                    // The whole card: press, then the background thread's lists (stale, stale, real, stale) arrive.
+                    var phMvm = new MediaVm();
+                    var phSent = new List<string>();
+                    phMvm.Send = (phMi, phW) => phSent.Add(phW + ":" + phMi.Playing);
+                    Func<bool, MediaItem> phRep = phOn => new MediaItem { Id = "selftest.player", AppName = "Player", Title = "Song", Playing = phOn, CanToggle = true };
+                    phMvm.Load(new List<MediaItem> { phRep(false) });
+                    var phPc = phMvm.Cards.FirstOrDefault();
+                    if (phPc == null) phPf.Add("card not made");
+                    else
+                    {
+                        var phShown = new List<bool>();
+                        phPc.PropertyChanged += (phO, phE) => { if ((phE.PropertyName == null || phE.PropertyName == "PlayGlyph") && (phShown.Count == 0 || phShown[phShown.Count - 1] != phPc.Playing)) phShown.Add(phPc.Playing); };
+                        phPc.Toggle.Execute(null);
+                        foreach (bool phIs in new[] { false, false, true, false, true }) phMvm.Load(new List<MediaItem> { phRep(phIs) });
+                        if (phShown.Count != 1 || !phShown[0]) phPf.Add("card icon changed " + phShown.Count + " times (" + string.Join(",", phShown.Select(phB => phB ? "play" : "pause").ToArray()) + "), wanted once to playing");
+                        if (phSent.Count != 1 || phSent[0] != "toggle:True") phPf.Add("press sent " + string.Join(",", phSent.ToArray()) + ", wanted toggle asking to play");
+                        phShown.Clear();
+                        phPc.Toggle.Execute(null);
+                        foreach (bool phIs in new[] { true, true, false, true }) phMvm.Load(new List<MediaItem> { phRep(phIs) });
+                        if (phShown.Count != 1 || phShown[0]) phPf.Add("pause: card icon changed " + phShown.Count + " times, wanted once to paused");
+                    }
+                    report.AppendLine(phPf.Count == 0 ? "play/pause holds: icon changes once with late and out-of-order reports, OK"
+                                                    : "FAILED: play/pause holds: " + string.Join("; ", phPf.ToArray()));
+                    if (phPf.Count > 0) rc = 1;
+                }
+
                 // Play, pause, play, pause in quick succession: only the last press may still act. A play check from an
                 // earlier press waking the player's window would close the mixer (Max, 1.54).
                 {
@@ -10435,6 +10506,8 @@ namespace SoundMixer
                 if (this.item.Playing && HasTimeline) { this.item.Position = PositionAt(now); this.item.Updated = now; }
                 else if (!this.item.Playing) this.item.Updated = now;
                 this.item.Playing = !this.item.Playing;
+                // Hold the new state: a look at Windows taken before the player caught up must not flip it back.
+                playHold = new PlayHold { Want = this.item.Playing, Until = now + PlayHoldFor };
                 owner.Touch();
                 Raise("Playing"); Raise("PlayGlyph"); Raise("PlayTip");
                 owner.Do(this, "toggle");
@@ -10502,8 +10575,34 @@ namespace SoundMixer
         {
             // While a seek is held, a timeline from before it doesn't move the bar back.
             if (DateTime.UtcNow < heldUntil && now.Updated < heldUntil.AddSeconds(-4)) { now.Position = heldAt; now.Updated = item.Updated; }
+            // While a play or pause press is held, a report of the old state keeps the button (and the bar) as pressed.
+            if (Settle(playHold, now.Playing, DateTime.UtcNow) != now.Playing)
+            {
+                now.Playing = playHold.Want;
+                now.Position = item.Position; now.Updated = item.Updated;
+            }
+            bool flipped = now.Playing != item.Playing;
             item = now;
+            if (flipped) Program.Log("Media card: " + item.Id + " is now " + (item.Playing ? "playing" : "paused") + ".");
             RaiseAll();
+        }
+
+        // Play/pause shows the new state the moment it's pressed. Browsers take a moment to tell Windows, and a look at
+        // Windows can land in between (or a late report can arrive after a newer one), so up to 1.67 the button
+        // blinked: pause, play, pause. Now the pressed state holds until Windows reports it, plus a short settle for
+        // a player that wobbles as it starts (a browser loading the stream), or until PlayHoldFor passes: only then does
+        // a player that really stayed in the other state win. Kept apart, with the clock passed in, for the self-test.
+        public class PlayHold { public bool Want, Confirmed; public DateTime Until = DateTime.MinValue; }
+        public static readonly TimeSpan PlayHoldFor = TimeSpan.FromSeconds(5), PlaySettle = TimeSpan.FromSeconds(1);
+        PlayHold playHold;
+
+        // The state to show, given what Windows reported.
+        public static bool Settle(PlayHold h, bool reported, DateTime now)
+        {
+            if (h == null || now >= h.Until) return reported;
+            if (reported != h.Want) return h.Want;
+            if (!h.Confirmed) { h.Confirmed = true; var end = now + PlaySettle; if (end < h.Until) h.Until = end; }
+            return reported;
         }
 
         public ICommand Prev { get; private set; }
@@ -11758,9 +11857,10 @@ namespace SoundMixer
         // True while no other press of this player came after press number gen.
         public static bool StillWanted(string id, int gen) { return Presses(id) == gen; }
 
-        public static void Command(string id, string what)
+        public static void Command(string id, string what, bool play = false)
         {
-            if (what == "toggle") what = "toggle:" + Pressed(id);   // the press's number goes with it, for its play check
+            // The press's number goes with it, for its play check, and so does what the press asks for: play or pause.
+            if (what == "toggle") what = "toggle:" + Pressed(id) + ":" + (play ? "play" : "pause");
             lock (commands) { commands.Enqueue(new KeyValuePair<string, string>(id, what)); if (commands.Count > 8) commands.Dequeue(); }
             wake.Set();
         }
@@ -11904,7 +12004,9 @@ namespace SoundMixer
                     if (c.Value.StartsWith("toggle:", StringComparison.Ordinal))
                     {
                         int tgen;
-                        int.TryParse(c.Value.Substring(7), out tgen);
+                        var parts = c.Value.Split(':');
+                        int.TryParse(parts[1], out tgen);
+                        string asked = parts.Length > 2 ? parts[2] : "";
                         // Ask for play or pause by name: browsers (YouTube Music and other web apps in Chrome or Edge)
                         // only offer Play and Pause to Windows, not the combined toggle, so a toggle alone could do
                         // nothing until their window was brought forward. The toggle stays as the fallback.
@@ -11916,6 +12018,9 @@ namespace SoundMixer
                             canPlay = info.Controls.IsPlayEnabled; canPause = info.Controls.IsPauseEnabled;
                         }
                         catch { }
+                        // Go by what the press asked for, not by Windows' status: right after a press the status can
+                        // still be the old one, and a quick second press would then send the first press's command again.
+                        if (asked == "play") playing = false; else if (asked == "pause") playing = true;
                         bool done = playing ? (canPause && Wait(s.TryPauseAsync(), 1500)) : (canPlay && Wait(s.TryPlayAsync(), 1500));
                         if (!done) done = Wait(s.TryTogglePlayPauseAsync(), 1500);
                         if (!done) Program.Log("A player didn't take " + (playing ? "pause" : "play") + ": " + c.Key);
