@@ -228,7 +228,7 @@ Change all of this in the toolkit tray app (Sound page), or edit
     MicLog=true                   keep a history of microphone level changes
     MediaCard=true                the media card above the mixer
     MediaGlow=true                the glow around it while your pointer is on it
-    GlowStyle=Shift               Shift (color shift), Accent, Sunset, Ocean or White
+    GlowStyle=White               White (soft white, the default), Shift (color shift), Accent, Sunset or Ocean
     GlowColor=#3B6CF6             the color GlowStyle=Accent uses
     GlowBrightness=100            10 to 150 (percent)
     GlowSize=100                  50 to 200 (percent)
@@ -263,6 +263,11 @@ WHAT IT DOES (AND DOESN'T DO)
   the like is the app's own. A player in a browser tab that's behind another
   tab can't be read, so its card shows no like buttons until that tab is in
   front. Shuffle works the same way for players that don't offer it to Windows.
+- Play never brings a player's window forward. If a player says yes to play
+  but stays paused (Edge does this with a tab it put to sleep), the card asks
+  again and then presses the player's own Play button with UI Automation. A tab
+  behind other tabs is shown inside its window just long enough for that, then
+  the tab you had open there comes back.
 - For a song or video playing in Chrome or Edge, the browser only gives
   Windows a small picture. Sound Mixer looks in the files that browser saved in
   the last few minutes (its cache, on your PC) for the same picture in full
