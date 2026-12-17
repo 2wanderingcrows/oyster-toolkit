@@ -1,5 +1,8 @@
 # Sound Mixer changelog
 
+## 1.69
+- App colors sliders: the round knob now sits flush against the bar. The thin light ring around it, which looked like a small gap between the knob and the colored bar, is gone, and the knob's shadow is softer.
+
 ## 1.68
 - The media card's play/pause button no longer blinks between play and pause after you click it. It changes once, right away, and stays that way while the player catches up. It only switches back if the player really didn't start or stop.
 - A quick play then pause on the media card now always ends paused, even when the player is slow to report back.
