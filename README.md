@@ -36,7 +36,7 @@ Music too loud, call too quiet, game on the wrong speakers. Set each app's volum
 
 [More about Sound Mixer](tools/soundmixer) · [Install just this](https://oystertoolkit.com/install-soundmixer.cmd)
 
-The tab jump and media keys are Media Tab Jump, which installs on its own too: [more about it](tools/mediatabjump) · [install just Media Tab Jump](https://oystertoolkit.com/install-mediatabjump.cmd)
+The media keys and headphone pause are Media Tab Jump, which installs on its own too: [more about it](tools/mediatabjump) · [install just Media Tab Jump](https://oystertoolkit.com/install-mediatabjump.cmd)
 </details>
 
 <details>

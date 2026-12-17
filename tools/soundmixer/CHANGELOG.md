@@ -6,6 +6,11 @@
 - App icons beside the sliders are a little bigger and always the same size. Icons with empty space around them (like Steam's) no longer look smaller than the rest.
 - The media card's hover glow is now soft white by default. If you picked a glow color before, you keep it.
 
+## 1.70
+- Pressing play on the media card now resumes the player where it is, for every app and browser tab. It never brings the player's window forward anymore. Before, a YouTube tab Edge had put to sleep after a long pause would open in front of you and still not play.
+- When an app or tab says yes to play but stays paused, Sound Mixer asks it once more and then presses the player's own Play button for you, the way a screen reader would. A tab behind other tabs is shown in its window just long enough for that, and the tab you were on comes back. The window stays behind whatever you were using.
+- A player that says it's playing but makes no sound is now nudged with pause and play instead of having its window brought forward.
+
 ## 1.69
 - Pills (the thick sliders in each app's icon color, before called App colors) is now the default slider style, including for anyone who never picked one. Anyone who chose the old Standard style keeps it, now called Classic.
 - App colors sliders: the round knob now sits flush against the bar. The thin light ring around it, which looked like a small gap between the knob and the colored bar, is gone, and the knob's shadow is softer.
