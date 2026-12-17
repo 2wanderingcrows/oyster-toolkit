@@ -1,5 +1,9 @@
 # Toolkit tray app changelog
 
+## 2.28
+- Scrolling in the settings window is smoother. On PCs with an NVIDIA graphics card, the settings window drew everything on the CPU, which couldn't redraw the glass look fast enough to keep up with the screen; it now uses the graphics card while it's open. The tray panel, menus and tooltips still draw on the CPU.
+- A mouse wheel notch now eases in and out, and quick notches in a row build up speed and coast to a stop instead of starting over each time. Touchpad scrolling stays right under your fingers.
+
 ## 2.27
 - Sound Mixer is always on now. Its tray panel tile and its On/Off switches are gone, Pause 1 hour and Turn off all leave it running, and profiles no longer switch it. If you had turned it off, it comes back on by itself.
 - The microphone tile stays, and keeps working while the toolkit is paused.

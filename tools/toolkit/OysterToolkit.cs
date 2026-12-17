@@ -68,7 +68,7 @@ namespace OysterToolkit
 
     static class Program
     {
-        public const string Version = "2.27";
+        public const string Version = "2.28";
         public const string Site = "https://2wanderingcrows.github.io/oyster-toolkit/";
         public const string Repo = "https://github.com/2wanderingcrows/oyster-toolkit";
         public const string Kofi = "https://ko-fi.com/wanderingcrow";
@@ -111,11 +111,13 @@ namespace OysterToolkit
                 Legacy.CopySettings(); // from Windows Unlocked Toolkit, the toolkit's old name
                 IconCache.RefreshIfNew();
                 // WPF draws through DirectX, which NVIDIA's overlay mistakes for a game starting ("Press Alt+' to open
-                // NVIDIA Overlay"). With an NVIDIA driver installed, draw on the CPU instead; these windows are small.
+                // NVIDIA Overlay"). With an NVIDIA driver installed, the panel, menus and tooltips draw on the CPU
+                // instead; they're small. The settings window is big and scrolls, so it uses the graphics card while
+                // it's open (GpuDrawing), or scrolling it can't keep up with the screen.
                 try
                 {
                     if (File.Exists(Path.Combine(Environment.SystemDirectory, "nvapi64.dll")))
-                        System.Windows.Media.RenderOptions.ProcessRenderMode = System.Windows.Interop.RenderMode.SoftwareOnly;
+                        GpuDrawing.CpuByDefault();
                 }
                 catch { }
                 var app = new Application();
@@ -127,6 +129,7 @@ namespace OysterToolkit
                 };
                 Ui.LoadTheme(app);
                 SmoothScroll.Install(delegate { return Theme.Animate; });
+                SmoothScroll.ScrollLog = delegate(string line) { Log.Write(line + (RenderOptions.ProcessRenderMode == System.Windows.Interop.RenderMode.SoftwareOnly ? ", CPU drawing" : ", graphics card")); };
                 ClickSound.Install();
                 var shell = new Shell(false);
                 shell.Start(first == "--settings" || StartPage != null);
@@ -4080,6 +4083,43 @@ namespace OysterToolkit
                 return ok;
             }
             catch { return false; }
+        }
+    }
+
+    // On PCs with an NVIDIA driver the toolkit draws on the CPU (see Program.Main), because NVIDIA's overlay takes
+    // a DirectX window for a game starting. That's fine for the small panel and menus, but the settings window is
+    // big, with soft glass colors behind see-through cards, and the CPU has to redraw all of it for every frame of
+    // a scroll: scrolling then can't keep up with the screen and looks uneven however smooth the motion itself is.
+    // So the settings window gets the graphics card while it's open. Windows that open while it's closed draw on
+    // the CPU again.
+    static class GpuDrawing
+    {
+        static bool cpuByDefault;
+
+        public static void CpuByDefault()
+        {
+            cpuByDefault = true;
+            RenderOptions.ProcessRenderMode = System.Windows.Interop.RenderMode.SoftwareOnly;
+        }
+
+        // Before the settings window shows. A window keeps the way of drawing it was made with, so a window made
+        // earlier is asked to set itself up again.
+        public static void Open(Window w)
+        {
+            if (!cpuByDefault) return;
+            try
+            {
+                RenderOptions.ProcessRenderMode = System.Windows.Interop.RenderMode.Default;
+                var src = PresentationSource.FromVisual(w) as System.Windows.Interop.HwndSource;
+                if (src != null && src.CompositionTarget != null) src.CompositionTarget.RenderMode = System.Windows.Interop.RenderMode.Default;
+            }
+            catch (Exception ex) { Log.Write("gpu drawing: " + ex.Message); }
+        }
+
+        public static void Closed()
+        {
+            if (!cpuByDefault) return;
+            try { RenderOptions.ProcessRenderMode = System.Windows.Interop.RenderMode.SoftwareOnly; } catch { }
         }
     }
 
@@ -14973,6 +15013,7 @@ namespace OysterToolkit
                 if (vm.Game.OfferKey(k, Keyboard.Modifiers)) { e.Handled = true; return; }
                 if (vm.Lean.OfferKey(k, Keyboard.Modifiers)) e.Handled = true;
             };
+            w.IsVisibleChanged += delegate { if (!w.IsVisible) GpuDrawing.Closed(); };
             w.Closing += delegate(object s, CancelEventArgs e)
             {
                 vm.Lean.Capturing = false;
@@ -14996,6 +15037,7 @@ namespace OysterToolkit
             if (page != null) vm.Page = page;
             if (vm.Page == "privacy") { Privacy.Poll(); Defender.Poll(true); }
             Refresh();
+            GpuDrawing.Open(main);
             main.Show();
             if (main.WindowState == WindowState.Minimized) main.WindowState = WindowState.Normal;
             WtShowTab(main);
@@ -16211,6 +16253,9 @@ namespace OysterToolkit
             string flip = ModernMenuRenderer.FlipSelfTest(Path.Combine(outDir, "tray-submenu-left.png"));
             if (flip != null) { report.AppendLine("FAILED: tray menu at the screen's right edge: " + flip); rc = 1; }
             else report.AppendLine("tray menu at the screen's right edge: submenu opens left, arrow on the left");
+            string glide = SmoothScroll.SelfTest();
+            if (glide != null) { report.AppendLine("FAILED: smooth scrolling: " + glide); rc = 1; }
+            else report.AppendLine("smooth scrolling: wheel glides ease in and out, no jolts, same pace at any refresh rate");
             report.AppendLine("text fit: checked " + Fit.Checked + " pieces of text");
             if (Fit.Problems.Count > 0)
             {
@@ -16595,18 +16640,27 @@ namespace OysterToolkit
     static class SmoothScroll
     {
         const double Line = 16;        // what WPF scrolls for one "line" of the Windows wheel setting
-        const double WheelMs = 90;     // how long a wheel glide takes to cover most of the way
-        const double PadMs = 40;       // touchpads already move smoothly, so they only need a softer edge
+        // How briskly the page follows the wheel or touchpad. The page moves like a weight on a spring that stops
+        // without bouncing (critically damped), so its speed never jumps: a new notch while it's still gliding
+        // adds to the speed it already has instead of starting over, and every glide eases in and out. A wheel
+        // notch settles in about a fifth of a second, like Windows 11's own Settings; a touchpad, which already
+        // sends small steady steps, only gets its edges softened so the page stays right under the fingers.
+        const double WheelPace = 26;   // per second
+        const double PadPace = 55;
 
         class Glide
         {
-            public double Target, Set, Ms;
+            public double Target, Set, Speed, Pace;
         }
         static readonly System.Collections.Generic.Dictionary<System.Windows.Controls.ScrollViewer, Glide> glides =
             new System.Collections.Generic.Dictionary<System.Windows.Controls.ScrollViewer, Glide>();
         static System.Func<bool> allowed;
         static System.TimeSpan last;
         static bool ticking;
+        // Frame times of the glide in progress, for the log when OYSTER_SCROLL_LOG=1 (to check scrolling keeps up).
+        static readonly bool logFrames = System.Environment.GetEnvironmentVariable("OYSTER_SCROLL_LOG") == "1";
+        static int frames, slow;
+        static double frameMs, worstMs;
 
         // Call once, after the Application exists. 'animate' says whether motion is on right now.
         public static void Install(System.Func<bool> animate)
@@ -16649,11 +16703,12 @@ namespace OysterToolkit
             }
             g.Target = to;
             // A touchpad sends many small steps; a wheel sends whole notches of 120.
-            g.Ms = e.Delta % 120 != 0 ? PadMs : WheelMs;
+            g.Pace = e.Delta % 120 != 0 ? PadPace : WheelPace;
             if (!ticking)
             {
                 ticking = true;
                 last = System.TimeSpan.Zero;
+                frames = slow = 0; frameMs = worstMs = 0;
                 System.Windows.Media.CompositionTarget.Rendering += Tick;
             }
         }
@@ -16696,12 +16751,26 @@ namespace OysterToolkit
 
         public static void Stop(System.Windows.Controls.ScrollViewer sv) { glides.Remove(sv); }
 
+        // One step of the spring, worked out exactly for the time that passed (so a late frame catches up to where
+        // the page should be instead of slowing down): 'x' is the distance from the target, 'v' the speed.
+        public static void Step(ref double x, ref double v, double pace, double seconds)
+        {
+            double e = System.Math.Exp(-pace * seconds);
+            double k = v + pace * x;
+            x = (x + k * seconds) * e;
+            v = (v - pace * k * seconds) * e;
+        }
+
         static void Tick(object sender, System.EventArgs args)
         {
             var re = args as System.Windows.Media.RenderingEventArgs;
             var now = re != null ? re.RenderingTime : System.TimeSpan.FromMilliseconds(System.Environment.TickCount);
             if (now == last) return; // the same frame reported twice
-            double ms = last == System.TimeSpan.Zero ? 16 : System.Math.Min(50, (now - last).TotalMilliseconds);
+            // The frame's own time (when it will be on screen), not when this code happens to run, so the steps
+            // are even. A long stall (the window was dragged, the PC was busy) counts as one ordinary frame.
+            double ms = last == System.TimeSpan.Zero ? 1000.0 / 60 : (now - last).TotalMilliseconds;
+            if (ms > 100) ms = 1000.0 / 60;
+            if (last != System.TimeSpan.Zero) { frames++; frameMs += ms; if (ms > worstMs) worstMs = ms; if (ms > 25) slow++; }
             last = now;
 
             var done = new System.Collections.Generic.List<System.Windows.Controls.ScrollViewer>();
@@ -16714,10 +16783,14 @@ namespace OysterToolkit
                 // (the scroll bar, the keyboard, a jump back to the top).
                 if (!sv.IsVisible || !On || System.Math.Abs(sv.VerticalOffset - System.Math.Min(g.Set, max)) > 1.5) { done.Add(sv); continue; }
                 double target = System.Math.Max(0, System.Math.Min(max, g.Target));
-                // Eases out: covers a share of the remaining distance each frame, so it starts quick and settles softly.
-                double next = g.Set + (target - g.Set) * (1 - System.Math.Exp(-ms / g.Ms * 2.3));
-                if (System.Math.Abs(target - next) < 0.5) { next = target; done.Add(sv); }
+                double x = g.Set - target, v = g.Speed;
+                Step(ref x, ref v, g.Pace, ms / 1000);
+                double next = target + x;
+                // Never run past either end of the page.
+                if (next < 0 || next > max) { next = System.Math.Max(0, System.Math.Min(max, next)); v = 0; }
+                if (System.Math.Abs(next - target) < 0.4 && System.Math.Abs(v) < 30) { next = target; v = 0; done.Add(sv); }
                 g.Set = next;
+                g.Speed = v;
                 sv.ScrollToVerticalOffset(next);
             }
             foreach (var sv in done) glides.Remove(sv);
@@ -16725,7 +16798,51 @@ namespace OysterToolkit
             {
                 System.Windows.Media.CompositionTarget.Rendering -= Tick;
                 ticking = false;
+                if (logFrames && frames > 0)
+                    ScrollLog(string.Format(System.Globalization.CultureInfo.InvariantCulture,
+                        "scroll: {0} frames, {1:0.0} ms average, {2:0.0} ms worst, {3} slow (over 25 ms)",
+                        frames, frameMs / frames, worstMs, slow));
             }
+        }
+
+        public static System.Action<string> ScrollLog = delegate { };
+
+        // CI check of the motion: null when it's right, otherwise what's wrong.
+        public static string SelfTest()
+        {
+            // One wheel notch (48 px) at 60 frames a second: always forward, never past the spot, settled in 0.4 s.
+            double x = -48, v = 0, before = -48;
+            int settled = -1;
+            for (int f = 1; f <= 60; f++)
+            {
+                Step(ref x, ref v, WheelPace, 1 / 60.0);
+                if (x < before - 1e-9) return "a wheel notch moved backwards at frame " + f;
+                if (x > 1e-6) return "a wheel notch ran past its spot";
+                before = x;
+                if (settled < 0 && x > -0.5) settled = f;
+            }
+            if (settled < 0 || settled > 24) return "a wheel notch took " + (settled < 0 ? "over a second" : (settled * 1000 / 60) + " ms") + " to settle";
+            // Four quick notches 40 ms apart: the page speeds up and slows down without jumps.
+            double pos = 0, target = 0, last = 0, lastStep = 0, worst = 0;
+            v = 0;
+            for (int f = 0; f < 60; f++)
+            {
+                double t = f / 60.0;
+                if (f == 0 || (t >= 0.04 && t - 1 / 60.0 < 0.04) || (t >= 0.08 && t - 1 / 60.0 < 0.08) || (t >= 0.12 && t - 1 / 60.0 < 0.12)) target += 48;
+                x = pos - target;
+                Step(ref x, ref v, WheelPace, 1 / 60.0);
+                pos = target + x;
+                double stepPx = pos - last;
+                if (f > 0) worst = System.Math.Max(worst, System.Math.Abs(stepPx - lastStep));
+                lastStep = stepPx; last = pos;
+            }
+            if (worst > 6) return string.Format(System.Globalization.CultureInfo.InvariantCulture, "quick notches jolt the page: speed changes by {0:0.0} px between frames", worst);
+            // Where the page is after 0.1 s doesn't depend on the screen's refresh rate.
+            double a = -48, va = 0, b = -48, vb = 0;
+            for (int f = 0; f < 5; f++) Step(ref a, ref va, WheelPace, 1 / 50.0);
+            for (int f = 0; f < 10; f++) Step(ref b, ref vb, WheelPace, 1 / 100.0);
+            if (System.Math.Abs(a - b) > 0.05) return "the glide runs at a different pace at 50 and 100 frames a second";
+            return null;
         }
     }
 }
