@@ -1,5 +1,9 @@
 # Sound Mixer changelog
 
+## 1.68
+- The media card's play/pause button no longer blinks between play and pause after you click it. It changes once, right away, and stays that way while the player catches up. It only switches back if the player really didn't start or stop.
+- A quick play then pause on the media card now always ends paused, even when the player is slow to report back.
+
 ## 1.67
 - Fixed a thin vertical bar at the start of App colors sliders (Microsoft Edge, Master volume) while sound was playing quietly. The live level shade now starts inside the bar and stays hidden until it is wide enough to look like a small pill.
 - Muting or unmuting an app plays the toolkit's soft switch click (a little higher for unmute). It follows Click sounds in the toolkit's Appearance settings and stays quiet while your output is muted.
