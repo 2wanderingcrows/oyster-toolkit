@@ -60,6 +60,17 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Turn off notification pop-ups on the test desktop
+        # A notification pop-up (seen: "New notification" from ShellExperienceHost) can take the foreground and stay, since
+        # nobody is there to dismiss it, and Windows lets no app come in front of it. That spoils every check below that
+        # moves windows in front of each other.
+        shell: powershell
+        run: |
+          $k = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\PushNotifications'
+          if (-not (Test-Path $k)) { New-Item -Path $k | Out-Null }
+          Set-ItemProperty -Path $k -Name ToastEnabled -Type DWord -Value 0
+          Write-Host "notification pop-ups off: ToastEnabled=$((Get-ItemProperty $k).ToastEnabled)"
+
       - name: Compile each tool with the C# compiler built into Windows
         shell: powershell
         run: |
