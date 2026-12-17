@@ -2355,12 +2355,6 @@
               </DockPanel>
             </Border>
           </Border>
-              <StackPanel Margin="16,0,0,0" VerticalAlignment="Center">
-                <TextBlock Text="{Binding HeroTitle}" FontSize="19" FontWeight="SemiBold" Foreground="#FFFFFF"/>
-                <TextBlock Text="{Binding HeroSub}" FontSize="13" Foreground="#D9FFFFFF" TextWrapping="Wrap" Margin="0,3,0,0"/>
-              </StackPanel>
-            </DockPanel>
-          </Border>
 
           <Border Style="{StaticResource Card}">
             <StackPanel>
@@ -2622,12 +2616,6 @@
             <TextBlock Text="Game Mode" Style="{StaticResource H1}" VerticalAlignment="Center"/>
           </DockPanel>
           <TextBlock Text="{Binding Problem}" Style="{StaticResource Hint}" Foreground="{DynamicResource Warn}" Margin="0,0,0,14" Visibility="{Binding HasProblem, Converter={StaticResource Vis}}"/>
-              <StackPanel Margin="16,0,0,0" VerticalAlignment="Center">
-                <TextBlock Text="{Binding HeroTitle}" FontSize="19" FontWeight="SemiBold" Foreground="#FFFFFF"/>
-                <TextBlock Text="{Binding HeroSub}" FontSize="13" Foreground="#D9FFFFFF" TextWrapping="Wrap" Margin="0,3,0,0"/>
-              </StackPanel>
-            </DockPanel>
-          </Border>
 
           <!-- Modes -->
           <DockPanel Margin="2,0,0,10">
