@@ -187,7 +187,7 @@ def overlay_tray_dark(st):
 hero()
 page_card('leanback', '#5b5bff', 'dark-settings-lean.png', extra=overlay_menu)
 lean_menu('leanback-2')
-page_card('mediatabjump', '#f2552c', 'dark-settings-sound.png', y0=3230, extra=overlay_media_dark)
+page_card('mediatabjump', '#f2552c', 'dark-settings-sound.png', y0=3430, extra=overlay_media_dark)
 mixers_dark()
 row('soundmixer-2', '#0e8fa3', ['mixer-175-1440p-outputs-dark.png', 'mixer-175-1440p-mic-dark.png'], 1200, gap=90)
 page_card('soundmixer', '#0e8fa3', 'dark-settings-sound-mic.png', out='soundmixer-3')
