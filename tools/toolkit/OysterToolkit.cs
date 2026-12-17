@@ -4840,7 +4840,14 @@ namespace OysterToolkit
         public Brush Tint { get; private set; }
         readonly Color tint;
         // The icon: the spot's color (deepened on the light theme), or white / near-black on the filled chosen spot.
-        public Brush GlyphBrush { get { return Freeze(new SolidColorBrush(IsSelected ? OnTint(tint) : Theme.Dark ? tint : Deep(tint))); } }
+        public Brush GlyphBrush { get { return Freeze(new SolidColorBrush(IsSelected ? OnTint(tint) : Theme.Dark ? tint : Deep(tint, WedgeColor()))); } }
+
+        // The wedge's own fill (the theme's Soft, which takes some of the accent), so the icon is checked against it.
+        static Color WedgeColor()
+        {
+            var b = Application.Current != null ? Application.Current.TryFindResource("Soft") as SolidColorBrush : null;
+            return b != null ? b.Color : Colors.White;
+        }
         public Geometry Wedge { get; private set; }
         public Thickness DiscAt { get; private set; }
         public bool IsSelected { get; private set; }
@@ -4870,9 +4877,11 @@ namespace OysterToolkit
             double l = Lum(c);
             return 1.05 / (l + 0.05) >= (l + 0.05) / (Lum(Color.FromRgb(27, 27, 33)) + 0.05) ? Colors.White : Color.FromRgb(27, 27, 33);
         }
-        static Color Deep(Color c)
+        // Darkened until it stands out from the wedge behind it (3:1, with a little to spare).
+        static Color Deep(Color c, Color behind)
         {
-            for (int i = 0; i < 12 && 1.05 / (Lum(c) + 0.05) < 3.0; i++) c = Color.FromRgb((byte)(c.R * 0.9), (byte)(c.G * 0.9), (byte)(c.B * 0.9));
+            double lb = Lum(behind);
+            for (int i = 0; i < 16 && (lb + 0.05) / (Lum(c) + 0.05) < 3.3; i++) c = Color.FromRgb((byte)(c.R * 0.9), (byte)(c.G * 0.9), (byte)(c.B * 0.9));
             return c;
         }
 

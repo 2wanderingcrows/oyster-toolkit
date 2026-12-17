@@ -678,16 +678,16 @@
                         <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
                         <ItemsControl.ItemTemplate>
                           <DataTemplate>
-                            <CheckBox IsChecked="{Binding IsOn, Mode=TwoWay}" Margin="0,0,6,6" FocusVisualStyle="{x:Null}" AutomationProperties.Name="{Binding Aria}" ToolTip="{Binding Aria}">
+                            <CheckBox IsChecked="{Binding IsOn, Mode=TwoWay}" Margin="0,0,5,6" FocusVisualStyle="{x:Null}" AutomationProperties.Name="{Binding Aria}" ToolTip="{Binding Aria}">
                               <CheckBox.Template>
                                 <ControlTemplate TargetType="CheckBox">
-                                  <Grid Width="30" Height="30" Background="Transparent">
+                                  <Grid Width="28" Height="28" Background="Transparent">
                                     <Ellipse x:Name="Ring" Stroke="{DynamicResource Ink}" StrokeThickness="2" Visibility="Hidden"/>
-                                    <Ellipse x:Name="Dot" Width="22" Height="22" Fill="{Binding Swatch}"/>
+                                    <Ellipse x:Name="Dot" Width="20" Height="20" Fill="{Binding Swatch}"/>
                                   </Grid>
                                   <ControlTemplate.Triggers>
                                     <Trigger Property="IsChecked" Value="True"><Setter TargetName="Ring" Property="Visibility" Value="Visible"/></Trigger>
-                                    <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Dot" Property="Width" Value="24"/><Setter TargetName="Dot" Property="Height" Value="24"/></Trigger>
+                                    <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Dot" Property="Width" Value="22"/><Setter TargetName="Dot" Property="Height" Value="22"/></Trigger>
                                     <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Ring" Property="Visibility" Value="Visible"/><Setter TargetName="Ring" Property="Stroke" Value="{DynamicResource Accent}"/></Trigger>
                                   </ControlTemplate.Triggers>
                                 </ControlTemplate>
