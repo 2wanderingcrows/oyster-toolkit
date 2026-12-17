@@ -7012,7 +7012,7 @@ namespace OysterToolkit
         public string GlowSizeText { get { return GlowSize.ToString("0", CultureInfo.InvariantCulture) + "%"; } }
 
         // ---- Media Tab Jump, whose settings live on this page now (its own page only shows when Sound Mixer isn't installed).
-        // One glow look for both cards: what you pick here also goes to Media Tab Jump's glow on Windows' volume flyout.
+        // The card's glow look. It's still written to Media Tab Jump's settings too, though since 7.9 it draws no glow on Windows' flyout.
         public MtjVm Mtj { get; set; }
         public bool ShowMtj { get { return S.MtjInstalled; } }
         public void MtjChanged() { Raise("ShowMtj"); }
@@ -12548,7 +12548,7 @@ namespace OysterToolkit
             var mtj = new ToolCard();
             mtj.Id = "mediatabjump"; mtj.NameText = "Media Tab Jump"; mtj.MonoText = "M";
             mtj.TileBrush = Theme.Tool("ToolCoral"); mtj.GlyphData = Glyphs.Mtj;
-            mtj.BlurbText = "Click what\u2019s playing in the volume flyout to jump straight to its browser tab.";
+            mtj.BlurbText = "Media keys go to what\u2019s playing, and playback pauses when headphones disconnect.";
             mtj.GetInstalled = delegate { return shell.State.MtjInstalled; };
             mtj.GetOn = delegate { return shell.State.MtjEnabled; };
             mtj.GetRunning = delegate { return shell.State.MtjRunning; };
