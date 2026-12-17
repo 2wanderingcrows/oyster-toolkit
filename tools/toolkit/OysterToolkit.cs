@@ -4146,20 +4146,20 @@ namespace OysterToolkit
     // (GpuDrawing), it's worse when the window is opened again: it was drawn on the CPU while hidden, and once
     // shown WPF swaps it to the graphics card, whose very first frame is blank white, about a tenth of a second in.
     // So the window is shown hidden from view (cloaked: shown as far as Windows and WPF know, but not drawn on
-    // screen) and is only revealed once its own picture (read back from Windows, PrintWindow) shows real contents:
-    // after the blank frame, when it was swapped. Then its contents fade in softly over the window's background.
+    // screen) and is only revealed once WPF has drawn a few frames into it and, when it was swapped, the blank
+    // frame has passed. Then its contents fade in softly over the window's background.
     // A timer reveals it anyway if that never comes, so it can't be left invisible.
     static class FirstFrame
     {
         [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
         [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr hwnd, int attr, out int value, int size);
-        [DllImport("user32.dll")] static extern bool PrintWindow(IntPtr hwnd, IntPtr hdc, int flags);
-        [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr hwnd, out RECT r);
-        [StructLayout(LayoutKind.Sequential)] struct RECT { public int Left, Top, Right, Bottom; }
-        const int DWMWA_CLOAK = 13, DWMWA_CLOAKED = 14, PW_CLIENTONLY = 1, PW_RENDERFULLCONTENT = 2, Frames = 3, GiveUpMs = 700;
+        // SwapHoldMs: the blank frame of a swap came about 110 ms after showing in CI's tests, every time; three
+        // times that leaves room for a slower PC. (The window's own picture, read back while it's cloaked, never
+        // shows that frame, so it can't be watched for.)
+        const int DWMWA_CLOAK = 13, DWMWA_CLOAKED = 14, Frames = 3, SwapHoldMs = 320, GiveUpMs = 800;
 
         public static int LastRevealMs = -1; // self-test: how long the window stayed cloaked
-        public static string LastTrace = "";  // self-test: what each look at the cloaked window saw
+        public static string LastTrace = "";  // self-test: when frames came while it was cloaked
 
         static bool Cloak(IntPtr h, bool on)
         {
@@ -4177,7 +4177,7 @@ namespace OysterToolkit
             catch { return false; }
         }
 
-        // Share of pixels whose red, green and blue are all at least min (every other pixel, every other row).
+        // Share of pixels whose red, green and blue are all at least min (every other pixel, every other row; self-test).
         public static double WhiteShare(SD.Bitmap bmp, SD.Rectangle area, int min)
         {
             var d = bmp.LockBits(area, SD.Imaging.ImageLockMode.ReadOnly, SD.Imaging.PixelFormat.Format32bppArgb);
@@ -4198,29 +4198,6 @@ namespace OysterToolkit
             finally { bmp.UnlockBits(d); }
         }
 
-        // What the cloaked window's own picture shows in its middle: 1 = drawn, 0 = blank white, -1 = can't tell.
-        static int Look(IntPtr h)
-        {
-            try
-            {
-                RECT r;
-                if (!GetClientRect(h, out r) || r.Right < 40 || r.Bottom < 40) return -1;
-                using (var bmp = new SD.Bitmap(r.Right, r.Bottom, SD.Imaging.PixelFormat.Format32bppArgb))
-                {
-                    using (var g = SD.Graphics.FromImage(bmp))
-                    {
-                        IntPtr dc = g.GetHdc();
-                        bool ok;
-                        try { ok = PrintWindow(h, dc, PW_CLIENTONLY | PW_RENDERFULLCONTENT); } finally { g.ReleaseHdc(dc); }
-                        if (!ok) return -1;
-                    }
-                    var mid = new SD.Rectangle(r.Right / 4, r.Bottom / 4, r.Right / 2, r.Bottom / 2);
-                    return WhiteShare(bmp, mid, 253) > 0.995 ? 0 : 1;
-                }
-            }
-            catch { return -1; }
-        }
-
         // swapped: the window existed and GpuDrawing just moved it to the graphics card, so a blank frame is coming.
         public static void Show(Window w, bool swapped)
         {
@@ -4236,7 +4213,7 @@ namespace OysterToolkit
             if (!cloaked) return;
 
             int frames = 0;
-            bool done = false, sawBlank = false, looking = false;
+            bool done = false;
             EventHandler tick = null;
             var giveUp = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(GiveUpMs) };
             Action reveal = delegate
@@ -4253,22 +4230,12 @@ namespace OysterToolkit
                 anim.Completed += delegate { root.BeginAnimation(UIElement.OpacityProperty, null); root.Opacity = 1; };
                 root.BeginAnimation(UIElement.OpacityProperty, anim);
             };
-            Action look = delegate
-            {
-                looking = false;
-                if (done) return;
-                int seen = Look(h);
-                LastTrace += " " + (int)(DateTime.Now - started).TotalMilliseconds + (seen > 0 ? "d" : seen == 0 ? "W" : "?");
-                if (seen == 0) sawBlank = true;
-                // Drawn, and past the blank frame if one was coming. Can't tell: go by frames, unless a blank is due.
-                if (seen > 0 ? (!swapped || sawBlank) : seen < 0 && !swapped) reveal();
-            };
             // Listening to Rendering keeps WPF drawing a frame every screen refresh until the window is revealed.
             tick = delegate
             {
-                if (++frames < Frames || looking) return;
-                looking = true;
-                w.Dispatcher.BeginInvoke(DispatcherPriority.Background, look);
+                int ms = (int)(DateTime.Now - started).TotalMilliseconds;
+                LastTrace += " " + ms;
+                if (++frames >= Frames && (!swapped || ms >= SwapHoldMs)) w.Dispatcher.BeginInvoke(DispatcherPriority.Background, reveal);
             };
             CompositionTarget.Rendering += tick;
             giveUp.Tick += delegate { LastTrace += " gave up"; reveal(); };
