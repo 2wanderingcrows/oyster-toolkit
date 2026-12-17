@@ -2691,7 +2691,7 @@ function FindProxyForURL(url, host) { return FocusGuardFind(url, host); }
                 Blocker.Current = r;           // the address bar check doesn't run here: no ticks
                 NetBlock.Update(r);
                 int before = NetBlock.Refusals;
-                bool blocked = Reload(win, false, 15000);
+                bool blocked = Reload(win, false, 20000, delegate { return NetBlock.Refusals > before; });
                 Thread.Sleep(1500);
                 Shot(win, Path.Combine(folder, "net-" + proc + ".png"));
                 report.AppendLine("      after reloading while blocked: " + Title(win) + " (" + (NetBlock.Refusals - before) + " refused)");
@@ -2708,7 +2708,9 @@ function FindProxyForURL(url, host) { return FocusGuardFind(url, host); }
         }
 
         // Reloads the tab (F5) until the page has loaded (or hasn't, when 'loaded' is false), or the time is up.
-        static bool Reload(IntPtr win, bool loaded, int ms)
+        // 'also' is a second thing that has to hold (the proxy having refused the request): a browser can show an error
+        // page for other reasons while its proxy setup is still loading, and that isn't the block being checked.
+        static bool Reload(IntPtr win, bool loaded, int ms, Func<bool> also = null)
         {
             var sw = Stopwatch.StartNew();
             int last = -10000;
@@ -2723,7 +2725,7 @@ function FindProxyForURL(url, host) { return FocusGuardFind(url, host); }
                 }
                 Thread.Sleep(700);
                 bool shows = Title(win).Contains("Example Domain");
-                if (shows == loaded && sw.ElapsedMilliseconds - last > 2500) return true;
+                if (shows == loaded && sw.ElapsedMilliseconds - last > 2500 && (also == null || also())) return true;
             }
             return false;
         }
@@ -2863,7 +2865,9 @@ function FindProxyForURL(url, host) { return FocusGuardFind(url, host); }
         {
             int minimizedBefore = Blocker.Minimized, frontedBefore = Blocker.Fronted;
             string profile = Path.Combine(Path.GetTempPath(), "fg-behind-" + proc + "-" + Environment.TickCount);
-            Process p = null, other = null;
+            Process p = null;
+            WF.Form helper = null;
+            IntPtr pad = IntPtr.Zero;
             DateTime since = DateTime.Now.AddSeconds(-1);
             name += " behind another app";
             try
@@ -2886,17 +2890,16 @@ function FindProxyForURL(url, host) { return FocusGuardFind(url, host); }
                 FocusPage(win);
 
                 // Another app in front, not covering the browser fully (as on a real desktop).
-                other = Process.Start(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "notepad.exe"));
-                IntPtr pad = IntPtr.Zero;
+                // The test's own window, not Notepad: on a runner Notepad can be a Store app that never opens a window.
                 sw.Restart();
-                while (pad == IntPtr.Zero && sw.ElapsedMilliseconds < 10000) { Thread.Sleep(300); pad = FindAny("notepad"); }
+                pad = OpenHelper(out helper);
                 long padAt = sw.ElapsedMilliseconds;
                 bool padFront = pad != IntPtr.Zero && Guard.BringBack(pad);
-                if (!padFront) report.AppendLine("      bringing Notepad forward: " + Guard.LastBring);
+                if (!padFront) report.AppendLine("      bringing the helper window forward: " + Guard.LastBring);
                 Thread.Sleep(500);
                 IntPtr front = Native.GetForegroundWindow();
-                report.AppendLine("      in front before blocking: " + (front == pad && pad != IntPtr.Zero ? "Notepad" : front == win ? "the browser" : "something else")
-                    + " (Notepad " + (pad == IntPtr.Zero ? "never showed" : "showed after " + padAt + " ms, brought forward " + padFront) + ")");
+                report.AppendLine("      in front before blocking: " + (front == pad && pad != IntPtr.Zero ? "the helper window" : front == win ? "the browser" : "something else")
+                    + " (helper " + (pad == IntPtr.Zero ? "never showed" : "showed after " + padAt + " ms, brought forward " + padFront) + ")");
                 Check(name + ": another app is in front to start with", front != win && front != IntPtr.Zero);
 
                 var r = new Blocker.Rules();
@@ -2976,8 +2979,7 @@ function FindProxyForURL(url, host) { return FocusGuardFind(url, host); }
             {
                 Blocker.Current = null;
                 Program.WriteState(null);
-                if (other != null) { try { other.Kill(); } catch { } other.Dispose(); }
-                foreach (var q in Process.GetProcessesByName("notepad")) { try { if (q.StartTime >= since) q.Kill(); } catch { } q.Dispose(); }
+                if (helper != null) { try { helper.Invoke(new Action(delegate { helper.Close(); })); } catch { } }
                 Close(proc, since, p, profile);
             }
         }
@@ -3009,6 +3011,34 @@ function FindProxyForURL(url, host) { return FocusGuardFind(url, host); }
                 for (int i = Math.Max(0, lines.Length - 40); i < lines.Length; i++) if (lines[i].Trim().Length > 0) report.AppendLine("          " + lines[i].TrimEnd());
             }
             catch (Exception ex) { report.AppendLine("        (couldn't look: " + ex.Message + ")"); }
+        }
+
+        // A plain window of this process on a thread of its own, placed so it covers only part of the screen. Waits until
+        // Windows has really shown it (up to 10 s) and returns its handle, or zero.
+        static IntPtr OpenHelper(out WF.Form form)
+        {
+            WF.Form f = null;
+            var shown = new ManualResetEvent(false);
+            var t = new Thread(delegate()
+            {
+                f = new WF.Form();
+                f.Text = "Focus Guard test window";
+                f.StartPosition = WF.FormStartPosition.Manual;
+                f.Location = new System.Drawing.Point(40, 40);
+                f.Size = new System.Drawing.Size(500, 360);
+                f.ShowInTaskbar = true;
+                f.Shown += delegate { shown.Set(); };
+                WF.Application.Run(f);
+            });
+            t.SetApartmentState(ApartmentState.STA);
+            t.IsBackground = true;
+            t.Start();
+            form = null;
+            if (!shown.WaitOne(10000)) return IntPtr.Zero;
+            form = f;
+            IntPtr h = IntPtr.Zero;
+            f.Invoke(new Action(delegate { h = f.Handle; }));
+            return Native.IsWindowVisible(h) ? h : IntPtr.Zero;
         }
 
         static IntPtr FindAny(string proc)
