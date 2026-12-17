@@ -1,5 +1,11 @@
-// Media Tab Jump  (version 7.5)
+// Media Tab Jump  (version 7.9)
 // ---------------------------------------------------------------------------
+// Since 7.9 this only runs the media keys, headphones and one-thing-at-a-time
+// helpers (MediaManners). Windows' own volume flyout is left alone: jumping to
+// the playing tab is Sound Mixer's media card's job. The flyout code below is
+// kept, switched off (WatchWindowsFlyout).
+//
+// What it did up to 7.8:
 // Click the "now playing" card in the Windows volume / Quick Settings flyout
 // and this jumps you to the browser tab that is playing it.
 //
@@ -296,7 +302,7 @@ namespace MediaTabJump
     public static class Program
     {
         private const string AppName = "MediaTabJump";
-        private const string Version = "7.6";
+        private const string Version = "7.9";
 
         // ---------------------------------------------------------------- Win32
 
@@ -474,6 +480,11 @@ namespace MediaTabJump
 
         // ---------------------------------------------------------------- startup
 
+        // Up to 7.8 a click on the media card in Windows' own volume flyout jumped to the playing tab, with a glow
+        // around the card. Since 7.9 only Sound Mixer's media card does that; this stays off. The code is kept so
+        // the jump can be studied or brought back as an option.
+        private static readonly bool WatchWindowsFlyout = false;
+
         public static void Main(string[] args)
         {
             bool createdNew;
@@ -491,7 +502,19 @@ namespace MediaTabJump
                 Log("Unexpected error: " + e.ExceptionObject);
             };
 
-            Log("Started (version " + Version + "). Click the media card in the Windows volume flyout to jump to its tab.");
+            Log("Started (version " + Version + ").");
+
+            MediaManners.Start(logDir);
+            if (!WatchWindowsFlyout)
+            {
+                // Windows' own media card in quick settings behaves exactly as Windows made it: no tab jump, no glow.
+                // Jumping to the playing tab is Sound Mixer's media card's job. What's left here is the media keys,
+                // headphones and one-thing-at-a-time (MediaManners, on threads of its own).
+                MSG idle;
+                while (GetMessage(out idle, IntPtr.Zero, 0, 0) > 0) { TranslateMessage(ref idle); DispatchMessage(ref idle); }
+                Log("Stopped.");
+                return;
+            }
 
             Thread worker = new Thread(WorkerLoop);
             worker.IsBackground = true;
@@ -499,7 +522,6 @@ namespace MediaTabJump
             worker.SetApartmentState(ApartmentState.MTA);
             worker.Start();
 
-            MediaManners.Start(logDir);
             GlowLayer.Start();
             Thread hover = new Thread(HoverLoop);
             hover.IsBackground = true;

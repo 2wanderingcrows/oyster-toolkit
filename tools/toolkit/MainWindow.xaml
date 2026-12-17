@@ -678,93 +678,8 @@
             </StackPanel>
             <TextBlock Text="Media Tab Jump" Style="{StaticResource H1}" VerticalAlignment="Center"/>
           </DockPanel>
-          <TextBlock Text="Click the now-playing card in the volume flyout to jump to the tab that's playing it." Style="{StaticResource Lede}" Margin="0,6,0,20"/>
+          <TextBlock Text="Media keys go to what's playing, and playback pauses when your headphones disconnect. Windows' own media card is left just as Windows made it." Style="{StaticResource Lede}" TextWrapping="Wrap" Margin="0,6,0,20"/>
           <TextBlock Text="{Binding Problem}" Style="{StaticResource Hint}" Foreground="{DynamicResource Warn}" Margin="0,0,0,14" Visibility="{Binding HasProblem, Converter={StaticResource Vis}}"/>
-          <Border CornerRadius="14" Margin="0,0,0,16" Padding="20,44,20,36">
-            <Border.Background>
-              <LinearGradientBrush StartPoint="0,0" EndPoint="1,1"><GradientStop Color="#3B4152" Offset="0"/><GradientStop Color="#1F2330" Offset="1"/></LinearGradientBrush>
-            </Border.Background>
-            <StackPanel HorizontalAlignment="Center" Width="360">
-              <Grid>
-                <Border CornerRadius="18" Margin="-8" Background="{Binding GlowBrush}" Opacity="{Binding GlowOpacity}">
-                  <Border.Effect><BlurEffect Radius="{Binding GlowBlur}"/></Border.Effect>
-                </Border>
-                <Border CornerRadius="12" Background="#F0202028" BorderBrush="#14FFFFFF" BorderThickness="1" Padding="14">
-                  <DockPanel>
-                    <Border Width="52" Height="52" CornerRadius="8" DockPanel.Dock="Left">
-                      <Border.Background>
-                        <LinearGradientBrush StartPoint="0,0" EndPoint="1,1"><GradientStop Color="#FF8A5B" Offset="0"/><GradientStop Color="#EF4F7B" Offset="0.55"/><GradientStop Color="#7B4DFF" Offset="1"/></LinearGradientBrush>
-                      </Border.Background>
-                    </Border>
-                    <StackPanel Margin="12,0,0,0" VerticalAlignment="Center">
-                      <TextBlock Text="Microsoft Edge" FontSize="12.5" Foreground="#B3FFFFFF"/>
-                      <TextBlock Text="Lo-fi beats to code to" FontSize="14" FontWeight="SemiBold" Foreground="#FFFFFF"/>
-                      <TextBlock Text="Sample media card" FontSize="12" Foreground="#80FFFFFF" Margin="0,4,0,0"/>
-                    </StackPanel>
-                  </DockPanel>
-                </Border>
-              </Grid>
-              <TextBlock Text="Preview of the hover glow" FontSize="12.5" Foreground="#C7FFFFFF" HorizontalAlignment="Center" Margin="0,22,0,0"/>
-            </StackPanel>
-          </Border>
-
-          <Border Style="{StaticResource Card}">
-            <StackPanel>
-              <Border Style="{StaticResource RowFirst}">
-                <DockPanel>
-                  <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" IsChecked="{Binding GlowOn, Mode=TwoWay}" AutomationProperties.Name="Hover glow"/>
-                  <StackPanel Margin="0,0,12,0"><TextBlock Text="Hover glow" Style="{StaticResource CardTitle}"/><TextBlock Text="A soft light around the card while your pointer is on it." Style="{StaticResource Hint}"/></StackPanel>
-                </DockPanel>
-              </Border>
-              <Border Style="{StaticResource Row}">
-                <StackPanel>
-                  <TextBlock Text="Glow color" Style="{StaticResource Label}" Margin="0,0,0,10"/>
-                  <ItemsControl ItemsSource="{Binding Styles}" Focusable="False">
-                    <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
-                    <ItemsControl.ItemTemplate>
-                      <DataTemplate>
-                        <RadioButton GroupName="GlowStyle" IsChecked="{Binding IsSelected, Mode=TwoWay}" Margin="0,0,8,8" FocusVisualStyle="{x:Null}" AutomationProperties.Name="{Binding Label}">
-                          <RadioButton.Template>
-                            <ControlTemplate TargetType="RadioButton">
-                              <Border x:Name="Bg" CornerRadius="18" Height="36" Padding="5,0,13,0" BorderThickness="1" BorderBrush="{DynamicResource Line}" Background="Transparent">
-                                <StackPanel Orientation="Horizontal">
-                                  <Ellipse Width="24" Height="24" Fill="{Binding Swatch}" Stroke="{DynamicResource Line}" StrokeThickness="1"/>
-                                  <TextBlock Text="{Binding Label}" Margin="8,0,0,0" VerticalAlignment="Center" FontSize="13.5" Foreground="{DynamicResource Ink}"/>
-                                </StackPanel>
-                              </Border>
-                              <ControlTemplate.Triggers>
-                                <Trigger Property="IsChecked" Value="True">
-                                  <Setter TargetName="Bg" Property="BorderBrush" Value="{DynamicResource Accent}"/>
-                                  <Setter TargetName="Bg" Property="Background" Value="{DynamicResource Soft}"/>
-                                </Trigger>
-                                <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Bg" Property="Background" Value="{DynamicResource Soft}"/></Trigger>
-                                <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Bg" Property="BorderBrush" Value="{DynamicResource Ink}"/></Trigger>
-                              </ControlTemplate.Triggers>
-                            </ControlTemplate>
-                          </RadioButton.Template>
-                        </RadioButton>
-                      </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                  </ItemsControl>
-                </StackPanel>
-              </Border>
-              <Border Style="{StaticResource Row}">
-                <DockPanel>
-                  <TextBlock DockPanel.Dock="Right" Text="{Binding BrightnessText}" Style="{StaticResource Value}"/>
-                  <Slider DockPanel.Dock="Right" Style="{StaticResource Range}" Minimum="10" Maximum="150" TickFrequency="5" Value="{Binding Brightness, Mode=TwoWay}" AutomationProperties.Name="Glow brightness"/>
-                  <TextBlock Text="Brightness" Style="{StaticResource Label}" VerticalAlignment="Center"/>
-                </DockPanel>
-              </Border>
-              <Border Style="{StaticResource Row}">
-                <DockPanel>
-                  <TextBlock DockPanel.Dock="Right" Text="{Binding SizeText}" Style="{StaticResource Value}"/>
-                  <Slider DockPanel.Dock="Right" Style="{StaticResource Range}" Minimum="50" Maximum="200" TickFrequency="10" Value="{Binding Size, Mode=TwoWay}" AutomationProperties.Name="Glow size"/>
-                  <TextBlock Text="Glow size" Style="{StaticResource Label}" VerticalAlignment="Center"/>
-                </DockPanel>
-              </Border>
-            </StackPanel>
-          </Border>
-
           <Border Style="{StaticResource Card}">
             <StackPanel>
               <Border Style="{StaticResource RowFirst}">
@@ -1287,7 +1202,7 @@
               <Border Style="{StaticResource Row}" IsEnabled="{Binding MediaCard}">
                 <DockPanel>
                   <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" IsChecked="{Binding MediaGlow, Mode=TwoWay}" AutomationProperties.Name="Hover glow"/>
-                  <StackPanel Margin="0,0,12,0"><TextBlock Text="Hover glow" Style="{StaticResource Label}"/><TextBlock Text="A soft light around the card while your pointer is on it. Media Tab Jump's glow on Windows' volume flyout follows these choices too." Style="{StaticResource Hint}" TextWrapping="Wrap"/></StackPanel>
+                  <StackPanel Margin="0,0,12,0"><TextBlock Text="Hover glow" Style="{StaticResource Label}"/><TextBlock Text="A soft light around the card while your pointer is on it." Style="{StaticResource Hint}" TextWrapping="Wrap"/></StackPanel>
                 </DockPanel>
               </Border>
               <Border Style="{StaticResource Row}" IsEnabled="{Binding GlowEnabled}">
@@ -1348,7 +1263,7 @@
                 <Border Style="{StaticResource RowFirst}">
                   <DockPanel>
                     <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" DataContext="{Binding Card}" IsChecked="{Binding IsOn, Mode=TwoWay}" AutomationProperties.Name="Media Tab Jump"/>
-                    <StackPanel Margin="0,0,12,0"><TextBlock Text="Jump from Windows' volume flyout" Style="{StaticResource CardTitle}"/><TextBlock Text="Click the now-playing card in Windows' own volume flyout to go to the tab that's playing it. Also needed for the switches below." Style="{StaticResource Hint}" TextWrapping="Wrap"/></StackPanel>
+                    <StackPanel Margin="0,0,12,0"><TextBlock Text="Media keys and headphones" Style="{StaticResource CardTitle}"/><TextBlock Text="Turns on the switches below. Windows' own media card in quick settings is left just as Windows made it; clicking Sound Mixer's card is what takes you to the playing tab." Style="{StaticResource Hint}" TextWrapping="Wrap"/></StackPanel>
                   </DockPanel>
                 </Border>
                 <Border Style="{StaticResource Row}">

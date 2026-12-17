@@ -1,5 +1,9 @@
 # Media Tab Jump changelog
 
+## 7.9
+- Windows' own media card (in the volume and Wi-Fi quick settings) works exactly the way Windows made it again: clicking it no longer jumps to a browser tab, and there's no glow around it. Jumping to the playing tab is now only on Sound Mixer's media card.
+- Media keys following what's playing, pausing when headphones disconnect, and One thing at a time keep working as before.
+
 ## 7.8
 - Fixed a rare mix-up where a newly opened browser could be taken for a different app, because Windows reuses the number it gives each running app soon after one closes. Media Tab Jump now checks the app is still the same one before trusting the name it remembered.
 
