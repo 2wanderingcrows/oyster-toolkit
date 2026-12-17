@@ -1148,6 +1148,11 @@ namespace SoundMixer
             RaiseLevel();
         }
 
+        // The level is drawn by squeezing a rounded bar narrower. In the App colors pill that leaves a thin vertical sliver
+        // at a low level (a pill squeezed to a few pixels is just a bar), so the pill style shows no level until it is wide
+        // enough to read as a small pill.
+        void ShowPeak() { PeakScale.ScaleX = Look.Pills && peak < 0.12 ? 0 : peak; }
+
         // Peak is the live sound level (0..1); the slider draws it over its fill.
         public double Peak
         {
@@ -1159,12 +1164,12 @@ namespace SoundMixer
                 if (p < 0.01) p = 0;
                 if (Math.Abs(p - peak) < 0.004) return;
                 peak = p;
-                PeakScale.ScaleX = p;
+                ShowPeak();
                 Raise("Peak");
             }
         }
 
-        void Touch() { touched = DateTime.UtcNow; }
+        protected void Touch() { touched = DateTime.UtcNow; }
 
         // From Windows. Ignored for a moment after you drag, so the slider doesn't jump back.
         public void Load(double vol01, bool isMuted)
@@ -1192,7 +1197,7 @@ namespace SoundMixer
         public Brush PillKnob { get { return Look.PillBrushes(PillBase)[2]; } }
         public Brush PillRing { get { return Look.PillBrushes(PillBase)[3]; } }
         public Brush PillLevel { get { return Look.PillBrushes(PillBase)[4]; } }
-        public void RaisePills() { Raise("PillFill"); Raise("PillTrack"); Raise("PillKnob"); Raise("PillRing"); Raise("PillLevel"); }
+        public void RaisePills() { ShowPeak(); Raise("PillFill"); Raise("PillTrack"); Raise("PillKnob"); Raise("PillRing"); Raise("PillLevel"); }
 
         public string VolumeText { get { return volume.ToString("0", CultureInfo.InvariantCulture); } }
         public virtual Geometry Glyph { get { return Glyphs.Level(volume, muted); } }
@@ -1531,6 +1536,7 @@ namespace SoundMixer
             this.owner = owner;
             Key = key; Path = path; Name = name;
             Routes = new ObservableCollection<RouteVm>();
+            ToggleMute = new Cmd(delegate { Touch(); bool was = muted; SetMuted(!was); ClickTone.Play(was); }); // the same one click as the toolkit's switches
             Icon = key == "#system" ? null : Glyphs.AppIcon(path);
             Tint = key == "#system" ? Look.Brush(Color.FromRgb(0x4B, 0x55, 0x63)) : Glyphs.Tint(key);
             Initial = name.Length > 0 ? name.Substring(0, 1).ToUpperInvariant() : "?";
@@ -4887,6 +4893,60 @@ namespace SoundMixer
         }
     }
 
+    // The toolkit's soft switch click (ClickSound in OysterToolkit.cs: keep the numbers in step): one 14 ms tap, a little higher
+    // for on (unmuting) than for off (muting). Follows Click sounds in the toolkit's Appearance, is never played twice within
+    // 120 ms, stays silent while the output itself is muted or at 0%, and leads with silence for a sleeping wireless headset.
+    static class ClickTone
+    {
+        static byte[] on, off;
+        static DateTime last = DateTime.MinValue, read = DateTime.MinValue;
+        static bool enabled = true;
+
+        static bool Enabled()
+        {
+            if ((DateTime.UtcNow - read).TotalSeconds > 5)
+            {
+                read = DateTime.UtcNow;
+                try { enabled = Ini.Bool(Ini.Read(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "OysterToolkit", "settings.ini")), "ClickSounds", true); }
+                catch { enabled = true; }
+            }
+            return enabled;
+        }
+
+        public static void Play(bool up)
+        {
+            try
+            {
+                if (!Enabled()) return;
+                if (OutputWake.OutputSilent != null && OutputWake.OutputSilent()) return;
+                if ((DateTime.UtcNow - last).TotalMilliseconds < 120) return;
+                last = DateTime.UtcNow;
+                if (on == null) { on = Wave(1.0); off = Wave(0.82); }
+                OutputWake.Play(up ? on : off, 14);
+            }
+            catch { }
+        }
+
+        public static byte[] Wave(double pitch)
+        {
+            const int rate = 44100;
+            int n = rate * 14 / 1000;
+            var ms = new MemoryStream();
+            var w = new BinaryWriter(ms);
+            w.Write(Encoding.ASCII.GetBytes("RIFF")); w.Write(36 + n * 2); w.Write(Encoding.ASCII.GetBytes("WAVEfmt "));
+            w.Write(16); w.Write((short)1); w.Write((short)1); w.Write(rate); w.Write(rate * 2); w.Write((short)2); w.Write((short)16);
+            w.Write(Encoding.ASCII.GetBytes("data")); w.Write(n * 2);
+            for (int i = 0; i < n; i++)
+            {
+                double t = i / (double)rate;
+                double v = Math.Min(1, t / 0.0004) * Math.Sin(2 * Math.PI * 2400 * pitch * t) * Math.Exp(-t / 0.0022);
+                w.Write((short)Math.Round(v * 0.05 * short.MaxValue));
+            }
+            w.Flush();
+            return ms.ToArray();
+        }
+    }
+
     // A short, soft two-note click: down when the microphone goes off, up when it comes back on.
     // The "Default Beep" from the Windows sound scheme, which is what Windows plays after a volume change.
     // It goes to the default output, follows the user's sound scheme (silent with "No Sounds"),
@@ -7692,6 +7752,8 @@ namespace SoundMixer
                     report.AppendLine("icon colour " + a.Name + ": " + (a.Icon == null ? "no icon" : ic.HasValue ? ic.Value.ToString() : "grey, uses the slider colour"));
                 }
                 Look.Shape(null, true, false);
+                foreach (var a in vm.Apps) a.RaisePills();   // like the real panel: pills in, so the level shade hides while it is only a sliver
+                vm.Output.RaisePills();
                 Save(Detach(mixer.BuildPanel()), W, Path.Combine(outDir, "mixer-pills-dark.png"), report);
                 Look.Shape(null, true, true);
                 Save(Detach(mixer.BuildPanel()), W, Path.Combine(outDir, "mixer-glass-dark.png"), report);
@@ -8144,15 +8206,15 @@ namespace SoundMixer
             {
                 new object[] { "discord.exe", "", "Discord", 0.35, true, false, "" },
                 new object[] { "chrome.exe", chrome, "Google Chrome", 0.72, false, true, "" },
-                new object[] { "msedge.exe", edge, "Microsoft Edge", 0.5, false, false, "" },
-                new object[] { "spotify.exe", "", "Spotify", 0.4, false, true, "out-2" },
+                new object[] { "msedge.exe", edge, "Microsoft Edge", 0.5, false, true, "", 0.02 },   // a very low level: the pill's level shade must not show as a bar
+                new object[] { "spotify.exe", "", "Spotify", 0.4, false, true, "out-2", 0.0 },   // playing at level zero
             };
             foreach (var a in apps)
             {
                 var row = new AppVm(mixer, (string)a[0], (string)a[1], (string)a[2]);
                 row.Load((double)a[3], (bool)a[4]);
                 row.Playing = (bool)a[5];
-                row.Peak = (bool)a[5] ? 0.7 : 0;
+                row.Peak = a.Length > 7 ? (double)a[7] : (bool)a[5] ? 0.7 : 0;
                 row.CanRoute = (string)a[0] != "#system";
                 row.RouteId = (string)a[6];
                 row.BuildRoutes(vm.Devices.ToList());

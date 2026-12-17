@@ -1,5 +1,9 @@
 # Sound Mixer changelog
 
+## 1.67
+- Fixed a thin vertical bar at the start of App colors sliders (Microsoft Edge, Master volume) while sound was playing quietly. The live level shade now starts inside the bar and stays hidden until it is wide enough to look like a small pill.
+- Muting or unmuting an app plays the toolkit's soft switch click (a little higher for unmute). It follows Click sounds in the toolkit's Appearance settings and stays quiet while your output is muted.
+
 ## 1.66
 - "Support on Ko-fi" is now the very top item of the tray right-click menu, with a line under it.
 
