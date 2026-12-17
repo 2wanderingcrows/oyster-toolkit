@@ -1,5 +1,11 @@
 # Toolkit tray app changelog
 
+## 2.30
+- Live previews in settings. They change as soon as you flip a setting:
+  - Window Tabs: a window with its tabs and its taskbar button, showing tab style, the + button, compact tabs, tab colors, glass, the taskbar badge and its size.
+  - Focus Guard: the page a blocked site shows in the mode you're editing.
+  - Sound Mixer: the "Microphone off" pill on a little screen, at the top or just above the taskbar.
+
 ## 2.29
 - Leanback Mode's quick menu is now yours to set up. Under Quick menu, a small dial shows your menu: click a spot to choose what it does (an action, an app to open or keys to press), its icon and its color, move it left or right, or remove it. Add a spot (up to 8) or reset to the menu it came with.
 - Pressing Y in the quick menu on the TV opens this page at the quick menu.
