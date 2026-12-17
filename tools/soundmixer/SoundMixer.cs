@@ -918,6 +918,58 @@ namespace SoundMixer
             return around + Math.Max(-HueReach, Math.Min(HueReach, d));
         }
 
+        // An app icon cut to what you can see of it, so every row's icon shows at the same size: many icons carry
+        // empty space around the picture (Steam's round logo sits small inside its square). The see-through margin
+        // is trimmed and the picture centred in a square; a picture that fills its square (a tile) keeps a thin
+        // margin, since a full square looks bigger than a round logo of the same width.
+        static readonly Dictionary<ImageSource, ImageSource> trimmed = new Dictionary<ImageSource, ImageSource>();
+        public static ImageSource Trimmed(ImageSource img)
+        {
+            var src = img as BitmapSource;
+            if (src == null) return img;
+            ImageSource hit;
+            if (trimmed.TryGetValue(img, out hit)) return hit;
+            hit = img;
+            try
+            {
+                var bgra = new FormatConvertedBitmap(src, PixelFormats.Bgra32, null, 0);
+                int w = bgra.PixelWidth, h = bgra.PixelHeight;
+                var px = new byte[w * h * 4];
+                bgra.CopyPixels(px, w * 4, 0);
+                int x0 = w, y0 = h, x1 = -1, y1 = -1, solid = 0;
+                for (int y = 0; y < h; y++)
+                    for (int x = 0; x < w; x++)
+                        if (px[(y * w + x) * 4 + 3] > 40)
+                        {
+                            solid++;
+                            if (x < x0) x0 = x; if (x > x1) x1 = x;
+                            if (y < y0) y0 = y; if (y > y1) y1 = y;
+                        }
+                if (x1 >= x0 && y1 >= y0)
+                {
+                    int bw = x1 - x0 + 1, bh = y1 - y0 + 1;
+                    double cover = solid / (double)(bw * bh);
+                    int side = Math.Max(bw, bh);
+                    if (cover > 0.85) side = (int)Math.Round(side * 1.08);
+                    side = Math.Max(side, 1);
+                    if (side != w || bw != w || bh != h)
+                    {
+                        var outPx = new byte[side * side * 4];
+                        int ox = (side - bw) / 2, oy = (side - bh) / 2;
+                        for (int y = 0; y < bh; y++)
+                            Buffer.BlockCopy(px, ((y0 + y) * w + x0) * 4, outPx, ((oy + y) * side + ox) * 4, bw * 4);
+                        var bmp = BitmapSource.Create(side, side, 96, 96, PixelFormats.Bgra32, null, outPx, side * 4);
+                        bmp.Freeze();
+                        hit = bmp;
+                    }
+                }
+            }
+            catch { hit = img; }
+            if (trimmed.Count > 300) trimmed.Clear();
+            trimmed[img] = hit;
+            return hit;
+        }
+
         // The main colour of an app's icon: the most common vivid hue, weighted by how vivid each pixel is. Null for
         // an icon that is mostly grey, black or white (those rows use the slider colour instead).
         public static Color? IconColor(ImageSource img)
@@ -1654,8 +1706,10 @@ namespace SoundMixer
         }
 
         ImageSource icon;
-        public ImageSource Icon { get { return icon; } set { if (icon == value) return; icon = value; Raise("Icon"); Raise("HasIcon"); Raise("ShowInitial"); if (owner != null) owner.Vm.PillsChanged(); else RaisePills(); } }
+        public ImageSource Icon { get { return icon; } set { if (icon == value) return; icon = value; Raise("Icon"); Raise("RowIcon"); Raise("HasIcon"); Raise("ShowInitial"); if (owner != null) owner.Vm.PillsChanged(); else RaisePills(); } }
         public bool HasIcon { get { return Icon != null; } }
+        // The icon as the row shows it: trimmed to what you can see, so every row's icon is the same size.
+        public ImageSource RowIcon { get { return Look.Trimmed(Icon); } }
         public bool ShowInitial { get { return Icon == null; } }
         public Brush Tint { get; set; }
         public string Initial { get; set; }
@@ -7954,6 +8008,17 @@ namespace SoundMixer
                             if (Look.HueDistance(sp[i], sp[j]) < Look.HueGap - 1) { report.AppendLine("FAIL pill hues too close: " + sp[i].ToString("0") + " and " + sp[j].ToString("0")); rc = 1; }
                     }
                     report.AppendLine("pill hue spread: " + string.Join(", ", st.Select((h, i) => h.ToString("0") + "->" + sp[i].ToString("0"))));
+                }
+                // Row icons are trimmed to what you can see: a 40 px round logo in a 64 px icon comes out 40 px square.
+                {
+                    var dv = new DrawingVisual();
+                    using (var dc = dv.RenderOpen()) dc.DrawEllipse(Brushes.SteelBlue, null, new Point(32, 32), 20, 20);
+                    var rtb = new RenderTargetBitmap(64, 64, 96, 96, PixelFormats.Pbgra32);
+                    rtb.Render(dv); rtb.Freeze();
+                    var t = Look.Trimmed(rtb) as BitmapSource;
+                    int side = t == null ? 0 : t.PixelWidth;
+                    report.AppendLine("row icon trim: 64 px icon with a 40 px logo -> " + side + " px");
+                    if (t == null || side < 38 || side > 43 || t.PixelHeight != side) { report.AppendLine("FAIL row icon trim"); rc = 1; }
                 }
                 foreach (var a in vm.Apps)
                 {

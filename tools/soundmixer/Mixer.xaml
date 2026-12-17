@@ -651,11 +651,13 @@
           </Grid.RowDefinitions>
 
           <Button Grid.RowSpan="2" Style="{StaticResource Round}" Width="40" Height="40" Command="{Binding ToggleMute}" AutomationProperties.Name="{Binding MuteTip}" VerticalAlignment="Center">
-            <Grid Width="30" Height="30">
-              <Border CornerRadius="9" Background="{Binding Tint}" Visibility="{Binding ShowInitial, Converter={StaticResource Vis}}">
-                <TextBlock Text="{Binding Initial}" Foreground="#FFFFFF" FontWeight="SemiBold" FontSize="14" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            <!-- Every app's icon shows at one size (RowIcon trims the empty margin some icons have), big enough to
+                 hold its own beside the thick pill slider. -->
+            <Grid Width="32" Height="32">
+              <Border Margin="1" CornerRadius="9" Background="{Binding Tint}" Visibility="{Binding ShowInitial, Converter={StaticResource Vis}}">
+                <TextBlock Text="{Binding Initial}" Foreground="#FFFFFF" FontWeight="SemiBold" FontSize="15" HorizontalAlignment="Center" VerticalAlignment="Center"/>
               </Border>
-              <Image Source="{Binding Icon}" Width="26" Height="26" RenderOptions.BitmapScalingMode="HighQuality" Visibility="{Binding HasIcon, Converter={StaticResource Vis}}"/>
+              <Image Source="{Binding RowIcon}" Width="32" Height="32" RenderOptions.BitmapScalingMode="HighQuality" Visibility="{Binding HasIcon, Converter={StaticResource Vis}}"/>
               <Border Width="16" Height="16" CornerRadius="8" Background="{DynamicResource Danger}" BorderBrush="{DynamicResource Bg}" BorderThickness="2"
                       HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,-4,-4" Visibility="{Binding Muted, Converter={StaticResource Vis}}">
                 <Path Width="6" Height="6" Stretch="Uniform" Stroke="#FFFFFF" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Data="M 0,0 L 6,6 M 6,0 L 0,6"/>
