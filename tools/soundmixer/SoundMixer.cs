@@ -10573,7 +10573,7 @@ namespace SoundMixer
             try
             {
                 Directory.CreateDirectory(a.Profile);
-                string args = "--user-data-dir=\"" + a.Profile + "\" --remote-debugging-port=0 --no-first-run --no-default-browser-check --no-startup-window " +
+                string args = "--user-data-dir=\"" + a.Profile + "\" --remote-debugging-port=0 --enable-devtools-pwa-handler --no-first-run --no-default-browser-check --no-startup-window " +
                               (hidden ? "--headless=new " : "--window-position=-32000,-32000 --window-size=200,200 ") + "about:blank";
                 browser = Process.Start(new ProcessStartInfo(a.Browser, args) { UseShellExecute = false });
                 string[] port = null;
@@ -10614,8 +10614,10 @@ namespace SoundMixer
             finally
             {
                 if (browser != null) { try { browser.WaitForExit(10000); } catch { } }
+                // Whatever is left of the hidden copy (nothing else runs this folder: it wasn't open when this began).
                 foreach (var p in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(a.Browser)))
-                    try { if (Procs.CommandLine((uint)p.Id).IndexOf(a.Profile, StringComparison.OrdinalIgnoreCase) >= 0 && Procs.CommandLine((uint)p.Id).IndexOf("--remote-debugging-port", StringComparison.OrdinalIgnoreCase) >= 0) p.Kill(); } catch { }
+                    try { if (Procs.CommandLine((uint)p.Id).IndexOf(a.Profile, StringComparison.OrdinalIgnoreCase) >= 0) p.Kill(); } catch { }
+                for (int i = 0; i < 20 && Running(a); i++) Thread.Sleep(250);
                 try { File.Delete(portFile); } catch { }
             }
         }
