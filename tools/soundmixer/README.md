@@ -228,7 +228,7 @@ Change all of this in the toolkit tray app (Sound page), or edit
     MicLog=true                   keep a history of microphone level changes
     MediaCard=true                the media card above the mixer
     MediaGlow=true                the glow around it while your pointer is on it
-    GlowStyle=Shift               Shift (color shift), Accent, Sunset, Ocean or White
+    GlowStyle=White               White (soft white, the default), Shift (color shift), Accent, Sunset or Ocean
     GlowColor=#3B6CF6             the color GlowStyle=Accent uses
     GlowBrightness=100            10 to 150 (percent)
     GlowSize=100                  50 to 200 (percent)

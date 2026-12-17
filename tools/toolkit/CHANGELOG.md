@@ -1,5 +1,8 @@
 # Toolkit tray app changelog
 
+## 2.25
+- Sound Mixer page: Soft white is now the default glow color for the media card. If you picked a glow color before, you keep it.
+
 ## 2.24
 - Media Tab Jump no longer touches Windows' own media card in quick settings, so its settings no longer talk about clicking that card or its glow. The Media Tab Jump page keeps the media keys and headphone switches.
 

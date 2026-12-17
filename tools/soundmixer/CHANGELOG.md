@@ -1,5 +1,12 @@
 # Sound Mixer changelog
 
+## 1.71
+- Pills sliders: the microphone, master volume and System sounds sliders are now a neutral graphite, so they never look like one of your apps.
+- Pills sliders: apps whose icons share a color (3CX, Edge and Steam are all the same blue) no longer get look-alike sliders. Going down the list, an app whose color is taken uses its icon's second color if it has one (Edge turns green), and colors that are still too close are nudged apart while staying near each icon's own color.
+- App icons beside the sliders are a little bigger and always the same size. Icons with empty space around them (like Steam's) no longer look smaller than the rest.
+- Pills sliders: the knob now meets the bar with no hairline gap. Its faint shadow, which looked like a thin dark seam around it, is gone, and its edge covers the bar's edge.
+- The media card's hover glow is now soft white by default. If you picked a glow color before, you keep it.
+
 ## 1.70
 - Pressing play on the media card now resumes the player where it is, for every app and browser tab. It never brings the player's window forward anymore. Before, a YouTube tab Edge had put to sleep after a long pause would open in front of you and still not play.
 - When an app or tab says yes to play but stays paused, Sound Mixer asks it once more and then presses the player's own Play button for you, the way a screen reader would. A tab behind other tabs is shown in its window just long enough for that, and the tab you were on comes back. The window stays behind whatever you were using.
