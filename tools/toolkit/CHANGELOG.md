@@ -1,5 +1,11 @@
 # Toolkit tray app changelog
 
+## 2.24
+- Media Tab Jump no longer touches Windows' own media card in quick settings, so its settings no longer talk about clicking that card or its glow. The Media Tab Jump page keeps the media keys and headphone switches.
+
+## 2.23
+- Sound Mixer's slider styles are now called Pills and Classic. Pills (thick sliders in each app's icon color) is the new default, including for everyone who never picked a style. If you chose the old Standard style, you keep it, now called Classic.
+
 ## 2.22
 - "Support on Ko-fi" is now the very top item of the tray right-click menu, with a line under it.
 

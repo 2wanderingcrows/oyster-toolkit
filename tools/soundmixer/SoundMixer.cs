@@ -34,7 +34,7 @@
 //   ShowOsd=true                  show a small panel when a shortcut changes something
 //   VolumeSound=true              play Windows' volume sound when you change the main volume, like Windows does
 //   SliderColors=Accent           slider colours: Accent, Ocean, Sunset, Aurora, Forest, Graphite or #RRGGBB
-//   SliderStyle=Standard          Standard, or AppColors: thick pill sliders, each app in its icon's colour
+//   SliderStyle=AppColors         AppColors (shown as Pills, the default) or Standard (shown as Classic)
 //   GlassPanel=true               a frosted glass background with soft pools of color behind the rows
 //   HiddenApps=                   apps left out of the list (right-click an app, Hide from mixer): key>name>path, joined with |
 //   HiddenOutputs=                outputs left out of every list (right-click an output, Hide from list): id>name>, joined with |
@@ -439,7 +439,7 @@ namespace SoundMixer
             s.VolumeSound = Ini.Bool(d, "VolumeSound", true);
             s.KeepInView = Ini.Bool(d, "KeepIconInView", true);
             s.SliderColors = Ini.Get(d, "SliderColors", "Accent");
-            s.Pills = Ini.Get(d, "SliderStyle", "Standard").Equals("AppColors", StringComparison.OrdinalIgnoreCase);
+            s.Pills = !Ini.Get(d, "SliderStyle", "AppColors").Equals("Standard", StringComparison.OrdinalIgnoreCase);
             s.GlassPanel = Ini.Bool(d, "GlassPanel", true); // on unless you turn it off (2026-12-15)
             s.ScrollStep = Ini.Int(d, "ScrollStep", 2, 1, 20);
             s.HotkeyStep = Ini.Int(d, "HotkeyStep", 5, 1, 25);
@@ -13575,6 +13575,7 @@ namespace SoundMixer
         [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr hwnd, int cmd);
         [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr hwnd);
         [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+        [DllImport("user32.dll")] static extern bool LockSetForegroundWindow(uint code);
         [DllImport("user32.dll")] static extern bool AttachThreadInput(uint a, uint b, bool attach);
         [DllImport("user32.dll")] static extern void SwitchToThisWindow(IntPtr hwnd, bool unknown);
         [DllImport("user32.dll")] static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
@@ -13662,6 +13663,17 @@ namespace SoundMixer
 
         static string PlayInPlaceNow(MediaItem item, Func<bool> playing, Func<bool> stillWanted)
         {
+            // Chrome and Edge bring their window forward when a tab or a page button is used through UI Automation.
+            // While the mixer is in front (its press was the last input), Sound Mixer can lock the foreground so
+            // they can't take it; whatever still gets through is put back at once, and each step says if it did.
+            bool locked = false;
+            try { locked = LockSetForegroundWindow(1); } catch { }
+            try { return PlayInPlaceLocked(item, playing, stillWanted) + (locked ? "" : " Foreground couldn't be locked."); }
+            finally { if (locked) try { LockSetForegroundWindow(2); } catch { } }
+        }
+
+        static string PlayInPlaceLocked(MediaItem item, Func<bool> playing, Func<bool> stillWanted)
+        {
             var timer = Stopwatch.StartNew();
             IntPtr front = GetForegroundWindow();
             string process = (item.Process ?? "").ToLowerInvariant();
@@ -13686,8 +13698,8 @@ namespace SoundMixer
                 if (picked == null) return "none of " + seen + " tabs matched, so its Play button couldn't be reached.";
                 before = SelectedTab(picked.Window);
                 how = SelectQuietly(picked);
-                if (how == null) return "its tab couldn't be selected without clicking, so its Play button couldn't be reached.";
-                how = " (" + how + " in its window, " + seen + " tabs)";
+                if (how == null) return "its tab couldn't be selected without clicking, so its Play button couldn't be reached." + KeepFront(front, "Selecting its tab");
+                how = " (" + how + " in its window, " + seen + " tabs)" + KeepFront(front, "Selecting its tab");
                 w = picked.Window;
             }
             if (w == IntPtr.Zero) return "no window found for the player.";
@@ -13720,7 +13732,7 @@ namespace SoundMixer
                     }
                 }
             }
-            pressed += KeepFront(front);
+            pressed += KeepFront(front, "The press");
             if (before != null && picked != null && before.Element != null)
             {
                 // Leave the window showing what it showed: wait for the player to start (a playing tab is never put
@@ -13728,7 +13740,7 @@ namespace SoundMixer
                 var t = Stopwatch.StartNew();
                 while (t.ElapsedMilliseconds < 3000 && !(playing != null && playing())) Thread.Sleep(100);
                 string back = SelectQuietly(before);
-                pressed += " Put back the tab that was showing (" + (back ?? "couldn't") + ")." + KeepFront(front);
+                pressed += " Put back the tab that was showing (" + (back ?? "couldn't") + ")." + KeepFront(front, "Putting the tab back");
             }
             return pressed + " (" + timer.ElapsedMilliseconds + " ms)";
         }
@@ -14300,13 +14312,15 @@ namespace SoundMixer
 
         // A browser may bring its window forward when its button is pressed; put back whatever was in front (the
         // mixer), so the mixer stays open.
-        static string KeepFront(IntPtr front)
+        static string KeepFront(IntPtr front) { return KeepFront(front, "It"); }
+
+        static string KeepFront(IntPtr front, string what)
         {
             if (front == IntPtr.Zero) return "";
             for (int i = 0; i < 6; i++)
             {
                 Thread.Sleep(50);
-                if (GetForegroundWindow() != front) return " It pulled its window forward; the mixer was put back in front (" + (BringToFront(front) ?? "Windows refused") + ").";
+                if (GetForegroundWindow() != front) return " " + what + " pulled its window forward; the mixer was put back in front (" + (BringToFront(front) ?? "Windows refused") + ").";
             }
             return "";
         }
@@ -14409,7 +14423,7 @@ namespace SoundMixer
             string dir = Path.Combine(Path.GetTempPath(), "oyster-play-test");
             string process = Path.GetFileNameWithoutExtension(exe).ToLowerInvariant();
             var sb = new StringBuilder();
-            Process other = null;
+            System.Windows.Forms.Form stand = null;
             try
             {
                 Directory.CreateDirectory(dir);
@@ -14431,14 +14445,26 @@ namespace SoundMixer
                 }
                 if (win == IntPtr.Zero) return "FAILED: test window not found";
                 Thread.Sleep(1500);
-                // Another window in front of the browser, as the mixer (or anything else) would be.
+                // A window of Sound Mixer's own in front of the browser, as the mixer is when its card is pressed.
                 IntPtr otherWin = IntPtr.Zero;
                 try
                 {
-                    other = Process.Start("notepad.exe");
-                    var ow = Stopwatch.StartNew();
-                    while (otherWin == IntPtr.Zero && ow.ElapsedMilliseconds < 8000) { Thread.Sleep(250); other.Refresh(); otherWin = other.MainWindowHandle; }
-                    if (otherWin != IntPtr.Zero) { BringToFront(otherWin); Thread.Sleep(500); }
+                    var ready = new ManualResetEvent(false);
+                    var ui = new Thread(delegate()
+                    {
+                        try
+                        {
+                            stand = new System.Windows.Forms.Form { Text = "Oyster play test", Width = 420, Height = 300, StartPosition = System.Windows.Forms.FormStartPosition.CenterScreen };
+                            stand.Shown += delegate { ready.Set(); };
+                            System.Windows.Forms.Application.Run(stand);
+                        }
+                        catch { ready.Set(); }
+                    });
+                    ui.IsBackground = true;
+                    ui.SetApartmentState(ApartmentState.STA);
+                    ui.Start();
+                    ready.WaitOne(8000);
+                    if (stand != null) { otherWin = (IntPtr)stand.Invoke(new Func<IntPtr>(() => stand.Handle)); BringToFront(otherWin); Thread.Sleep(500); }
                 }
                 catch { }
                 IntPtr frontBefore = GetForegroundWindow();
@@ -14487,7 +14513,7 @@ namespace SoundMixer
             catch (Exception ex) { sb.Append("FAILED: " + ex.Message); }
             finally
             {
-                try { if (other != null && !other.HasExited) other.Kill(); } catch { }
+                try { if (stand != null) stand.Invoke(new Action(() => stand.Close())); } catch { }
                 foreach (var p in Process.GetProcessesByName(process))
                     try { if (Procs.CommandLine((uint)p.Id).IndexOf(dir, StringComparison.OrdinalIgnoreCase) >= 0) p.Kill(); } catch { }
                 Thread.Sleep(1500);
