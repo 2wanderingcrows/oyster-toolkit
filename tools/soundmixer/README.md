@@ -263,6 +263,11 @@ WHAT IT DOES (AND DOESN'T DO)
   the like is the app's own. A player in a browser tab that's behind another
   tab can't be read, so its card shows no like buttons until that tab is in
   front. Shuffle works the same way for players that don't offer it to Windows.
+- Play never brings a player's window forward. If a player says yes to play
+  but stays paused (Edge does this with a tab it put to sleep), the card asks
+  again and then presses the player's own Play button with UI Automation. A tab
+  behind other tabs is shown inside its window just long enough for that, then
+  the tab you had open there comes back.
 - For a song or video playing in Chrome or Edge, the browser only gives
   Windows a small picture. Sound Mixer looks in the files that browser saved in
   the last few minutes (its cache, on your PC) for the same picture in full

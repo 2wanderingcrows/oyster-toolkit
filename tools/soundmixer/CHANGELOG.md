@@ -1,5 +1,10 @@
 # Sound Mixer changelog
 
+## 1.70
+- Pressing play on the media card now resumes the player where it is, for every app and browser tab. It never brings the player's window forward anymore. Before, a YouTube tab Edge had put to sleep after a long pause would open in front of you and still not play.
+- When an app or tab says yes to play but stays paused, Sound Mixer asks it once more and then presses the player's own Play button for you, the way a screen reader would. A tab behind other tabs is shown in its window just long enough for that, and the tab you were on comes back. The window stays behind whatever you were using.
+- A player that says it's playing but makes no sound is now nudged with pause and play instead of having its window brought forward.
+
 ## 1.68
 - The media card's play/pause button no longer blinks between play and pause after you click it. It changes once, right away, and stays that way while the player catches up. It only switches back if the player really didn't start or stop.
 - A quick play then pause on the media card now always ends paused, even when the player is slow to report back.
