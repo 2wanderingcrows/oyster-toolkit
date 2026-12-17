@@ -8991,16 +8991,16 @@ namespace WindowTabs
                                 Check(Shots.Flat(white) && !Shots.Flat(busy), "a blank white picture is told apart from a real one");
                             }
                             {
-                                var front = g.Current;
-                                N.SetForegroundWindow(front.H); Pump(400);
-                                bool clear = Shots.Uncovered(front.H, W.Frame(front.H));
-                                int before; Shots.TakenCount.TryGetValue("screen", out before);
+                                var frontTab = g.Current;
+                                N.SetForegroundWindow(frontTab.H); Pump(400);
+                                bool clear = Shots.Uncovered(frontTab.H, W.Frame(frontTab.H));
+                                int screenBefore; Shots.TakenCount.TryGetValue("screen", out screenBefore);
                                 Point fat;
-                                using (var shot = Shots.Take(front.H, 400, out fat))
+                                using (var shot = Shots.Take(frontTab.H, 400, out fat))
                                 {
-                                    int after; Shots.TakenCount.TryGetValue("screen", out after);
-                                    Program.Log("test: front tab uncovered " + clear + ", picture " + (shot == null ? "none" : shot.Width + "x" + shot.Height) + ", from the screen " + (after > before));
-                                    if (clear) Check(shot != null && after > before && !Shots.Flat(shot), "a tab in front that nothing covers is pictured from the screen, without asking it to draw itself");
+                                    int screenAfter; Shots.TakenCount.TryGetValue("screen", out screenAfter);
+                                    Program.Log("test: front tab uncovered " + clear + ", picture " + (shot == null ? "none" : shot.Width + "x" + shot.Height) + ", from the screen " + (screenAfter > screenBefore));
+                                    if (clear) Check(shot != null && screenAfter > screenBefore && !Shots.Flat(shot), "a tab in front that nothing covers is pictured from the screen, without asking it to draw itself");
                                 }
                             }
                         }
