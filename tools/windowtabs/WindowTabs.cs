@@ -2372,7 +2372,7 @@ namespace WindowTabs
                 var fromScreen = FromScreen(fr, max);
                 if (fromScreen != null) { at = new Point(fr.X - wr.X, fr.Y - wr.Y); Taken("screen"); return fromScreen; }
             }
-            if (W.ClassOf(h).StartsWith("Chrome_WidgetWin", StringComparison.Ordinal)) { Taken("skipped"); return null; }
+            if (BrowserEngine(h)) { Taken("skipped"); return null; }
             Taken("print");
             try
             {
@@ -2401,6 +2401,28 @@ namespace WindowTabs
                 }
             }
             catch { return null; }
+        }
+
+        delegate bool ChildProc(IntPtr h, IntPtr l);
+        [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr parent, ChildProc proc, IntPtr l);
+        static readonly Dictionary<IntPtr, bool> engine = new Dictionary<IntPtr, bool>();
+
+        // A window drawn by a browser engine: a Chromium window itself (Chrome, Edge, Aloha, Electron apps), or one
+        // holding a WebView2 (the new Teams and Outlook). Asking those to draw themselves makes them flash white.
+        public static bool BrowserEngine(IntPtr h)
+        {
+            bool known;
+            if (engine.TryGetValue(h, out known)) return known;
+            bool found = W.ClassOf(h).StartsWith("Chrome_", StringComparison.Ordinal);
+            if (!found)
+                EnumChildWindows(h, delegate(IntPtr c, IntPtr l)
+                {
+                    if (W.ClassOf(c).StartsWith("Chrome_", StringComparison.Ordinal)) { found = true; return false; }
+                    return true;
+                }, IntPtr.Zero);
+            // only a yes is kept: an app can add its WebView2 a moment after its window opens
+            if (found) { if (engine.Count > 500) engine.Clear(); engine[h] = true; }
+            return found;
         }
 
         // How each picture was taken (for the self-test): "screen", "print" or "skipped".
