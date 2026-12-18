@@ -1,5 +1,9 @@
 # Focus Guard changelog
 
+## 2.7
+- When a block page can't go back to its site by itself, it now leaves a short note in the browser's console saying why, so a stuck page can be looked into.
+- Behind the scenes: the self-test no longer trips over browsers' own first-run prompts. Firefox asked Windows to pin it to the taskbar, and that notification stayed in front of everything, so the test's keystrokes and windows went to it instead of the browser. The test now turns those prompts off in its throwaway browser profiles, reloads pages with the browser's own Reload button instead of a keystroke, and says plainly when a Windows pop-up is in the way.
+
 ## 2.6
 - A blocked site playing in a window behind another app no longer slips through when a Windows notification, Start or search is open at that moment. Windows doesn't let any app come in front of those, and Focus Guard used up its tries on them, so the site kept playing until you clicked into its window. Now Focus Guard waits until they're closed and then swaps the page.
 - If Focus Guard can't bring a window forward, its log now says which window was in the way.

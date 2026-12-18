@@ -1,5 +1,9 @@
 # Sound Mixer changelog
 
+## 1.74
+- Fixed a rare mix-up where Sound Mixer could take one running app for another. Windows soon gives a closed app's number to a newly started one, and Sound Mixer remembered details (like which browser copy a process belongs to) by that number alone. A web app's browser copy could then be left running after Sound Mixer closed it, or another browser window taken for it. It now checks the process is still the same one before trusting what it remembered.
+- Closing a web app's hidden browser copy after installing it now keeps going until every part of it has really closed. Browsers start new helper processes while they close, and one pass could miss them.
+
 ## 1.72
 - A web app with its own slider (YouTube Music, say) no longer shows its site's "Install" banner as if it weren't installed. Sound Mixer now installs the app inside the app's own browser copy too, quietly and once. Apps you split before get this the next time their window is closed.
 - The browser's extra shortcuts and Apps list entry from that install are taken away, so your Start menu and desktop look the same as before.
