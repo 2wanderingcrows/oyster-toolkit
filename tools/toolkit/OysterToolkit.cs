@@ -68,7 +68,7 @@ namespace OysterToolkit
 
     static class Program
     {
-        public const string Version = "2.30";
+        public const string Version = "2.32";
         public const string Site = "https://2wanderingcrows.github.io/oyster-toolkit/";
         public const string Repo = "https://github.com/2wanderingcrows/oyster-toolkit";
         public const string Kofi = "https://ko-fi.com/wanderingcrow";
@@ -620,6 +620,15 @@ namespace OysterToolkit
         }
 
         public static void StartTool(string name, string exe, string args) { lock (Gate(name)) Start(exe, args); }
+
+        // True while the tool is being started or stopped (its gate is held), so a watcher leaves it alone.
+        public static bool Busy(string name)
+        {
+            var g = Gate(name);
+            if (!System.Threading.Monitor.TryEnter(g)) return true;
+            System.Threading.Monitor.Exit(g);
+            return false;
+        }
 
         // Asks the tool to close (exe --exit; null = just end it), gives it graceMs to finish and goes on as soon as it is gone.
         // Still there after that: it is ended, and then "rescue" runs; with force off it is left alone.
@@ -14717,6 +14726,8 @@ namespace OysterToolkit
                 Procs.Background(Fg.Start, Refresh);
             }
 
+            KeepToolsRunning(s);
+
             // The display scale can change while we run (Leanback mode does it): redraw the icons for the new size.
             if (tray != null && TrayIconSize() != lastTraySize) UpdateIcon();
             if (main != null && main.IsVisible) SetWindowIcons(main);
@@ -14731,6 +14742,99 @@ namespace OysterToolkit
             if (s.Tv != lastTv) { lastTv = s.Tv; UpdateIcon(); DropPopups(); }
             if (tray != null)
                 tray.Text = Paused ? "Oyster Toolkit (paused)" : s.LeanRunning ? "Oyster Toolkit: " + (s.Tv ? "Leanback mode" : "desktop mode") : "Oyster Toolkit";
+        }
+
+        // ---- keeping tools that are on running
+        // A tool that is switched on but whose program has gone (it was ended from outside, or quit without a crash
+        // report) used to stay gone until the next sign-in, while its tile said "On, starting". Now it's started again
+        // once it has been missing for a while. Never while the toolkit or that tool is paused, while it's being
+        // started or stopped, during an update, or while an installer is building it. At most three tries an hour, so
+        // a tool that can't stay up isn't started over and over. Leanback isn't watched: starting it changes the display.
+
+        static readonly string[][] Kept =
+        {
+            new[] { "soundmixer", "SoundMixer" }, new[] { "windowtabs", "WindowTabs" }, new[] { "focusguard", "FocusGuard" },
+            new[] { "autozoom", "AutoZoom" }, new[] { "gamemode", "GameMode" }
+        };
+        public const int KeepAfterSec = 20, KeepTries = 3;
+        readonly Dictionary<string, DateTime> missingSince = new Dictionary<string, DateTime>();
+        readonly Dictionary<string, List<DateTime>> keepStarts = new Dictionary<string, List<DateTime>>();
+        readonly HashSet<string> keepGaveUp = new HashSet<string>();
+        DateTime lastCscLook = DateTime.MinValue;
+        bool cscSeen;
+
+        static string ExeFor(string id)
+        {
+            switch (id)
+            {
+                case "autozoom": return P.AzExe;
+                case "focusguard": return P.FgExe;
+                case "soundmixer": return P.SmxExe;
+                case "windowtabs": return P.WtExe;
+                case "gamemode": return P.GmExe;
+            }
+            return null;
+        }
+
+        static bool KeptInstalled(Snap s, string id)
+        {
+            switch (id)
+            {
+                case "autozoom": return s.AzInstalled;
+                case "focusguard": return s.FgInstalled;
+                case "soundmixer": return s.SmxInstalled;
+                case "windowtabs": return s.WtInstalled;
+                case "gamemode": return s.GmInstalled;
+            }
+            return false;
+        }
+
+        // Decides whether a tool that's on but not running should be started now. Kept apart from the clock and the
+        // process list so the self-test can check it.
+        public static bool ShouldRestart(bool installed, bool on, bool running, bool alwaysOn, bool paused, bool toolPaused,
+            bool busy, bool updating, bool building, double missingSec, int recentTries)
+        {
+            if (!installed || running || busy || updating || building) return false;
+            if (!alwaysOn && (!on || paused)) return false;
+            if (toolPaused) return false;
+            return missingSec >= KeepAfterSec && recentTries < KeepTries;
+        }
+
+        void KeepToolsRunning(Snap s)
+        {
+            if (Demo) return;
+            var now = DateTime.Now;
+            bool updating = Updater.State == "updating" || !string.IsNullOrEmpty(Updater.InstallingId);
+            // Installers build each tool with the C# compiler; starting the old copy then would lock the file it writes.
+            if ((now - lastCscLook).TotalSeconds >= 5) { lastCscLook = now; cscSeen = Procs.Running("csc"); }
+            foreach (var k in Kept)
+            {
+                string id = k[0], name = k[1];
+                bool installed = KeptInstalled(s, id), running = ToolRunning(id);
+                if (!installed || running) { missingSince.Remove(id); if (running) keepGaveUp.Remove(id); continue; }
+                DateTime since;
+                if (!missingSince.TryGetValue(id, out since)) { missingSince[id] = since = now; continue; }
+                string exe = ExeFor(id);
+                bool building = cscSeen;
+                try { building = building || (now - File.GetLastWriteTime(exe)).TotalSeconds < 60; } catch { }
+                List<DateTime> tries;
+                if (!keepStarts.TryGetValue(id, out tries)) keepStarts[id] = tries = new List<DateTime>();
+                tries.RemoveAll(delegate(DateTime t) { return (now - t).TotalHours >= 1; });
+                DateTime until;
+                bool on = ToolEnabled(id), alwaysOn = id == "soundmixer";
+                if (!ShouldRestart(installed, on, false, alwaysOn, Paused, ToolPausedUntil(id, out until), Procs.Busy(name), updating, building,
+                    (now - since).TotalSeconds, tries.Count))
+                {
+                    if (on && !Paused && tries.Count >= KeepTries && keepGaveUp.Add(id))
+                        Log.Write(name + " keeps stopping: started it " + KeepTries + " times in the last hour, leaving it off until it's turned on again or the toolkit restarts");
+                    continue;
+                }
+                tries.Add(now);
+                missingSince.Remove(id);
+                Log.Write(name + " is on but stopped running (gone for " + (int)(now - since).TotalSeconds + " s): starting it again");
+                var start = StartFor(id);
+                if (start != null) Procs.Background(delegate { start(); }, Refresh);
+            }
         }
 
         // ---- actions
@@ -16388,6 +16492,27 @@ namespace OysterToolkit
             Save(all, 800, Path.Combine(outDir, "focus-scenes-all.png"), report);
         }
 
+        // A tool that's on but stopped running is started again, only when it's safe to.
+        static int CheckKeepRunning(StringBuilder report)
+        {
+            int rc = 0;
+            Action<bool, string> check = delegate(bool ok, string what) { report.AppendLine((ok ? "ok: " : "FAILED: ") + what); if (!ok) rc |= 1; };
+            // installed, on, running, alwaysOn, paused, toolPaused, busy, updating, building, missingSec, recentTries
+            check(Shell.ShouldRestart(true, true, false, false, false, false, false, false, false, 25, 0), "keep running: a tool that's on and gone for 25 s is started again");
+            check(!Shell.ShouldRestart(true, true, false, false, false, false, false, false, false, 5, 0), "keep running: not after only 5 s (a restart or update may be under way)");
+            check(!Shell.ShouldRestart(true, false, false, false, false, false, false, false, false, 99, 0), "keep running: a tool that's off stays off");
+            check(!Shell.ShouldRestart(true, true, false, false, true, false, false, false, false, 99, 0), "keep running: not while the toolkit is paused");
+            check(Shell.ShouldRestart(true, false, false, true, true, false, false, false, false, 99, 0), "keep running: Sound Mixer (always on) comes back even while paused");
+            check(!Shell.ShouldRestart(true, true, false, false, false, true, false, false, false, 99, 0), "keep running: not while that tool is paused");
+            check(!Shell.ShouldRestart(true, true, false, false, false, false, true, false, false, 99, 0), "keep running: not while it's being started or stopped");
+            check(!Shell.ShouldRestart(true, true, false, false, false, false, false, true, false, 99, 0), "keep running: not during an update");
+            check(!Shell.ShouldRestart(true, true, false, false, false, false, false, false, true, 99, 0), "keep running: not while an installer is building it");
+            check(!Shell.ShouldRestart(true, true, false, false, false, false, false, false, false, 99, Shell.KeepTries), "keep running: gives up after " + Shell.KeepTries + " tries in an hour");
+            check(!Shell.ShouldRestart(false, true, false, false, false, false, false, false, false, 99, 0), "keep running: not when it isn't installed");
+            check(!Procs.Busy("KeepRunningTest"), "keep running: a tool nobody is starting or stopping isn't busy");
+            return rc;
+        }
+
         static int CheckFocusModes(Shell shell, StringBuilder report)
         {
             var f = shell.Vm.Focus;
@@ -16539,6 +16664,7 @@ namespace OysterToolkit
                 // Focus Guard in a mode with no timer, editing a list; then a click on its circle goes through the modes.
                 shell.Vm.Page = "focus";
                 rc |= CheckFocusModes(shell, report);
+                rc |= CheckKeepRunning(report);
                 rc |= Defender.CheckSettling(report);
                 Defender.Sample();
                 Save(main, 1100, Path.Combine(outDir, "settings-focus-modes.png"), report);
