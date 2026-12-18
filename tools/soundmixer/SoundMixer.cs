@@ -8026,9 +8026,9 @@ namespace SoundMixer
                 }
                 foreach (var a in vm.Apps)
                 {
-                    report.AppendLine("pill colour " + a.Name + ": " + (a.IsSystemSounds ? "graphite" : vm.PillColor(a).ToString()));
+                    report.AppendLine("pill color " + a.Name + ": " + (a.IsSystemSounds ? "graphite" : vm.PillColor(a).ToString()));
                     var ic = Look.IconColor(a.Icon);
-                    report.AppendLine("icon colour " + a.Name + ": " + (a.Icon == null ? "no icon" : ic.HasValue ? ic.Value.ToString() : "grey, uses the slider colour"));
+                    report.AppendLine("icon color " + a.Name + ": " + (a.Icon == null ? "no icon" : ic.HasValue ? ic.Value.ToString() : "gray, uses the slider color"));
                 }
                 Look.Shape(null, true, false);
                 foreach (var a in vm.Apps) a.RaisePills();   // like the real panel: pills in, so the level shade hides while it is only a sliver
@@ -8406,9 +8406,9 @@ namespace SoundMixer
                     helpers++;
                     var w = WebApps.ForProcess(pid, exe);
                     if (w != null && w.Id == "selftest") known++;
-                    if (cl.IndexOf("audio", StringComparison.OrdinalIgnoreCase) >= 0) sb.Append("audio process " + (w != null ? "recognised" : "NOT recognised") + "; ");
+                    if (cl.IndexOf("audio", StringComparison.OrdinalIgnoreCase) >= 0) sb.Append("audio process " + (w != null ? "recognized" : "NOT recognized") + "; ");
                 }
-                sb.Append(known + " of " + helpers + " helper processes recognised; window app id: " + WebApps.WindowAumid(a) + "; windows: " + WebApps.Describe(a));
+                sb.Append(known + " of " + helpers + " helper processes recognized; window app id: " + WebApps.WindowAumid(a) + "; windows: " + WebApps.Describe(a));
             }
             catch (Exception ex) { sb.Append("error: " + ex.Message); }
             finally
@@ -14735,7 +14735,7 @@ namespace SoundMixer
             new LikeRule { Service = "Pandora", Kind = "thumbs", Match = new[] { "pandora" }, Processes = new[] { "pandora" },
                            Like = new[] { "thumb up" }, Liked = new string[0], Dislike = new[] { "thumb down" }, Disliked = new string[0], LockedWhenOn = new string[0] },
             new LikeRule { Service = "Deezer", Kind = "heart", Match = new[] { "deezer" }, Processes = new[] { "deezer" },
-                           Like = new[] { "add to favourite tracks", "add to favorite tracks" }, Liked = new[] { "remove from favourite tracks", "remove from favorite tracks" },
+                           Like = new[] { "add to favourite tracks", "add to favorite tracks" }, Liked = new[] { "remove from favourite tracks", "remove from favorite tracks" }, // spelling-ok: Deezer's own button names
                            Dislike = new string[0], Disliked = new string[0], LockedWhenOn = new string[0] },
             new LikeRule { Service = "TIDAL", Kind = "heart", Match = new[] { "tidal" }, Processes = new[] { "tidal" },
                            Like = new[] { "add to my collection", "add to favorites" }, Liked = new[] { "remove from my collection", "remove from favorites" },
