@@ -5694,6 +5694,7 @@ namespace WindowTabs
 
         public void Exit()
         {
+            Program.Stopping = true;
             // If anything below hangs (an app that doesn't answer while its window is shown again), don't linger:
             // a copy that stays running after being told to stop would leave stale tabs on screen.
             var watchdog = new Thread(delegate() { Thread.Sleep(5000); Program.Log("Stop took too long; leaving now."); Environment.Exit(0); });
@@ -9076,6 +9077,7 @@ namespace WindowTabs
     {
         static string logPath;
         static Manager manager;
+        public static volatile bool Stopping; // set once a stop was asked for, so the exit below isn't logged as unexpected
 
         public static string DataDir
         {
@@ -9180,7 +9182,19 @@ namespace WindowTabs
                 Log("Fatal: " + e.ExceptionObject);
                 try { if (manager != null) manager.ShowAll(false); } catch { }
             };
-            Log("Started.");
+            // Leaving any other way than being told to stop is written down, so a copy that went away leaves a time and
+            // a reason in the log. (Only being ended from outside, as Task Manager does, leaves nothing; the toolkit then
+            // notes when it noticed and starts it again.)
+            AppDomain.CurrentDomain.ProcessExit += delegate
+            {
+                if (!Stopping) Log("Leaving without being told to stop (exit code " + Environment.ExitCode + ").");
+            };
+            Microsoft.Win32.SystemEvents.SessionEnding += delegate(object s, Microsoft.Win32.SessionEndingEventArgs e)
+            {
+                Stopping = true;
+                Log("Windows is " + (e.Reason == Microsoft.Win32.SessionEndReasons.SystemShutdown ? "shutting down" : "signing out") + ".");
+            };
+            Log("Started" + (Environment.Is64BitProcess ? "" : " (32-bit)") + ", process " + System.Diagnostics.Process.GetCurrentProcess().Id + ".");
             try
             {
                 manager = new Manager(dir);

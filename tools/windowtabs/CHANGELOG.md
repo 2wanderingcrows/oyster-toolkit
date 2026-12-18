@@ -1,5 +1,9 @@
 # Window Tabs changelog
 
+## 1.36
+- If Window Tabs ever closes without being told to, its log now says when and why (and notes when Windows shuts down or signs out), to help track down a copy that went away.
+- Together with toolkit 2.32, which starts Window Tabs again when it stops running, holding Shift to make tabs no longer stops working until the next sign-in.
+
 ## 1.34
 - Smoother, sharper tab edges. The rounded corners, outlines and glass highlights of the tabs, the + button, the +N pill and the compact tab bar are now drawn at four times the detail and scaled down, so they no longer look jagged or stair-stepped, at any display scale.
 - Titles stay as crisp as before.
