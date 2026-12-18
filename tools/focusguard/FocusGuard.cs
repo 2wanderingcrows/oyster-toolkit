@@ -2833,6 +2833,9 @@ function FindProxyForURL(url, host) { return FocusGuardFind(url, host); }
                     // Windows to pin Firefox to the taskbar: a notification that stays in front until it's answered, so the
                     // keys and windows of every test after it went to the notification instead (CI, 2026-12-17/18).
                     "user_pref(\"browser.preonboarding.enabled\", false);",
+                    // The pin request itself: the onboarding message PIN_FIREFOX_TASKBAR_WIN_OS_PROMPT, sent on the first
+                    // start of a profile (Firefox's OnboardingMessageProvider). The other prefs here didn't stop it.
+                    "user_pref(\"browser.newtabpage.activity-stream.asrouter.providers.onboarding\", \"{\\\"id\\\":\\\"onboarding\\\",\\\"type\\\":\\\"local\\\",\\\"localProvider\\\":\\\"OnboardingMessageProvider\\\",\\\"enabled\\\":false,\\\"exclude\\\":[]}\");",
                     "user_pref(\"browser.promo.pin.enabled\", false);",
                     "user_pref(\"browser.shell.skipDefaultBrowserCheckOnFirstRun\", true);",
                     "user_pref(\"browser.startup.upgradeDialog.enabled\", false);",
