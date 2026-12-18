@@ -130,7 +130,7 @@ sound, and a microphone icon of its own in the tray (green when on, red when
 off, click to switch). In Leanback Mode you can put the shortcut on a
 controller button too.
 
-Lock the level: click the padlock at the end of the microphone's slider. From
+Lock the level: click the padlock beside the microphone's settings button. From
 then on, if an app or Windows changes your microphone's level (some call apps
 quietly turn it down), Sound Mixer gently glides it back to where you set it.
 You can still change it yourself: drag the slider in the mixer and that
