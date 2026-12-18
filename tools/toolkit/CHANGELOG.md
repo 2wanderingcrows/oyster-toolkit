@@ -1,5 +1,8 @@
 # Toolkit tray app changelog
 
+## 2.33
+- The settings window no longer flashes white as it opens, whether you open it from the tray menu's Open Oyster Toolkit or the panel's gear. It now waits until it's fully drawn before it appears, then fades in softly.
+
 ## 2.32
 - A tool that's switched on now comes back by itself if its program stops running. Before, a tool that was ended from outside (or quit without a crash report) stayed gone until the next sign-in, while its tile said "On, starting". The toolkit now starts it again once it has been missing for 20 seconds.
 - This covers Sound Mixer, Window Tabs, Focus Guard, AutoZoom and Game Mode. It never happens while the toolkit or that tool is paused, while the tool is being turned on or off, or during an update. If a tool keeps stopping, the toolkit tries three times in an hour and then leaves it alone, and the log says so.
