@@ -9,7 +9,7 @@
 - Turn it off with "Apps' own menu items" on the Window Tabs page in the toolkit (or AppMenus=false in settings.ini).
 - Taskbar previews of a group's tabs are now all the same size and shape, matching the group's window, every time you point at the button. A tab's picture is kept fresh while it's in front, so a tab you switch away from shows a real preview instead of its app icon.
 - Previews no longer flash white when they appear (seen with Aloha and other browsers): the last picture shows at once and a fresh one follows, and a blank picture never replaces a real one.
-- Pointing at the taskbar button no longer makes a browser-based app in front (like Aloha) flash white: Window Tabs copies what's on screen instead of asking the app to redraw itself, and leaves a covered browser window alone.
+- Pointing at the taskbar button no longer makes a browser-based app in front (like Aloha) flash white: Window Tabs copies what's on screen instead of asking the app to redraw itself, and leaves a covered browser window alone. The full-size view you get while pointing at a preview uses the saved picture too, so the window itself no longer flashes the first time you point at it.
 
 ## 1.34
 - Smoother, sharper tab edges. The rounded corners, outlines and glass highlights of the tabs, the + button, the +N pill and the compact tab bar are now drawn at four times the detail and scaled down, so they no longer look jagged or stair-stepped, at any display scale.

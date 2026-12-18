@@ -2598,6 +2598,7 @@ namespace WindowTabs
         public int LastHr = -1;    // what Windows said to the last preview (self-test)
         public int FreshHr = -1;   // and to the fresh picture sent right after it
         static int asksLogged;
+        static int peeksLogged;
         int askW, askH;
         DateTime freshAt;
         string title;
@@ -2691,8 +2692,15 @@ namespace WindowTabs
                     case WM_DWMSENDICONICLIVEPREVIEWBITMAP:
                     {
                         Point at;
+                        var clock = Stopwatch.StartNew();
+                        int hr;
+                        string size;
                         using (var b = mgr.PreviewImage(Tab, 0, 0, true, out at))
-                            Send(b, at, true);
+                        {
+                            size = b == null ? "nothing" : b.Width + "x" + b.Height;
+                            hr = Send(b, at, true);
+                        }
+                        if (peeksLogged < 30) { peeksLogged++; Program.Log("Peek of \"" + title + "\": sent " + size + " in " + clock.ElapsedMilliseconds + " ms, answer 0x" + hr.ToString("X8")); }
                         m.Result = IntPtr.Zero;
                         return;
                     }
@@ -6648,7 +6656,7 @@ namespace WindowTabs
             Bitmap own = null;
             try
             {
-                if (cur == t && N.IsWindowVisible(t.H) && !N.IsIconic(t.H) && !(quick && !live && t.Shot != null))
+                if (!live && cur == t && N.IsWindowVisible(t.H) && !N.IsIconic(t.H) && !(quick && t.Shot != null))
                 {
                     Point a2;
                     own = Shots.Take(t.H, live ? 16384 : ShotMax, out a2);
@@ -6660,6 +6668,8 @@ namespace WindowTabs
                         if (!live) { if (t.Shot != null) t.Shot.Dispose(); t.Shot = own; t.ShotAt = a2; t.ShotTime = DateTime.UtcNow; own = null; img = t.Shot; }
                     }
                 }
+                // The peek (the full-size view while you point at a preview) never takes a picture: Windows is already
+                // fading the screen then, so a copy of it could be caught half-faded or white. It shows the saved one.
                 bool dark = Taskbar.DarkTaskbar(); // the previews sit on the taskbar
                 if (live)
                 {
@@ -6669,8 +6679,10 @@ namespace WindowTabs
                     var b = new Bitmap(fr.Width, fr.Height, PixelFormat.Format32bppArgb);
                     using (var gr = Graphics.FromImage(b))
                     {
-                        gr.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                        gr.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                        // Windows waits for this picture before it shows the peek, so it's made quickly: a slow
+                        // answer shows as a blank (white) moment where the window should be.
+                        gr.InterpolationMode = img.Size == b.Size ? InterpolationMode.NearestNeighbor : InterpolationMode.Bilinear;
+                        gr.PixelOffsetMode = PixelOffsetMode.Half;
                         gr.CompositingMode = CompositingMode.SourceCopy;
                         gr.DrawImage(img, 0, 0, fr.Width, fr.Height);
                     }
