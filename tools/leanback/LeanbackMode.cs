@@ -496,7 +496,7 @@ namespace LeanbackMode
             sb.AppendLine("#");
             sb.AppendLine("# Pause the controller mouse (AntiMicroX) while a game is the window in front, so the game gets the controller.");
             sb.AppendLine("# A game = anything run from Steam/Epic/Xbox/GOG/EA/Ubisoft/Riot/Rockstar game folders, a folder in GameFolders,");
-            sb.AppendLine("# a game Windows Game Bar has recognised, anything running full screen the way games do (exclusive full screen),");
+            sb.AppendLine("# a game Windows Game Bar has recognized, anything running full screen the way games do (exclusive full screen),");
             sb.AppendLine("# an app in PauseForApps, or (with PauseForLaunchedGames) anything started from a launcher in GameLaunchers,");
             sb.AppendLine("# like an emulator Playnite opens. NotGames lists exe names to never treat as games.");
             sb.AppendLine("# PauseForApps: exe names (* matches anything, e.g. Ryujinx*.exe) or words from the window title, separated by ;");
