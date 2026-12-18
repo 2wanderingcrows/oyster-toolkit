@@ -68,7 +68,7 @@ namespace OysterToolkit
 
     static class Program
     {
-        public const string Version = "2.30";
+        public const string Version = "2.33";
         public const string Site = "https://2wanderingcrows.github.io/oyster-toolkit/";
         public const string Repo = "https://github.com/2wanderingcrows/oyster-toolkit";
         public const string Kofi = "https://ko-fi.com/wanderingcrow";
@@ -620,6 +620,15 @@ namespace OysterToolkit
         }
 
         public static void StartTool(string name, string exe, string args) { lock (Gate(name)) Start(exe, args); }
+
+        // True while the tool is being started or stopped (its gate is held), so a watcher leaves it alone.
+        public static bool Busy(string name)
+        {
+            var g = Gate(name);
+            if (!System.Threading.Monitor.TryEnter(g)) return true;
+            System.Threading.Monitor.Exit(g);
+            return false;
+        }
 
         // Asks the tool to close (exe --exit; null = just end it), gives it graceMs to finish and goes on as soon as it is gone.
         // Still there after that: it is ended, and then "rescue" runs; with force off it is left alone.
@@ -3669,8 +3678,10 @@ namespace OysterToolkit
             catch { return true; }
         }
 
-        public static bool SystemDark() { return !RegLight("AppsUseLightTheme"); }
-        public static bool TaskbarDark() { return !RegLight("SystemUsesLightTheme"); }
+        // The self-test sets this to draw the settings previews as they look with Windows in dark mode.
+        public static bool? PreviewDark;
+        public static bool SystemDark() { return PreviewDark ?? !RegLight("AppsUseLightTheme"); }
+        public static bool TaskbarDark() { return PreviewDark ?? !RegLight("SystemUsesLightTheme"); }
 
         public static Color AccentFor(string key)
         {
@@ -7872,6 +7883,12 @@ namespace OysterToolkit
         bool MicBottom { get { return Get("MicIndicatorPlace", "Top").Equals("Bottom", StringComparison.OrdinalIgnoreCase); } }
         public bool MicTop { get { return !MicBottom; } set { if (value) Put("MicIndicatorPlace", "Top"); } }
         public bool MicBottomPlace { get { return MicBottom; } set { if (value) Put("MicIndicatorPlace", "Bottom"); } }
+        // The preview of the pill on a little screen: Sound Mixer's MicPill, at the top or just above the taskbar.
+        public string PvPillText { get { return MicHold && MicKey.Combo.Length > 0 ? "Hold " + MicKey.Combo + " to talk" : "Microphone off"; } }
+        public VerticalAlignment PvPillPlace { get { return MicBottom ? VerticalAlignment.Bottom : VerticalAlignment.Top; } }
+        public Thickness PvPillMargin { get { return MicBottom ? new Thickness(0, 0, 0, 44) : new Thickness(0, 14, 0, 0); } }
+        public string PvPillCaption { get { return MicBottom ? "Shown above the taskbar while muted" : "Shown at the top of your main screen while muted"; } }
+        public Brush PvTaskbar { get { return Theme.Brush(Theme.TaskbarDark() ? Color.FromArgb(235, 32, 32, 32) : Color.FromArgb(235, 238, 238, 238)); } }
         public bool MicSound { get { return Ini.Bool(cfg, "MicSound", true); } set { Put("MicSound", value ? "true" : "false"); } }
         public bool MicTray { get { return Ini.Bool(cfg, "MicTrayIcon", false); } set { Put("MicTrayIcon", value ? "true" : "false"); } }
         public bool MicStartMuted { get { return Ini.Bool(cfg, "MicStartMuted", false); } set { Put("MicStartMuted", value ? "true" : "false"); } }
@@ -10068,6 +10085,30 @@ namespace OysterToolkit
         }
         public bool HasEditMode { get { return EditMode != null; } }
         public string EditModeTitle { get { var m = EditMode; return m == null ? "" : "What " + m.Name + " blocks"; } }
+
+        // ---- Preview of the page a blocked site shows in the mode being edited (Focus Guard's blocked.html, in
+        // Windows' light or dark colors as the browser shows it, without a running timer).
+        public string PvSite
+        {
+            get
+            {
+                var m = EditMode;
+                if (m != null)
+                    foreach (var pick in new[] { new[] { "video", "youtube.com" }, new[] { "social", "facebook.com" }, new[] { "news", "cnn.com" }, new[] { "shopping", "amazon.com" }, new[] { "gaming", "steampowered.com" }, new[] { "gambling", "bet365.com" } })
+                        if (m.Lists.Contains(pick[0])) return pick[1];
+                return "youtube.com";
+            }
+        }
+        public string PvTitle { get { return PvSite + " can wait"; } }
+        public string PvLede { get { var m = EditMode; return m == null ? "" : "You're in " + m.Name + " mode. It opens again when you switch modes."; } }
+        public string PvCaption { get { var m = EditMode; return m == null ? "" : "What a blocked site shows in " + m.Name + " mode"; } }
+        bool PvDark { get { return Theme.SystemDark(); } }
+        public Brush PvPage { get { return Theme.Brush(PvDark ? "#202020" : "#F3F3F3"); } }
+        public Brush PvCard { get { return Theme.Brush(PvDark ? "#2B2B2B" : "#FFFFFF"); } }
+        public Brush PvInk { get { return Theme.Brush(PvDark ? "#FFFFFF" : "#1A1A1A"); } }
+        public Brush PvMut { get { return Theme.Brush(PvDark ? "#C5C5C5" : "#5C5C5C"); } }
+        public Brush PvLine { get { return Theme.Brush(PvDark ? "#3A3A3A" : "#E5E5E5"); } }
+        public Brush PvBar { get { return Theme.Brush(PvDark ? "#2C2C2C" : "#E9E9EC"); } }
         public string EditModeName
         {
             get { var m = EditMode; return m == null ? "" : m.Name; }
@@ -10929,6 +10970,69 @@ namespace OysterToolkit
             set { Put("Glass", ((int)(Math.Round(value / 5) * 5)).ToString(CultureInfo.InvariantCulture)); }
         }
         public string GlassText { get { return Glass < 1 ? "Off" : ((int)Glass).ToString(CultureInfo.InvariantCulture) + "%"; } }
+
+        // ---- The live preview at the top of the page: a window with its tabs and its taskbar button, drawn with the
+        // same colors, sizes and glass Window Tabs uses (Strip.Draw, GlassPill, DrawBadge), so each switch shows its effect.
+        bool PvDark { get { return ThemeDark || (ThemeAuto && Theme.SystemDark()); } }
+        double PvGlass { get { return Glass / 100.0; } }
+        static Brush VGrad(Color top, Color bottom)
+        {
+            var g = new LinearGradientBrush(top, bottom, new Point(0, 0), new Point(0, 1));
+            g.Freeze();
+            return g;
+        }
+        static Color Argb(int a, int r, int g, int b) { return Color.FromArgb((byte)Math.Max(0, Math.Min(255, a)), (byte)r, (byte)g, (byte)b); }
+        // The row behind the tabs: solid without glass; with glass there is no row, each tab is its own pill.
+        public Brush PvRowBg { get { return PvGlass > 0 ? Brushes.Transparent : Theme.Brush(PvDark ? Argb(255, 30, 31, 36) : Argb(255, 251, 251, 253)); } }
+        public Brush PvRowLine { get { return PvGlass > 0 ? Brushes.Transparent : Theme.Brush(PvDark ? Argb(46, 255, 255, 255) : Argb(28, 0, 0, 0)); } }
+        public Brush PvTabBg
+        {
+            get
+            {
+                if (PvGlass <= 0) return Brushes.Transparent;
+                int a = (int)Math.Round(252 - 42 * PvGlass);
+                Color top = PvDark ? Argb(a, 39, 41, 48) : Argb(a, 250, 250, 253);
+                Color frost = Argb((int)((PvDark ? 26 : 70) * PvGlass), 255, 255, 255);
+                Color a1 = Theme.Mix(top, Colors.White, frost.A / 255.0);
+                a1.A = top.A;
+                return VGrad(a1, top);
+            }
+        }
+        public Brush PvTabLine { get { return PvGlass <= 0 ? Brushes.Transparent : Theme.Brush(PvDark ? Argb(62, 255, 255, 255) : Argb(38, 0, 0, 0)); } }
+        public Brush PvInk { get { return Theme.Brush(PvDark ? Argb(242, 246, 247, 250) : Argb(232, 22, 24, 30)); } }
+        public Brush PvActiveBg { get { return VGrad(PvAccent, Theme.Mix(PvAccent, Colors.Black, 0.12)); } }
+        public Brush PvActiveInk { get { return Theme.Brush(Theme.Luma(PvAccent) > 0.62 ? Argb(235, 20, 20, 24) : Colors.White); } }
+        Color PvAccent { get { Color a = Theme.Accent; return PvDark && Theme.Luma(a) < 0.18 ? Theme.Mix(a, Colors.White, 0.3) : a; } }
+        public Thickness PvTabGap { get { return new Thickness(0, 0, PvGlass > 0 ? 6 : 2, 0); } }
+        public double PvTabWidth { get { return Icons ? 40 : 132; } }
+        public Visibility PvTitles { get { return Icons ? Visibility.Collapsed : Visibility.Visible; } }
+        public Visibility PvPlus { get { return NewTabButton ? Visibility.Visible : Visibility.Collapsed; } }
+        public Visibility PvRow { get { return CompactTabs ? Visibility.Collapsed : Visibility.Visible; } }
+        public Visibility PvTucked { get { return CompactTabs ? Visibility.Visible : Visibility.Collapsed; } }
+        public Brush PvWindowBg { get { return Theme.Brush(PvDark ? Argb(255, 32, 32, 36) : Colors.White); } }
+        public Brush PvWindowLine { get { return Theme.Brush(PvDark ? Argb(255, 58, 58, 64) : Argb(255, 222, 222, 228)); } }
+        public Brush PvWindowInk { get { return Theme.Brush(PvDark ? Argb(150, 255, 255, 255) : Argb(120, 0, 0, 0)); } }
+        public Brush PvWallpaper
+        {
+            get
+            {
+                return PvDark ? Theme.Gradient(Color.FromRgb(0x2B, 0x3A, 0x67), Color.FromRgb(0x5A, 0x2E, 0x6E))
+                              : Theme.Gradient(Color.FromRgb(0x8F, 0xB4, 0xF2), Color.FromRgb(0xC7, 0xA4, 0xEC));
+            }
+        }
+        // The taskbar follows Windows' own taskbar color, as the badge does.
+        bool PvTaskbarDark { get { return Theme.TaskbarDark(); } }
+        public Brush PvTaskbar { get { return Theme.Brush(PvTaskbarDark ? Argb(235, 32, 32, 32) : Argb(235, 238, 238, 238)); } }
+        public Brush PvTaskbarHot { get { return Theme.Brush(PvTaskbarDark ? Argb(26, 255, 255, 255) : Argb(18, 0, 0, 0)); } }
+        public Visibility PvGrouped { get { return TaskbarGroups ? Visibility.Visible : Visibility.Collapsed; } }
+        public Visibility PvUngrouped { get { return TaskbarGroups ? Visibility.Collapsed : Visibility.Visible; } }
+        public Visibility PvBadgeNumber { get { return TaskbarGroups && !BadgeIcons ? Visibility.Visible : Visibility.Collapsed; } }
+        public Visibility PvBadgeApps { get { return TaskbarGroups && BadgeIcons ? Visibility.Visible : Visibility.Collapsed; } }
+        // DrawBadge's disc: 12.5, 14.5 or 15.6 of a 16-pixel icon, here on a 24-pixel one.
+        public double PvBadgeSize { get { return (BadgeSmall ? 12.5 : BadgeLarge ? 15.6 : 14.5) * 1.5; } }
+        public double PvBadgeFont { get { return PvBadgeSize * 0.62; } }
+        public Brush PvBadgeBg { get { return Theme.Brush(PvTaskbarDark ? Argb(255, 248, 248, 250) : Argb(245, 50, 50, 54)); } }
+        public Brush PvBadgeInk { get { return Theme.Brush(PvTaskbarDark ? Argb(255, 30, 30, 34) : Colors.White); } }
 
         public string DropDelayText { get { return DropDelay < 1 ? "None" : (DropDelay / 1000).ToString("0.0#", CultureInfo.CurrentCulture) + " s"; } }
 
@@ -14746,6 +14850,8 @@ namespace OysterToolkit
                 Procs.Background(Fg.Start, Refresh);
             }
 
+            KeepToolsRunning(s);
+
             // The display scale can change while we run (Leanback mode does it): redraw the icons for the new size.
             if (tray != null && TrayIconSize() != lastTraySize) UpdateIcon();
             if (main != null && main.IsVisible) SetWindowIcons(main);
@@ -14760,6 +14866,99 @@ namespace OysterToolkit
             if (s.Tv != lastTv) { lastTv = s.Tv; UpdateIcon(); DropPopups(); }
             if (tray != null)
                 tray.Text = Paused ? "Oyster Toolkit (paused)" : s.LeanRunning ? "Oyster Toolkit: " + (s.Tv ? "Leanback mode" : "desktop mode") : "Oyster Toolkit";
+        }
+
+        // ---- keeping tools that are on running
+        // A tool that is switched on but whose program has gone (it was ended from outside, or quit without a crash
+        // report) used to stay gone until the next sign-in, while its tile said "On, starting". Now it's started again
+        // once it has been missing for a while. Never while the toolkit or that tool is paused, while it's being
+        // started or stopped, during an update, or while an installer is building it. At most three tries an hour, so
+        // a tool that can't stay up isn't started over and over. Leanback isn't watched: starting it changes the display.
+
+        static readonly string[][] Kept =
+        {
+            new[] { "soundmixer", "SoundMixer" }, new[] { "windowtabs", "WindowTabs" }, new[] { "focusguard", "FocusGuard" },
+            new[] { "autozoom", "AutoZoom" }, new[] { "gamemode", "GameMode" }
+        };
+        public const int KeepAfterSec = 20, KeepTries = 3;
+        readonly Dictionary<string, DateTime> missingSince = new Dictionary<string, DateTime>();
+        readonly Dictionary<string, List<DateTime>> keepStarts = new Dictionary<string, List<DateTime>>();
+        readonly HashSet<string> keepGaveUp = new HashSet<string>();
+        DateTime lastCscLook = DateTime.MinValue;
+        bool cscSeen;
+
+        static string ExeFor(string id)
+        {
+            switch (id)
+            {
+                case "autozoom": return P.AzExe;
+                case "focusguard": return P.FgExe;
+                case "soundmixer": return P.SmxExe;
+                case "windowtabs": return P.WtExe;
+                case "gamemode": return P.GmExe;
+            }
+            return null;
+        }
+
+        static bool KeptInstalled(Snap s, string id)
+        {
+            switch (id)
+            {
+                case "autozoom": return s.AzInstalled;
+                case "focusguard": return s.FgInstalled;
+                case "soundmixer": return s.SmxInstalled;
+                case "windowtabs": return s.WtInstalled;
+                case "gamemode": return s.GmInstalled;
+            }
+            return false;
+        }
+
+        // Decides whether a tool that's on but not running should be started now. Kept apart from the clock and the
+        // process list so the self-test can check it.
+        public static bool ShouldRestart(bool installed, bool on, bool running, bool alwaysOn, bool paused, bool toolPaused,
+            bool busy, bool updating, bool building, double missingSec, int recentTries)
+        {
+            if (!installed || running || busy || updating || building) return false;
+            if (!alwaysOn && (!on || paused)) return false;
+            if (toolPaused) return false;
+            return missingSec >= KeepAfterSec && recentTries < KeepTries;
+        }
+
+        void KeepToolsRunning(Snap s)
+        {
+            if (Demo) return;
+            var now = DateTime.Now;
+            bool updating = Updater.State == "updating" || !string.IsNullOrEmpty(Updater.InstallingId);
+            // Installers build each tool with the C# compiler; starting the old copy then would lock the file it writes.
+            if ((now - lastCscLook).TotalSeconds >= 5) { lastCscLook = now; cscSeen = Procs.Running("csc"); }
+            foreach (var k in Kept)
+            {
+                string id = k[0], name = k[1];
+                bool installed = KeptInstalled(s, id), running = ToolRunning(id);
+                if (!installed || running) { missingSince.Remove(id); if (running) keepGaveUp.Remove(id); continue; }
+                DateTime since;
+                if (!missingSince.TryGetValue(id, out since)) { missingSince[id] = since = now; continue; }
+                string exe = ExeFor(id);
+                bool building = cscSeen;
+                try { building = building || (now - File.GetLastWriteTime(exe)).TotalSeconds < 60; } catch { }
+                List<DateTime> tries;
+                if (!keepStarts.TryGetValue(id, out tries)) keepStarts[id] = tries = new List<DateTime>();
+                tries.RemoveAll(delegate(DateTime t) { return (now - t).TotalHours >= 1; });
+                DateTime until;
+                bool on = ToolEnabled(id), alwaysOn = id == "soundmixer";
+                if (!ShouldRestart(installed, on, false, alwaysOn, Paused, ToolPausedUntil(id, out until), Procs.Busy(name), updating, building,
+                    (now - since).TotalSeconds, tries.Count))
+                {
+                    if (on && !Paused && tries.Count >= KeepTries && keepGaveUp.Add(id))
+                        Log.Write(name + " keeps stopping: started it " + KeepTries + " times in the last hour, leaving it off until it's turned on again or the toolkit restarts");
+                    continue;
+                }
+                tries.Add(now);
+                missingSince.Remove(id);
+                Log.Write(name + " is on but stopped running (gone for " + (int)(now - since).TotalSeconds + " s): starting it again");
+                var start = StartFor(id);
+                if (start != null) Procs.Background(delegate { start(); }, Refresh);
+            }
         }
 
         // ---- actions
@@ -16424,6 +16623,27 @@ namespace OysterToolkit
             Save(all, 800, Path.Combine(outDir, "focus-scenes-all.png"), report);
         }
 
+        // A tool that's on but stopped running is started again, only when it's safe to.
+        static int CheckKeepRunning(StringBuilder report)
+        {
+            int rc = 0;
+            Action<bool, string> check = delegate(bool ok, string what) { report.AppendLine((ok ? "ok: " : "FAILED: ") + what); if (!ok) rc |= 1; };
+            // installed, on, running, alwaysOn, paused, toolPaused, busy, updating, building, missingSec, recentTries
+            check(Shell.ShouldRestart(true, true, false, false, false, false, false, false, false, 25, 0), "keep running: a tool that's on and gone for 25 s is started again");
+            check(!Shell.ShouldRestart(true, true, false, false, false, false, false, false, false, 5, 0), "keep running: not after only 5 s (a restart or update may be under way)");
+            check(!Shell.ShouldRestart(true, false, false, false, false, false, false, false, false, 99, 0), "keep running: a tool that's off stays off");
+            check(!Shell.ShouldRestart(true, true, false, false, true, false, false, false, false, 99, 0), "keep running: not while the toolkit is paused");
+            check(Shell.ShouldRestart(true, false, false, true, true, false, false, false, false, 99, 0), "keep running: Sound Mixer (always on) comes back even while paused");
+            check(!Shell.ShouldRestart(true, true, false, false, false, true, false, false, false, 99, 0), "keep running: not while that tool is paused");
+            check(!Shell.ShouldRestart(true, true, false, false, false, false, true, false, false, 99, 0), "keep running: not while it's being started or stopped");
+            check(!Shell.ShouldRestart(true, true, false, false, false, false, false, true, false, 99, 0), "keep running: not during an update");
+            check(!Shell.ShouldRestart(true, true, false, false, false, false, false, false, true, 99, 0), "keep running: not while an installer is building it");
+            check(!Shell.ShouldRestart(true, true, false, false, false, false, false, false, false, 99, Shell.KeepTries), "keep running: gives up after " + Shell.KeepTries + " tries in an hour");
+            check(!Shell.ShouldRestart(false, true, false, false, false, false, false, false, false, 99, 0), "keep running: not when it isn't installed");
+            check(!Procs.Busy("KeepRunningTest"), "keep running: a tool nobody is starting or stopping isn't busy");
+            return rc;
+        }
+
         static int CheckFocusModes(Shell shell, StringBuilder report)
         {
             var f = shell.Vm.Focus;
@@ -16534,6 +16754,21 @@ namespace OysterToolkit
                     shell.Vm.Page = page;
                     Save(main, 1100, Path.Combine(outDir, "settings-" + page + ".png"), report);
                 }
+                // The Window Tabs preview follows each setting: icon tabs, no glass, compact, a number on the badge.
+                {
+                    var wt = shell.Vm.WinTabs;
+                    wt.StyleIcons = true; wt.Glass = 0; wt.BadgeIcons = false; wt.BadgeLarge = true; wt.NewTabButton = false;
+                    bool ok = wt.PvTabWidth == 40 && wt.PvTitles == Visibility.Collapsed && wt.PvBadgeNumber == Visibility.Visible && wt.PvPlus == Visibility.Collapsed && wt.PvRowBg != Brushes.Transparent;
+                    shell.Vm.Page = "tabs";
+                    Save(main, 1100, Path.Combine(outDir, "settings-tabs-icons.png"), report); Save(main, 744, Path.Combine(outDir, "narrow-settings-tabs-icons.png"), report);
+                    wt.CompactTabs = true;
+                    ok &= wt.PvRow == Visibility.Collapsed && wt.PvTucked == Visibility.Visible;
+                    Save(main, 1100, Path.Combine(outDir, "settings-tabs-compact.png"), report); Save(main, 744, Path.Combine(outDir, "narrow-settings-tabs-compact.png"), report);
+                    wt.StyleFull = true; wt.Glass = 60; wt.BadgeIcons = true; wt.BadgeMedium = true; wt.NewTabButton = true; wt.CompactTabs = false;
+                    ok &= shell.Vm.Focus.PvTitle.EndsWith(" can wait");
+                    report.AppendLine((ok ? "ok: " : "FAILED: ") + "the settings previews follow their settings");
+                    if (!ok) rc |= 1;
+                }
                 // The window at its smallest, as a roomy desktop window can be once Leanback mode makes everything bigger:
                 // the sidebar shows only icons and nothing may be cut off or broken mid-word (see Fit).
                 foreach (var page in new[] { "home", "lean", "mtj", "az", "sm", "focus", "sound", "tabs", "game", "privacy", "profiles", "look", "about", "help" })
@@ -16552,6 +16787,7 @@ namespace OysterToolkit
                 shell.Vm.Page = "sound";
                 shell.Vm.Sound.MicOpen = true;
                 Save(main, 1100, Path.Combine(outDir, "settings-sound-mic.png"), report);
+                Save(main, 744, Path.Combine(outDir, "narrow-settings-sound-mic.png"), report);
                 shell.Vm.Sound.MicOpen = false;
                 shell.Vm.Page = "az";
                 foreach (var tab in shell.Vm.Az.ScreenTabs) if (tab.Key == "LG TV SSCR2") tab.IsSelected = true;
@@ -16559,6 +16795,7 @@ namespace OysterToolkit
                 // Focus Guard in a mode with no timer, editing a list; then a click on its circle goes through the modes.
                 shell.Vm.Page = "focus";
                 rc |= CheckFocusModes(shell, report);
+                rc |= CheckKeepRunning(report);
                 rc |= Defender.CheckSettling(report);
                 Defender.Sample();
                 Save(main, 1100, Path.Combine(outDir, "settings-focus-modes.png"), report);
@@ -16592,6 +16829,17 @@ namespace OysterToolkit
                 shell.Vm.Page = "home";
                 shell.Vm.Page = "look";
                 Save(Detach(shell.BuildMain()), 1100, Path.Combine(outDir, "settings-look-dark.png"), report);
+                // The previews (Window Tabs' tabs, Focus Guard's blocked page) with Windows in
+                // dark mode too, so the legibility and fit checks read them in both themes.
+                Theme.PreviewDark = true;
+                foreach (var page in new[] { "tabs", "focus" })
+                {
+                    shell.Vm.Page = page;
+                    var pv = Detach(shell.BuildMain());
+                    Save(pv, 1100, Path.Combine(outDir, "settings-" + page + "-dark.png"), report);
+                    Save(pv, 744, Path.Combine(outDir, "narrow-settings-" + page + "-dark.png"), report);
+                }
+                Theme.PreviewDark = null;
                 var flyDark = Detach(shell.BuildFlyout());
                 shell.Fvm.Refresh();
                 Save(flyDark, 360, Path.Combine(outDir, "tray-menu-dark.png"), report);
@@ -16678,6 +16926,13 @@ namespace OysterToolkit
                     shell.Vm.Page = "sound";
                     shell.Vm.Sound.MicOpen = true;
                     Save(mainDark, 1100, Path.Combine(outDir, tag + "-settings-sound-mic.png"), report);
+                    Theme.PreviewDark = true;
+                    shell.Vm.Sound.MicOpen = false;
+                    var micDark = Detach(shell.BuildMain());
+                    Ui.Settle();
+                    shell.Vm.Sound.MicOpen = true; // opened once it's built, as a click opens it
+                    Save(micDark, 744, Path.Combine(outDir, "narrow-" + tag + "-settings-sound-mic.png"), report);
+                    Theme.PreviewDark = null;
                     shell.Vm.Sound.MicOpen = false;
                     shell.Vm.Page = "home";
                     shell.State.FgInstalled = shell.State.WtInstalled = shell.State.GmInstalled = false;

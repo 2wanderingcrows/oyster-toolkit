@@ -1726,6 +1726,25 @@
                     <TextBlock Text="Where" Style="{StaticResource Label}" VerticalAlignment="Center"/>
                   </DockPanel>
                 </Border>
+                <!-- Preview: the pill on a little screen, where it will show. -->
+                <Border Style="{StaticResource Row}" Visibility="{Binding MicPill, Converter={StaticResource Vis}}" AutomationProperties.Name="Preview of the pill">
+                  <StackPanel>
+                    <Border CornerRadius="10" Height="176" ClipToBounds="True" MaxWidth="500">
+                      <Border.Background><LinearGradientBrush StartPoint="0,0" EndPoint="1,1"><GradientStop Color="#3E6FB0" Offset="0"/><GradientStop Color="#2D8A8A" Offset="1"/></LinearGradientBrush></Border.Background>
+                      <Grid>
+                        <Border VerticalAlignment="Bottom" Height="32" CornerRadius="0,0,10,10" Background="{Binding PvTaskbar}"/>
+                        <Border HorizontalAlignment="Center" VerticalAlignment="{Binding PvPillPlace}" Margin="{Binding PvPillMargin}" CornerRadius="18" Padding="14,8,18,9" Background="#F2202026" BorderBrush="#464650" BorderThickness="1">
+                          <Border.Effect><DropShadowEffect BlurRadius="16" ShadowDepth="3" Direction="270" Opacity="0.3"/></Border.Effect>
+                          <StackPanel Orientation="Horizontal">
+                            <Ellipse Width="10" Height="10" Fill="#FF4D5E" VerticalAlignment="Center"/>
+                            <TextBlock Text="{Binding PvPillText}" Margin="10,0,0,0" FontSize="14" FontWeight="SemiBold" Foreground="White" VerticalAlignment="Center"/>
+                          </StackPanel>
+                        </Border>
+                      </Grid>
+                    </Border>
+                    <TextBlock Text="{Binding PvPillCaption}" Style="{StaticResource Hint}" HorizontalAlignment="Center" Margin="0,8,0,0"/>
+                  </StackPanel>
+                </Border>
                 <Border Style="{StaticResource Row}">
                   <DockPanel>
                     <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" IsChecked="{Binding MicSound, Mode=TwoWay}" AutomationProperties.Name="Play a sound"/>
@@ -1954,6 +1973,39 @@
                       </DataTemplate>
                     </ItemsControl.ItemTemplate>
                   </ItemsControl>
+                </StackPanel>
+              </Border>
+              <!-- Preview: the page a blocked site shows in this mode, drawn as the browser shows it. -->
+              <Border Style="{StaticResource Row}" Visibility="{Binding HasEditMode, Converter={StaticResource Vis}}" AutomationProperties.Name="Preview of the blocked page">
+                <StackPanel>
+                  <Border CornerRadius="10" Background="{Binding PvPage}" BorderBrush="{DynamicResource Line}" BorderThickness="1" ClipToBounds="True" MaxWidth="500">
+                    <StackPanel>
+                      <Border Background="{Binding PvBar}" Padding="12,8">
+                        <DockPanel>
+                          <StackPanel Orientation="Horizontal" VerticalAlignment="Center" DockPanel.Dock="Left">
+                            <Ellipse Width="8" Height="8" Fill="{Binding PvMut}" Opacity="0.45"/><Ellipse Width="8" Height="8" Fill="{Binding PvMut}" Opacity="0.45" Margin="5,0,0,0"/>
+                          </StackPanel>
+                          <Border CornerRadius="11" Background="{Binding PvPage}" Padding="12,3" Margin="12,0,40,0"><TextBlock Text="{Binding PvSite}" FontSize="11.5" Foreground="{Binding PvMut}"/></Border>
+                        </DockPanel>
+                      </Border>
+                      <Border Background="{Binding PvCard}" BorderBrush="{Binding PvLine}" BorderThickness="1" CornerRadius="10" Margin="64,24,64,26" Padding="22,24,22,18">
+                        <Border.Effect><DropShadowEffect BlurRadius="20" ShadowDepth="4" Direction="270" Opacity="0.08"/></Border.Effect>
+                        <StackPanel>
+                          <Grid Width="40" Height="40">
+                            <Ellipse><Ellipse.Fill><LinearGradientBrush StartPoint="0,0" EndPoint="1,1"><GradientStop Color="#22C3E6" Offset="0"/><GradientStop Color="#2B6FE0" Offset="1"/></LinearGradientBrush></Ellipse.Fill></Ellipse>
+                            <Viewbox Width="20" Height="20"><Canvas Width="24" Height="24">
+                              <Path Data="M12,2.5 L19.5,5.5 V11 C19.5,15.6 16.4,19.3 12,21.5 C7.6,19.3 4.5,15.6 4.5,11 V5.5 Z" Stroke="White" StrokeThickness="1.8" StrokeLineJoin="Round"/>
+                              <Path Data="M8.8,11.6 L11,13.8 L15.4,9.4" Stroke="White" StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
+                            </Canvas></Viewbox>
+                          </Grid>
+                          <TextBlock Text="{Binding PvTitle}" FontFamily="{StaticResource DisplayFont}" FontSize="17" FontWeight="SemiBold" Foreground="{Binding PvInk}" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" Margin="0,14,0,6"/>
+                          <TextBlock Text="{Binding PvLede}" FontSize="12" Foreground="{Binding PvMut}" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap"/>
+                          <TextBlock Text="Focus Guard &#183; Oyster Toolkit" FontSize="10" Foreground="{Binding PvMut}" HorizontalAlignment="Center" Margin="0,16,0,0"/>
+                        </StackPanel>
+                      </Border>
+                    </StackPanel>
+                  </Border>
+                  <TextBlock Text="{Binding PvCaption}" Style="{StaticResource Hint}" HorizontalAlignment="Center" Margin="0,8,0,0"/>
                 </StackPanel>
               </Border>
               <Border Style="{StaticResource Row}" Visibility="{Binding HasEditMode, Converter={StaticResource Vis}}">
@@ -2439,6 +2491,75 @@
                 </DockPanel>
               </Border>
             </StackPanel>
+          </Border>
+
+          <!-- Live preview: a window with its tabs and its taskbar button, in Window Tabs' own colors and sizes. -->
+          <Border CornerRadius="14" Margin="0,0,0,16" Background="{Binding PvWallpaper}" ClipToBounds="True" Height="236" AutomationProperties.Name="Preview of your tabs">
+            <Grid>
+              <StackPanel VerticalAlignment="Top" Margin="24,26,24,0" MaxWidth="480">
+                <!-- The tab row above the window -->
+                <Border HorizontalAlignment="Left" Margin="10,0,0,0" Padding="3" CornerRadius="10,10,0,0" Background="{Binding PvRowBg}" BorderBrush="{Binding PvRowLine}" BorderThickness="1,1,1,0" Visibility="{Binding PvRow}">
+                  <StackPanel Orientation="Horizontal">
+                      <Border Height="30" Width="{Binding PvTabWidth}" CornerRadius="8" Background="{Binding PvActiveBg}" BorderBrush="Transparent" BorderThickness="1" Margin="{Binding PvTabGap}">
+                        <DockPanel>
+                          <TextBlock DockPanel.Dock="Right" Text="&#xE8BB;" FontFamily="Segoe MDL2 Assets" FontSize="9" Foreground="{Binding PvActiveInk}" VerticalAlignment="Center" Margin="0,0,10,0" Visibility="{Binding PvTitles}"/>
+                          <Border Width="16" Height="16" CornerRadius="4" Background="#0F6CBD" Margin="11,0,0,0" DockPanel.Dock="Left"><TextBlock Text="O" FontSize="10" FontWeight="Bold" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
+                          <TextBlock Text="Outlook" FontSize="12" FontWeight="SemiBold" Foreground="{Binding PvActiveInk}" VerticalAlignment="Center" Margin="9,0,6,0" Visibility="{Binding PvTitles}"/>
+                        </DockPanel>
+                      </Border>
+                      <Border Height="30" Width="{Binding PvTabWidth}" CornerRadius="8" Background="{Binding PvTabBg}" BorderBrush="{Binding PvTabLine}" BorderThickness="1" Margin="{Binding PvTabGap}">
+                        <DockPanel>
+                          <Border Width="16" Height="16" CornerRadius="4" Background="#107C41" Margin="11,0,0,0" DockPanel.Dock="Left"><TextBlock Text="X" FontSize="10" FontWeight="Bold" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
+                          <TextBlock Text="Budget.xlsx" FontSize="12" FontWeight="SemiBold" Foreground="{Binding PvInk}" VerticalAlignment="Center" Margin="9,0,6,0" Visibility="{Binding PvTitles}"/>
+                        </DockPanel>
+                      </Border>
+                      <Border Height="30" Width="{Binding PvTabWidth}" CornerRadius="8" Background="{Binding PvTabBg}" BorderBrush="{Binding PvTabLine}" BorderThickness="1" Margin="{Binding PvTabGap}">
+                        <DockPanel>
+                          <Border Width="16" Height="16" CornerRadius="4" Background="#168A44" Margin="11,0,0,0" DockPanel.Dock="Left"><TextBlock Text="S" FontSize="10" FontWeight="Bold" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
+                          <TextBlock Text="Spotify" FontSize="12" FontWeight="SemiBold" Foreground="{Binding PvInk}" VerticalAlignment="Center" Margin="9,0,6,0" Visibility="{Binding PvTitles}"/>
+                        </DockPanel>
+                      </Border>
+                      <Border Height="30" Width="30" CornerRadius="8" Background="{Binding PvTabBg}" BorderBrush="{Binding PvTabLine}" BorderThickness="1" Visibility="{Binding PvPlus}">
+                        <TextBlock Text="&#xE710;" FontFamily="Segoe MDL2 Assets" FontSize="11" Foreground="{Binding PvInk}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                      </Border>
+                    </StackPanel>
+                </Border>
+                <Grid>
+                  <Border Height="120" CornerRadius="8" Background="{Binding PvWindowBg}" BorderBrush="{Binding PvWindowLine}" BorderThickness="1" Padding="18,16">
+                    <Border.Effect><DropShadowEffect BlurRadius="18" ShadowDepth="3" Direction="270" Opacity="0.18"/></Border.Effect>
+                    <StackPanel>
+                      <Border Height="8" Width="170" CornerRadius="4" Background="{Binding PvWindowInk}" HorizontalAlignment="Left"/>
+                      <Border Height="5" Width="300" CornerRadius="2.5" Background="{Binding PvWindowInk}" Opacity="0.55" HorizontalAlignment="Left" Margin="0,14,0,0"/>
+                      <Border Height="5" Width="260" CornerRadius="2.5" Background="{Binding PvWindowInk}" Opacity="0.55" HorizontalAlignment="Left" Margin="0,9,0,0"/>
+                      <Border Height="5" Width="280" CornerRadius="2.5" Background="{Binding PvWindowInk}" Opacity="0.55" HorizontalAlignment="Left" Margin="0,9,0,0"/>
+                    </StackPanel>
+                  </Border>
+                  <!-- Compact tabs: tucked into a small bar on the window's top edge until pointed at -->
+                  <Border Width="64" Height="6" CornerRadius="3" Background="{Binding PvActiveBg}" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,4,0,0" Visibility="{Binding PvTucked}"/>
+                </Grid>
+              </StackPanel>
+              <!-- The taskbar -->
+              <Border VerticalAlignment="Bottom" Height="48" CornerRadius="0,0,14,14" Background="{Binding PvTaskbar}">
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
+                  <Border Width="40" Height="40" CornerRadius="5" Margin="2,0" Background="{Binding PvTaskbarHot}" Visibility="{Binding PvGrouped}">
+                    <Grid Width="24" Height="24">
+                      <Border CornerRadius="6" Background="#0F6CBD"><TextBlock Text="O" FontSize="13" FontWeight="Bold" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
+                      <Border Width="{Binding PvBadgeSize}" Height="{Binding PvBadgeSize}" CornerRadius="99" Background="{Binding PvBadgeBg}" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,-6,-5" Visibility="{Binding PvBadgeNumber}">
+                        <TextBlock Text="3" FontSize="{Binding PvBadgeFont}" FontWeight="Bold" Foreground="{Binding PvBadgeInk}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                      </Border>
+                      <Grid HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,-7,-6" Visibility="{Binding PvBadgeApps}">
+                        <Border Width="13" Height="13" CornerRadius="3.5" Background="#168A44" BorderBrush="{Binding PvTaskbar}" BorderThickness="1.5" Margin="0,0,5,5"/>
+                        <Border Width="13" Height="13" CornerRadius="3.5" Background="#107C41" BorderBrush="{Binding PvTaskbar}" BorderThickness="1.5" Margin="5,5,0,0"/>
+                      </Grid>
+                    </Grid>
+                  </Border>
+                  <StackPanel Orientation="Horizontal" Visibility="{Binding PvUngrouped}">
+                    <Border Width="40" Height="40" CornerRadius="5" Margin="2,0" Background="{Binding PvTaskbarHot}"><Border Width="24" Height="24" CornerRadius="6" Background="#0F6CBD"><TextBlock Text="O" FontSize="13" FontWeight="Bold" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border></Border><Border Width="40" Height="40" CornerRadius="5" Margin="2,0"><Border Width="24" Height="24" CornerRadius="6" Background="#107C41"><TextBlock Text="X" FontSize="13" FontWeight="Bold" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border></Border><Border Width="40" Height="40" CornerRadius="5" Margin="2,0"><Border Width="24" Height="24" CornerRadius="6" Background="#168A44"><TextBlock Text="S" FontSize="13" FontWeight="Bold" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border></Border>
+                  </StackPanel>
+                  <Border Width="40" Height="40" CornerRadius="5" Margin="2,0"><Border Width="24" Height="24" CornerRadius="6" Background="#7A5AF8"><TextBlock Text="E" FontSize="13" FontWeight="Bold" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border></Border><Border Width="40" Height="40" CornerRadius="5" Margin="2,0"><Border Width="24" Height="24" CornerRadius="6" Background="#C8621F"><TextBlock Text="F" FontSize="13" FontWeight="Bold" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border></Border>
+                </StackPanel>
+              </Border>
+            </Grid>
           </Border>
 
           <Border Style="{StaticResource Card}">
