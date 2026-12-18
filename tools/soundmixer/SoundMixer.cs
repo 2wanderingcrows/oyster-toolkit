@@ -12447,6 +12447,30 @@ namespace SoundMixer
         static Action<List<MediaItem>> post;
         static long beat = DateTime.UtcNow.Ticks;
 
+        // Everything a play press may do once the player said yes and stayed paused. It's given only the player's
+        // media controls (askPlay, askToggle), so it has no way to touch a window; the self-test checks that the
+        // window in front, the browser's place and its tabs stay just as they were.
+        internal static string ResumeQuietly(Func<bool> playing, Func<bool> stillWanted, Func<bool> askPlay, Func<bool> askToggle, int waitMs)
+        {
+            if (playing()) return "is playing.";
+            if (!stillWanted()) return "was pressed again; not checked.";
+            bool again = askPlay();
+            if (WaitPlaying(playing, waitMs)) return "said yes but stayed paused; asked again, and it played.";
+            if (!stillWanted()) return "said yes but stayed paused; pressed again since, so left alone.";
+            if (playing()) return "said yes but stayed paused; asked again, and it played.";
+            bool toggled = askToggle();
+            if (WaitPlaying(playing, waitMs)) return "said yes but stayed paused; asked again (" + (again ? "accepted" : "refused") + "), then Windows' play/pause toggle started it.";
+            return "said yes but stayed paused; asked again (" + (again ? "accepted" : "refused") + ") and tried the play/pause toggle (" + (toggled ? "accepted" : "refused") +
+                   "), still paused. It doesn't take play from Windows' media controls right now (Edge does this with a tab it has put to sleep). Left alone: nothing was brought forward.";
+        }
+
+        static bool WaitPlaying(Func<bool> playing, int ms)
+        {
+            var t = Stopwatch.StartNew();
+            while (t.ElapsedMilliseconds < ms) { if (playing()) return true; Thread.Sleep(50); }
+            return playing();
+        }
+
         // False when Sound Mixer was built without Windows' media controls (very old Windows).
 #if MEDIACARD
         public static readonly bool Built = true;
@@ -12615,30 +12639,6 @@ namespace SoundMixer
                 t.Start();
             }
             catch { }
-        }
-
-        // Everything a play press may do once the player said yes and stayed paused. It's given only the player's
-        // media controls (askPlay, askToggle), so it has no way to touch a window; the self-test checks that the
-        // window in front, the browser's place and its tabs stay just as they were.
-        internal static string ResumeQuietly(Func<bool> playing, Func<bool> stillWanted, Func<bool> askPlay, Func<bool> askToggle, int waitMs)
-        {
-            if (playing()) return "is playing.";
-            if (!stillWanted()) return "was pressed again; not checked.";
-            bool again = askPlay();
-            if (WaitPlaying(playing, waitMs)) return "said yes but stayed paused; asked again, and it played.";
-            if (!stillWanted()) return "said yes but stayed paused; pressed again since, so left alone.";
-            if (playing()) return "said yes but stayed paused; asked again, and it played.";
-            bool toggled = askToggle();
-            if (WaitPlaying(playing, waitMs)) return "said yes but stayed paused; asked again (" + (again ? "accepted" : "refused") + "), then Windows' play/pause toggle started it.";
-            return "said yes but stayed paused; asked again (" + (again ? "accepted" : "refused") + ") and tried the play/pause toggle (" + (toggled ? "accepted" : "refused") +
-                   "), still paused. It doesn't take play from Windows' media controls right now (Edge does this with a tab it has put to sleep). Left alone: nothing was brought forward.";
-        }
-
-        static bool WaitPlaying(Func<bool> playing, int ms)
-        {
-            var t = Stopwatch.StartNew();
-            while (t.ElapsedMilliseconds < ms) { if (playing()) return true; Thread.Sleep(50); }
-            return playing();
         }
 
         // Is the player playing? Looks at every session with its id, not just the one the press went to: a browser
@@ -14276,6 +14276,60 @@ namespace SoundMixer
         }
         static readonly object pageLock = new object();
         static IUIAutomation pageAutomation;
+
+        // Looks through the window, web page included, for the player's Next or Previous button. One naming the
+        // YouTube shortcut (SHIFT+n / SHIFT+p) or saying video/track/song wins over a bare "Next", which can
+        // also be a scroll arrow somewhere on the page.
+        static IUIAutomationElement PageButton(IUIAutomation ua, IntPtr window, bool next)
+        {
+            string want = next ? "next" : "previous";
+            string key = next ? "shift+n" : "shift+p";
+            var req = ua.CreateCacheRequest();
+            req.AddProperty(NameProperty);
+            req.AddProperty(ControlTypeProperty);
+            req.AddProperty(EnabledProperty);
+            req.AddProperty(AriaProperty);
+            req.put_TreeScope(1 | 2);
+            var queue = new List<IUIAutomationElement> { ua.ElementFromHandle(window) };
+            IUIAutomationElement plain = null;
+            int looked = 0;
+            var t = Stopwatch.StartNew();
+            for (int q = 0; q < queue.Count && looked < 8000 && t.ElapsedMilliseconds < 2000; q++)
+            {
+                IUIAutomationElementArray kids;
+                try { kids = queue[q].BuildUpdatedCache(req).GetCachedChildren(); } catch { continue; }
+                if (kids == null) continue;
+                int count = 0;
+                try { count = kids.get_Length(); } catch { }
+                for (int i = 0; i < count; i++)
+                {
+                    looked++;
+                    try
+                    {
+                        var kid = kids.GetElement(i);
+                        object ty = kid.GetCachedPropertyValue(ControlTypeProperty);
+                        int type = ty is int ? (int)ty : 0;
+                        string name = (kid.GetCachedPropertyValue(NameProperty) as string ?? "").Trim().ToLowerInvariant();
+                        if (type == TButton || type == THyperlink)
+                        {
+                            if (name == want || name.StartsWith(want + " (") || name.StartsWith(want + " video") || name.StartsWith(want + " track") || name.StartsWith(want + " song"))
+                            {
+                                object en = kid.GetCachedPropertyValue(EnabledProperty);
+                                if (en is bool && !(bool)en) continue;
+                                string aria = (kid.GetCachedPropertyValue(AriaProperty) as string ?? "").ToLowerInvariant();
+                                if (name != want || name.Contains(key) || aria.Contains(key)) return kid;
+                                if (plain == null) plain = kid;
+                            }
+                            continue;
+                        }
+                        if (type == TText || type == TImage || type == TEdit || type == TTabItem || type == TSlider || type == TScrollBar) continue;
+                        queue.Add(kid);
+                    }
+                    catch { }
+                }
+            }
+            return plain;
+        }
 
         static Tab FindTab(MediaItem item, List<IntPtr> windows, out int seen)
         {
