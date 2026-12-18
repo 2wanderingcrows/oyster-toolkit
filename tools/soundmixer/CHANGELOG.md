@@ -1,5 +1,10 @@
 # Sound Mixer changelog
 
+## 1.73
+- Play on the media card now only resumes the media. It never brings the app or browser forward, never switches tabs and never takes the focus, not even for a moment. Only clicking the card itself takes you to the player.
+- If a player says yes to play but stays paused (Edge does this with a tab it has put to sleep), Sound Mixer asks it again and tries Windows' play/pause toggle, and that's all. If it still won't play, the card goes back to paused.
+- The microphone's lock now sits beside its settings button, so the microphone slider is as long as the app and master volume sliders and lines up with them.
+
 ## 1.72
 - A web app with its own slider (YouTube Music, say) no longer shows its site's "Install" banner as if it weren't installed. Sound Mixer now installs the app inside the app's own browser copy too, quietly and once. Apps you split before get this the next time their window is closed.
 - The browser's extra shortcuts and Apps list entry from that install are taken away, so your Start menu and desktop look the same as before.
