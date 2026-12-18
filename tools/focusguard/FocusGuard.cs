@@ -2287,8 +2287,9 @@ function FindProxyForURL(url, host) { return FocusGuardFind(url, host); }
   function goBack() {
     if (leaving || !back) return;
     leaving = true;
+    console.info('Focus Guard: no longer blocked, going back to ' + back);
     location.replace(back);
-    setTimeout(function () { if (!leaving) return; leaving = false; poll(); }, 5000);
+    setTimeout(function () { if (!leaving) return; leaving = false; console.info('Focus Guard: still here 5 s later, checking again'); poll(); }, 5000);
   }
   // Put in again for another site (only the part after # changes, so the browser keeps this page): start afresh.
   window.addEventListener('hashchange', function () { location.reload(); });
@@ -2304,7 +2305,7 @@ function FindProxyForURL(url, host) { return FocusGuardFind(url, host); }
   function poll() {
     if (leaving) return;
     var s = document.createElement('script'), done = false;
-    function next() { if (done) return; done = true; if (s.parentNode) s.parentNode.removeChild(s); setTimeout(poll, 1200); }
+    function next(e) { if (done) return; done = true; if (e && e.type == 'error') console.info('Focus Guard: blocked-state.js didn\'t load'); if (s.parentNode) s.parentNode.removeChild(s); setTimeout(poll, 1200); }
     s.onload = s.onerror = next;
     setTimeout(next, 4000);
     s.src = 'blocked-state.js?t=' + Date.now();
@@ -2384,6 +2385,11 @@ function FindProxyForURL(url, host) { return FocusGuardFind(url, host); }
                     report.AppendLine("      browsers Windows lists as installed: " + string.Join(", ", new List<string>(Blocker.InstalledBrowsers()).ToArray()));
                     // The address bar check, in normal and private windows.
                     foreach (var b in found) { Browser(b[0], b[1], b[2], folder, false); Browser(b[0], b[1], b[2], folder, true); }
+                    // The tests below need the front of the screen; a browser's first-run prompt mustn't be holding it
+                    // (Firefox once asked Windows to pin it to the taskbar, and that notification stayed in front).
+                    Thread.Sleep(1500);
+                    string popup = PopupInFront();
+                    Check("no Windows pop-up from the browsers is in front" + (popup == null ? "" : " (" + popup + ")"), popup == null);
                     // A site already open in a window behind another app, when blocking starts.
                     foreach (var b in found) Behind(b[0], b[1], b[2], folder);
                     // Blocking in every browser: Windows' proxy setup script.
@@ -2693,8 +2699,11 @@ function FindProxyForURL(url, host) { return FocusGuardFind(url, host); }
                 var r = NetRules("example.com");
                 Blocker.Current = r;           // the address bar check doesn't run here: no ticks
                 NetBlock.Update(r);
-                int before = NetBlock.Refusals;
+                int before = NetBlock.Refusals, presses = ReloadPresses;
+                string popup = PopupInFront();
+                if (popup != null) report.AppendLine("      a Windows pop-up is in front: " + popup);
                 bool blocked = Reload(win, false, 20000, delegate { return NetBlock.Refusals > before; });
+                if (ReloadPresses == presses) report.AppendLine("      no Reload button found: reloaded with F5");
                 Thread.Sleep(1500);
                 Shot(win, Path.Combine(folder, "net-" + proc + ".png"));
                 report.AppendLine("      after reloading while blocked: " + Title(win) + " (" + (NetBlock.Refusals - before) + " refused)");
@@ -2722,15 +2731,57 @@ function FindProxyForURL(url, host) { return FocusGuardFind(url, host); }
                 if (sw.ElapsedMilliseconds - last > 4000)
                 {
                     last = (int)sw.ElapsedMilliseconds;
-                    Native.SetForegroundWindow(win);
-                    FocusPage(win);
-                    Native.Keys(0x74);   // F5
+                    // The browser's own Reload button, through the accessibility interface: it needs no keyboard focus,
+                    // so it can't go to whatever else is in front (F5 once went to a Windows notification, and the tab
+                    // was never reloaded). F5 only when there's no such button.
+                    if (!PressReload(win))
+                    {
+                        Native.SetForegroundWindow(win);
+                        FocusPage(win);
+                        Native.Keys(0x74);   // F5
+                    }
                 }
                 Thread.Sleep(700);
                 bool shows = Title(win).Contains("Example Domain");
                 if (shows == loaded && sw.ElapsedMilliseconds - last > 2500 && (also == null || also())) return true;
             }
             return false;
+        }
+
+        public static int ReloadPresses;     // reloads done with the Reload button (the rest with F5)
+        static bool PressReload(IntPtr win)
+        {
+            try
+            {
+                var buttons = AutomationElement.FromHandle(win).FindAll(TreeScope.Descendants,
+                    new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Button));
+                foreach (AutomationElement b in buttons)
+                {
+                    string n = b.Current.Name ?? "";
+                    if (!n.Equals("Reload", StringComparison.OrdinalIgnoreCase) && !n.Equals("Refresh", StringComparison.OrdinalIgnoreCase)
+                        && !n.StartsWith("Reload current page", StringComparison.OrdinalIgnoreCase)) continue;
+                    object o;
+                    if (!b.TryGetCurrentPattern(InvokePattern.Pattern, out o)) continue;
+                    ((InvokePattern)o).Invoke();
+                    ReloadPresses++;
+                    return true;
+                }
+            }
+            catch { }
+            return false;
+        }
+
+        // A Windows pop-up in front (a notification, Start, a prompt): it keeps the keyboard and Windows won't let
+        // another window come in front of it, so a test that needs the front says so in its report.
+        static string PopupInFront()
+        {
+            IntPtr fg = Native.GetForegroundWindow();
+            if (fg == IntPtr.Zero) return null;
+            uint pid;
+            Native.GetWindowThreadProcessId(fg, out pid);
+            string proc = Program.ProcName(pid);
+            if (!Blocker.WindowsPopups.Contains(proc)) return null;
+            return Guard.ClassOf(fg) + " '" + Title(fg) + "' of " + proc;
         }
 
         static Blocker.Rules StandingNow() { Blocker.Current = Program.TestStanding(); return Blocker.Current; }
@@ -2777,10 +2828,33 @@ function FindProxyForURL(url, host) { return FocusGuardFind(url, host); }
                     "user_pref(\"trailhead.firstrun.didSeeAboutWelcome\", true);",
                     "user_pref(\"browser.tabs.warnOnClose\", false);",
                     "user_pref(\"browser.warnOnQuit\", false);",
-                    "user_pref(\"app.update.enabled\", false);" }) + "\n");
+                    "user_pref(\"app.update.enabled\", false);",
+                    // Firefox's own first-run and messaging prompts, as Mozilla's test profiles turn them off. One of them asks
+                    // Windows to pin Firefox to the taskbar: a notification that stays in front until it's answered, so the
+                    // keys and windows of every test after it went to the notification instead (CI, 2026-12-17/18).
+                    "user_pref(\"browser.preonboarding.enabled\", false);",
+                    "user_pref(\"browser.promo.pin.enabled\", false);",
+                    "user_pref(\"browser.shell.skipDefaultBrowserCheckOnFirstRun\", true);",
+                    "user_pref(\"browser.startup.upgradeDialog.enabled\", false);",
+                    "user_pref(\"browser.newtabpage.activity-stream.asrouter.providers.cfr\", \"null\");",
+                    "user_pref(\"browser.newtabpage.activity-stream.asrouter.providers.message-groups\", \"null\");",
+                    "user_pref(\"browser.newtabpage.activity-stream.asrouter.providers.messaging-experiments\", \"null\");",
+                    "user_pref(\"browser.newtabpage.activity-stream.asrouter.userprefs.cfr.addons\", false);",
+                    "user_pref(\"browser.newtabpage.activity-stream.asrouter.userprefs.cfr.features\", false);",
+                    "user_pref(\"nimbus.rollouts.enabled\", false);",
+                    "user_pref(\"app.shield.optoutstudies.enabled\", false);",
+                    "user_pref(\"browser.translations.automaticallyPopup\", false);" }) + "\n");
                 return Process.Start(exe, "-profile \"" + profile + "\" -no-remote -new-instance " + (priv ? "-private-window " : "") + url);
             }
-            return Process.Start(exe, "--user-data-dir=\"" + profile + "\" --no-first-run --no-default-browser-check --disable-sync --enable-logging --v=1 "
+            // No offer to translate (example.com now has text in several languages, and Edge offered to translate it
+            // from Russian in a bubble over the page).
+            try
+            {
+                Directory.CreateDirectory(Path.Combine(profile, "Default"));
+                File.WriteAllText(Path.Combine(profile, "Default", "Preferences"), "{\"translate\":{\"enabled\":false}}");
+            }
+            catch { }
+            return Process.Start(exe, "--user-data-dir=\"" + profile + "\" --disable-features=Translate --no-first-run --no-default-browser-check --disable-sync --enable-logging --v=1 "
                 + (priv ? (proc == "msedge" ? "--inprivate " : "--incognito ") : "") + "--new-window " + url);
         }
 
@@ -2918,7 +2992,9 @@ function FindProxyForURL(url, host) { return FocusGuardFind(url, host); }
                 IntPtr front = Native.GetForegroundWindow();
                 report.AppendLine("      in front before blocking: " + (front == pad && pad != IntPtr.Zero ? "the helper window" : front == win ? "the browser" : "something else")
                     + " (helper " + (pad == IntPtr.Zero ? "never showed" : "showed after " + padAt + " ms, brought forward " + padFront) + ")");
-                Check(name + ": another app is in front to start with", front != win && front != IntPtr.Zero);
+                string popupFront = PopupInFront();
+                if (popupFront != null) report.AppendLine("      a Windows pop-up is in front: " + popupFront);
+                Check(name + ": another app is in front to start with", front != win && front != IntPtr.Zero && popupFront == null);
 
                 var r = new Blocker.Rules();
                 r.Sites.Add("example.com");
@@ -2989,6 +3065,7 @@ function FindProxyForURL(url, host) { return FocusGuardFind(url, host); }
                     try { state = File.ReadAllText(Path.Combine(folder, "blocked-state.js")).Trim(); } catch (Exception ex) { state = ex.GetType().Name; }
                     report.AppendLine("      still showing: " + (address ?? "(no address)") + "; title '" + title + "'; blocked-state.js: " + state
                         + "; in front: " + (Native.GetForegroundWindow() == win ? "the browser" : "another window"));
+                    PageClues(profile);
                 }
                 Check(name + ": back on the site once the mode is off", backOn);
             }
@@ -3029,6 +3106,26 @@ function FindProxyForURL(url, host) { return FocusGuardFind(url, host); }
                 for (int i = Math.Max(0, lines.Length - 40); i < lines.Length; i++) if (lines[i].Trim().Length > 0) report.AppendLine("          " + lines[i].TrimEnd());
             }
             catch (Exception ex) { report.AppendLine("        (couldn't look: " + ex.Message + ")"); }
+        }
+
+        // The block page's own notes (console lines) and navigation errors from the browser's log, for a page that
+        // didn't go back by itself.
+        static void PageClues(string profile)
+        {
+            try
+            {
+                string log = Path.Combine(profile, "chrome_debug.log");
+                if (!File.Exists(log)) return;
+                string[] lines;
+                using (var fs = new FileStream(log, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                using (var rd = new StreamReader(fs)) lines = rd.ReadToEnd().Split('\n');
+                var hits = new List<string>();
+                foreach (string l in lines)
+                    if (l.Contains("CONSOLE") || l.Contains("Focus Guard") || l.Contains("net::ERR_") || l.Contains("blocked-state")) hits.Add(l.TrimEnd());
+                report.AppendLine("        from the browser's log (" + hits.Count + " lines; the last ones):");
+                for (int i = Math.Max(0, hits.Count - 20); i < hits.Count; i++) report.AppendLine("          " + (hits[i].Length > 300 ? hits[i].Substring(0, 300) : hits[i]));
+            }
+            catch (Exception ex) { report.AppendLine("        (couldn't read the browser's log: " + ex.Message + ")"); }
         }
 
         // A plain window of this process on a thread of its own, placed so it covers only part of the screen. Waits until
