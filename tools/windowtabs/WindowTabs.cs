@@ -1837,6 +1837,7 @@ namespace WindowTabs
         public DateTime Grace;   // ignore visibility changes until then (we just changed it)
         public DateTime GoneAt;  // when the tab in front was first seen hidden by its app
         public bool ShotFailLogged;
+        public bool PeekTried;   // shown behind the front tab once to take its first picture (see PeekTick)
         public bool Plain;       // it looked like one flat colour the last time it went behind (so flat isn't "not drawn yet")
     }
 
@@ -1869,6 +1870,7 @@ namespace WindowTabs
         public int StagedSeen;     // how many looks in a row found it drawn
         public int StagedLooks;
         public bool StagedCovered; // an app that doesn't draw while it's covered
+        public bool StagedPeek;    // only waiting behind for its picture, not being switched to
         public Tab Current { get { return Active >= 0 && Active < Tabs.Count ? Tabs[Active] : null; } }
         public int IndexOf(IntPtr h) { for (int i = 0; i < Tabs.Count; i++) if (Tabs[i].H == h) return i; return -1; }
         public string Apps()
@@ -1893,7 +1895,7 @@ namespace WindowTabs
         public readonly Group G;
         // The tab drawn as the one in front: the tab being switched to as soon as it's clicked, even while it's still
         // drawing behind the window in front (Manager.Stage), so the row never goes clicked, back, then selected.
-        int Lit { get { int s = G.Staged != null ? G.IndexOf(G.Staged.H) : -1; return s >= 0 ? s : G.Active; } }
+        int Lit { get { int s = G.Staged != null && !G.StagedPeek ? G.IndexOf(G.Staged.H) : -1; return s >= 0 ? s : G.Active; } }
         public Rectangle Capsule;   // the visible pill, in screen pixels
         public bool IsUp, Inside;   // Inside: the row sits in the window's title bar; otherwise it is attached above the window
         double s = 1;
@@ -5694,6 +5696,7 @@ namespace WindowTabs
 
         public void Exit()
         {
+            Program.Stopping = true;
             // If anything below hangs (an app that doesn't answer while its window is shown again), don't linger:
             // a copy that stays running after being told to stop would leave stale tabs on screen.
             var watchdog = new Thread(delegate() { Thread.Sleep(5000); Program.Log("Stop took too long; leaving now."); Environment.Exit(0); });
@@ -5781,7 +5784,7 @@ namespace WindowTabs
             var to = g.Tabs[i];
             if (g.Staged != null)
             {
-                if (g.Staged == to && !now) { g.StagedFocus |= focus; return; } // already on its way
+                if (g.Staged == to && !now) { bool peek = g.StagedPeek; g.StagedPeek = false; g.StagedFocus |= focus; if (peek) UpdateStrip(g); return; } // already on its way
                 Unstage(g, to);
             }
             if (g.Under != null)
@@ -5861,7 +5864,7 @@ namespace WindowTabs
             return true;
         }
 
-        void Stage(Group g, Tab from, Tab to, bool focus)
+        void Stage(Group g, Tab from, Tab to, bool focus, bool peek = false)
         {
             g.Place = W.Placement(from.H);
             g.HavePlace = true;
@@ -5902,6 +5905,7 @@ namespace WindowTabs
             g.Staged = to;
             g.StagedFrom = from.H;
             g.StagedFocus = focus;
+            g.StagedPeek = peek;
             g.StagedAt = DateTime.UtcNow;
             g.StagedSeen = 0;
             g.StagedLooks = 0;
@@ -5926,6 +5930,7 @@ namespace WindowTabs
             var front = g.StagedFrom;
             g.Staged = null;
             g.StagedFrom = IntPtr.Zero;
+            g.StagedPeek = false;
             if (front != IntPtr.Zero) W.ClearSeeThrough(front);
             if (s == null || s == keep || !s.Hidden || !N.IsWindow(s.H) || g.IndexOf(s.H) < 0 || !N.IsWindowVisible(s.H)) return;
             s.Grace = DateTime.UtcNow.AddMilliseconds(700);
@@ -5944,7 +5949,39 @@ namespace WindowTabs
             }
         }
 
-        public int StagedSwitches, StageTimeouts; // for the self-test and the log
+        public int StagedSwitches, StageTimeouts, PeekShots; // for the self-test and the log
+
+        // A hidden tab that has never been on screen while Window Tabs ran has no picture, so its taskbar preview
+        // is only its icon. That happens to every tab but the front one when groups are brought back after Window
+        // Tabs restarts. Such a tab is shown once, right behind the front window where it can't be seen, just long
+        // enough to draw and have its picture taken, the same way a switch waits behind (see Stage). One at a time,
+        // never during a drag, a switch or a close, and only once per tab.
+        DateTime peekNext = DateTime.UtcNow.AddSeconds(2);
+        bool peekAsked;
+        // The self-test only peeks when it asks, so its other checks see hidden tabs stay hidden.
+        public void PeekSoon() { peekAsked = true; peekNext = DateTime.UtcNow; }
+        void PeekTick()
+        {
+            var now = DateTime.UtcNow;
+            if (now < peekNext || !S.TaskbarGroups || previewsFailed || frozen || (Quiet && !peekAsked)) return;
+            if (moving != IntPtr.Zero || movingGroup != IntPtr.Zero || detached != IntPtr.Zero) return;
+            if ((N.GetAsyncKeyState(0x01) & 0x8000) != 0 || (N.GetAsyncKeyState(0x02) & 0x8000) != 0) return; // a button is down
+            foreach (var g in Groups) if (g.Staged != null || g.Under != null) return;
+            foreach (var g in Groups.ToArray())
+            {
+                var cur = g.Current;
+                if (cur == null) continue;
+                foreach (var t in g.Tabs)
+                {
+                    if (t == cur || t.Shot != null || t.PeekTried || !t.Hidden) continue;
+                    if (!CanStage(g, cur, t)) continue;
+                    t.PeekTried = true;
+                    peekNext = now.AddMilliseconds(1000);
+                    Stage(g, cur, t, false, true);
+                    return;
+                }
+            }
+        }
         public int RowCovered; // switches where the new tab came up over its own tab row (self-test)
         public bool RowOnTop = true; // (self-test turns it off to compare)
         void StageTick()
@@ -5975,6 +6012,16 @@ namespace WindowTabs
                     Program.Log("Switch to \"" + t.Title + "\": still not drawn after " + StageMaxMs + " ms, shown anyway.");
                 }
                 if (!ready) { any = true; continue; }
+                if (g.StagedPeek)
+                {
+                    // Only here for its picture: take it (unless it never drew) and hide it again. The tab in front stays.
+                    bool drawn = t.Plain || slow || g.StagedSeen >= 2;
+                    if (drawn) { Snap(t); var px = ProxyOf(t.H); if (px != null) px.Invalidate(); }
+                    PeekShots++;
+                    Program.Log("Took a first picture of \"" + t.Title + "\" for its preview" + (drawn ? "" : ": it didn't draw, so none") + ".");
+                    Unstage(g, null);
+                    continue;
+                }
                 if (Quiet) Program.Log("Staged switch to \"" + t.Title + "\" after " + (int)ms + " ms: " + (t.Plain ? "plain" : slow ? "slow capture" : g.StagedSeen >= 2 ? "drawn" : g.StagedCovered ? "covered" : ms >= StageMaxMs ? "timeout" : "front went away") + ", looks " + g.StagedLooks);
                 int i = g.IndexOf(t.H);
                 bool focus = g.StagedFocus;
@@ -6064,7 +6111,7 @@ namespace WindowTabs
         {
             if (!Groups.Contains(g) || g.Tabs.Count < 2) return;
             int n = g.Tabs.Count;
-            int from = g.Staged != null && g.IndexOf(g.Staged.H) >= 0 ? g.IndexOf(g.Staged.H) : g.Active; // pressed again before the last switch showed
+            int from = g.Staged != null && !g.StagedPeek && g.IndexOf(g.Staged.H) >= 0 ? g.IndexOf(g.Staged.H) : g.Active; // pressed again before the last switch showed
             SwitchTo(g, ((from + dir) % n + n) % n, focus);
         }
 
@@ -6243,6 +6290,7 @@ namespace WindowTabs
             if ((now - lastFileCheck).TotalMilliseconds > 1000) { lastFileCheck = now; LoadFiles(false); }
             Reconcile();
             SeeThroughSweep();
+            Safe(PeekTick);
             foreach (var g in Groups.ToArray())
             {
                 foreach (var t in g.Tabs)
@@ -8728,6 +8776,20 @@ namespace WindowTabs
                 Check(on[1] < 0 || on[1] <= 900, "the switch to a slow-drawing tab still happens within a moment");
                 m.Activate(g, g.IndexOf(jul), false);
                 Pump(300);
+                // A hidden tab with no picture yet (as after Window Tabs restarts) gets one, unseen.
+                {
+                    var lz = g.Tabs[g.IndexOf(lazy)];
+                    if (lz.Shot != null) { lz.Shot.Dispose(); lz.Shot = null; }
+                    lz.PeekTried = false;
+                    int pk0 = m.PeekShots;
+                    m.PeekSoon();
+                    var pw = Stopwatch.StartNew();
+                    while (lz.Shot == null && pw.ElapsedMilliseconds < 5000) Pump(100);
+                    Pump(300);
+                    Program.Log("test: first picture of a hidden tab: " + (lz.Shot != null ? "taken after " + pw.ElapsedMilliseconds + " ms" : "none") + ", peeks " + (m.PeekShots - pk0));
+                    Check(lz.Shot != null, "a hidden tab with no picture gets one for its taskbar preview");
+                    Check(g.Current != null && g.Current.H == jul && lz.Hidden && !N.IsWindowVisible(lazy), "taking that picture leaves the front tab in front and the other one hidden");
+                }
                 m.Cycle(g, 1, false);
                 m.Cycle(g, 1, false); // pressed twice before the first switch showed: back to where it started, nothing left showing behind
                 Pump(1200);
@@ -9076,6 +9138,7 @@ namespace WindowTabs
     {
         static string logPath;
         static Manager manager;
+        public static volatile bool Stopping; // set once a stop was asked for, so the exit below isn't logged as unexpected
 
         public static string DataDir
         {
@@ -9180,7 +9243,19 @@ namespace WindowTabs
                 Log("Fatal: " + e.ExceptionObject);
                 try { if (manager != null) manager.ShowAll(false); } catch { }
             };
-            Log("Started.");
+            // Leaving any other way than being told to stop is written down, so a copy that went away leaves a time and
+            // a reason in the log. (Only being ended from outside, as Task Manager does, leaves nothing; the toolkit then
+            // notes when it noticed and starts it again.)
+            AppDomain.CurrentDomain.ProcessExit += delegate
+            {
+                if (!Stopping) Log("Leaving without being told to stop (exit code " + Environment.ExitCode + ").");
+            };
+            Microsoft.Win32.SystemEvents.SessionEnding += delegate(object s, Microsoft.Win32.SessionEndingEventArgs e)
+            {
+                Stopping = true;
+                Log("Windows is " + (e.Reason == Microsoft.Win32.SessionEndReasons.SystemShutdown ? "shutting down" : "signing out") + ".");
+            };
+            Log("Started" + (Environment.Is64BitProcess ? "" : " (32-bit)") + ", process " + System.Diagnostics.Process.GetCurrentProcess().Id + ".");
             try
             {
                 manager = new Manager(dir);

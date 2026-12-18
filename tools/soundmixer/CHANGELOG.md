@@ -1,5 +1,21 @@
 # Sound Mixer changelog
 
+## 1.72
+- A web app with its own slider (YouTube Music, say) no longer shows its site's "Install" banner as if it weren't installed. Sound Mixer now installs the app inside the app's own browser copy too, quietly and once. Apps you split before get this the next time their window is closed.
+- The browser's extra shortcuts and Apps list entry from that install are taken away, so your Start menu and desktop look the same as before.
+
+## 1.71
+- Pills sliders: the microphone, master volume and System sounds sliders are now a neutral graphite, so they never look like one of your apps.
+- Pills sliders: apps whose icons share a color (3CX, Edge and Steam are all the same blue) no longer get look-alike sliders. Going down the list, an app whose color is taken uses its icon's second color if it has one (Edge turns green), and colors that are still too close are nudged apart while staying near each icon's own color.
+- App icons beside the sliders are a little bigger and always the same size. Icons with empty space around them (like Steam's) no longer look smaller than the rest.
+- Pills sliders: the knob now meets the bar with no hairline gap. Its faint shadow, which looked like a thin dark seam around it, is gone, and its edge covers the bar's edge.
+- The media card's hover glow is now soft white by default. If you picked a glow color before, you keep it.
+
+## 1.70
+- Pressing play on the media card now resumes the player where it is, for every app and browser tab. It never brings the player's window forward anymore. Before, a YouTube tab Edge had put to sleep after a long pause would open in front of you and still not play.
+- When an app or tab says yes to play but stays paused, Sound Mixer asks it once more and then presses the player's own Play button for you, the way a screen reader would. A tab behind other tabs is shown in its window just long enough for that, and the tab you were on comes back. The window stays behind whatever you were using.
+- A player that says it's playing but makes no sound is now nudged with pause and play instead of having its window brought forward.
+
 ## 1.69
 - Pills (the thick sliders in each app's icon color, before called App colors) is now the default slider style, including for anyone who never picked one. Anyone who chose the old Standard style keeps it, now called Classic.
 - App colors sliders: the round knob now sits flush against the bar. The thin light ring around it, which looked like a small gap between the knob and the colored bar, is gone, and the knob's shadow is softer.

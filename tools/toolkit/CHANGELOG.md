@@ -1,5 +1,41 @@
 # Toolkit tray app changelog
 
+## 2.32
+- A tool that's switched on now comes back by itself if its program stops running. Before, a tool that was ended from outside (or quit without a crash report) stayed gone until the next sign-in, while its tile said "On, starting". The toolkit now starts it again once it has been missing for 20 seconds.
+- This covers Sound Mixer, Window Tabs, Focus Guard, AutoZoom and Game Mode. It never happens while the toolkit or that tool is paused, while the tool is being turned on or off, or during an update. If a tool keeps stopping, the toolkit tries three times in an hour and then leaves it alone, and the log says so.
+
+## 2.30
+- Live previews in settings. They change as soon as you flip a setting:
+  - Window Tabs: a window with its tabs and its taskbar button, showing tab style, the + button, compact tabs, tab colors, glass, the taskbar badge and its size.
+  - Focus Guard: the page a blocked site shows in the mode you're editing.
+  - Sound Mixer: the "Microphone off" pill on a little screen, at the top or just above the taskbar.
+
+## 2.29
+- Leanback Mode's quick menu is now yours to set up. Under Quick menu, a small dial shows your menu: click a spot to choose what it does (an action, an app to open or keys to press), its icon and its color, move it left or right, or remove it. Add a spot (up to 8) or reset to the menu it came with.
+- Pressing Y in the quick menu on the TV opens this page at the quick menu.
+- Help has a new entry on changing the quick menu.
+
+## 2.28
+- Scrolling in the settings window is smoother. On PCs with an NVIDIA graphics card, the settings window drew everything on the CPU, which couldn't redraw the glass look fast enough to keep up with the screen; it now uses the graphics card while it's open. The tray panel, menus and tooltips still draw on the CPU.
+- A mouse wheel notch now eases in and out, and quick notches in a row build up speed and coast to a stop instead of starting over each time. Touchpad scrolling stays right under your fingers.
+
+## 2.27
+- Sound Mixer is always on now. Its tray panel tile and its On/Off switches are gone, Pause 1 hour and Turn off all leave it running, and profiles no longer switch it. If you had turned it off, it comes back on by itself.
+- The microphone tile stays, and keeps working while the toolkit is paused.
+- New tray panel order: Desktop/Leanback mode, Focus Guard, Window Tabs, Game Mode, Microphone, AutoZoom, Defender. Your panel takes this order once; you can still drag tiles around afterward.
+
+## 2.26
+- Settings pages are about settings now. The intro paragraphs under each tool's name are gone, apart from a short line where it explains how a page works (AutoZoom, Privacy and security, Profiles).
+- Sound Mixer's page no longer has the big "Playing on" banner or the note under it. "Open the mixer" is a small link beside the Sliders heading, so you can still watch style changes as you make them.
+- Game Mode's banner is gone; turn a mode on or off from its own card. Window Tabs' banner is a plain "Open groups" row with Ungroup all.
+- Shorter notes at the bottom of Sound Mixer, Window Tabs, Game Mode and Privacy and security, and the All tools banner just says how many tools are on.
+
+## 2.25
+- Sound Mixer page: Soft white is now the default glow color for the media card. If you picked a glow color before, you keep it.
+
+## 2.24
+- Media Tab Jump no longer touches Windows' own media card in quick settings, so its settings no longer talk about clicking that card or its glow. The Media Tab Jump page keeps the media keys and headphone switches.
+
 ## 2.23
 - Sound Mixer's slider styles are now called Pills and Classic. Pills (thick sliders in each app's icon color) is the new default, including for everyone who never picked a style. If you chose the old Standard style, you keep it, now called Classic.
 

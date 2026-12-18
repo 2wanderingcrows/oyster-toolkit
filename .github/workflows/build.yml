@@ -145,7 +145,7 @@ jobs:
           $p = Start-Process -FilePath $exe -ArgumentList '--selftest', "`"$shots`"", "`"$layout`"" -Wait -PassThru
           Get-Content (Join-Path $shots 'selftest.txt') -ErrorAction SilentlyContinue
           # The website picture and the icon as text, so they can be read from the log too.
-          foreach ($f in 'tray-submenu-left.png', 'settings-menu.png', 'dark-settings-menu.png', 'dark-amber-settings-menu.png', 'site-toolkit.png', 'icon-oyster.png', 'icon-oyster-sizes.png', 'settings-thanks.png', 'settings-thanks-dark.png', 'settings-help.png', 'dark-settings-help.png', 'tray-menu.png', 'tray-menu-dark.png', 'settings-focus.png', 'settings-focus-modes.png', 'dark-tray-menu-more-list.png', 'settings-privacy.png', 'dark-settings-privacy.png', 'dark-settings-home.png', 'settings-home.png', 'focus-scenes-all.png', 'focus-scene-off.png', 'focus-scene-work.png', 'focus-scene-study.png', 'focus-scene-deep.png', 'focus-scene-reading.png', 'dark-focus-scene-off.png', 'dark-focus-scene-work.png', 'dark-focus-scene-study.png', 'dark-focus-scene-deep.png', 'dark-focus-scene-reading.png') {
+          foreach ($f in 'tray-submenu-left.png', 'settings-menu.png', 'dark-settings-menu.png', 'dark-amber-settings-menu.png', 'site-toolkit.png', 'icon-oyster.png', 'icon-oyster-sizes.png', 'settings-thanks.png', 'settings-thanks-dark.png', 'settings-help.png', 'dark-settings-help.png', 'tray-menu.png', 'tray-menu-dark.png', 'settings-focus.png', 'settings-focus-modes.png', 'dark-tray-menu-more-list.png', 'settings-privacy.png', 'dark-settings-privacy.png', 'dark-settings-home.png', 'settings-home.png', 'focus-scenes-all.png', 'focus-scene-off.png', 'focus-scene-work.png', 'focus-scene-study.png', 'focus-scene-deep.png', 'focus-scene-reading.png', 'dark-focus-scene-off.png', 'dark-focus-scene-work.png', 'dark-focus-scene-study.png', 'dark-focus-scene-deep.png', 'dark-focus-scene-reading.png', 'settings-lean.png', 'dark-settings-lean.png') {
             $png = Join-Path $shots $f
             if (Test-Path $png) { Write-Host "PNG-BEGIN $f"; [Convert]::ToBase64String([IO.File]::ReadAllBytes($png)) -split '(.{4000})' | Where-Object { $_ } | ForEach-Object { Write-Host "PNG: $_" }; Write-Host "PNG-END $f" }
           }
@@ -257,6 +257,18 @@ jobs:
           $png = Join-Path $shots 'leanback-quick-menu.png'
           $p = Start-Process -FilePath $exe -ArgumentList '--render-menu', "`"$png`"" -Wait -PassThru
           if (-not (Test-Path $png)) { Write-Host "::error::the quick menu wasn't drawn (exit $($p.ExitCode))"; exit 1 }
+          # The light look too, with a long app name and custom icons and colors, and both pictures as text in the log.
+          $light = Join-Path $shots 'leanback-quick-menu-light.png'
+          $items = 'Mode;Sound|music|#FF7AC6;Keyboard;Windows;Run:C:\Windows\System32\SystemSettingsAdminFlows.exe|settings|#FFB938;Close;Keys:Ctrl+Shift+T;ControllerOff'
+          $p = Start-Process -FilePath $exe -ArgumentList '--render-menu', "`"$light`"", "`"$items`"", 'light' -Wait -PassThru
+          if (-not (Test-Path $light)) { Write-Host "::error::the light quick menu wasn't drawn (exit $($p.ExitCode))"; exit 1 }
+          Add-Type -AssemblyName System.Drawing
+          foreach ($f in $png, $light) {
+            $img = [Drawing.Image]::FromFile($f); $small = New-Object Drawing.Bitmap $img, 960, 540; $img.Dispose()
+            $ms = New-Object IO.MemoryStream; $small.Save($ms, [Drawing.Imaging.ImageFormat]::Png); $small.Dispose()
+            $n = Split-Path -Leaf $f
+            Write-Host "PNG-BEGIN $n"; [Convert]::ToBase64String($ms.ToArray()) -split '(.{4000})' | Where-Object { $_ } | ForEach-Object { Write-Host "PNG: $_" }; Write-Host "PNG-END $n"
+          }
           $out = Join-Path $env:RUNNER_TEMP 'audio.txt'
           $p = Start-Process -FilePath $exe -ArgumentList '--list-audio', "`"$out`"" -Wait -PassThru
           if (-not (Test-Path $out)) { Write-Host "::error::--list-audio wrote nothing (exit $($p.ExitCode))"; exit 1 }

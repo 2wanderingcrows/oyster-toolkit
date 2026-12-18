@@ -68,7 +68,7 @@ namespace OysterToolkit
 
     static class Program
     {
-        public const string Version = "2.22";
+        public const string Version = "2.32";
         public const string Site = "https://2wanderingcrows.github.io/oyster-toolkit/";
         public const string Repo = "https://github.com/2wanderingcrows/oyster-toolkit";
         public const string Kofi = "https://ko-fi.com/wanderingcrow";
@@ -111,11 +111,13 @@ namespace OysterToolkit
                 Legacy.CopySettings(); // from Windows Unlocked Toolkit, the toolkit's old name
                 IconCache.RefreshIfNew();
                 // WPF draws through DirectX, which NVIDIA's overlay mistakes for a game starting ("Press Alt+' to open
-                // NVIDIA Overlay"). With an NVIDIA driver installed, draw on the CPU instead; these windows are small.
+                // NVIDIA Overlay"). With an NVIDIA driver installed, the panel, menus and tooltips draw on the CPU
+                // instead; they're small. The settings window is big and scrolls, so it uses the graphics card while
+                // it's open (GpuDrawing), or scrolling it can't keep up with the screen.
                 try
                 {
                     if (File.Exists(Path.Combine(Environment.SystemDirectory, "nvapi64.dll")))
-                        System.Windows.Media.RenderOptions.ProcessRenderMode = System.Windows.Interop.RenderMode.SoftwareOnly;
+                        GpuDrawing.CpuByDefault();
                 }
                 catch { }
                 var app = new Application();
@@ -127,6 +129,7 @@ namespace OysterToolkit
                 };
                 Ui.LoadTheme(app);
                 SmoothScroll.Install(delegate { return Theme.Animate; });
+                SmoothScroll.ScrollLog = delegate(string line) { Log.Write(line + (RenderOptions.ProcessRenderMode == System.Windows.Interop.RenderMode.SoftwareOnly ? ", CPU drawing" : ", graphics card")); };
                 ClickSound.Install();
                 var shell = new Shell(false);
                 shell.Start(first == "--settings" || StartPage != null);
@@ -618,6 +621,15 @@ namespace OysterToolkit
 
         public static void StartTool(string name, string exe, string args) { lock (Gate(name)) Start(exe, args); }
 
+        // True while the tool is being started or stopped (its gate is held), so a watcher leaves it alone.
+        public static bool Busy(string name)
+        {
+            var g = Gate(name);
+            if (!System.Threading.Monitor.TryEnter(g)) return true;
+            System.Threading.Monitor.Exit(g);
+            return false;
+        }
+
         // Asks the tool to close (exe --exit; null = just end it), gives it graceMs to finish and goes on as soon as it is gone.
         // Still there after that: it is ended, and then "rescue" runs; with force off it is left alone.
         public static void StopTool(string name, string exe, int askMs, int graceMs, bool force, Action rescue)
@@ -708,10 +720,10 @@ namespace OysterToolkit
 
         public static bool RunParked(string name) { return File.Exists(Path.Combine(P.Parked, name + ".run.txt")); }
 
-        public static void SetRun(string name, bool on)
+        public static void SetRun(string name, bool on, bool endWelcome = true)
         {
             if (Shell.Demo) return;
-            if (on) Welcome.End();
+            if (on && endWelcome) Welcome.End();
             string parked = Path.Combine(P.Parked, name + ".run.txt");
             try
             {
@@ -1102,6 +1114,16 @@ namespace OysterToolkit
         public static bool Enabled { get { return !Startup.RunParked(RunName); } }
         public static void Start() { Procs.StartTool("SoundMixer", P.SmxExe, ""); }
         public static void Stop() { Procs.StopTool("SoundMixer", P.SmxExe, 3000, 3000, true, null); }
+
+        // Sound Mixer is always on (2026-12-17). A PC where it was switched off (or a first install that parked it) gets
+        // its startup entry back and the mixer started, once, when the toolkit starts. Doesn't end the first-run welcome.
+        public static void KeepOn()
+        {
+            if (Shell.Demo || !Installed || !Startup.RunParked(RunName)) return;
+            Startup.SetRun(RunName, true, false);
+            Log.Write("Sound Mixer was off; turned it back on (it is always on now)");
+            if (!Procs.Running("SoundMixer")) Start();
+        }
         // Opens the mixer panel of the running copy (or starts it, which opens it).
         public static void Open() { Procs.Start(P.SmxExe, "--open"); }
         public static void UseOutput(string id) { Procs.RunAndWait(P.SmxExe, "--set-output \"" + id + "\"", 5000); }
@@ -3656,8 +3678,10 @@ namespace OysterToolkit
             catch { return true; }
         }
 
-        public static bool SystemDark() { return !RegLight("AppsUseLightTheme"); }
-        public static bool TaskbarDark() { return !RegLight("SystemUsesLightTheme"); }
+        // The self-test sets this to draw the settings previews as they look with Windows in dark mode.
+        public static bool? PreviewDark;
+        public static bool SystemDark() { return PreviewDark ?? !RegLight("AppsUseLightTheme"); }
+        public static bool TaskbarDark() { return PreviewDark ?? !RegLight("SystemUsesLightTheme"); }
 
         public static Color AccentFor(string key)
         {
@@ -3825,7 +3849,6 @@ namespace OysterToolkit
             r["Good"] = Brush(Dark ? "#3DD68C" : "#16A37B");
             r["Warn"] = Brush(Dark ? "#F5B045" : "#C2410C");
             foreach (var t in ToolColors) r[t[0]] = Tool(t[0]);
-            r["HeroTeal"] = ForWhite(Tool("ToolTeal"), HeroContrast);
             // Every text colour reads on the surfaces it sits on, in both themes and with any accent and tint: muted
             // text on the soft grey of switches and chips, accent text, warnings, the Ko-fi link on its pink pill.
             Color soft = ((SolidColorBrush)r["Soft"]).Color, cardC = ((SolidColorBrush)r["BgCard"]).Color, side = ((SolidColorBrush)r["BgSide"]).Color;
@@ -4071,6 +4094,43 @@ namespace OysterToolkit
                 return ok;
             }
             catch { return false; }
+        }
+    }
+
+    // On PCs with an NVIDIA driver the toolkit draws on the CPU (see Program.Main), because NVIDIA's overlay takes
+    // a DirectX window for a game starting. That's fine for the small panel and menus, but the settings window is
+    // big, with soft glass colors behind see-through cards, and the CPU has to redraw all of it for every frame of
+    // a scroll: scrolling then can't keep up with the screen and looks uneven however smooth the motion itself is.
+    // So the settings window gets the graphics card while it's open. Windows that open while it's closed draw on
+    // the CPU again.
+    static class GpuDrawing
+    {
+        static bool cpuByDefault;
+
+        public static void CpuByDefault()
+        {
+            cpuByDefault = true;
+            RenderOptions.ProcessRenderMode = System.Windows.Interop.RenderMode.SoftwareOnly;
+        }
+
+        // Before the settings window shows. A window keeps the way of drawing it was made with, so a window made
+        // earlier is asked to set itself up again.
+        public static void Open(Window w)
+        {
+            if (!cpuByDefault) return;
+            try
+            {
+                RenderOptions.ProcessRenderMode = System.Windows.Interop.RenderMode.Default;
+                var src = PresentationSource.FromVisual(w) as System.Windows.Interop.HwndSource;
+                if (src != null && src.CompositionTarget != null) src.CompositionTarget.RenderMode = System.Windows.Interop.RenderMode.Default;
+            }
+            catch (Exception ex) { Log.Write("gpu drawing: " + ex.Message); }
+        }
+
+        public static void Closed()
+        {
+            if (!cpuByDefault) return;
+            try { RenderOptions.ProcessRenderMode = System.Windows.Interop.RenderMode.SoftwareOnly; } catch { }
         }
     }
 
@@ -4654,6 +4714,9 @@ namespace OysterToolkit
         public string GlyphData;
         public Func<bool> GetInstalled, GetOn, GetRunning;
         public Action<bool> SetOn;
+        // Sound Mixer is always on: no On/Off switch, not stopped by Pause, not counted in "N of M tools are on".
+        public bool AlwaysOn;
+        public bool CanSwitch { get { return Installed && SetOn != null && !AlwaysOn; } }
         public string Name { get { return NameText; } }
         public string Mono { get { return MonoText; } }
         public Brush Tile { get { return TileBrush; } }
@@ -4683,6 +4746,7 @@ namespace OysterToolkit
             {
                 if (GetInstalled == null) return "Coming soon";
                 if (!Installed) return Installing ? "Installing\u2026" : "Not installed";
+                if (AlwaysOn) return GetRunning() ? "Always on" : "Starting\u2026";
                 if (Shell.Paused) return "Paused";
                 if (!GetOn()) return "Off";
                 return GetRunning() ? "On" : "On, starting\u2026";
@@ -4693,15 +4757,15 @@ namespace OysterToolkit
         {
             get
             {
-                if (!Installed || Shell.Paused || !GetOn()) return (Brush)Application.Current.Resources["Off"];
+                if (!Installed || (!AlwaysOn && (Shell.Paused || !GetOn()))) return (Brush)Application.Current.Resources["Off"];
                 return (Brush)Application.Current.Resources[GetRunning() ? "Good" : "Warn"];
             }
         }
 
         public bool IsOn
         {
-            get { return Installed && GetOn() && !Shell.Paused; }
-            set { if (Installed && SetOn != null) SetOn(value); RaiseAll(); }
+            get { return Installed && (AlwaysOn || (GetOn() && !Shell.Paused)); }
+            set { if (Installed && SetOn != null && !AlwaysOn) SetOn(value); RaiseAll(); }
         }
     }
 
@@ -4777,20 +4841,92 @@ namespace OysterToolkit
         }
     }
 
-    // An item you can put in Leanback Mode's quick menu.
-    class MenuChip : Obs
+    // One spot of Leanback Mode's quick menu, as the editor's small dial draws it (300 x 300, clockwise from the top).
+    class MenuSpot : Obs
     {
-        readonly Action<MenuChip, bool> toggled;
-        bool on;
-        public string Id { get; private set; }
+        public const double Box = 300, Outer = 140, Inner = 62, DiscRadius = 17; // DiscRadius: the icon's box, half its size
+        public int Index { get; private set; }
         public string Label { get; private set; }
-        public MenuChip(string id, string label, bool on, Action<MenuChip, bool> toggled) { Id = id; Label = label; this.on = on; this.toggled = toggled; }
+        public string Glyph { get; private set; }
+        public Brush Tint { get; private set; }
+        readonly Color tint;
+        // The icon: the spot's color (deepened on the light theme), or white / near-black on the filled chosen spot.
+        public Brush GlyphBrush { get { return Freeze(new SolidColorBrush(IsSelected ? OnTint(tint) : Theme.Dark ? tint : Deep(tint, WedgeColor()))); } }
+
+        // The wedge's own fill (the theme's Soft, which takes some of the accent), so the icon is checked against it.
+        static Color WedgeColor()
+        {
+            var b = Application.Current != null ? Application.Current.TryFindResource("Soft") as SolidColorBrush : null;
+            return b != null ? b.Color : Colors.White;
+        }
+        public Geometry Wedge { get; private set; }
+        public Thickness DiscAt { get; private set; }
+        public bool IsSelected { get; private set; }
+        public ICommand Select { get; private set; }
+        public string Aria { get { return "Spot " + (Index + 1) + ": " + Label; } }
+
+        public MenuSpot(int index, int count, string label, string glyph, Color tint, bool selected, Action<int> select)
+        {
+            Index = index; Label = label; Glyph = glyph; IsSelected = selected;
+            Tint = Freeze(new SolidColorBrush(tint));
+            this.tint = tint;
+            double step = 360.0 / count, gap = 1.6, c = Box / 2;
+            double a0 = -90 + index * step - step / 2 + gap / 2, a1 = a0 + step - gap;
+            Wedge = MakeWedge(c, c, Outer, Inner, a0, a1);
+            double mid = (-90 + index * step) * Math.PI / 180, rad = (Outer + Inner) / 2;
+            DiscAt = new Thickness(c + Math.Cos(mid) * rad - DiscRadius, c + Math.Sin(mid) * rad - DiscRadius, 0, 0);
+            Select = new Cmd(delegate { select(Index); });
+        }
+
+        static Brush Freeze(SolidColorBrush b) { b.Freeze(); return b; }
+
+        // Same as Leanback Mode's quick menu (QuickMenu.OnTint and Deep there).
+        static double Lin(byte v) { double x = v / 255.0; return x <= 0.04045 ? x / 12.92 : Math.Pow((x + 0.055) / 1.055, 2.4); }
+        static double Lum(Color c) { return 0.2126 * Lin(c.R) + 0.7152 * Lin(c.G) + 0.0722 * Lin(c.B); }
+        static Color OnTint(Color c)
+        {
+            double l = Lum(c);
+            return 1.05 / (l + 0.05) >= (l + 0.05) / (Lum(Color.FromRgb(27, 27, 33)) + 0.05) ? Colors.White : Color.FromRgb(27, 27, 33);
+        }
+        // Darkened until it stands out from the wedge behind it (3:1, with a little to spare).
+        static Color Deep(Color c, Color behind)
+        {
+            double lb = Lum(behind);
+            for (int i = 0; i < 16 && (lb + 0.05) / (Lum(c) + 0.05) < 3.3; i++) c = Color.FromRgb((byte)(c.R * 0.9), (byte)(c.G * 0.9), (byte)(c.B * 0.9));
+            return c;
+        }
+
+        static Geometry MakeWedge(double cx, double cy, double R, double r, double a0, double a1)
+        {
+            Func<double, double, Point> at = delegate(double rad, double deg) { double t = deg * Math.PI / 180; return new Point(cx + rad * Math.Cos(t), cy + rad * Math.Sin(t)); };
+            bool large = a1 - a0 > 180;
+            var f = new PathFigure { StartPoint = at(R, a0), IsClosed = true };
+            f.Segments.Add(new ArcSegment(at(R, a1), new Size(R, R), 0, large, SweepDirection.Clockwise, true));
+            f.Segments.Add(new LineSegment(at(r, a1), true));
+            f.Segments.Add(new ArcSegment(at(r, a0), new Size(r, r), 0, large, SweepDirection.Counterclockwise, true));
+            var g = new PathGeometry();
+            g.Figures.Add(f);
+            g.Freeze();
+            return g;
+        }
+    }
+
+    // An icon or a color you can pick for a quick menu spot.
+    class SpotChoice : Obs
+    {
+        public string Key { get; private set; }
+        public string Glyph { get; private set; }
+        public Brush Swatch { get; private set; }
+        public string Aria { get; private set; }
+        readonly Action<string> pick;
+        bool on;
+        public SpotChoice(string key, string glyph, Brush swatch, string aria, Action<string> pick) { Key = key; Glyph = glyph; Swatch = swatch; Aria = aria; this.pick = pick; }
         public bool IsOn
         {
             get { return on; }
-            set { if (value == on) return; toggled(this, value); }
+            set { if (value && !on) pick(Key); else Raise("IsOn"); } // clicking the chosen one keeps it chosen
         }
-        public void Mark(bool value) { on = value; Raise("IsOn"); } // always, so a refused click springs back
+        public void Mark(bool value) { on = value; Raise("IsOn"); }
     }
 
     class Device : Obs
@@ -4830,7 +4966,7 @@ namespace OysterToolkit
             Devices = new ObservableCollection<Device>();
             ScreenChips = new ObservableCollection<ScreenChip>();
             SoundChips = new ObservableCollection<ScreenChip>();
-            MenuChips = new ObservableCollection<MenuChip>();
+            InitMenuEditor();
             ToggleTv = new Cmd(shell.ToggleTv);
             ChangeHotkey = new Cmd(delegate { Capturing = !Capturing; });
             PickOpenApp = new Cmd(ShowOpenAppMenu);
@@ -4857,7 +4993,7 @@ namespace OysterToolkit
             foreach (var kv in pending) cfg[kv.Key] = kv.Value; // keep edits that haven't been written yet
             RebuildScreens();
             RebuildSound();
-            RebuildMenuChips();
+            RebuildMenuSpots();
             RaiseAll();
         }
 
@@ -5152,6 +5288,7 @@ namespace OysterToolkit
         // Called by the settings window while Capturing. Returns true if the key was used.
         public bool OfferKey(Key key, ModifierKeys mods)
         {
+            if (OfferSpotKeys(key, mods)) return true;
             if (OfferRecording(key, mods)) return true;
             if (!capturing) return false;
             if (key == Key.Escape) { Capturing = false; return true; }
@@ -5464,18 +5601,7 @@ namespace OysterToolkit
         {
             get
             {
-                string items = C("QuickMenuItems", DefaultMenuItems);
-                var names = new List<string>();
-                foreach (var raw in items.Split(';'))
-                {
-                    string t = raw.Trim(), l = t.ToLowerInvariant();
-                    if (t.Length == 0) continue;
-                    names.Add(l == "mode" ? "Leanback / desktop mode" : l == "sound" ? "sound output" : l == "keyboard" ? "touch keyboard" :
-                              l == "windows" ? "window switcher" : l == "sleep" ? "sleep" : l == "close" ? "close app" : l == "desktop" ? "show desktop" :
-                              l == "controlleroff" ? "controller off" : l == "mute" ? "mute" : l == "screenshot" ? "screenshot" : l == "lock" ? "lock" :
-                              t.StartsWith("Run:", StringComparison.OrdinalIgnoreCase) ? MouseLayout.AppName(t.Substring(4).Trim()) : t);
-                }
-                string hint = "Hold the Home button for a round menu: " + string.Join(", ", names) + ". Point the left stick and press A. The right stick changes the volume.";
+                string hint = "Hold the Home button for a round menu. Point the left stick and press A.";
                 if (!XInputPad) hint += " Needs an Xbox-style controller (most pads have an X-input mode).";
                 return hint;
             }
@@ -5483,51 +5609,346 @@ namespace OysterToolkit
 
         // Leanback Mode's default (Settings.DefaultMenuItems there). Before Leanback 1.27 Mute was where Controller off is.
         const string DefaultMenuItems = "Mode;Sound;Keyboard;Windows;Sleep;Close;Desktop;ControllerOff";
+        public const int MaxSpots = 8, MinSpots = 2;
 
-        static readonly string[][] MenuItemNames =
+        // What a spot can do: id, name in settings, what it does, its icon and color unless you pick others.
+        // Leanback Mode has the same list (TrayApp.MenuLayout there): keep the icons and colors in step.
+        static readonly string[][] SpotActions =
         {
-            new[] { "Mode", "Leanback / desktop" }, new[] { "Sound", "Sound output" }, new[] { "Keyboard", "Keyboard" },
-            new[] { "Windows", "Task view" }, new[] { "Sleep", "Sleep" }, new[] { "Close", "Close app" },
-            new[] { "Desktop", "Show desktop" }, new[] { "ControllerOff", "Controller off" }, new[] { "Mute", "Mute" }, new[] { "Screenshot", "Screenshot" }, new[] { "Lock", "Lock" }
+            new[] { "Mode", "Leanback / desktop mode", "Switches between Leanback mode and desktop mode.", "tv", "#4F86FF" },
+            new[] { "Sound", "Sound output", "Plays sound on the next output each time you press A.", "sound", "#22C3E6" },
+            new[] { "Keyboard", "Touch keyboard", "Opens the touch keyboard for typing with the controller.", "keyboard", "#B07CFF" },
+            new[] { "Windows", "Task view", "Shows your open windows to pick one.", "windows", "#7C8CFF" },
+            new[] { "Sleep", "Sleep", "Puts the PC to sleep (press A twice).", "sleep", "#98A2B5" },
+            new[] { "Close", "Close app", "Closes the app in front (press A twice). The app can still ask to save.", "close", "#FF5E6C" },
+            new[] { "Desktop", "Show desktop", "Minimizes everything and shows the desktop.", "home", "#FFB938" },
+            new[] { "ControllerOff", "Controller off", "Switches the controller off and goes back to desktop mode.", "power", "#2FC98E" },
+            new[] { "Mute", "Mute", "Mutes or unmutes the sound.", "mute", "#FF8A4C" },
+            new[] { "Screenshot", "Screenshot", "Saves a screenshot to Pictures > Screenshots.", "camera", "#FF7AC6" },
+            new[] { "Lock", "Lock", "Locks the PC.", "lock", "#7C8CFF" }
         };
 
-        public ObservableCollection<MenuChip> MenuChips { get; private set; }
-
-        List<string> MenuItems()
+        // Leanback Mode's icon names (QuickMenu.Icons there) and their Segoe Fluent Icons characters.
+        public static readonly string[][] SpotIconList =
         {
-            var list = new List<string>();
+            new[] { "tv", "\uE7F4", "TV" }, new[] { "desktop", "\uE770", "Monitor" }, new[] { "sound", "\uE7F5", "Speaker" }, new[] { "mute", "\uE74F", "Muted speaker" },
+            new[] { "keyboard", "\uE765", "Keyboard" }, new[] { "windows", "\uE7C4", "Windows" }, new[] { "sleep", "\uE708", "Moon" }, new[] { "power", "\uE7E8", "Power" },
+            new[] { "close", "\uE711", "Close" }, new[] { "home", "\uE80F", "Home" }, new[] { "camera", "\uE722", "Camera" }, new[] { "lock", "\uE72E", "Lock" },
+            new[] { "apps", "\uE71D", "Apps" }, new[] { "game", "\uE7FC", "Game" }, new[] { "music", "\uE8D6", "Music" }, new[] { "video", "\uE714", "Video" },
+            new[] { "globe", "\uE774", "Globe" }, new[] { "settings", "\uE713", "Settings" }, new[] { "star", "\uE734", "Star" }, new[] { "mic", "\uE720", "Microphone" },
+            new[] { "folder", "\uE8B7", "Folder" }, new[] { "chat", "\uE8BD", "Chat" }, new[] { "brightness", "\uE706", "Brightness" }, new[] { "search", "\uE721", "Search" }
+        };
+
+        static readonly string[][] SpotColorList =
+        {
+            new[] { "#4F86FF", "Blue" }, new[] { "#22C3E6", "Cyan" }, new[] { "#2FC98E", "Green" }, new[] { "#A3D93B", "Lime" },
+            new[] { "#FFB938", "Yellow" }, new[] { "#FF8A4C", "Orange" }, new[] { "#FF5E6C", "Red" }, new[] { "#FF7AC6", "Pink" },
+            new[] { "#B07CFF", "Purple" }, new[] { "#7C8CFF", "Indigo" }, new[] { "#98A2B5", "Gray" }
+        };
+
+        class SpotEntry
+        {
+            public string Id = "", Icon = "", Color = "";
+            public static SpotEntry Parse(string raw)
+            {
+                var p = raw.Split('|');
+                var e = new SpotEntry { Id = p[0].Trim() };
+                if (p.Length > 1) e.Icon = p[1].Trim();
+                if (p.Length > 2) e.Color = p[2].Trim();
+                return e;
+            }
+            public override string ToString()
+            {
+                if (Color.Length > 0) return Id + "|" + Icon + "|" + Color;
+                if (Icon.Length > 0) return Id + "|" + Icon;
+                return Id;
+            }
+        }
+
+        static string[] ActionFor(string id)
+        {
+            foreach (var a in SpotActions) if (a[0].Equals(id, StringComparison.OrdinalIgnoreCase)) return a;
+            return null;
+        }
+
+        static string DefaultIcon(string id)
+        {
+            var a = ActionFor(id);
+            if (a != null) return a[3];
+            return id.StartsWith("Keys:", StringComparison.OrdinalIgnoreCase) ? "keyboard" : "apps";
+        }
+
+        static string DefaultColor(string id)
+        {
+            var a = ActionFor(id);
+            if (a != null) return a[4];
+            return id.StartsWith("Keys:", StringComparison.OrdinalIgnoreCase) ? "#FF8A4C" : "#A3D93B";
+        }
+
+        static string SpotName(string id)
+        {
+            var a = ActionFor(id);
+            if (a != null) return a[1];
+            if (id.StartsWith("Run:", StringComparison.OrdinalIgnoreCase)) return "Open " + MouseLayout.AppName(id.Substring(4).Trim());
+            if (id.StartsWith("Keys:", StringComparison.OrdinalIgnoreCase)) return "Press " + id.Substring(5).Trim();
+            return id;
+        }
+
+        static string SpotShortName(string id)
+        {
+            var a = ActionFor(id);
+            if (a != null) return a[0] == "Mode" ? "Leanback / desktop" : a[1];
+            if (id.StartsWith("Run:", StringComparison.OrdinalIgnoreCase)) return MouseLayout.AppName(id.Substring(4).Trim());
+            if (id.StartsWith("Keys:", StringComparison.OrdinalIgnoreCase)) return id.Substring(5).Trim();
+            return id;
+        }
+
+        static Color SpotColor(string hex)
+        {
+            try { var c = (Color)ColorConverter.ConvertFromString(hex); return Color.FromRgb(c.R, c.G, c.B); } catch { return Color.FromRgb(0x4F, 0x86, 0xFF); }
+        }
+
+        static string GlyphOf(string icon)
+        {
+            foreach (var i in SpotIconList) if (i[0].Equals(icon, StringComparison.OrdinalIgnoreCase)) return i[1];
+            return "\uE71D";
+        }
+
+        List<SpotEntry> Spots()
+        {
+            var list = new List<SpotEntry>();
             foreach (var raw in C("QuickMenuItems", DefaultMenuItems).Split(';'))
-                if (raw.Trim().Length > 0) list.Add(raw.Trim());
+            {
+                var e = SpotEntry.Parse(raw);
+                if (e.Id.Length == 0) continue;
+                bool known = ActionFor(e.Id) != null || (e.Id.StartsWith("Run:", StringComparison.OrdinalIgnoreCase) && e.Id.Length > 4) ||
+                             (e.Id.StartsWith("Keys:", StringComparison.OrdinalIgnoreCase) && e.Id.Length > 5);
+                if (known) list.Add(e);
+                if (list.Count == MaxSpots) break;
+            }
+            if (list.Count == 0) foreach (var raw in DefaultMenuItems.Split(';')) list.Add(SpotEntry.Parse(raw));
             return list;
         }
 
-        static bool Has(List<string> items, string id)
+        void SaveSpots(List<SpotEntry> list)
         {
-            foreach (var x in items) if (x.Equals(id, StringComparison.OrdinalIgnoreCase)) return true;
-            return false;
+            var parts = new List<string>();
+            foreach (var e in list) parts.Add(e.ToString());
+            Put("QuickMenuItems", string.Join(";", parts), "MenuSpots");
+            RebuildMenuSpots();
         }
 
-        void RebuildMenuChips()
+        int spot;
+        bool recordingSpot;
+
+        public ObservableCollection<MenuSpot> MenuSpots { get; private set; }
+        public ObservableCollection<SpotChoice> SpotIcons { get; private set; }
+        public ObservableCollection<SpotChoice> SpotColors { get; private set; }
+        public ICommand PickSpotAction { get; private set; }
+        public ICommand MoveSpotLeft { get; private set; }
+        public ICommand MoveSpotRight { get; private set; }
+        public ICommand RemoveSpot { get; private set; }
+        public ICommand AddSpot { get; private set; }
+        public ICommand ResetMenu { get; private set; }
+
+        void InitMenuEditor()
         {
-            var items = MenuItems();
-            if (MenuChips.Count == 0)
-                foreach (var n in MenuItemNames)
-                    MenuChips.Add(new MenuChip(n[0], n[1], false, ToggleMenuItem));
-            foreach (var c in MenuChips) c.Mark(Has(items, c.Id));
+            MenuSpots = new ObservableCollection<MenuSpot>();
+            SpotIcons = new ObservableCollection<SpotChoice>();
+            SpotColors = new ObservableCollection<SpotChoice>();
+            foreach (var i in SpotIconList) SpotIcons.Add(new SpotChoice(i[0], i[1], null, i[2] + " icon", SetSpotIcon));
+            foreach (var c in SpotColorList)
+            {
+                var b = new SolidColorBrush(SpotColor(c[0]));
+                b.Freeze();
+                SpotColors.Add(new SpotChoice(c[0], null, b, c[1], SetSpotColor));
+            }
+            PickSpotAction = new Cmd(ShowSpotActionMenu);
+            MoveSpotLeft = new Cmd(delegate { MoveSpot(-1); });
+            MoveSpotRight = new Cmd(delegate { MoveSpot(1); });
+            RemoveSpot = new Cmd(delegate
+            {
+                var list = Spots();
+                if (list.Count <= MinSpots) return;
+                list.RemoveAt(Math.Min(spot, list.Count - 1));
+                spot = Math.Min(spot, list.Count - 1);
+                SaveSpots(list);
+            });
+            AddSpot = new Cmd(delegate
+            {
+                var list = Spots();
+                if (list.Count >= MaxSpots) return;
+                // the first action that isn't in the menu yet, right after the chosen spot
+                string id = "Mute";
+                foreach (var a in SpotActions)
+                {
+                    bool used = false;
+                    foreach (var e in list) if (e.Id.Equals(a[0], StringComparison.OrdinalIgnoreCase)) used = true;
+                    if (!used) { id = a[0]; break; }
+                }
+                spot = Math.Min(spot + 1, list.Count);
+                list.Insert(spot, new SpotEntry { Id = id });
+                SaveSpots(list);
+            });
+            ResetMenu = new Cmd(delegate { spot = 0; Put("QuickMenuItems", DefaultMenuItems, "MenuSpots"); RebuildMenuSpots(); });
         }
 
-        // Turning one on adds it where it sits in the list above (apps you added by hand stay at the end); 8 at most.
-        void ToggleMenuItem(MenuChip chip, bool on)
+        void RebuildMenuSpots()
         {
-            var items = MenuItems();
-            if ((on && items.Count >= 8) || (!on && items.Count <= 1)) { RebuildMenuChips(); return; }
-            var next = new List<string>();
-            foreach (var n in MenuItemNames)
-                if (n[0] == chip.Id ? on : Has(items, n[0])) next.Add(n[0]);
-            foreach (var x in items) if (x.StartsWith("Run:", StringComparison.OrdinalIgnoreCase)) next.Add(x);
-            Put("QuickMenuItems", string.Join(";", next), "MenuChips");
-            RebuildMenuChips();
+            var list = Spots();
+            if (spot >= list.Count) spot = list.Count - 1;
+            if (spot < 0) spot = 0;
+            MenuSpots.Clear();
+            for (int i = 0; i < list.Count; i++)
+            {
+                var e = list[i];
+                string icon = e.Icon.Length > 0 ? e.Icon : DefaultIcon(e.Id);
+                string color = e.Color.Length > 0 ? e.Color : DefaultColor(e.Id);
+                MenuSpots.Add(new MenuSpot(i, list.Count, SpotShortName(e.Id), GlyphOf(icon), SpotColor(color), i == spot, SelectSpot));
+            }
+            var cur = list[spot];
+            string curIcon = cur.Icon.Length > 0 ? cur.Icon : DefaultIcon(cur.Id), curColor = cur.Color.Length > 0 ? cur.Color : DefaultColor(cur.Id);
+            foreach (var c in SpotIcons) c.Mark(c.Key.Equals(curIcon, StringComparison.OrdinalIgnoreCase));
+            foreach (var c in SpotColors) c.Mark(c.Key.Equals(curColor, StringComparison.OrdinalIgnoreCase));
             RaiseAll();
+        }
+
+        void SelectSpot(int i) { spot = i; recordingSpot = false; RebuildMenuSpots(); }
+
+        SpotEntry CurrentEntry { get { var l = Spots(); return l[Math.Min(spot, l.Count - 1)]; } }
+
+        public string SpotTitle { get { var l = Spots(); return "Spot " + (Math.Min(spot, l.Count - 1) + 1) + " of " + l.Count; } }
+        public string SpotLabel { get { return SpotShortName(CurrentEntry.Id); } }
+        public string SpotActionText { get { return recordingSpot ? "Press keys\u2026 (Esc cancels)" : SpotName(CurrentEntry.Id); } }
+        public string SpotActionHint
+        {
+            get
+            {
+                if (recordingSpot) return "Press the keys this spot should press, such as Ctrl+Shift+T.";
+                string id = CurrentEntry.Id;
+                var a = ActionFor(id);
+                if (a != null) return a[2];
+                if (id.StartsWith("Run:", StringComparison.OrdinalIgnoreCase)) return "Opens " + MouseLayout.AppName(id.Substring(4).Trim()) + ".";
+                return "Presses " + id.Substring(5).Trim() + " in the app in front.";
+            }
+        }
+        public bool CanAddSpot { get { return Spots().Count < MaxSpots; } }
+        public bool CanRemoveSpot { get { return Spots().Count > MinSpots; } }
+        public string SpotCountText
+        {
+            get
+            {
+                int n = Spots().Count;
+                return n >= MaxSpots ? n + " spots, the most that fit" : n + " spots, up to " + MaxSpots;
+            }
+        }
+
+        void ChangeSpot(Action<SpotEntry> change)
+        {
+            var list = Spots();
+            change(list[Math.Min(spot, list.Count - 1)]);
+            SaveSpots(list);
+        }
+
+        void SetSpotIcon(string key) { ChangeSpot(delegate(SpotEntry e) { e.Icon = key.Equals(DefaultIcon(e.Id), StringComparison.OrdinalIgnoreCase) ? "" : key; }); }
+        void SetSpotColor(string key)
+        {
+            ChangeSpot(delegate(SpotEntry e)
+            {
+                e.Color = key.Equals(DefaultColor(e.Id), StringComparison.OrdinalIgnoreCase) ? "" : key;
+                if (e.Color.Length > 0 && e.Icon.Length == 0) e.Icon = DefaultIcon(e.Id); // the color sits after the icon
+            });
+        }
+
+        // A new action keeps the spot's own icon and color only if you picked them; otherwise it takes the action's.
+        void SetSpotId(string id)
+        {
+            recordingSpot = false;
+            ChangeSpot(delegate(SpotEntry e) { e.Id = id; });
+        }
+
+        void MoveSpot(int by)
+        {
+            var list = Spots();
+            int from = Math.Min(spot, list.Count - 1), to = (from + by + list.Count) % list.Count;
+            var e = list[from];
+            list.RemoveAt(from);
+            list.Insert(to, e);
+            spot = to;
+            SaveSpots(list);
+        }
+
+        void ShowSpotActionMenu()
+        {
+            if (recordingSpot) { recordingSpot = false; RaiseAll(); return; }
+            string cur = CurrentEntry.Id;
+            var menu = new ContextMenu();
+            foreach (var a in SpotActions)
+            {
+                var item = new MenuItem();
+                item.Header = a[1];
+                item.IsCheckable = true;
+                item.IsChecked = a[0].Equals(cur, StringComparison.OrdinalIgnoreCase);
+                string id = a[0];
+                item.Click += delegate { SetSpotId(id); };
+                menu.Items.Add(item);
+            }
+            menu.Items.Add(new Separator());
+            var apps = SuggestedApps();
+            if (cur.StartsWith("Run:", StringComparison.OrdinalIgnoreCase) && !apps.Contains(cur.Substring(4).Trim())) apps.Insert(0, cur.Substring(4).Trim());
+            foreach (var app in apps)
+            {
+                var item = new MenuItem();
+                item.Header = "Open " + MouseLayout.AppName(app);
+                item.IsCheckable = true;
+                item.IsChecked = cur.Equals("Run:" + app, StringComparison.OrdinalIgnoreCase);
+                string id = "Run:" + app;
+                item.Click += delegate { SetSpotId(id); };
+                menu.Items.Add(item);
+            }
+            var other = new MenuItem();
+            other.Header = "Open an app\u2026";
+            other.Click += delegate
+            {
+                var dlg = new Microsoft.Win32.OpenFileDialog();
+                dlg.Title = "Choose an app for the quick menu";
+                dlg.Filter = "Apps (*.exe)|*.exe";
+                dlg.InitialDirectory = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+                dlg.DereferenceLinks = true;
+                if (dlg.ShowDialog() == true) SetSpotId("Run:" + dlg.FileName);
+            };
+            menu.Items.Add(other);
+            if (cur.StartsWith("Keys:", StringComparison.OrdinalIgnoreCase))
+            {
+                var mine = new MenuItem();
+                mine.Header = "Press " + cur.Substring(5).Trim();
+                mine.IsCheckable = true;
+                mine.IsChecked = true;
+                menu.Items.Add(mine);
+            }
+            var record = new MenuItem();
+            record.Header = "Press keys\u2026";
+            record.Click += delegate { Capturing = false; if (RecordingFor != null) StopRecording(); recordingSpot = true; RaiseAll(); };
+            menu.Items.Add(record);
+            menu.Placement = System.Windows.Controls.Primitives.PlacementMode.MousePoint;
+            menu.IsOpen = true;
+        }
+
+        // While "Press keys..." waits: the next key, with Ctrl / Alt / Shift / Win held, becomes the spot's keys.
+        bool OfferSpotKeys(Key key, ModifierKeys mods)
+        {
+            if (!recordingSpot) return false;
+            if (key == Key.Escape && mods == ModifierKeys.None) { recordingSpot = false; RaiseAll(); return true; }
+            if (key == Key.LeftCtrl || key == Key.RightCtrl || key == Key.LeftAlt || key == Key.RightAlt ||
+                key == Key.LeftShift || key == Key.RightShift || key == Key.System || key == Key.LWin || key == Key.RWin) return true; // wait for the main key
+            var parts = new List<string>();
+            if ((mods & ModifierKeys.Control) != 0) parts.Add("Ctrl");
+            if ((mods & ModifierKeys.Alt) != 0) parts.Add("Alt");
+            if ((mods & ModifierKeys.Shift) != 0) parts.Add("Shift");
+            if ((mods & ModifierKeys.Windows) != 0) parts.Add("Win");
+            parts.Add(((WF.Keys)KeyInterop.VirtualKeyFromKey(key)).ToString());
+            SetSpotId("Keys:" + string.Join("+", parts));
+            return true;
         }
 
         // ---- open an app when Leanback mode starts
@@ -6997,7 +7418,7 @@ namespace OysterToolkit
             set { Put("MediaGlow", value ? "true" : "false"); if (Mtj != null && S.MtjInstalled && Mtj.GlowOn != value) Mtj.GlowOn = value; }
         }
         public bool GlowEnabled { get { return MediaCard && MediaGlow; } }
-        public string GlowStyle { get { return Ini.Get(cfg, "GlowStyle", "Shift"); } }
+        public string GlowStyle { get { return Ini.Get(cfg, "GlowStyle", "White"); } }
         public double GlowBrightness
         {
             get { return Math.Max(10, Math.Min(150, Ini.Num(cfg, "GlowBrightness", 100))); }
@@ -7012,7 +7433,7 @@ namespace OysterToolkit
         public string GlowSizeText { get { return GlowSize.ToString("0", CultureInfo.InvariantCulture) + "%"; } }
 
         // ---- Media Tab Jump, whose settings live on this page now (its own page only shows when Sound Mixer isn't installed).
-        // One glow look for both cards: what you pick here also goes to Media Tab Jump's glow on Windows' volume flyout.
+        // The card's glow look. It's still written to Media Tab Jump's settings too, though since 7.9 it draws no glow on Windows' flyout.
         public MtjVm Mtj { get; set; }
         public bool ShowMtj { get { return S.MtjInstalled; } }
         public void MtjChanged() { Raise("ShowMtj"); }
@@ -7338,6 +7759,12 @@ namespace OysterToolkit
         bool MicBottom { get { return Get("MicIndicatorPlace", "Top").Equals("Bottom", StringComparison.OrdinalIgnoreCase); } }
         public bool MicTop { get { return !MicBottom; } set { if (value) Put("MicIndicatorPlace", "Top"); } }
         public bool MicBottomPlace { get { return MicBottom; } set { if (value) Put("MicIndicatorPlace", "Bottom"); } }
+        // The preview of the pill on a little screen: Sound Mixer's MicPill, at the top or just above the taskbar.
+        public string PvPillText { get { return MicHold && MicKey.Combo.Length > 0 ? "Hold " + MicKey.Combo + " to talk" : "Microphone off"; } }
+        public VerticalAlignment PvPillPlace { get { return MicBottom ? VerticalAlignment.Bottom : VerticalAlignment.Top; } }
+        public Thickness PvPillMargin { get { return MicBottom ? new Thickness(0, 0, 0, 44) : new Thickness(0, 14, 0, 0); } }
+        public string PvPillCaption { get { return MicBottom ? "Shown above the taskbar while muted" : "Shown at the top of your main screen while muted"; } }
+        public Brush PvTaskbar { get { return Theme.Brush(Theme.TaskbarDark() ? Color.FromArgb(235, 32, 32, 32) : Color.FromArgb(235, 238, 238, 238)); } }
         public bool MicSound { get { return Ini.Bool(cfg, "MicSound", true); } set { Put("MicSound", value ? "true" : "false"); } }
         public bool MicTray { get { return Ini.Bool(cfg, "MicTrayIcon", false); } set { Put("MicTrayIcon", value ? "true" : "false"); } }
         public bool MicStartMuted { get { return Ini.Bool(cfg, "MicStartMuted", false); } set { Put("MicStartMuted", value ? "true" : "false"); } }
@@ -7408,27 +7835,9 @@ namespace OysterToolkit
             }
         }
 
-        // ---- the banner
+        // ---- Open the mixer, beside the Sliders heading
 
         public bool CanOpen { get { return S.SmxRunning && !Shell.Paused; } }
-        public string HeroTitle
-        {
-            get
-            {
-                if (!S.SmxRunning) return "Sound Mixer isn't running";
-                string o = Ini.Get(S.SmxStatus, "Output", "");
-                return o.Length == 0 ? "No speakers or headphones found" : "Playing on " + o;
-            }
-        }
-        public string HeroSub
-        {
-            get
-            {
-                if (!S.SmxRunning) return "Turn it on with the switch at the top of this page to get the mixer in the tray.";
-                if (Ini.Bool(S.SmxStatus, "Muted", false)) return "Muted. Click the Sound Mixer icon in the tray to set each app's volume.";
-                return "Volume " + Ini.Get(S.SmxStatus, "Volume", "0") + "%. Click the Sound Mixer icon in the tray to set each app's volume.";
-            }
-        }
         public bool PerApp { get { return !S.SmxRunning || Ini.Bool(S.SmxStatus, "PerAppOutput", true); } }
         public bool NoPerApp { get { return !PerApp; } }
         public string IconProblem { get { return S.SmxRunning && ReplaceIcon ? Ini.Get(S.SmxStatus, "IconProblem", "") : ""; } }
@@ -7504,7 +7913,6 @@ namespace OysterToolkit
             new Switch { Id = "glow", Label = null, Installed = s => s.MtjInstalled, Get = s => s.GlowOn, Set = (sh, on) => sh.SetGlowFile(on) },
             new Switch { Id = "autozoom", Label = "AutoZoom", Installed = s => s.AzInstalled, Get = s => s.AzEnabled, Set = (sh, on) => sh.SetAz(on) },
             new Switch { Id = "focusguard", Label = "Focus Guard", Installed = s => s.FgInstalled, Get = s => s.FgEnabled, Set = (sh, on) => sh.SetFocusGuard(on) },
-            new Switch { Id = "soundmixer", Label = "Sound Mixer", Installed = s => s.SmxInstalled, Get = s => s.SmxEnabled, Set = (sh, on) => sh.SetSoundMixer(on) },
             new Switch { Id = "windowtabs", Label = "Window Tabs", Installed = s => s.WtInstalled, Get = s => s.WtEnabled, Set = (sh, on) => sh.SetWindowTabs(on) },
             new Switch { Id = "gamemode", Label = "Game Mode", Installed = s => s.GmInstalled, Get = s => s.GmEnabled, Set = (sh, on) => sh.SetGameMode(on) },
         };
@@ -7819,7 +8227,7 @@ namespace OysterToolkit
         {
             var p = new Profile();
             p.Name = name; p.Color = color; p.Order = order;
-            p.On["leanback"] = lean; p.On["mouse"] = lean; p.On["mediatabjump"] = true; p.On["glow"] = true; p.On["autozoom"] = !lean; p.On["soundmixer"] = mic;
+            p.On["leanback"] = lean; p.On["mouse"] = lean; p.On["mediatabjump"] = true; p.On["glow"] = true; p.On["autozoom"] = !lean;
             p.Parts["leanback"] = new List<string> { "Mode=" + mode };
             return p;
         }
@@ -9553,6 +9961,30 @@ namespace OysterToolkit
         }
         public bool HasEditMode { get { return EditMode != null; } }
         public string EditModeTitle { get { var m = EditMode; return m == null ? "" : "What " + m.Name + " blocks"; } }
+
+        // ---- Preview of the page a blocked site shows in the mode being edited (Focus Guard's blocked.html, in
+        // Windows' light or dark colors as the browser shows it, without a running timer).
+        public string PvSite
+        {
+            get
+            {
+                var m = EditMode;
+                if (m != null)
+                    foreach (var pick in new[] { new[] { "video", "youtube.com" }, new[] { "social", "facebook.com" }, new[] { "news", "cnn.com" }, new[] { "shopping", "amazon.com" }, new[] { "gaming", "steampowered.com" }, new[] { "gambling", "bet365.com" } })
+                        if (m.Lists.Contains(pick[0])) return pick[1];
+                return "youtube.com";
+            }
+        }
+        public string PvTitle { get { return PvSite + " can wait"; } }
+        public string PvLede { get { var m = EditMode; return m == null ? "" : "You're in " + m.Name + " mode. It opens again when you switch modes."; } }
+        public string PvCaption { get { var m = EditMode; return m == null ? "" : "What a blocked site shows in " + m.Name + " mode"; } }
+        bool PvDark { get { return Theme.SystemDark(); } }
+        public Brush PvPage { get { return Theme.Brush(PvDark ? "#202020" : "#F3F3F3"); } }
+        public Brush PvCard { get { return Theme.Brush(PvDark ? "#2B2B2B" : "#FFFFFF"); } }
+        public Brush PvInk { get { return Theme.Brush(PvDark ? "#FFFFFF" : "#1A1A1A"); } }
+        public Brush PvMut { get { return Theme.Brush(PvDark ? "#C5C5C5" : "#5C5C5C"); } }
+        public Brush PvLine { get { return Theme.Brush(PvDark ? "#3A3A3A" : "#E5E5E5"); } }
+        public Brush PvBar { get { return Theme.Brush(PvDark ? "#2C2C2C" : "#E9E9EC"); } }
         public string EditModeName
         {
             get { var m = EditMode; return m == null ? "" : m.Name; }
@@ -10415,6 +10847,69 @@ namespace OysterToolkit
         }
         public string GlassText { get { return Glass < 1 ? "Off" : ((int)Glass).ToString(CultureInfo.InvariantCulture) + "%"; } }
 
+        // ---- The live preview at the top of the page: a window with its tabs and its taskbar button, drawn with the
+        // same colors, sizes and glass Window Tabs uses (Strip.Draw, GlassPill, DrawBadge), so each switch shows its effect.
+        bool PvDark { get { return ThemeDark || (ThemeAuto && Theme.SystemDark()); } }
+        double PvGlass { get { return Glass / 100.0; } }
+        static Brush VGrad(Color top, Color bottom)
+        {
+            var g = new LinearGradientBrush(top, bottom, new Point(0, 0), new Point(0, 1));
+            g.Freeze();
+            return g;
+        }
+        static Color Argb(int a, int r, int g, int b) { return Color.FromArgb((byte)Math.Max(0, Math.Min(255, a)), (byte)r, (byte)g, (byte)b); }
+        // The row behind the tabs: solid without glass; with glass there is no row, each tab is its own pill.
+        public Brush PvRowBg { get { return PvGlass > 0 ? Brushes.Transparent : Theme.Brush(PvDark ? Argb(255, 30, 31, 36) : Argb(255, 251, 251, 253)); } }
+        public Brush PvRowLine { get { return PvGlass > 0 ? Brushes.Transparent : Theme.Brush(PvDark ? Argb(46, 255, 255, 255) : Argb(28, 0, 0, 0)); } }
+        public Brush PvTabBg
+        {
+            get
+            {
+                if (PvGlass <= 0) return Brushes.Transparent;
+                int a = (int)Math.Round(252 - 42 * PvGlass);
+                Color top = PvDark ? Argb(a, 39, 41, 48) : Argb(a, 250, 250, 253);
+                Color frost = Argb((int)((PvDark ? 26 : 70) * PvGlass), 255, 255, 255);
+                Color a1 = Theme.Mix(top, Colors.White, frost.A / 255.0);
+                a1.A = top.A;
+                return VGrad(a1, top);
+            }
+        }
+        public Brush PvTabLine { get { return PvGlass <= 0 ? Brushes.Transparent : Theme.Brush(PvDark ? Argb(62, 255, 255, 255) : Argb(38, 0, 0, 0)); } }
+        public Brush PvInk { get { return Theme.Brush(PvDark ? Argb(242, 246, 247, 250) : Argb(232, 22, 24, 30)); } }
+        public Brush PvActiveBg { get { return VGrad(PvAccent, Theme.Mix(PvAccent, Colors.Black, 0.12)); } }
+        public Brush PvActiveInk { get { return Theme.Brush(Theme.Luma(PvAccent) > 0.62 ? Argb(235, 20, 20, 24) : Colors.White); } }
+        Color PvAccent { get { Color a = Theme.Accent; return PvDark && Theme.Luma(a) < 0.18 ? Theme.Mix(a, Colors.White, 0.3) : a; } }
+        public Thickness PvTabGap { get { return new Thickness(0, 0, PvGlass > 0 ? 6 : 2, 0); } }
+        public double PvTabWidth { get { return Icons ? 40 : 132; } }
+        public Visibility PvTitles { get { return Icons ? Visibility.Collapsed : Visibility.Visible; } }
+        public Visibility PvPlus { get { return NewTabButton ? Visibility.Visible : Visibility.Collapsed; } }
+        public Visibility PvRow { get { return CompactTabs ? Visibility.Collapsed : Visibility.Visible; } }
+        public Visibility PvTucked { get { return CompactTabs ? Visibility.Visible : Visibility.Collapsed; } }
+        public Brush PvWindowBg { get { return Theme.Brush(PvDark ? Argb(255, 32, 32, 36) : Colors.White); } }
+        public Brush PvWindowLine { get { return Theme.Brush(PvDark ? Argb(255, 58, 58, 64) : Argb(255, 222, 222, 228)); } }
+        public Brush PvWindowInk { get { return Theme.Brush(PvDark ? Argb(150, 255, 255, 255) : Argb(120, 0, 0, 0)); } }
+        public Brush PvWallpaper
+        {
+            get
+            {
+                return PvDark ? Theme.Gradient(Color.FromRgb(0x2B, 0x3A, 0x67), Color.FromRgb(0x5A, 0x2E, 0x6E))
+                              : Theme.Gradient(Color.FromRgb(0x8F, 0xB4, 0xF2), Color.FromRgb(0xC7, 0xA4, 0xEC));
+            }
+        }
+        // The taskbar follows Windows' own taskbar color, as the badge does.
+        bool PvTaskbarDark { get { return Theme.TaskbarDark(); } }
+        public Brush PvTaskbar { get { return Theme.Brush(PvTaskbarDark ? Argb(235, 32, 32, 32) : Argb(235, 238, 238, 238)); } }
+        public Brush PvTaskbarHot { get { return Theme.Brush(PvTaskbarDark ? Argb(26, 255, 255, 255) : Argb(18, 0, 0, 0)); } }
+        public Visibility PvGrouped { get { return TaskbarGroups ? Visibility.Visible : Visibility.Collapsed; } }
+        public Visibility PvUngrouped { get { return TaskbarGroups ? Visibility.Collapsed : Visibility.Visible; } }
+        public Visibility PvBadgeNumber { get { return TaskbarGroups && !BadgeIcons ? Visibility.Visible : Visibility.Collapsed; } }
+        public Visibility PvBadgeApps { get { return TaskbarGroups && BadgeIcons ? Visibility.Visible : Visibility.Collapsed; } }
+        // DrawBadge's disc: 12.5, 14.5 or 15.6 of a 16-pixel icon, here on a 24-pixel one.
+        public double PvBadgeSize { get { return (BadgeSmall ? 12.5 : BadgeLarge ? 15.6 : 14.5) * 1.5; } }
+        public double PvBadgeFont { get { return PvBadgeSize * 0.62; } }
+        public Brush PvBadgeBg { get { return Theme.Brush(PvTaskbarDark ? Argb(255, 248, 248, 250) : Argb(245, 50, 50, 54)); } }
+        public Brush PvBadgeInk { get { return Theme.Brush(PvTaskbarDark ? Argb(255, 30, 30, 34) : Colors.White); } }
+
         public string DropDelayText { get { return DropDelay < 1 ? "None" : (DropDelay / 1000).ToString("0.0#", CultureInfo.CurrentCulture) + " s"; } }
 
         string Top { get { return Ini.Get(values, "TopTabs", "Hover"); } }
@@ -10463,31 +10958,15 @@ namespace OysterToolkit
                 return g == 0 ? "No groups open" : g == 1 ? "1 group open" : g + " groups open";
             }
         }
-        public string HeroTitle
+        // The row at the top of the page: what's grouped now, beside Ungroup all.
+        public string GroupsLine
         {
             get
             {
-                if (!On) return "Window Tabs isn\u2019t running";
+                if (!On) return Shell.Paused ? "The toolkit is paused, so every window is on its own until it resumes." : "None while Window Tabs is off.";
                 int g = GroupsOpen;
-                return g == 0 ? "Ready for tabs" : (g == 1 ? "1 group" : g + " groups") + " of tabs open";
-            }
-        }
-        public string HeroSub
-        {
-            get
-            {
-                if (!On) return Shell.Paused ? "The toolkit is paused. Your tabs are separate windows until it resumes." : "Turn it on with the switch at the top of this page.";
-                if (GroupsOpen == 0) return "Drag a window by its title bar onto the top of another window, wait for it to light up, and let go.";
-                return TabsOpen + " windows are tabs right now. Pull a tab down off its row to take it out.";
-            }
-        }
-        public Brush HeroBrush { get { return Theme.ForWhite(HeroBase, Theme.HeroContrast); } }
-        Brush HeroBase
-        {
-            get
-            {
-                if (!On) return Theme.Gradient(Theme.Parse("#5B6472", Colors.Gray), Theme.Parse("#2A2F3A", Colors.Black));
-                return Theme.Tool("ToolIndigo");
+                if (g == 0) return "None right now.";
+                return (g == 1 ? "1 group" : g + " groups") + ", " + TabsOpen + " tabs";
             }
         }
         public bool CanUngroup { get { return On && GroupsOpen > 0; } }
@@ -11237,41 +11716,6 @@ namespace OysterToolkit
 
         public string TileText { get { return On ? ActiveName + " on" : "Ready · " + HotkeyMode; } }
 
-        public string HeroTitle
-        {
-            get
-            {
-                if (!S.GmRunning) return "Game Mode isn't running";
-                if (Busy) return "Turning " + Ini.Get(S.GmStatus, "Mode", "") + " on…";
-                return On ? ActiveName + " is on" : "Everything is running normally";
-            }
-        }
-        public string HeroSub
-        {
-            get
-            {
-                if (!S.GmRunning) return Shell.Paused ? "The toolkit is paused." : "Turn it on with the switch at the top of this page.";
-                if (On)
-                {
-                    string auto = Ini.Get(S.GmStatus, "Auto", "");
-                    return Counts + (auto.Length > 0 ? ". Turns off when " + GmRules.Friendly(auto) + " closes." : ". Press " + Hotkey.Replace("+", " + ") + " to put everything back.");
-                }
-                return "Press " + Hotkey.Replace("+", " + ") + " anywhere to turn " + HotkeyMode + " on.";
-            }
-        }
-        public string HeroCta { get { return On ? "Turn off" : "Turn on " + HotkeyMode; } }
-        public Brush HeroBrush { get { return Theme.ForWhite(HeroBase, Theme.HeroContrast); } }
-        Brush HeroBase
-        {
-            get
-            {
-                if (!S.GmRunning || !On) return Theme.Gradient(Theme.Parse("#3A4256", Colors.Gray), Theme.Parse("#1F2430", Colors.Black));
-                var m = ModeNamed(ActiveName);
-                string c = m != null ? m.Color : "#22C55E";
-                return Theme.Gradient(Theme.Parse(c, Colors.Green), Theme.Parse(Darker(Darker(c)), Colors.Black));
-            }
-        }
-
         public bool HasSelected { get { return Selected != null; } }
         public bool NoModes { get { return Rows.Count == 0; } }
         public string SelectedBlurb { get { return Selected == null ? "" : Selected.Mode.Blurb.Length > 0 ? Selected.Mode.Blurb : "Your own mode."; } }
@@ -11936,6 +12380,9 @@ namespace OysterToolkit
                    "That's on purpose. While a game fills the screen, Leanback Mode waits: switching under a full-screen game makes many games minimize, and the controller would stop reaching it. The controller stays with the game, and Leanback mode (or desktop mode) comes on as soon as you leave the game or close it. The controller then works as a mouse again by itself.")
                 .Q("How do I turn the controller off?",
                    "Hold the Home button for the round menu, point at Controller off and press A. Xbox-style controllers switch off and the PC goes back to desktop mode. Other controllers have their own power button for it, usually held for a few seconds.")
+                .Q("How do I change the round Home menu?",
+                   "On the Leanback Mode page, under Quick menu, click a spot on the dial and choose what it does (an action, an app to open or keys to press), its icon and its color. Add a spot, move one around or remove it; the menu holds 2 to 8. Pressing Y while the menu is open on the TV brings you straight there. Reset puts back the menu it came with.",
+                   "Open Leanback Mode", delegate { go("lean"); })
                 .Q("How do I switch windows with the controller?",
                    "Press Select to jump back to the last window, like Alt+Tab. To pick any window, hold LT and tilt the right stick left or right, then let go of LT. Both can be changed on the Leanback Mode page.",
                    "Open Leanback Mode", delegate { go("lean"); }));
@@ -11982,7 +12429,7 @@ namespace OysterToolkit
 
             Groups.Add(new HelpGroup("Oyster Toolkit", "oyster")
                 .Q("How do I turn everything off quickly?",
-                   "Click the tray icon and press Turn off all. Every tool stops, and they stay off after a restart until you press it again. Pause 1 hour stops them for an hour and then turns them back on by itself. If the tray icon is gone, open Oyster Toolkit from the Start menu.")
+                   "Click the tray icon and press Turn off all. Every tool stops, and they stay off after a restart until you press it again. Pause 1 hour stops them for an hour and then turns them back on by itself. Sound Mixer keeps running either way, so your microphone switch always works. If the tray icon is gone, open Oyster Toolkit from the Start menu.")
                 .Q("Where are my settings and logs?",
                    "Each tool keeps its settings and a small log.txt in its own folder in %LOCALAPPDATA% (paste that into File Explorer's address bar): LeanbackMode, FocusGuard, SoundMixer, WindowTabs, AutoZoom and so on. The toolkit's own settings, profiles, log and update log are in the OysterToolkit folder, which the button opens.",
                    "Open logs folder", delegate { Directory.CreateDirectory(P.Data); Procs.Open(P.Data); })
@@ -12548,7 +12995,7 @@ namespace OysterToolkit
             var mtj = new ToolCard();
             mtj.Id = "mediatabjump"; mtj.NameText = "Media Tab Jump"; mtj.MonoText = "M";
             mtj.TileBrush = Theme.Tool("ToolCoral"); mtj.GlyphData = Glyphs.Mtj;
-            mtj.BlurbText = "Click what\u2019s playing in the volume flyout to jump straight to its browser tab.";
+            mtj.BlurbText = "Media keys go to what\u2019s playing, and playback pauses when headphones disconnect.";
             mtj.GetInstalled = delegate { return shell.State.MtjInstalled; };
             mtj.GetOn = delegate { return shell.State.MtjEnabled; };
             mtj.GetRunning = delegate { return shell.State.MtjRunning; };
@@ -12599,9 +13046,9 @@ namespace OysterToolkit
             smx.TileBrush = Theme.Tool("ToolTeal"); smx.GlyphData = Glyphs.Sound;
             smx.BlurbText = "A volume for every app in the tray, and any app on any speakers or headphones.";
             smx.GetInstalled = delegate { return shell.State.SmxInstalled; };
-            smx.GetOn = delegate { return shell.State.SmxEnabled; };
+            smx.GetOn = delegate { return true; };
             smx.GetRunning = delegate { return shell.State.SmxRunning; };
-            smx.SetOn = shell.SetSoundMixer;
+            smx.AlwaysOn = true; // no switch: the toolkit keeps it running (the microphone tile and media card need it)
             smx.Open = new Cmd(delegate { Page = "sound"; });
             Sound.Card = smx;
             Tools.Add(smx);
@@ -12708,18 +13155,18 @@ namespace OysterToolkit
             {
                 if (Shell.Paused) return "Everything is paused until " + Shell.PausedUntil.ToString("t", CultureInfo.CurrentCulture) + ".";
                 int installed = 0, on = 0;
-                foreach (var t in Tools) { if (!t.Installed || t.Folded) continue; installed++; if (t.GetOn()) on++; }
+                foreach (var t in Tools) { if (!t.Installed || t.Folded || t.AlwaysOn) continue; installed++; if (t.GetOn()) on++; }
                 if (installed == 0) return "No tools installed yet. Pick one below to get started.";
                 if (on == 0 && Welcome.Active) return "Your tools are installed and switched off, so nothing runs until you say so. Turn on the ones you want below.";
                 if (on == 0) return shell.IsAllOff ? "Every tool is off, and stays off after a restart, until you turn them back on." : "Every tool is off right now.";
                 string n = on == installed ? (on == 1 ? "Your tool is" : "All " + on + " tools are") : on + " of " + installed + " tools are";
-                return n + " on, working quietly in the background.";
+                return n + " on.";
             }
         }
 
         bool AnyOn()
         {
-            foreach (var t in Tools) if (t.Installed && t.GetOn()) return true;
+            foreach (var t in Tools) if (t.Installed && !t.AlwaysOn && t.GetOn()) return true;
             return false;
         }
 
@@ -12772,10 +13219,26 @@ namespace OysterToolkit
             "location", "camera", "defender"
         };
 
+        // The tray panel's tiles have their own order (Max, 2026-12-17).
+        public static readonly string[] TileIds =
+        {
+            "leanback", "focusguard", "windowtabs", "gamemode", "mic", "autozoom", "defender", "location", "camera"
+        };
+
         public static int Rank(string id)
         {
             int i = Array.IndexOf(Ids, id);
             return i < 0 ? Ids.Length : i;
+        }
+
+        public static List<Tile> SortTiles(IEnumerable<Tile> tiles)
+        {
+            var list = new List<Tile>(tiles);
+            var at = new Dictionary<Tile, int>();
+            for (int i = 0; i < list.Count; i++) at[list[i]] = i;
+            Func<Tile, int> rank = delegate(Tile t) { int i = Array.IndexOf(TileIds, t.Id); return i < 0 ? TileIds.Length : i; };
+            list.Sort(delegate(Tile a, Tile b) { int c = rank(a).CompareTo(rank(b)); return c != 0 ? c : at[a].CompareTo(at[b]); });
+            return list;
         }
 
         // A stable sort by Rank (List.Sort isn't stable).
@@ -13351,9 +13814,9 @@ namespace OysterToolkit
             mic.Id = "mic"; mic.OnId = "micon"; mic.AlertId = "micoff"; mic.Label = "Microphone";
             mic.GetInstalled = delegate { return S.SmxInstalled; };
             mic.GlyphData = Glyphs.Mic; mic.ColorKey = "ToolRed";
-            mic.GetEnabled = delegate { return S.SmxInstalled && S.SmxEnabled && S.SmxRunning && !Shell.Paused; };
+            mic.GetEnabled = delegate { return S.SmxInstalled && S.SmxRunning; };
             // Lit green while the mic is on and red (with a slash) while it's muted; grey only when it can't be reached.
-            Func<bool> micReady = delegate { return S.SmxInstalled && S.SmxEnabled && S.SmxRunning && !Shell.Paused; };
+            Func<bool> micReady = delegate { return S.SmxInstalled && S.SmxRunning; };
             mic.GetOn = micReady;
             mic.GetAlert = delegate { return micReady() && S.MicMuted; };
             mic.GetLabel = delegate { return !micReady() ? "Microphone" : S.MicMuted ? "Muted" : "Mic on"; };
@@ -13361,8 +13824,6 @@ namespace OysterToolkit
             mic.GetSub = delegate
             {
                 if (!S.SmxInstalled) return "Needs Sound Mixer";
-                if (Shell.Paused) return "Paused";
-                if (!S.SmxEnabled) return "Sound Mixer is off";
                 if (!S.SmxRunning) return "Starting\u2026";
                 return S.MicMuted ? "Click to unmute every app" : "Click to mute every app";
             };
@@ -13402,17 +13863,7 @@ namespace OysterToolkit
                 else focus.SetMode("off");
             };
             Tiles.Add(fgTile);
-            Tiles.Add(MakeTile("soundmixer", "Sound Mixer", Glyphs.Sound, "ToolTeal",
-                delegate { return S.SmxInstalled; },
-                delegate { return S.SmxEnabled; },
-                delegate
-                {
-                    if (!S.SmxRunning) return "Starting\u2026";
-                    string o = Ini.Get(S.SmxStatus, "Output", "");
-                    if (o.Length == 0) return "On";
-                    return o + ", " + (Ini.Bool(S.SmxStatus, "Muted", false) ? "muted" : Ini.Get(S.SmxStatus, "Volume", "") + "%");
-                },
-                shell.SetSoundMixer));
+            // Sound Mixer has no tile: it is always on (2026-12-17). The microphone tile above is its quick switch.
             Tiles.Add(MakeTile("windowtabs", "Window Tabs", Glyphs.Tabs, "ToolIndigo",
                 delegate { return S.WtInstalled; },
                 delegate { return S.WtEnabled; },
@@ -13480,7 +13931,7 @@ namespace OysterToolkit
                 tile.GetOn = delegate { DateTime until; return !shell.ToolPausedUntil(id, out until) && on(); };
             }
 
-            var tileOrder = ToolOrder.Sort(Tiles, delegate(Tile t) { return t.Id; });
+            var tileOrder = ToolOrder.SortTiles(Tiles);
             Tiles.Clear();
             foreach (var t in tileOrder) Tiles.Add(t);
 
@@ -13492,9 +13943,9 @@ namespace OysterToolkit
             if (!Shell.Demo)
             {
                 // The order you dragged the circles into last time. Tools it doesn't name keep their usual place at the end.
-                // Once, the circles take the toolkit's new order (Sound Mixer first, 2026-12-12) whatever order they were dragged into before.
-                if (!Ini.Bool(Ini.Read(P.Settings), "PanelOrder2", false))
-                    Ini.Update(P.Settings, Ini.Pairs("PanelOrder", "", "PanelOrder2", "1"));
+                // Once, the tiles take the toolkit's new order (Leanback first, Sound Mixer's tile gone, 2026-12-17) whatever order they were dragged into before.
+                if (!Ini.Bool(Ini.Read(P.Settings), "PanelOrder3", false))
+                    Ini.Update(P.Settings, Ini.Pairs("PanelOrder", "", "PanelOrder2", "1", "PanelOrder3", "1"));
                 var saved = Ini.Get(Ini.Read(P.Settings), "PanelOrder", "").Split(',');
                 var mine = new List<Tile>();
                 foreach (var id in saved) foreach (var t in Tiles) if (t.Id == id.Trim() && !mine.Contains(t)) mine.Add(t);
@@ -13914,6 +14365,7 @@ namespace OysterToolkit
             vm.Profiles.Load();
             LoadAllOff();
             LoadToolPauses();
+            Procs.Background(Smx.KeepOn, Refresh);
             Defender.Changed += delegate { lastKey = null; Refresh(); };
             Privacy.Changed += delegate { lastKey = null; Refresh(); };
             Privacy.Poll();
@@ -14274,6 +14726,8 @@ namespace OysterToolkit
                 Procs.Background(Fg.Start, Refresh);
             }
 
+            KeepToolsRunning(s);
+
             // The display scale can change while we run (Leanback mode does it): redraw the icons for the new size.
             if (tray != null && TrayIconSize() != lastTraySize) UpdateIcon();
             if (main != null && main.IsVisible) SetWindowIcons(main);
@@ -14288,6 +14742,99 @@ namespace OysterToolkit
             if (s.Tv != lastTv) { lastTv = s.Tv; UpdateIcon(); DropPopups(); }
             if (tray != null)
                 tray.Text = Paused ? "Oyster Toolkit (paused)" : s.LeanRunning ? "Oyster Toolkit: " + (s.Tv ? "Leanback mode" : "desktop mode") : "Oyster Toolkit";
+        }
+
+        // ---- keeping tools that are on running
+        // A tool that is switched on but whose program has gone (it was ended from outside, or quit without a crash
+        // report) used to stay gone until the next sign-in, while its tile said "On, starting". Now it's started again
+        // once it has been missing for a while. Never while the toolkit or that tool is paused, while it's being
+        // started or stopped, during an update, or while an installer is building it. At most three tries an hour, so
+        // a tool that can't stay up isn't started over and over. Leanback isn't watched: starting it changes the display.
+
+        static readonly string[][] Kept =
+        {
+            new[] { "soundmixer", "SoundMixer" }, new[] { "windowtabs", "WindowTabs" }, new[] { "focusguard", "FocusGuard" },
+            new[] { "autozoom", "AutoZoom" }, new[] { "gamemode", "GameMode" }
+        };
+        public const int KeepAfterSec = 20, KeepTries = 3;
+        readonly Dictionary<string, DateTime> missingSince = new Dictionary<string, DateTime>();
+        readonly Dictionary<string, List<DateTime>> keepStarts = new Dictionary<string, List<DateTime>>();
+        readonly HashSet<string> keepGaveUp = new HashSet<string>();
+        DateTime lastCscLook = DateTime.MinValue;
+        bool cscSeen;
+
+        static string ExeFor(string id)
+        {
+            switch (id)
+            {
+                case "autozoom": return P.AzExe;
+                case "focusguard": return P.FgExe;
+                case "soundmixer": return P.SmxExe;
+                case "windowtabs": return P.WtExe;
+                case "gamemode": return P.GmExe;
+            }
+            return null;
+        }
+
+        static bool KeptInstalled(Snap s, string id)
+        {
+            switch (id)
+            {
+                case "autozoom": return s.AzInstalled;
+                case "focusguard": return s.FgInstalled;
+                case "soundmixer": return s.SmxInstalled;
+                case "windowtabs": return s.WtInstalled;
+                case "gamemode": return s.GmInstalled;
+            }
+            return false;
+        }
+
+        // Decides whether a tool that's on but not running should be started now. Kept apart from the clock and the
+        // process list so the self-test can check it.
+        public static bool ShouldRestart(bool installed, bool on, bool running, bool alwaysOn, bool paused, bool toolPaused,
+            bool busy, bool updating, bool building, double missingSec, int recentTries)
+        {
+            if (!installed || running || busy || updating || building) return false;
+            if (!alwaysOn && (!on || paused)) return false;
+            if (toolPaused) return false;
+            return missingSec >= KeepAfterSec && recentTries < KeepTries;
+        }
+
+        void KeepToolsRunning(Snap s)
+        {
+            if (Demo) return;
+            var now = DateTime.Now;
+            bool updating = Updater.State == "updating" || !string.IsNullOrEmpty(Updater.InstallingId);
+            // Installers build each tool with the C# compiler; starting the old copy then would lock the file it writes.
+            if ((now - lastCscLook).TotalSeconds >= 5) { lastCscLook = now; cscSeen = Procs.Running("csc"); }
+            foreach (var k in Kept)
+            {
+                string id = k[0], name = k[1];
+                bool installed = KeptInstalled(s, id), running = ToolRunning(id);
+                if (!installed || running) { missingSince.Remove(id); if (running) keepGaveUp.Remove(id); continue; }
+                DateTime since;
+                if (!missingSince.TryGetValue(id, out since)) { missingSince[id] = since = now; continue; }
+                string exe = ExeFor(id);
+                bool building = cscSeen;
+                try { building = building || (now - File.GetLastWriteTime(exe)).TotalSeconds < 60; } catch { }
+                List<DateTime> tries;
+                if (!keepStarts.TryGetValue(id, out tries)) keepStarts[id] = tries = new List<DateTime>();
+                tries.RemoveAll(delegate(DateTime t) { return (now - t).TotalHours >= 1; });
+                DateTime until;
+                bool on = ToolEnabled(id), alwaysOn = id == "soundmixer";
+                if (!ShouldRestart(installed, on, false, alwaysOn, Paused, ToolPausedUntil(id, out until), Procs.Busy(name), updating, building,
+                    (now - since).TotalSeconds, tries.Count))
+                {
+                    if (on && !Paused && tries.Count >= KeepTries && keepGaveUp.Add(id))
+                        Log.Write(name + " keeps stopping: started it " + KeepTries + " times in the last hour, leaving it off until it's turned on again or the toolkit restarts");
+                    continue;
+                }
+                tries.Add(now);
+                missingSince.Remove(id);
+                Log.Write(name + " is on but stopped running (gone for " + (int)(now - since).TotalSeconds + " s): starting it again");
+                var start = StartFor(id);
+                if (start != null) Procs.Background(delegate { start(); }, Refresh);
+            }
         }
 
         // ---- actions
@@ -14362,12 +14909,13 @@ namespace OysterToolkit
             Procs.Background(delegate { if (on) Fg.Start(); else Fg.Stop(); }, Refresh);
         }
 
+        // Sound Mixer is always on: this only ever turns it on (it ignores "off").
         public void SetSoundMixer(bool on)
         {
-            if (Paused) Resume();
-            Startup.SetRun(Smx.RunName, on);
-            Log.Write("Sound Mixer turned " + (on ? "on" : "off"));
-            Procs.Background(delegate { if (on) Smx.Start(); else Smx.Stop(); }, Refresh);
+            if (!on) { Log.Write("Sound Mixer stays on (it has no off switch)"); return; }
+            Startup.SetRun(Smx.RunName, true);
+            Log.Write("Sound Mixer turned on");
+            Procs.Background(delegate { Smx.Start(); }, Refresh);
         }
 
         public void SetGameMode(bool on)
@@ -14444,7 +14992,7 @@ namespace OysterToolkit
             get
             {
                 if (!allOffSaved) return false;
-                foreach (var t in vm.Tools) if (t.Installed && t.GetOn()) return false;
+                foreach (var t in vm.Tools) if (t.Installed && !t.AlwaysOn && t.GetOn()) return false;
                 return !State.AmxEnabled;
             }
         }
@@ -14505,7 +15053,7 @@ namespace OysterToolkit
             if (s.MtjRunning) pausedWhat.Add("mtj");
             if (s.AzRunning) pausedWhat.Add("az");
             if (s.FgRunning && !vm.Focus.Locked) pausedWhat.Add("fg");
-            if (s.SmxRunning) pausedWhat.Add("smx");
+            // Sound Mixer keeps running through a pause: it is always on.
             if (s.WtRunning) pausedWhat.Add("wt");
             if (s.GmRunning) pausedWhat.Add("gm");
             Log.Write("paused everything until " + PausedUntil.ToString("HH:mm", CultureInfo.InvariantCulture));
@@ -14517,7 +15065,6 @@ namespace OysterToolkit
                 if (what.Contains("mtj")) Mtj.Stop();
                 if (what.Contains("az")) Az.Stop();
                 if (what.Contains("fg")) Fg.Stop();
-                if (what.Contains("smx")) Smx.Stop();
                 if (what.Contains("wt")) Wt.Stop();
                 if (what.Contains("gm")) Gm.Stop();
             }, Refresh);
@@ -15025,6 +15572,7 @@ namespace OysterToolkit
                 if (vm.Game.OfferKey(k, Keyboard.Modifiers)) { e.Handled = true; return; }
                 if (vm.Lean.OfferKey(k, Keyboard.Modifiers)) e.Handled = true;
             };
+            w.IsVisibleChanged += delegate { if (!w.IsVisible) GpuDrawing.Closed(); };
             w.Closing += delegate(object s, CancelEventArgs e)
             {
                 vm.Lean.Capturing = false;
@@ -15045,13 +15593,23 @@ namespace OysterToolkit
             HideFlyout();
             if (main == null) main = BuildMain();
             if (page == "mic") { page = "sound"; vm.Sound.MicOpen = true; } // Mic Mute's page moved into Sound Mixer's
+            if (page == "leanback") page = "lean";
+            bool toQuickMenu = page == "quickmenu"; // Y in Leanback Mode's quick menu: its editor on Leanback's page
+            if (toQuickMenu) page = "lean";
             if (page != null) vm.Page = page;
             if (vm.Page == "privacy") { Privacy.Poll(); Defender.Poll(true); }
             Refresh();
+            GpuDrawing.Open(main);
             main.Show();
             if (main.WindowState == WindowState.Minimized) main.WindowState = WindowState.Normal;
             WtShowTab(main);
             main.Activate();
+            if (toQuickMenu)
+                main.Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(delegate
+                {
+                    var card = main.FindName("QuickMenuCard") as FrameworkElement;
+                    if (card != null && card.IsVisible) card.BringIntoView();
+                }));
             MaybeThank();
         }
 
@@ -15934,6 +16492,27 @@ namespace OysterToolkit
             Save(all, 800, Path.Combine(outDir, "focus-scenes-all.png"), report);
         }
 
+        // A tool that's on but stopped running is started again, only when it's safe to.
+        static int CheckKeepRunning(StringBuilder report)
+        {
+            int rc = 0;
+            Action<bool, string> check = delegate(bool ok, string what) { report.AppendLine((ok ? "ok: " : "FAILED: ") + what); if (!ok) rc |= 1; };
+            // installed, on, running, alwaysOn, paused, toolPaused, busy, updating, building, missingSec, recentTries
+            check(Shell.ShouldRestart(true, true, false, false, false, false, false, false, false, 25, 0), "keep running: a tool that's on and gone for 25 s is started again");
+            check(!Shell.ShouldRestart(true, true, false, false, false, false, false, false, false, 5, 0), "keep running: not after only 5 s (a restart or update may be under way)");
+            check(!Shell.ShouldRestart(true, false, false, false, false, false, false, false, false, 99, 0), "keep running: a tool that's off stays off");
+            check(!Shell.ShouldRestart(true, true, false, false, true, false, false, false, false, 99, 0), "keep running: not while the toolkit is paused");
+            check(Shell.ShouldRestart(true, false, false, true, true, false, false, false, false, 99, 0), "keep running: Sound Mixer (always on) comes back even while paused");
+            check(!Shell.ShouldRestart(true, true, false, false, false, true, false, false, false, 99, 0), "keep running: not while that tool is paused");
+            check(!Shell.ShouldRestart(true, true, false, false, false, false, true, false, false, 99, 0), "keep running: not while it's being started or stopped");
+            check(!Shell.ShouldRestart(true, true, false, false, false, false, false, true, false, 99, 0), "keep running: not during an update");
+            check(!Shell.ShouldRestart(true, true, false, false, false, false, false, false, true, 99, 0), "keep running: not while an installer is building it");
+            check(!Shell.ShouldRestart(true, true, false, false, false, false, false, false, false, 99, Shell.KeepTries), "keep running: gives up after " + Shell.KeepTries + " tries in an hour");
+            check(!Shell.ShouldRestart(false, true, false, false, false, false, false, false, false, 99, 0), "keep running: not when it isn't installed");
+            check(!Procs.Busy("KeepRunningTest"), "keep running: a tool nobody is starting or stopping isn't busy");
+            return rc;
+        }
+
         static int CheckFocusModes(Shell shell, StringBuilder report)
         {
             var f = shell.Vm.Focus;
@@ -16044,6 +16623,21 @@ namespace OysterToolkit
                     shell.Vm.Page = page;
                     Save(main, 1100, Path.Combine(outDir, "settings-" + page + ".png"), report);
                 }
+                // The Window Tabs preview follows each setting: icon tabs, no glass, compact, a number on the badge.
+                {
+                    var wt = shell.Vm.WinTabs;
+                    wt.StyleIcons = true; wt.Glass = 0; wt.BadgeIcons = false; wt.BadgeLarge = true; wt.NewTabButton = false;
+                    bool ok = wt.PvTabWidth == 40 && wt.PvTitles == Visibility.Collapsed && wt.PvBadgeNumber == Visibility.Visible && wt.PvPlus == Visibility.Collapsed && wt.PvRowBg != Brushes.Transparent;
+                    shell.Vm.Page = "tabs";
+                    Save(main, 1100, Path.Combine(outDir, "settings-tabs-icons.png"), report); Save(main, 744, Path.Combine(outDir, "narrow-settings-tabs-icons.png"), report);
+                    wt.CompactTabs = true;
+                    ok &= wt.PvRow == Visibility.Collapsed && wt.PvTucked == Visibility.Visible;
+                    Save(main, 1100, Path.Combine(outDir, "settings-tabs-compact.png"), report); Save(main, 744, Path.Combine(outDir, "narrow-settings-tabs-compact.png"), report);
+                    wt.StyleFull = true; wt.Glass = 60; wt.BadgeIcons = true; wt.BadgeMedium = true; wt.NewTabButton = true; wt.CompactTabs = false;
+                    ok &= shell.Vm.Focus.PvTitle.EndsWith(" can wait");
+                    report.AppendLine((ok ? "ok: " : "FAILED: ") + "the settings previews follow their settings");
+                    if (!ok) rc |= 1;
+                }
                 // The window at its smallest, as a roomy desktop window can be once Leanback mode makes everything bigger:
                 // the sidebar shows only icons and nothing may be cut off or broken mid-word (see Fit).
                 foreach (var page in new[] { "home", "lean", "mtj", "az", "sm", "focus", "sound", "tabs", "game", "privacy", "profiles", "look", "about", "help" })
@@ -16062,6 +16656,7 @@ namespace OysterToolkit
                 shell.Vm.Page = "sound";
                 shell.Vm.Sound.MicOpen = true;
                 Save(main, 1100, Path.Combine(outDir, "settings-sound-mic.png"), report);
+                Save(main, 744, Path.Combine(outDir, "narrow-settings-sound-mic.png"), report);
                 shell.Vm.Sound.MicOpen = false;
                 shell.Vm.Page = "az";
                 foreach (var tab in shell.Vm.Az.ScreenTabs) if (tab.Key == "LG TV SSCR2") tab.IsSelected = true;
@@ -16069,6 +16664,7 @@ namespace OysterToolkit
                 // Focus Guard in a mode with no timer, editing a list; then a click on its circle goes through the modes.
                 shell.Vm.Page = "focus";
                 rc |= CheckFocusModes(shell, report);
+                rc |= CheckKeepRunning(report);
                 rc |= Defender.CheckSettling(report);
                 Defender.Sample();
                 Save(main, 1100, Path.Combine(outDir, "settings-focus-modes.png"), report);
@@ -16102,6 +16698,17 @@ namespace OysterToolkit
                 shell.Vm.Page = "home";
                 shell.Vm.Page = "look";
                 Save(Detach(shell.BuildMain()), 1100, Path.Combine(outDir, "settings-look-dark.png"), report);
+                // The previews (Window Tabs' tabs, Focus Guard's blocked page) with Windows in
+                // dark mode too, so the legibility and fit checks read them in both themes.
+                Theme.PreviewDark = true;
+                foreach (var page in new[] { "tabs", "focus" })
+                {
+                    shell.Vm.Page = page;
+                    var pv = Detach(shell.BuildMain());
+                    Save(pv, 1100, Path.Combine(outDir, "settings-" + page + "-dark.png"), report);
+                    Save(pv, 744, Path.Combine(outDir, "narrow-settings-" + page + "-dark.png"), report);
+                }
+                Theme.PreviewDark = null;
                 var flyDark = Detach(shell.BuildFlyout());
                 shell.Fvm.Refresh();
                 Save(flyDark, 360, Path.Combine(outDir, "tray-menu-dark.png"), report);
@@ -16187,6 +16794,13 @@ namespace OysterToolkit
                     shell.Vm.Page = "sound";
                     shell.Vm.Sound.MicOpen = true;
                     Save(mainDark, 1100, Path.Combine(outDir, tag + "-settings-sound-mic.png"), report);
+                    Theme.PreviewDark = true;
+                    shell.Vm.Sound.MicOpen = false;
+                    var micDark = Detach(shell.BuildMain());
+                    Ui.Settle();
+                    shell.Vm.Sound.MicOpen = true; // opened once it's built, as a click opens it
+                    Save(micDark, 744, Path.Combine(outDir, "narrow-" + tag + "-settings-sound-mic.png"), report);
+                    Theme.PreviewDark = null;
                     shell.Vm.Sound.MicOpen = false;
                     shell.Vm.Page = "home";
                     shell.State.FgInstalled = shell.State.WtInstalled = shell.State.GmInstalled = false;
@@ -16263,6 +16877,9 @@ namespace OysterToolkit
             string flip = ModernMenuRenderer.FlipSelfTest(Path.Combine(outDir, "tray-submenu-left.png"));
             if (flip != null) { report.AppendLine("FAILED: tray menu at the screen's right edge: " + flip); rc = 1; }
             else report.AppendLine("tray menu at the screen's right edge: submenu opens left, arrow on the left");
+            string glide = SmoothScroll.SelfTest();
+            if (glide != null) { report.AppendLine("FAILED: smooth scrolling: " + glide); rc = 1; }
+            else report.AppendLine("smooth scrolling: wheel glides ease in and out, no jolts, same pace at any refresh rate");
             report.AppendLine("text fit: checked " + Fit.Checked + " pieces of text");
             if (Fit.Problems.Count > 0)
             {
@@ -16647,18 +17264,27 @@ namespace OysterToolkit
     static class SmoothScroll
     {
         const double Line = 16;        // what WPF scrolls for one "line" of the Windows wheel setting
-        const double WheelMs = 90;     // how long a wheel glide takes to cover most of the way
-        const double PadMs = 40;       // touchpads already move smoothly, so they only need a softer edge
+        // How briskly the page follows the wheel or touchpad. The page moves like a weight on a spring that stops
+        // without bouncing (critically damped), so its speed never jumps: a new notch while it's still gliding
+        // adds to the speed it already has instead of starting over, and every glide eases in and out. A wheel
+        // notch settles in about a fifth of a second, like Windows 11's own Settings; a touchpad, which already
+        // sends small steady steps, only gets its edges softened so the page stays right under the fingers.
+        const double WheelPace = 26;   // per second
+        const double PadPace = 55;
 
         class Glide
         {
-            public double Target, Set, Ms;
+            public double Target, Set, Speed, Pace;
         }
         static readonly System.Collections.Generic.Dictionary<System.Windows.Controls.ScrollViewer, Glide> glides =
             new System.Collections.Generic.Dictionary<System.Windows.Controls.ScrollViewer, Glide>();
         static System.Func<bool> allowed;
         static System.TimeSpan last;
         static bool ticking;
+        // Frame times of the glide in progress, for the log when OYSTER_SCROLL_LOG=1 (to check scrolling keeps up).
+        static readonly bool logFrames = System.Environment.GetEnvironmentVariable("OYSTER_SCROLL_LOG") == "1";
+        static int frames, slow;
+        static double frameMs, worstMs;
 
         // Call once, after the Application exists. 'animate' says whether motion is on right now.
         public static void Install(System.Func<bool> animate)
@@ -16701,11 +17327,12 @@ namespace OysterToolkit
             }
             g.Target = to;
             // A touchpad sends many small steps; a wheel sends whole notches of 120.
-            g.Ms = e.Delta % 120 != 0 ? PadMs : WheelMs;
+            g.Pace = e.Delta % 120 != 0 ? PadPace : WheelPace;
             if (!ticking)
             {
                 ticking = true;
                 last = System.TimeSpan.Zero;
+                frames = slow = 0; frameMs = worstMs = 0;
                 System.Windows.Media.CompositionTarget.Rendering += Tick;
             }
         }
@@ -16748,12 +17375,26 @@ namespace OysterToolkit
 
         public static void Stop(System.Windows.Controls.ScrollViewer sv) { glides.Remove(sv); }
 
+        // One step of the spring, worked out exactly for the time that passed (so a late frame catches up to where
+        // the page should be instead of slowing down): 'x' is the distance from the target, 'v' the speed.
+        public static void Step(ref double x, ref double v, double pace, double seconds)
+        {
+            double e = System.Math.Exp(-pace * seconds);
+            double k = v + pace * x;
+            x = (x + k * seconds) * e;
+            v = (v - pace * k * seconds) * e;
+        }
+
         static void Tick(object sender, System.EventArgs args)
         {
             var re = args as System.Windows.Media.RenderingEventArgs;
             var now = re != null ? re.RenderingTime : System.TimeSpan.FromMilliseconds(System.Environment.TickCount);
             if (now == last) return; // the same frame reported twice
-            double ms = last == System.TimeSpan.Zero ? 16 : System.Math.Min(50, (now - last).TotalMilliseconds);
+            // The frame's own time (when it will be on screen), not when this code happens to run, so the steps
+            // are even. A long stall (the window was dragged, the PC was busy) counts as one ordinary frame.
+            double ms = last == System.TimeSpan.Zero ? 1000.0 / 60 : (now - last).TotalMilliseconds;
+            if (ms > 100) ms = 1000.0 / 60;
+            if (last != System.TimeSpan.Zero) { frames++; frameMs += ms; if (ms > worstMs) worstMs = ms; if (ms > 25) slow++; }
             last = now;
 
             var done = new System.Collections.Generic.List<System.Windows.Controls.ScrollViewer>();
@@ -16766,10 +17407,14 @@ namespace OysterToolkit
                 // (the scroll bar, the keyboard, a jump back to the top).
                 if (!sv.IsVisible || !On || System.Math.Abs(sv.VerticalOffset - System.Math.Min(g.Set, max)) > 1.5) { done.Add(sv); continue; }
                 double target = System.Math.Max(0, System.Math.Min(max, g.Target));
-                // Eases out: covers a share of the remaining distance each frame, so it starts quick and settles softly.
-                double next = g.Set + (target - g.Set) * (1 - System.Math.Exp(-ms / g.Ms * 2.3));
-                if (System.Math.Abs(target - next) < 0.5) { next = target; done.Add(sv); }
+                double x = g.Set - target, v = g.Speed;
+                Step(ref x, ref v, g.Pace, ms / 1000);
+                double next = target + x;
+                // Never run past either end of the page.
+                if (next < 0 || next > max) { next = System.Math.Max(0, System.Math.Min(max, next)); v = 0; }
+                if (System.Math.Abs(next - target) < 0.4 && System.Math.Abs(v) < 30) { next = target; v = 0; done.Add(sv); }
                 g.Set = next;
+                g.Speed = v;
                 sv.ScrollToVerticalOffset(next);
             }
             foreach (var sv in done) glides.Remove(sv);
@@ -16777,7 +17422,51 @@ namespace OysterToolkit
             {
                 System.Windows.Media.CompositionTarget.Rendering -= Tick;
                 ticking = false;
+                if (logFrames && frames > 0)
+                    ScrollLog(string.Format(System.Globalization.CultureInfo.InvariantCulture,
+                        "scroll: {0} frames, {1:0.0} ms average, {2:0.0} ms worst, {3} slow (over 25 ms)",
+                        frames, frameMs / frames, worstMs, slow));
             }
+        }
+
+        public static System.Action<string> ScrollLog = delegate { };
+
+        // CI check of the motion: null when it's right, otherwise what's wrong.
+        public static string SelfTest()
+        {
+            // One wheel notch (48 px) at 60 frames a second: always forward, never past the spot, settled in 0.4 s.
+            double x = -48, v = 0, before = -48;
+            int settled = -1;
+            for (int f = 1; f <= 60; f++)
+            {
+                Step(ref x, ref v, WheelPace, 1 / 60.0);
+                if (x < before - 1e-9) return "a wheel notch moved backwards at frame " + f;
+                if (x > 1e-6) return "a wheel notch ran past its spot";
+                before = x;
+                if (settled < 0 && x > -0.5) settled = f;
+            }
+            if (settled < 0 || settled > 24) return "a wheel notch took " + (settled < 0 ? "over a second" : (settled * 1000 / 60) + " ms") + " to settle";
+            // Four quick notches 40 ms apart: the page speeds up and slows down without jumps.
+            double pos = 0, target = 0, last = 0, lastStep = 0, worst = 0;
+            v = 0;
+            for (int f = 0; f < 60; f++)
+            {
+                double t = f / 60.0;
+                if (f == 0 || (t >= 0.04 && t - 1 / 60.0 < 0.04) || (t >= 0.08 && t - 1 / 60.0 < 0.08) || (t >= 0.12 && t - 1 / 60.0 < 0.12)) target += 48;
+                x = pos - target;
+                Step(ref x, ref v, WheelPace, 1 / 60.0);
+                pos = target + x;
+                double stepPx = pos - last;
+                if (f > 0) worst = System.Math.Max(worst, System.Math.Abs(stepPx - lastStep));
+                lastStep = stepPx; last = pos;
+            }
+            if (worst > 6) return string.Format(System.Globalization.CultureInfo.InvariantCulture, "quick notches jolt the page: speed changes by {0:0.0} px between frames", worst);
+            // Where the page is after 0.1 s doesn't depend on the screen's refresh rate.
+            double a = -48, va = 0, b = -48, vb = 0;
+            for (int f = 0; f < 5; f++) Step(ref a, ref va, WheelPace, 1 / 50.0);
+            for (int f = 0; f < 10; f++) Step(ref b, ref vb, WheelPace, 1 / 100.0);
+            if (System.Math.Abs(a - b) > 0.05) return "the glide runs at a different pace at 50 and 100 frames a second";
+            return null;
         }
     }
 }
