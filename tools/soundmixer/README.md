@@ -130,7 +130,7 @@ sound, and a microphone icon of its own in the tray (green when on, red when
 off, click to switch). In Leanback Mode you can put the shortcut on a
 controller button too.
 
-Lock the level: click the padlock at the end of the microphone's slider. From
+Lock the level: click the padlock beside the microphone's settings button. From
 then on, if an app or Windows changes your microphone's level (some call apps
 quietly turn it down), Sound Mixer gently glides it back to where you set it.
 You can still change it yourself: drag the slider in the mixer and that
@@ -263,11 +263,11 @@ WHAT IT DOES (AND DOESN'T DO)
   the like is the app's own. A player in a browser tab that's behind another
   tab can't be read, so its card shows no like buttons until that tab is in
   front. Shuffle works the same way for players that don't offer it to Windows.
-- Play never brings a player's window forward. If a player says yes to play
-  but stays paused (Edge does this with a tab it put to sleep), the card asks
-  again and then presses the player's own Play button with UI Automation. A tab
-  behind other tabs is shown inside its window just long enough for that, then
-  the tab you had open there comes back.
+- Play never brings a player's window forward, switches tabs or takes the
+  focus. It only uses Windows' media controls: if a player says yes but stays
+  paused (Edge does this with a tab it has put to sleep), the card asks again
+  and tries the play/pause toggle, then leaves it. Click the card itself to go
+  to the player.
 - For a song or video playing in Chrome or Edge, the browser only gives
   Windows a small picture. Sound Mixer looks in the files that browser saved in
   the last few minutes (its cache, on your PC) for the same picture in full
