@@ -103,8 +103,9 @@ WHAT IT DOES (AND DOESN'T DO)
   window it presses Ctrl+0 once to start from 100%.
 - It never reads what you type, what's on screen, or window titles.
 - It never connects to the internet.
-- It's built on your PC from AutoZoom.cs (readable source code) using the C#
-  compiler that already comes with Windows. No admin rights needed.
+- AutoZoom.exe is built from AutoZoom.cs (readable source code) by GitHub
+  Actions with the C# compiler that comes with Windows, so everyone gets the
+  same file. No admin rights needed.
 - It lives in %LOCALAPPDATA%\AutoZoom and keeps a small log there (log.txt,
   capped at about 200 KB) with one line per zoom change: the app's process
   name and how many steps it zoomed.

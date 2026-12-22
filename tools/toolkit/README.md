@@ -82,7 +82,8 @@ switch from the tray menu (click the icon, or right-click > **Profile**).
 
 ## Install
 
-Double-click `Install.cmd`. It builds the app on your PC and starts it with the
+Double-click `Install.cmd`. It builds the app on your PC (the website's setup
+brings a ready-built copy instead) and starts it with the
 settings window open. It then starts each time you sign in, and it's in the
 Start menu as **Oyster Toolkit** (that opens the settings window).
 
@@ -136,8 +137,9 @@ at sign-in, and Leanback Mode shows its own tray icon again.
 - **Microsoft Defender.** The toolkit only reads Defender's status (through WMI, which needs no
   administrator rights) and never changes Defender's settings. Earlier versions (up to 1.96) could
   turn real-time protection off; Defender treats any app that does that as a threat, so it's gone.
-- It's built on your PC from `OysterToolkit.cs` and the `.xaml`
-  layout files (readable source) with the C# compiler that comes with Windows.
+- `OysterToolkit.exe` is built from `OysterToolkit.cs` and the `.xaml`
+  layout files (readable source) by GitHub Actions with the C# compiler that
+  comes with Windows, so everyone gets the same file.
   No admin rights needed.
 - It lives in `%LOCALAPPDATA%\OysterToolkit\App`, with its settings
   and a small log (`log.txt`) one folder up.

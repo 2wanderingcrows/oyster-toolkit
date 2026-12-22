@@ -14,7 +14,76 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  binaries:
+    # Builds every tool's app once, with the C# compiler built into Windows (each tool's Build.ps1, run by
+    # scripts/build-tools.ps1), so the installer carries the same files to every PC and they can be code-signed.
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Build every tool's app
+        shell: powershell
+        run: |
+          $stage = Join-Path $env:RUNNER_TEMP 'stage'
+          python scripts/build.py --stage $stage
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          ./scripts/build-tools.ps1 -Stage $stage -Out bin
+
+      - name: Scan the apps with Microsoft Defender before anyone gets them
+        shell: powershell
+        run: ./scripts/defender-scan.ps1 -Path bin
+
+      - name: Keep the unsigned apps
+        id: unsigned
+        uses: actions/upload-artifact@v4
+        with:
+          name: tool-binaries-unsigned
+          path: bin/
+
+      # Code signing through SignPath Foundation (see CODE_SIGNING_POLICY.md), like the setup app below. Runs on
+      # pushes to main once the repository has the SIGNPATH_ORGANIZATION_ID variable and SIGNPATH_API_TOKEN secret.
+      # The apps are one signing request (artifact configuration SIGNPATH_TOOLS_ARTIFACT_CONFIG, default "tools":
+      # sign every .exe in the zip). Without them the apps stay unsigned.
+      - name: Sign the apps (SignPath)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SIGNPATH_ORGANIZATION_ID != ''
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG || 'oyster-toolkit' }}
+          signing-policy-slug: ${{ vars.SIGNPATH_POLICY_SLUG || 'release-signing' }}
+          artifact-configuration-slug: ${{ vars.SIGNPATH_TOOLS_ARTIFACT_CONFIG || 'tools' }}
+          github-artifact-id: ${{ steps.unsigned.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: signed
+
+      - name: Use the signed apps if there are some
+        shell: powershell
+        run: |
+          if (-not (Test-Path signed)) { Write-Host 'The apps are unsigned'; exit 0 }
+          $bin = (Resolve-Path bin).Path
+          $all = @(Get-ChildItem -Path $bin -Recurse -Filter *.exe)
+          foreach ($f in $all) {
+            $rel = $f.FullName.Substring($bin.Length).TrimStart('\')
+            $signed = Join-Path (Resolve-Path signed).Path $rel
+            if (-not (Test-Path $signed)) { Write-Host "::error::SignPath returned no signed copy of $rel"; exit 1 }
+            if ((Get-AuthenticodeSignature $signed).Status -ne 'Valid') { Write-Host "::error::$rel came back without a valid signature"; exit 1 }
+            Copy-Item $signed $f.FullName -Force
+            Write-Host "signed  $rel"
+          }
+
+      - name: Keep the apps with this run
+        uses: actions/upload-artifact@v4
+        with:
+          name: tool-binaries
+          path: bin/
+
   build:
+    needs: binaries
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -23,8 +92,13 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Build installer and website
-        run: python scripts/build.py
+      - uses: actions/download-artifact@v4
+        with:
+          name: tool-binaries
+          path: bin/
+
+      - name: Build installer and website (carrying the apps built above)
+        run: python scripts/build.py --binaries bin
 
       - name: Check every PowerShell file parses
         shell: pwsh
@@ -56,9 +130,15 @@ jobs:
 
   compile:
     # Builds every tool's C# with the same compiler a user's PC has (.NET Framework 4.x csc, C# 5).
+    needs: binaries
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: tool-binaries
+          path: bin/
 
       - name: Turn off notification pop-ups on the test desktop
         # A notification pop-up (seen: "New notification" from ShellExperienceHost) can take the foreground and stay, since
@@ -316,7 +396,8 @@ jobs:
         timeout-minutes: 10
         shell: powershell
         run: |
-          python scripts/build.py
+          python scripts/build.py --binaries bin
+          if ($LASTEXITCODE -ne 0) { exit 1 }
           $root = Join-Path $env:LOCALAPPDATA 'OysterToolkit'
           $upd = Join-Path $root 'Updater\OysterUpdater.exe'
           $lnk = Join-Path ([Environment]::GetFolderPath('Programs')) 'Oyster Toolkit updates.lnk'
@@ -329,8 +410,12 @@ jobs:
           function Check([string]$What, [bool]$Ok) { if ($Ok) { Write-Host "OK  $What" } else { Write-Host "::error::$What"; $script:bad++ } }
           function Bg { @(Get-CimInstance Win32_Process -Filter "Name='OysterUpdater.exe'" | Where-Object { "$($_.CommandLine)" -match '--background' }).Count }
 
+          function Same([string]$A, [string]$B) { (Test-Path $A) -and (Test-Path $B) -and ((Get-FileHash $A).Hash -eq (Get-FileHash $B).Hash) }
+
           Run-Installer 'install' 'focusguard'
-          Check 'the updater was built' (Test-Path $upd)
+          Check 'the updater was put in place' (Test-Path $upd)
+          Check 'it is the copy built on GitHub' (Same $upd 'bin\updater\OysterUpdater.exe')
+          Check 'Focus Guard is the copy built on GitHub, not one built on the PC' (Same (Join-Path $env:LOCALAPPDATA 'FocusGuard\FocusGuard.exe') 'bin\focusguard\FocusGuard.exe')
           Check 'it starts at sign-in' ($null -ne (Get-ItemProperty -Path $run -Name 'OysterToolkitUpdates' -ErrorAction SilentlyContinue))
           Check 'it is in the Start menu' (Test-Path $lnk)
           Start-Sleep -Seconds 2
@@ -354,6 +439,7 @@ jobs:
 
           # The tray app takes over: the updater goes away.
           Run-Installer 'install' 'toolkit'
+          Check 'the tray app is the copy built on GitHub' (Same (Join-Path $root 'App\OysterToolkit.exe') 'bin\toolkit\OysterToolkit.exe')
           Check 'installing the tray app removed the updater' (-not (Test-Path $upd))
           Check 'and its startup entry' ($null -eq (Get-ItemProperty -Path $run -Name 'OysterToolkitUpdates' -ErrorAction SilentlyContinue))
           Check 'and stopped it' ((Bg) -eq 0)
@@ -414,6 +500,10 @@ jobs:
       - name: Build the setup app and render its screens (fails on layout or binding errors)
         shell: powershell
         run: ./scripts/build-setup.ps1 -SelfTest (Join-Path $env:RUNNER_TEMP 'setup-screens')
+
+      - name: Scan the setup app and installers with Microsoft Defender before anyone gets them
+        shell: powershell
+        run: ./scripts/defender-scan.ps1 -Path dist\OysterToolkitSetup.exe, dist\install.ps1, dist\OysterToolkit.cmd
 
       - name: Keep the unsigned setup app
         id: unsigned
@@ -613,7 +703,7 @@ jobs:
             done
             echo "Already have the toolkit? The tray app installs this update by itself (Updates and about > Update automatically)."
             echo
-            echo "The setup app isn't code-signed yet, so Windows SmartScreen may say it \"protected your PC\". Choose **More info > Run anyway**. Everything it installs is the source code in this repository, built on your PC."
+            echo "The setup app isn't code-signed yet, so Windows SmartScreen may say it \"protected your PC\". Choose **More info > Run anyway**. Everything it installs is built from the source code in this repository by this repository's own GitHub Actions workflow."
             echo
             echo "<!-- versions-fingerprint: $fp -->"
           } > notes.md

@@ -74,7 +74,7 @@
 //           --web-apps-back              move every web app with its own slider back into its browser (the uninstaller)
 //           --selftest <folder>          draw the mixer with sample data into PNG files (used by CI)
 //
-// Built on your PC with the C# compiler that ships with Windows (.NET Framework 4.x, C# 5) and WPF.
+// Built by Build.ps1 with the C# compiler that ships with Windows (.NET Framework 4.x, C# 5) and WPF.
 // ---------------------------------------------------------------------------
 
 using System;

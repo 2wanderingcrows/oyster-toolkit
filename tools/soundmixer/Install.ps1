@@ -52,10 +52,6 @@ $log      = Join-Path $target 'log.txt'
 $runKey   = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
 if (-not (Test-Path -LiteralPath $runKey)) { New-Item -Path $runKey -Force | Out-Null }   # missing on a brand-new Windows account
 $quiet    = $env:OYSTER_QUIET -eq '1'
-$fw       = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319'
-if (-not (Test-Path -LiteralPath (Join-Path $fw 'csc.exe'))) { $fw = Join-Path $env:WINDIR 'Microsoft.NET\Framework\v4.0.30319' }
-$csc      = Join-Path $fw 'csc.exe'
-$wpf      = Join-Path $fw 'WPF'
 
 function Say([string]$Text, [string]$Color = 'Gray') { Write-Host $Text -ForegroundColor $Color }
 
@@ -67,7 +63,6 @@ try {
     if (-not (Test-Path -LiteralPath $source) -or -not (Test-Path -LiteralPath $layout)) {
         throw "SoundMixer.cs or Mixer.xaml wasn't found next to this installer. Extract the whole zip to a folder first, then run Install.cmd from that folder."
     }
-    if (-not (Test-Path -LiteralPath $csc)) { throw "The C# compiler wasn't found at $csc (it's part of .NET Framework 4.x, built into Windows 10 and 11)." }
 
     Say '1/4  Stopping any copy that is already running...'
     if (Test-Path -LiteralPath $exe) { Start-Process -FilePath $exe -ArgumentList '--exit' -WindowStyle Hidden -ErrorAction SilentlyContinue; Start-Sleep -Milliseconds 900 }
@@ -214,54 +209,14 @@ try {
         [System.IO.File]::WriteAllText($glowDone, '')
     }
 
-    Say '2/4  Building it with the compiler built into Windows...'
-    if (Test-Path -LiteralPath $exe) { Remove-Item -LiteralPath $exe -Force }
-    # The app's own icon, built into SoundMixer.exe so Windows search and the Start menu show Sound Mixer's
-    # glyph instead of a blank program. It's drawn by the toolkit's icon set inside SoundMixer.cs (the
-    # oyster-glyphs block), compiled on its own into a tiny helper that writes the .ico and is then deleted.
-    $iconArg = @()
-    $ico = Join-Path $target 'SoundMixer.ico'
-    $iconDir = Join-Path $env:TEMP ('SoundMixerIcon-' + [guid]::NewGuid().ToString('N'))
-    try {
-        $text = [System.IO.File]::ReadAllText($source)
-        $from = $text.IndexOf('// <oyster-glyphs>')
-        $to = $text.IndexOf('// </oyster-glyphs>')
-        if ($from -lt 0 -or $to -le $from) { throw 'no icon set in SoundMixer.cs' }
-        New-Item -ItemType Directory -Force -Path $iconDir | Out-Null
-        $iconCs = Join-Path $iconDir 'MakeIcon.cs'
-        $iconExe = Join-Path $iconDir 'MakeIcon.exe'
-        $main = 'static class MakeIcon { static int Main(string[] a) { OysterGlyphs.WriteIco(a[0], delegate(int s) { return OysterGlyphs.Draw("soundmixer", s, null, false); }); return 0; } }'
-        [System.IO.File]::WriteAllText($iconCs, $text.Substring($from, $to - $from) + "`r`n" + $main)
-        $null = & $csc /nologo /target:exe /optimize+ /r:System.Drawing.dll "/out:$iconExe" $iconCs 2>&1
-        if ($LASTEXITCODE -ne 0) { throw 'the icon helper did not build' }
-        $p = Start-Process -FilePath $iconExe -ArgumentList "`"$ico`"" -Wait -PassThru -WindowStyle Hidden
-        if ($p.ExitCode -eq 0 -and (Test-Path -LiteralPath $ico)) { $iconArg = @("/win32icon:$ico") }
-    } catch { Say '     Could not draw the app icon; using the plain one.' 'Yellow' }
-    Remove-Item -LiteralPath $iconDir -Recurse -Force -ErrorAction SilentlyContinue
-    $cscArgs = @('/nologo', '/target:winexe', '/optimize+', "/lib:$wpf",
-                 '/r:PresentationFramework.dll', '/r:PresentationCore.dll', '/r:WindowsBase.dll', '/r:System.Xaml.dll',
-                 '/r:System.Xml.dll', '/r:System.Windows.Forms.dll', '/r:System.Drawing.dll', '/r:System.Core.dll',
-                 "/resource:$layout,Mixer.xaml", "/out:$exe") + $iconArg
-    # First with Windows' media controls (the media card); if this PC can't build that part, without it,
-    # so everything else still works and the card just doesn't show.
-    $meta = Join-Path $env:WINDIR 'System32\WinMetadata'
-    $winrt = @((Join-Path $fw 'System.Runtime.dll'), (Join-Path $fw 'System.Runtime.InteropServices.WindowsRuntime.dll'),
-               (Join-Path $fw 'System.Threading.Tasks.dll'), (Join-Path $meta 'Windows.Foundation.winmd'),
-               (Join-Path $meta 'Windows.Media.winmd'), (Join-Path $meta 'Windows.Storage.winmd'))
-    $built = $false
-    if (@($winrt | Where-Object { -not (Test-Path -LiteralPath $_) }).Count -eq 0) {
-        $mediaArgs = $cscArgs + @('/define:MEDIACARD') + @($winrt | ForEach-Object { "/r:$_" }) + @($source)
-        $buildOutput = & $csc @mediaArgs 2>&1
-        $built = ($LASTEXITCODE -eq 0) -and (Test-Path -LiteralPath $exe)
-        if (-not $built) { Say '     Building without the media card (this PC is missing part of Windows'' media controls).' 'Yellow' }
-    }
-    if (-not $built) {
+    $prebuilt = Join-Path $here "$AppName.exe"
+    if (Test-Path -LiteralPath $prebuilt) {
+        Say '2/4  Copying the app (built from this source on GitHub)...'
         if (Test-Path -LiteralPath $exe) { Remove-Item -LiteralPath $exe -Force }
-        $plainArgs = $cscArgs + @($source)
-        $buildOutput = & $csc @plainArgs 2>&1
-        if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $exe)) {
-            throw ("The build failed:`n" + (($buildOutput | Where-Object { $_ -match 'error' }) -join "`n"))
-        }
+        Copy-Item -LiteralPath $prebuilt -Destination $exe -Force
+    } else {
+        Say '2/4  Building it with the compiler built into Windows...'
+        & (Join-Path $here 'Build.ps1') -Out $exe
     }
 
     Say '3/4  Setting it to start automatically when you sign in...'

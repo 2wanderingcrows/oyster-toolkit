@@ -23,14 +23,14 @@
 // install.ps1 from the same site and runs it quietly while you're away from the PC (see Updater).
 // That's the only time it goes online. The GitHub buttons just open your browser.
 //
-// Built on your PC by Install.ps1 with the C# compiler that ships with Windows (.NET Framework 4.x, C# 5).
+// Built by Build.ps1 with the C# compiler that ships with Windows (.NET Framework 4.x, C# 5).
 // The window layouts (Theme.xaml, MainWindow.xaml, Flyout.xaml) are embedded with /resource.
 //
 // Options:
 //   --settings            start and open the settings window (used right after install)
 //   --profile <name>      switch to a saved profile (starts the toolkit if it isn't running)
 //   --exit                close the running copy (used by the installer and uninstaller)
-//   --make-icon <file.ico>  write the app icon (Install.ps1 builds it into the .exe for the taskbar and Start menu)
+//   --make-icon <file.ico>  write the app icon (Build.ps1 builds it into the .exe for the taskbar and Start menu)
 //   --selftest <folder> [layout.amgp]   render every page to PNG with sample data and check bindings, then exit
 // ---------------------------------------------------------------------------
 
@@ -68,7 +68,7 @@ namespace OysterToolkit
 
     static class Program
     {
-        public const string Version = "2.34";
+        public const string Version = "2.35";
         public const string Site = "https://2wanderingcrows.github.io/oyster-toolkit/";
         public const string Repo = "https://github.com/2wanderingcrows/oyster-toolkit";
         public const string Kofi = "https://ko-fi.com/wanderingcrow";
@@ -12563,7 +12563,7 @@ namespace OysterToolkit
                    "Open Settings > Apps > Installed apps, find Oyster Toolkit and choose Uninstall. You can pick which tools to remove, and anything a tool changed, like display scaling, is put back. If Oyster Toolkit isn't listed there, download the setup app from the website and choose Remove tools.",
                    "Open Installed apps", delegate { Procs.Open("ms-settings:appsfeatures"); })
                 .Q("Windows Defender says the toolkit is a threat",
-                   "The toolkit isn't code-signed yet and is built on your PC, so Defender or SmartScreen sometimes mistakes it for something else. It's a false positive: all of its code is public on GitHub. To get it back, open Windows Security > Virus & threat protection > Protection history, pick the Oyster Toolkit item and choose Restore, then open Oyster Toolkit from the Start menu. Reporting it to Microsoft as a false positive helps everyone.",
+                   "The toolkit isn't code-signed yet, so Defender or SmartScreen sometimes mistakes one of its apps for something else. It's a false positive: all of its code is public on GitHub. To get it back, open Windows Security > Virus & threat protection > Protection history, pick the Oyster Toolkit item and choose Restore, then open Oyster Toolkit from the Start menu. Reporting it to Microsoft as a false positive helps everyone.",
                    "Open Windows Security", delegate { Procs.Open("windowsdefender://threat"); })
                 .Q("How do I report a bug?",
                    "Open an issue on GitHub. Say what you did, what you expected and what happened instead, and paste the last few lines of the tool's log.txt. Your version number is at the top of Updates and about.",

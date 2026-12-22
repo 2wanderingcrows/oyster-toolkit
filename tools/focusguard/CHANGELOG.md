@@ -1,5 +1,8 @@
 # Focus Guard changelog
 
+## 2.8
+- Installs and updates now bring the app ready-built from its public source on GitHub, the same file for everyone, instead of building it on your PC. Updates are quicker, and Microsoft Defender sees one known file instead of a new one on every PC, which makes false alarms rarer.
+
 ## 2.7
 - When a block page can't go back to its site by itself, it now leaves a short note in the browser's console saying why, so a stuck page can be looked into.
 - Behind the scenes: the self-test no longer trips over browsers' own first-run prompts. Firefox asked Windows to pin it to the taskbar, and that notification stayed in front of everything, so the test's keystrokes and windows went to it instead of the browser. The test now turns those prompts off in its throwaway browser profiles, reloads pages with the browser's own Reload button instead of a keystroke, and says plainly when a Windows pop-up is in the way.

@@ -47,7 +47,7 @@
 //   --group <id> <switch|ungroup|save> [window]   from a group's taskbar menu
 //   --selftest <dir>  check grouping, switching, closing and restoring with test windows (CI)
 //
-// Built on your PC with the C# compiler that ships with Windows (.NET Framework 4.x, C# 5).
+// Built by Build.ps1 with the C# compiler that ships with Windows (.NET Framework 4.x, C# 5).
 // ---------------------------------------------------------------------------
 
 using System;

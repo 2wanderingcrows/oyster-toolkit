@@ -168,8 +168,9 @@ WHAT IT DOES (AND DOESN'T DO)
   content or Gambling list, the Oyster Toolkit tray app downloads the full
   open list for it from GitHub once a week (you can turn that off). Nothing
   about you or your browsing is sent.
-- It's built on your PC from FocusGuard.cs (readable source code) using the
-  C# compiler that already comes with Windows. No admin rights needed.
+- FocusGuard.exe is built from FocusGuard.cs (readable source code) by GitHub
+  Actions with the C# compiler that comes with Windows, so everyone gets the
+  same file. No admin rights needed.
 - It lives in %LOCALAPPDATA%\FocusGuard and keeps a small log there (log.txt).
 
 

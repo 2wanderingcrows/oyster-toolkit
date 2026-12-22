@@ -8,9 +8,10 @@
 # tools/ folder in the repo and the build makes a new one.
 #
 # Every tool's complete source is inside this file, base64-encoded so it
-# survives being downloaded or pasted. A tool you
-# pick is unpacked to %LOCALAPPDATA%\OysterToolkit\<tool>, and then
-# that tool's own installer runs from there. You can read each tool's source
+# survives being downloaded or pasted, and so is the app that GitHub Actions
+# built from that source (scripts/build-tools.ps1), so every PC gets the same
+# file. A tool you pick is unpacked to %LOCALAPPDATA%\OysterToolkit\<tool>,
+# and then that tool's own installer runs from there and puts the app in place. You can read each tool's source
 # in the repo above before running this. The only download any tool makes is
 # Leanback Mode installing AntiMicroX with winget, if it isn't already there.
 #
@@ -202,14 +203,19 @@ function Sync-Updater {
             if (Test-Path -LiteralPath $UpdaterExe) {
                 try { Remove-Item -LiteralPath $UpdaterExe -Force } catch { Move-Item -LiteralPath $UpdaterExe -Destination "$UpdaterExe.old" -Force }
             }
-            # Built twice, like the tray app: once to draw its icon, then with the icon inside.
-            $plain = Join-Path $UpdaterDir 'OysterUpdater-noicon.exe'
-            $ico = Join-Path $UpdaterDir 'updater.ico'
-            Build-Updater $plain $null
-            $p = Start-Process -FilePath $plain -ArgumentList '--make-icon', ('"' + $ico + '"') -Wait -PassThru -WindowStyle Hidden
-            if ($p.ExitCode -eq 0 -and (Test-Path -LiteralPath $ico)) { Build-Updater $UpdaterExe $ico }
-            else { Move-Item -LiteralPath $plain -Destination $UpdaterExe -Force }
-            Remove-Item -LiteralPath $plain -Force -ErrorAction SilentlyContinue
+            # The copy GitHub built from that source (updater/Build.ps1), when this installer carries one.
+            $built = '__UPDATER_EXE__'
+            if ($built) { [IO.File]::WriteAllBytes($UpdaterExe, [Convert]::FromBase64String($built)) }
+            else {
+                # Built twice, like the tray app: once to draw its icon, then with the icon inside.
+                $plain = Join-Path $UpdaterDir 'OysterUpdater-noicon.exe'
+                $ico = Join-Path $UpdaterDir 'updater.ico'
+                Build-Updater $plain $null
+                $p = Start-Process -FilePath $plain -ArgumentList '--make-icon', ('"' + $ico + '"') -Wait -PassThru -WindowStyle Hidden
+                if ($p.ExitCode -eq 0 -and (Test-Path -LiteralPath $ico)) { Build-Updater $UpdaterExe $ico }
+                else { Move-Item -LiteralPath $plain -Destination $UpdaterExe -Force }
+                Remove-Item -LiteralPath $plain -Force -ErrorAction SilentlyContinue
+            }
             [IO.File]::WriteAllText($stampFile, $UpdaterStamp)
         }
         if (-not (Test-Path $RunKey)) { New-Item -Path $RunKey -Force | Out-Null }
