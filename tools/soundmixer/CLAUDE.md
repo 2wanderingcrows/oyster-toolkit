@@ -1,0 +1,67 @@
+# Sound Mixer: Max's rules
+
+Read the root `CLAUDE.md` first. These rules are for Sound Mixer only. Checks
+that enforce a rule are named in brackets (self-tests that CI runs).
+
+## Media card
+
+- Play/resume only resumes the audio, in place, for every app and source. It
+  never brings a window, tab or app forward, switches tabs or takes the focus,
+  not even briefly and not as a fallback. If the player ignores it, leave it
+  paused and log it. Only a click on the card body jumps to the player.
+  [ResumeSelfCheck, from Sound Mixer 1.73]
+- Like, dislike and shuffle press the app's own buttons in place. The mixer
+  stays open and whatever was in front stays in front. [LikeCheck]
+- A play or pause press shows at once and never blinks back to the old state.
+- The carousel follows Android's Pixel media carousel as closely as possible,
+  animations included: a full card plus up to two pills, the app icon top
+  left, a draggable scrub bar whose row never shifts the layout. Titles wrap
+  in full.
+- On the desktop the card is as tall as Windows 11's quick settings media
+  card.
+- Artwork, buttons and text arrive together with the card. The last song's
+  artwork never shows for the new song.
+- A card keeps its slot when its player drops out for a moment.
+- "Remove from lineup" holds until that player really starts playing again.
+- Soft white is the default card glow.
+- Clicking the card jumps to the player's own window or tab, the right one
+  even for paused browser tabs and web apps. [TabJumpCheck]
+- Tab jumping happens only from Sound Mixer's card. Windows' own quick
+  settings media card behaves like stock Windows.
+
+## Mixer
+
+- Sound Mixer is always on: no tile and no On/Off switch anywhere. Pause,
+  Turn off all and profiles leave it running.
+- Squircles, not circles, in Sound Mixer's design language.
+- Columns line up: left icons centered 33 px from the panel's inner edge,
+  right-hand buttons centered 28 px from the right edge, app cards with 8 px
+  gaps on both sides.
+- Every row icon has the same visible size.
+- Expanded boxes (outputs list, mic list, mic options) all use 12 px side
+  insets and an 11 px corner radius.
+- Mic, master and System sounds use neutral graphite pills. App pills take the
+  app icon's color, spread so neighbors are at least 30 degrees of hue apart.
+  Pills is the default slider style.
+- Keep the glass look and its text as they are. Max has seen firmer cards,
+  shadows, scrims and a calmer glow and declined them; don't propose them again.
+- No tooltips on the mute, play/pause, like/dislike, card output, Ko-fi or
+  settings buttons. The one wanted exception is "Change Output" on each app's
+  output button.
+- The master volume sits on its own "Master volume" card at the bottom.
+- Fits on screen at Leanback's 175% scale: the top is never cut off.
+  [FitsShort]
+- Anything hidden (apps, outputs, mics) can always be brought back from a
+  right-click menu. The default output and the mic in use always show.
+  [HideDeviceCheck]
+- Switching outputs never leaves an app silent. [MoveCheck]
+- Slider drags never make the pointer stutter.
+- Never changes a volume or mic level on its own. The mic lock puts the level
+  back when something else changes it and logs which app did.
+  [ListenerCheck]
+- A menu stays open while the pointer is on it. [MenuTipCheck]
+- Splitting web apps into their own sliders is opt-in (off by default), and a
+  split copy never shows "Install this app" banners. [SplitAllCheck,
+  InstallCheck]
+- Sound Mixer never goes online, not even for artwork.
+- Leanback owns switching sound to the TV; Sound Mixer doesn't duplicate it.

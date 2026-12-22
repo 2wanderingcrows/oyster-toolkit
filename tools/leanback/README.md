@@ -299,7 +299,7 @@ address bar). It says which controller turned Leanback mode on, for example
 - **Nothing happens when the controller turns on:** check that it shows up in
   Windows Settings > Bluetooth & devices. Then look in the log.
 - **The controller doesn't move the pointer:** right-click the tray icon. The
-  grey line says whether the controller mouse is on or why it's paused (a game,
+  gray line says whether the controller mouse is on or why it's paused (a game,
   or an app like Playnite in front; press **Home** there to take it back). If
   AntiMicroX was quit, open **Leanback Mode** from the Start menu: that starts it again.
 - **A game still gets mouse clicks from the controller:** pick **Pause controller

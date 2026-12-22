@@ -13,7 +13,7 @@ It also does a few things Windows doesn't:
 
 - Shortcuts for the app in front: louder, quieter, mute.
 - Scroll on the tray icon to change the volume, middle-click it to mute. When your
-  sound is muted the icon turns grey with a round red badge, so you can't miss it.
+  sound is muted the icon turns gray with a round red badge, so you can't miss it.
 - Apps get back the volume you gave them, every time they start playing.
 - Pin your headphones or TV, and sound switches to them whenever they connect.
 - Your microphone right below, and one shortcut (Ctrl+Alt+M) that mutes it in
@@ -94,7 +94,7 @@ right now. For each app:
 - Click the round output button on the right (a headset, speakers or a screen:
   the kind of device the app plays on) to send it to another output, for
   example music to your headphones and a game to the speakers. A menu opens
-  over the mixer; pick an output and it closes. Grey means it follows Windows'
+  over the mixer; pick an output and it closes. Gray means it follows Windows'
   default; in color, you picked one for it.
 
 With more than one microphone plugged in, click the microphone's name to pick

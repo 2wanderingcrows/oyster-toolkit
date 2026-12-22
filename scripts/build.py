@@ -79,7 +79,8 @@ def load_tools():
         for key in ("install", "uninstall"):
             if not (folder / meta[key]).is_file():
                 fail(f"{meta_path}: {key} script '{meta[key]}' doesn't exist")
-        files = sorted(p for p in folder.rglob("*") if p.is_file() and p.name != "tool.json")
+        # CLAUDE.md holds the tool's rules for Claude sessions; users don't need it on their PC.
+        files = sorted(p for p in folder.rglob("*") if p.is_file() and p.name not in ("tool.json", "CLAUDE.md"))
         meta["files"] = [(p.relative_to(folder).as_posix().replace("/", "\\"), p.read_bytes()) for p in files]
         if meta["id"] == "toolkit":
             # The tray app compares its own version with the installed one to decide whether it needs
@@ -400,10 +401,162 @@ def check_focus_ring():
         fail("buttons could keep a ring after a click: " + "; ".join(problems))
 
 
+def _sources(suffixes, folders=None):
+    """(path, text) of every file with one of these suffixes under the apps' folders."""
+    out = []
+    for folder in folders or (TOOLS, ROOT / "setup", ROOT / "updater"):
+        for f in sorted(folder.rglob("*")):
+            if f.is_file() and f.suffix.lower() in suffixes:
+                out.append((f, f.read_text(encoding="utf-8", errors="replace")))
+    return out
+
+
+def _cs_strings(line):
+    """The string literals on one line of C#, skipping a line that is only a comment."""
+    if line.lstrip().startswith("//"):
+        return []
+    return [m.group(1) for m in re.finditer(r'@?"((?:[^"\\]|\\.)*)"', line)]
+
+
+def _user_text(include_cs=True):
+    """(place, text) of everything a user reads: READMEs, the site, XAML text and C# string literals."""
+    out = []
+    docs = [ROOT / "README.md", ROOT / "site" / "showcase.json", ROOT / "site" / "index.template.html"]
+    docs += sorted(TOOLS.glob("*/README.md"))
+    for f in docs:
+        if f.is_file():
+            for n, line in enumerate(f.read_text(encoding="utf-8").splitlines(), 1):
+                out.append((f"{f.relative_to(ROOT)}:{n}", line))
+    for f, text in _sources((".xaml",)):
+        for n, line in enumerate(text.splitlines(), 1):
+            for a in re.finditer(r'\b(Text|Content|Header|ToolTip|Title|Tag)="([^"]*)"', line):
+                out.append((f"{f.relative_to(ROOT)}:{n}", a.group(2)))
+    if include_cs:
+        for f, text in _sources((".cs",)):
+            for n, line in enumerate(text.splitlines(), 1):
+                if "spelling-ok" in line:
+                    continue
+                for s in _cs_strings(line):
+                    out.append((f"{f.relative_to(ROOT)}:{n}", s))
+    return out
+
+
+BRITISH = re.compile(r"\b(colour\w*|favourite\w*|behaviour\w*|centre[sd]?|centring|grey\w*|"
+                     r"(organ|custom|recogn|minim|maxim|optim|personal|summar|prior|initial|real|synchron|normal|"
+                     r"apolog|categor|visual|util|author|emphas)is(e|ed|es|ing|ation)s?)\b", re.I)
+
+
+def check_american_spelling():
+    """Max's rule: American spelling everywhere users read (color, gray, recognize). A line that has to match
+    another app's own British text (a button name to find) carries the comment spelling-ok."""
+    found = [f"{place} ({m.group(0)})" for place, text in _user_text() if "spelling-ok" not in text
+             for m in BRITISH.finditer(text)]
+    if found:
+        fail("British spelling in text users read (use American spelling): " + ", ".join(found))
+
+
+EMOJI = re.compile("[\U0001F000-\U0001FAFF\u2600-\u27BF\u2B00-\u2BFF\uFE0F]")
+
+
+def check_no_emoji():
+    """Max's rule: no emoji in READMEs, the site or the apps' text."""
+    found = [place for place, text in _user_text() if EMOJI.search(text)]
+    found += [f"{f.relative_to(ROOT)}" for f in sorted(TOOLS.glob("*/CHANGELOG.md"))
+              if EMOJI.search(f.read_text(encoding="utf-8"))]
+    if found:
+        fail("emoji in user-facing text: " + ", ".join(found))
+
+
+def check_no_hand_cursor():
+    """Max's rule: never the hand/pointer cursor anywhere. Keep the arrow and show a hover shade instead."""
+    banned = re.compile(r"Cursors\.Hand\b|Cursor=\"Hand\"|IDC_HAND\b|\b32649\b")
+    found = [f"{f.relative_to(ROOT)}:{n}" for f, text in _sources((".cs", ".xaml"))
+             for n, line in enumerate(text.splitlines(), 1) if banned.search(line)]
+    if found:
+        fail("hand cursor used (keep the arrow and add a hover shade): " + ", ".join(found))
+
+
+def check_defender_read_only():
+    """Max's rule since tray 1.97: the toolkit only reads Microsoft Defender's status. Nothing may change Defender's
+    settings or add exclusions (that got the tray app flagged as a Trojan)."""
+    banned = re.compile(r"(Set|Add|Remove)-MpPreference|Exclusion(Path|Process|Extension)|DisableAntiSpyware|"
+                        r"MpPreference\W{1,6}(Set|Add|Remove)\b|Windows Defender.{1,3}Exclusions", re.I)
+    found = [f"{f.relative_to(ROOT)}:{n}" for f, text in _sources((".cs", ".ps1", ".cmd", ".xaml"),
+                                                                     (TOOLS, ROOT / "setup", ROOT / "updater", ROOT / "scripts"))
+             for n, line in enumerate(text.splitlines(), 1) if banned.search(line)]
+    if found:
+        fail("code that changes Microsoft Defender (the toolkit may only read its status): " + ", ".join(found))
+
+
+# The only files allowed to name the old product: they carry deliberate migration fallbacks for old installs.
+OLD_NAME_FALLBACKS = {"scripts/installer-template.ps1", "setup/Setup.cs", "tools/toolkit/Install.ps1",
+                      "tools/toolkit/Uninstall.ps1", "tools/toolkit/OysterToolkit.cs"}
+
+
+def check_old_names():
+    """Max's rule: the toolkit is Oyster. Nothing new says "Windows Unlocked" or "wut" (env vars, folders, copy)."""
+    banned = re.compile(r"windows ?unlocked|\bwut(_\w+)?\b", re.I)
+    found = []
+    for f, text in _sources((".cs", ".ps1", ".cmd", ".xaml", ".md", ".json", ".html", ".py", ".yml"),
+                            (TOOLS, ROOT / "setup", ROOT / "updater", ROOT / "scripts", ROOT / "site")):
+        rel = f.relative_to(ROOT).as_posix()
+        if rel in OLD_NAME_FALLBACKS or f.name in ("CHANGELOG.md", "CLAUDE.md") or rel == "scripts/build.py":
+            continue
+        found += [f"{rel}:{n}" for n, line in enumerate(text.splitlines(), 1) if banned.search(line)]
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    found += [f"README.md:{n}" for n, line in enumerate(readme.splitlines(), 1) if banned.search(line)]
+    if found:
+        fail("old product name (use Oyster names): " + ", ".join(found))
+
+
+def check_changelog_version():
+    """Every version bump has its own section at the top of the tool's CHANGELOG.md (the release notes)."""
+    for meta_path in sorted(TOOLS.glob("*/tool.json")):
+        version = str(json.loads(meta_path.read_text(encoding="utf-8"))["version"])
+        log = meta_path.parent / "CHANGELOG.md"
+        if not log.is_file():
+            fail(f"{meta_path.parent.relative_to(ROOT)} has no CHANGELOG.md")
+        top = next((l[3:].strip() for l in log.read_text(encoding="utf-8").splitlines() if l.startswith("## ")), None)
+        if top != version:
+            fail(f"{log.relative_to(ROOT)}: the top section is '## {top}' but tool.json says {version}; add a section for {version}")
+
+
+def check_install_scripts():
+    """Install and uninstall scripts run silently during automatic updates: plain ASCII, and they never wait for
+    the user."""
+    for f in sorted(TOOLS.glob("*/*.ps1")):
+        data = f.read_bytes()
+        if not data.isascii():
+            fail(f"{f.relative_to(ROOT)} must be plain ASCII")
+        for n, line in enumerate(data.decode("ascii").splitlines(), 1):
+            code = line.split("#")[0]
+            if re.search(r"\bRead-Host\b|^\s*pause\s*$|\[Console\]::ReadKey", code, re.I):
+                fail(f"{f.relative_to(ROOT)}:{n}: waits for the user (updates run it in a hidden window)")
+
+
+def check_tool_rules_files():
+    """Every tool keeps its standing rules in tools/<id>/CLAUDE.md, which Claude sessions read first. Sound Mixer is
+    always on, so it never has startup entries a toolkit install would park."""
+    for meta_path in sorted(TOOLS.glob("*/tool.json")):
+        if not (meta_path.parent / "CLAUDE.md").is_file():
+            fail(f"{meta_path.parent.relative_to(ROOT)} has no CLAUDE.md with its rules (see the other tools)")
+    sm = TOOLS / "soundmixer" / "tool.json"
+    if sm.is_file() and json.loads(sm.read_text(encoding="utf-8")).get("startup"):
+        fail("tools/soundmixer/tool.json: Sound Mixer is always on, so it must not list startup entries")
+
+
 def main():
     check_presets()
     check_no_ellipses()
     check_focus_ring()
+    check_no_hand_cursor()
+    check_defender_read_only()
+    check_american_spelling()
+    check_no_emoji()
+    check_old_names()
+    check_changelog_version()
+    check_install_scripts()
+    check_tool_rules_files()
     sys.path.insert(0, str(ROOT / "scripts"))
     import icons
     stale = icons.check()
