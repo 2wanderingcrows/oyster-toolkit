@@ -963,10 +963,9 @@
             </Button.Style>
           </Button>
 
-          <!-- The words and buttons sit in a Snug: the carousel gives every card the middle card's height (see Carousel). -->
+          <!-- The words and buttons sit in a Snug, which gives them the full card's width; the carousel gives every card the middle card's height (see Snug). -->
           <sm:Snug>
           <Grid Style="{StaticResource CardInk}" HorizontalAlignment="Left" ClipToBounds="True"
-                Width="{Binding Full, Converter={StaticResource Calc}, ConverterParameter=minus:2}"
                 Opacity="{Binding Open}" IsHitTestVisible="{Binding IsActive}">
             <Grid Margin="16,12,14,8">
               <Grid.RowDefinitions>

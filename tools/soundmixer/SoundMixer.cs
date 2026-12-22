@@ -11350,8 +11350,6 @@ namespace SoundMixer
         // Set by the carousel: 1 while this is the full card, 0 once it's a side card; and its full width.
         public double Open { get { return open; } set { if (Math.Abs(open - value) < 0.001) return; open = value; Raise("Open"); } }
         public double Full { get { return full; } set { if (Math.Abs(full - value) < 0.5) return; full = value; Raise("Full"); } }
-        // How tall the words and buttons on this card are, measured by the Snug around them (see Carousel).
-        public double Natural;
 
         public bool IsActive { get { return active; } set { if (active == value) return; active = value; Raise("IsActive"); Raise("Tip"); } }
         public string Title { get { return item.Title; } }
@@ -11881,19 +11879,30 @@ namespace SoundMixer
     // into slim pill cards on each side. Swipe (drag, touchpad, mouse wheel) or click a side card to bring it to
     // the middle; the cards morph between the two sizes on a spring, as Material 3 Expressive's motion does.
     // ======================================================================
-    // Holds a media card's words and buttons. It measures them at their full height and hands that to the card's data
-    // (CardVm.Natural) instead of asking for it, then lays them out in whatever height the carousel gives the card.
-    // A card asking for its own height would be laid out that tall and cut off at the carousel's height, which
-    // pushed a tall side card's rounded foot and its small play button out of sight.
+    // Holds a media card's words and buttons. It gives them the full card's width (the carousel's Full, so the words
+    // don't rewrap while the card shrinks into a pill) and measures them at their full height, which it hands to the
+    // carousel (Carousel.Natural, on the card) instead of asking for it; then it lays them out in whatever height the
+    // carousel gives the card. A card asking for its own height would be laid out that tall and cut off at the
+    // carousel's height, which pushed a tall side card's rounded foot and its small play button out of sight.
+    // Both values live on this card's own elements, not its data: the self-test draws several mixers from one set
+    // of cards, and a value kept in the card's data was overwritten by whichever mixer was laid out last.
     public class Snug : Decorator
     {
+        static Snug()
+        {
+            Carousel.FullProperty.OverrideMetadata(typeof(Snug), new FrameworkPropertyMetadata(300.0,
+                FrameworkPropertyMetadataOptions.Inherits | FrameworkPropertyMetadataOptions.AffectsMeasure));
+        }
+
         protected override Size MeasureOverride(Size avail)
         {
-            var child = Child;
+            var child = Child as FrameworkElement;
             if (child == null) return new Size();
+            double w = Math.Max(0, Carousel.GetFull(this) - 2);   // less the card's 1 px border
+            if (double.IsNaN(child.Width) || Math.Abs(child.Width - w) > 0.5) child.Width = w;
             child.Measure(new Size(avail.Width, double.PositiveInfinity));
-            var cv = DataContext as CardVm;
-            if (cv != null) cv.Natural = child.DesiredSize.Height;
+            var card = Card();
+            if (card != null) Carousel.SetNatural(card, child.DesiredSize.Height);
             return new Size(Math.Min(avail.Width, child.DesiredSize.Width), 0);
         }
 
@@ -11902,6 +11911,19 @@ namespace SoundMixer
             var child = Child;
             if (child != null) child.Arrange(new Rect(size));
             return size;
+        }
+
+        // The carousel's child this sits in.
+        UIElement Card()
+        {
+            DependencyObject d = this;
+            while (d != null)
+            {
+                var up = VisualTreeHelper.GetParent(d);
+                if (up is Carousel) return d as UIElement;
+                d = up;
+            }
+            return null;
         }
     }
 
@@ -11919,6 +11941,12 @@ namespace SoundMixer
         public static readonly DependencyProperty OpenProperty = DependencyProperty.RegisterAttached("Open", typeof(double), typeof(Carousel),
             new FrameworkPropertyMetadata(1.0, FrameworkPropertyMetadataOptions.Inherits));
         public static double GetOpen(DependencyObject d) { return (double)d.GetValue(OpenProperty); }
+
+        // How tall a card's words and buttons are, set by the Snug around them (see Snug).
+        public static readonly DependencyProperty NaturalProperty = DependencyProperty.RegisterAttached("Natural", typeof(double), typeof(Carousel),
+            new PropertyMetadata(0.0));
+        public static double GetNatural(DependencyObject d) { return (double)d.GetValue(NaturalProperty); }
+        public static void SetNatural(DependencyObject d, double v) { d.SetValue(NaturalProperty, v); }
         public static void SetOpen(DependencyObject d, double v) { d.SetValue(OpenProperty, v); }
 
         public static readonly DependencyProperty IndexProperty = DependencyProperty.Register("Index", typeof(int), typeof(Carousel),
@@ -12083,12 +12111,13 @@ namespace SoundMixer
                 if (cv != null) cv.Full = full;
                 child.Measure(new Size(Math.Max(0, k < now.Length ? now[k] : full), double.PositiveInfinity));
                 // The card's frame (its least height) or its words and buttons plus the 1 px border, whichever is taller.
-                tall[k] = Math.Max(child.DesiredSize.Height, cv != null && cv.Natural > 0 ? cv.Natural + 2 : 0);
+                double natural = GetNatural(child);
+                tall[k] = Math.Max(child.DesiredSize.Height, natural > 0 ? natural + 2 : 0);
             }
             // As tall as the card in the middle needs, never as tall as the tallest card in the lineup: up to 1.74 a
             // side card or one out of sight with a long title stretched the middle card and every pill to its height,
-            // with an empty band above and below the words. (A card's words sit in a Snug, which tells the card how
-            // tall they are without making it that tall, so a pill with a long title is still cut to the same height.)
+            // with an empty band above and below the words. (A card's words sit in a Snug, which tells the carousel how
+            // tall they are without making the card that tall, so a pill with a long title is still cut to the same height.)
             // While the cards move, the height glides from one middle card's to the next.
             if (n > 0)
             {
