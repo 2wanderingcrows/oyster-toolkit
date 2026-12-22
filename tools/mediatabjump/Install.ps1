@@ -42,34 +42,15 @@ try {
             'PauseOthers=false'))
     }
 
-    Say '2/4  Building it with the compiler built into Windows...'
-    if (Test-Path -LiteralPath $exe) { Remove-Item -LiteralPath $exe -Force }
-    # First with Windows' media controls (media keys, pause on headphones); if this PC can't build
-    # that part, without it, so the tab jump still works.
-    $fw  = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319'
-    if (-not (Test-Path -LiteralPath $fw)) { $fw = Join-Path $env:WINDIR 'Microsoft.NET\Framework\v4.0.30319' }
-    $csc = Join-Path $fw 'csc.exe'
-    $meta = Join-Path $env:WINDIR 'System32\WinMetadata'
-    $refs = @((Join-Path $fw 'System.Runtime.dll'),
-              (Join-Path $fw 'System.Runtime.InteropServices.WindowsRuntime.dll'), (Join-Path $fw 'System.Threading.Tasks.dll'),
-              (Join-Path $meta 'Windows.Foundation.winmd'), (Join-Path $meta 'Windows.Media.winmd'))
-    $built = $false
-    if ((Test-Path -LiteralPath $csc) -and (Test-Path -LiteralPath (Join-Path $meta 'Windows.Media.winmd'))) {
-        $cscArgs = @('/nologo', '/target:winexe', '/optimize+', '/define:MEDIAKEYS')
-        foreach ($r in $refs) { if (Test-Path -LiteralPath $r) { $cscArgs += "/r:$r" } }
-        $cscArgs += "/out:$exe"
-        $cscArgs += $source
-        $buildOutput = & $csc @cscArgs 2>&1
-        $built = ($LASTEXITCODE -eq 0) -and (Test-Path -LiteralPath $exe)
-        if (-not $built) { Say '     Building without media keys (this PC is missing part of Windows'' media controls).' 'Yellow' }
-    }
-    if (-not $built) {
+    $prebuilt = Join-Path $here "$AppName.exe"
+    if (Test-Path -LiteralPath $prebuilt) {
+        Say '2/4  Copying the app (built from this source on GitHub)...'
         if (Test-Path -LiteralPath $exe) { Remove-Item -LiteralPath $exe -Force }
-        $code = [System.IO.File]::ReadAllText($source)
-        Add-Type -TypeDefinition $code -Language CSharp `
-                 -OutputAssembly $exe -OutputType WindowsApplication -IgnoreWarnings
+        Copy-Item -LiteralPath $prebuilt -Destination $exe -Force
+    } else {
+        Say '2/4  Building it with the compiler built into Windows...'
+        & (Join-Path $here 'Build.ps1') -Out $exe
     }
-    if (-not (Test-Path -LiteralPath $exe)) { throw 'The build finished but MediaTabJump.exe was not created.' }
 
     Say '3/4  Setting it to start automatically when you sign in...'
     # If you turned Media Tab Jump off in the toolkit tray app, leave it off (updates included).

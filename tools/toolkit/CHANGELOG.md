@@ -1,5 +1,12 @@
 # Toolkit tray app changelog
 
+## 2.35
+- Installs and updates now bring the app ready-built from its public source on GitHub, the same file for everyone, instead of building it on your PC. Updates are quicker, and Microsoft Defender sees one known file instead of a new one on every PC, which makes false alarms rarer.
+- The Help page's answer about Windows Defender no longer says the toolkit is built on your PC.
+
+## 2.34
+- The settings window no longer flashes white the first time you open it after the toolkit starts. 2.33 fixed this for opening it again, but the first open could still show a white frame now and then.
+
 ## 2.33
 - The settings window no longer flashes white as it opens, whether you open it from the tray menu's Open Oyster Toolkit or the panel's gear. It now waits until it's fully drawn before it appears, then fades in softly.
 

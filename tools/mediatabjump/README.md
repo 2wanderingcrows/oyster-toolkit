@@ -63,8 +63,9 @@ WHAT IT DOES (AND DOESN'T DO)
   the right player itself. Every other key goes straight through and isn't
   looked at or recorded. With it off, the keyboard isn't watched at all.
 - It never connects to the internet.
-- It's built on your PC from MediaTabJump.cs (readable source code) using the
-  C# compiler that already comes with Windows. No admin rights needed.
+- MediaTabJump.exe is built from MediaTabJump.cs (readable source code) by
+  GitHub Actions with the C# compiler that comes with Windows, so everyone gets
+  the same file. No admin rights needed.
 - It lives in %LOCALAPPDATA%\MediaTabJump and keeps a small log there
   (log.txt, capped at about 1 MB). Installing a new version starts a fresh
   log.

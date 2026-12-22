@@ -73,6 +73,11 @@ check if a cheap one is possible.
   their back. If something else changes them, show it and offer a lock.
 - Never change Microsoft Defender, add exclusions, or try to avoid detection.
   The toolkit only reads Defender's status. [build.py check_defender_read_only]
+- Users get the apps GitHub built and (once SignPath approves) signed, never
+  copies compiled on their own PC: a PC-built exe is new and unsigned every
+  time, which is what Defender's machine-learning guesses flagged (Trojan
+  Bearfoos.A!ml, Dec 2026). The website's installer must carry every app.
+  [build.py check_prebuilt_apps; `--binaries` fails if one is missing]
 - New installs and new features are calm and opt-in. A first install starts
   every tool switched off.
 
@@ -161,9 +166,16 @@ Create `tools/<id>/` (lowercase id, no spaces) with:
   [build.py check_tool_rules_files]
 - `README.md` written for a non-technical user: what it does, install, use,
   remove, privacy (what it watches, whether it goes online), troubleshooting.
-- Source code. Prefer C# 5 compiled on the user's PC with `Add-Type` (the
-  compiler built into Windows), so no binaries are committed and nothing
-  extra has to be installed.
+- Source code: C# 5 built with the compiler built into Windows (.NET
+  Framework 4.x `csc` or `Add-Type`), so nothing extra has to be installed
+  and no binaries are committed.
+- `Build.ps1 -Out <exe> [-Strict]`, which compiles the tool's one `.cs` into
+  `<CsName>.exe`. GitHub Actions runs it for every tool
+  (`scripts/build-tools.ps1`), signs the results once SignPath is set up, and
+  the installer carries them. `Install.ps1` copies `<CsName>.exe` from its own
+  folder when it is there and calls `Build.ps1` only when it isn't (a folder
+  copied from the repo). Never compile in `Install.ps1` itself.
+  [build.py check_prebuilt_apps]
 
 Then add the tool to the table in the top-level `README.md`.
 

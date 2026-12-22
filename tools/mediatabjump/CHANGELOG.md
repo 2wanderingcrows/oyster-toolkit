@@ -1,5 +1,8 @@
 # Media Tab Jump changelog
 
+## 7.10
+- Installs and updates now bring the app ready-built from its public source on GitHub, the same file for everyone, instead of building it on your PC. Updates are quicker, and Microsoft Defender sees one known file instead of a new one on every PC, which makes false alarms rarer.
+
 ## 7.9
 - Windows' own media card (in the volume and Wi-Fi quick settings) works exactly the way Windows made it again: clicking it no longer jumps to a browser tab, and there's no glow around it. Jumping to the playing tab is now only on Sound Mixer's media card.
 - Media keys following what's playing, pausing when headphones disconnect, and One thing at a time keep working as before.

@@ -277,8 +277,9 @@ AntiMicroX itself stays installed. To remove it too, run
   that app is installed, which app started it, and whether it runs full screen.
 - Leanback Mode never connects to the internet. The installer uses `winget`
   to download AntiMicroX once, if you don't already have it.
-- It's built on your PC from `LeanbackMode.cs` (readable source code) with the
-  C# compiler that comes with Windows. No admin rights needed.
+- `LeanbackMode.exe` is built from `LeanbackMode.cs` (readable source code) by
+  GitHub Actions with the C# compiler that comes with Windows, so everyone gets
+  the same file. No admin rights needed.
 - It lives in `%LOCALAPPDATA%\LeanbackMode`, with a small log (`log.txt`).
 
 Controller-as-mouse is provided by [AntiMicroX](https://github.com/AntiMicroX/antimicrox),

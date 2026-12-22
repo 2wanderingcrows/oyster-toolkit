@@ -1,7 +1,14 @@
 #!/usr/bin/env python3
 """Build the all-in-one installer and the website from the tools/ folder.
 
-Usage:  python scripts/build.py
+Usage:  python scripts/build.py                    installer with each tool's source only
+        python scripts/build.py --stage <dir>      write the tool folders as packed, for building
+        python scripts/build.py --binaries <dir>   installer that also carries the built apps
+
+Every tool's app is built once on GitHub (scripts/build-tools.ps1 runs each tool's Build.ps1 on the
+--stage folders) and packed with --binaries, so every PC gets the same file, which can be code-signed.
+Each Install.ps1 copies that file into place, and runs Build.ps1 itself only when there is none (a
+build without --binaries, or a tool folder copied straight from the repository).
 
 Writes to dist/ (not committed; GitHub Actions publishes it to GitHub Pages):
   dist/install.ps1                 for:  irm <site>/install.ps1 | iex
@@ -102,6 +109,39 @@ def load_tools():
         fail("no tools found in tools/")
     tools.sort(key=lambda t: (t["order"], t["name"].lower()))
     return tools
+
+
+def stage(tools, out):
+    """The tool folders exactly as the installer packs them (tool.json and CLAUDE.md left out, the tray app's
+    version stamped), plus the updater, for scripts/build-tools.ps1 to build on Windows."""
+    if out.exists():
+        shutil.rmtree(out)
+    for t in tools:
+        for name, data in t["files"]:
+            f = out / t["id"] / name.replace("\\", "/")
+            f.parent.mkdir(parents=True, exist_ok=True)
+            f.write_bytes(data)
+    for name in ("OysterUpdater.cs", "Build.ps1"):
+        f = out / "updater" / name
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_bytes((ROOT / "updater" / name).read_bytes())
+    print(f"Staged {len(tools)} tool(s) and the updater in {out}")
+
+
+def add_binaries(tools, bins):
+    """Every tool with a Build.ps1 carries the app GitHub built from it (<bins>/<id>/<App>.exe), next to its
+    source. A missing one fails the build, so the website never ships an installer that compiles on the PC."""
+    for t in tools:
+        if not any(name == "Build.ps1" for name, _ in t["files"]):
+            continue
+        exes = sorted((bins / t["id"]).glob("*.exe"))
+        if len(exes) != 1:
+            fail(f"{bins / t['id']} should hold exactly one built .exe for {t['name']} (found {len(exes)})")
+        t["files"].append((exes[0].name, exes[0].read_bytes()))
+    updater = bins / "updater" / "OysterUpdater.exe"
+    if not updater.is_file():
+        fail(f"{updater} is missing")
+    return updater.read_bytes()
 
 
 def tool_block(t):
@@ -286,17 +326,20 @@ def build_manifest(tools, build):
     return "\r\n".join(lines) + "\r\n"
 
 
-def updater_parts():
-    """The standalone updater's source (updater/OysterUpdater.cs), embedded in every installer. It keeps
-    tools installed without the tray app up to date. The stamp changes whenever the source does, so an
-    installer only rebuilds it when it changed."""
+def updater_parts(exe=None):
+    """The standalone updater (updater/OysterUpdater.cs), embedded in every installer. It keeps tools
+    installed without the tray app up to date. With the app GitHub built from it, the installer carries
+    that too and puts it in place; without, the installer builds it. The stamp changes whenever what it
+    carries does, so an installer only replaces it when it changed."""
     data = (ROOT / "updater" / "OysterUpdater.cs").read_bytes()
-    return base64.b64encode(data).decode(), hashlib.sha1(data).hexdigest()[:12]
+    stamp = hashlib.sha1(exe if exe else data).hexdigest()[:12]
+    return base64.b64encode(data).decode(), (base64.b64encode(exe).decode() if exe else ""), stamp
 
 
-def make_script(template, tools, build):
-    updater, stamp = updater_parts()
+def make_script(template, tools, build, updater_exe=None):
+    updater, updater_bin, stamp = updater_parts(updater_exe)
     script = (template.replace("__TOOLS__", ",\n".join(tool_block(t) for t in tools))
+                      .replace("__UPDATER_EXE__", updater_bin)
                       .replace("__UPDATER__", updater)
                       .replace("__UPDATER_STAMP__", stamp)
                       .replace("__BUILD__", build)
@@ -534,6 +577,27 @@ def check_install_scripts():
                 fail(f"{f.relative_to(ROOT)}:{n}: waits for the user (updates run it in a hidden window)")
 
 
+def check_prebuilt_apps():
+    """Users get the app GitHub built (and signs), so each tool has a Build.ps1 that compiles it, and its
+    Install.ps1 copies the built copy into place, calling Build.ps1 only when there is none. An Install.ps1
+    that compiles by itself would put a different, unsigned exe on every PC (see CLAUDE.md)."""
+    for meta_path in sorted(TOOLS.glob("*/tool.json")):
+        folder = meta_path.parent
+        if not list(folder.glob("*.cs")):
+            continue
+        rel = folder.relative_to(ROOT)
+        if len(list(folder.glob("*.cs"))) != 1:
+            fail(f"{rel}: Build.ps1 builds one .cs file per tool")
+        if not (folder / "Build.ps1").is_file():
+            fail(f"{rel} has no Build.ps1 (see CLAUDE.md, Adding a tool)")
+        install = (folder / "Install.ps1").read_text(encoding="ascii")
+        code = "\n".join(line.split("#")[0] for line in install.splitlines())
+        if "Build.ps1" not in code:
+            fail(f"{rel}/Install.ps1 must call Build.ps1 when there is no ready-built app next to it")
+        if re.search(r"/out:|-OutputAssembly|csc\.exe", code, re.I):
+            fail(f"{rel}/Install.ps1 compiles the app itself; leave that to Build.ps1 (see CLAUDE.md)")
+
+
 def check_tool_rules_files():
     """Every tool keeps its standing rules in tools/<id>/CLAUDE.md, which Claude sessions read first. Sound Mixer is
     always on, so it never has startup entries a toolkit install would park."""
@@ -557,15 +621,25 @@ def main():
     check_changelog_version()
     check_install_scripts()
     check_tool_rules_files()
+    check_prebuilt_apps()
     sys.path.insert(0, str(ROOT / "scripts"))
     import icons
     stale = icons.check()
     if stale:
         sys.exit("The icon set is out of date in: " + ", ".join(stale) + ". Run python scripts/icons.py")
     tools = load_tools()
+    args = sys.argv[1:]
+    if len(args) == 2 and args[0] == "--stage":
+        stage(tools, Path(args[1]).resolve())
+        return
+    updater_exe = None
+    if len(args) == 2 and args[0] == "--binaries":
+        updater_exe = add_binaries(tools, Path(args[1]).resolve())
+    elif args:
+        fail("usage: build.py [--stage <dir> | --binaries <dir>]")
     build = build_id()
     template = (ROOT / "scripts" / "installer-template.ps1").read_text(encoding="utf-8")
-    script = make_script(template, tools, build)
+    script = make_script(template, tools, build, updater_exe)
 
     DIST.mkdir(exist_ok=True)
     (DIST / "install.ps1").write_bytes(script.encode("ascii"))
@@ -573,13 +647,14 @@ def main():
     # One tool on its own: the same installer holding just that tool (install-leanback.cmd).
     for t in tools:
         header = CMD_HEADER.replace("title Oyster Toolkit", f"title {t['name']} - Oyster Toolkit")
-        (DIST / f"install-{t['id']}.cmd").write_bytes((header + make_script(template, [t], build)).encode("ascii"))
+        (DIST / f"install-{t['id']}.cmd").write_bytes((header + make_script(template, [t], build, updater_exe)).encode("ascii"))
     (DIST / "manifest.ini").write_bytes(build_manifest(tools, build).encode("ascii"))
     (DIST / "index.html").write_text(build_site(tools, build), encoding="utf-8")
     assets = ROOT / "site" / "assets"
     if assets.is_dir():
         shutil.copytree(assets, DIST / "assets", dirs_exist_ok=True, ignore=shutil.ignore_patterns("*.webp.src"))
-    print(f"Built {len(tools)} tool(s): {', '.join(t['name'] for t in tools)}")
+    print(f"Built {len(tools)} tool(s): {', '.join(t['name'] for t in tools)}"
+          + (" with their apps built on GitHub" if updater_exe else " as source only (each PC builds them)"))
     print(f"Build {build} -> {DIST}")
 
 

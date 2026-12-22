@@ -66,8 +66,6 @@ $appDir     = Join-Path $local 'LeanbackMode'
 $appExe     = Join-Path $appDir 'LeanbackMode.exe'
 $oldDir     = Join-Path $local 'ControllerTVMode'   # name used before Leanback Mode
 $startup    = [Environment]::GetFolderPath('Startup')
-$csc        = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
-if (-not (Test-Path -LiteralPath $csc)) { $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework\v4.0.30319\csc.exe' }
 
 function Write-Step([string]$text) { Write-Host "==> $text" -ForegroundColor Cyan }
 function Write-Info([string]$text) { Write-Host "    $text" }
@@ -94,7 +92,6 @@ try {
     foreach ($f in 'LeanbackMode.cs', 'antimicrox_settings.ini', 'controller-mouse.amgp') {
         if (-not (Test-Path -LiteralPath (Join-Path $here $f))) { throw "Missing $f. Keep it in the same folder as Install.ps1." }
     }
-    if (-not (Test-Path -LiteralPath $csc)) { throw "The C# compiler wasn't found at $csc (it's part of .NET Framework 4.x, built into Windows 10 and 11)." }
 
     # ------------------------------------------------------------ 1. AntiMicroX
 
@@ -154,32 +151,19 @@ try {
 
     # ------------------------------------------------------------ 4. Leanback Mode app
 
-    Write-Step 'Building Leanback Mode'
+    Write-Step 'Leanback Mode app'
     New-Item -ItemType Directory -Force -Path (Join-Path $appDir 'src') | Out-Null
     $srcCopy = Join-Path $appDir 'src\LeanbackMode.cs'
     Copy-Item -LiteralPath (Join-Path $here 'LeanbackMode.cs') -Destination $srcCopy -Force
-    $cscArgs = @('/nologo', '/target:winexe', '/optimize+', '/r:System.Windows.Forms.dll', '/r:System.Drawing.dll')
-    # Built twice: first plain, to draw the controller icon (--make-icon), then with that icon inside, so the
-    # Start menu, Windows search and Task Manager show the controller instead of a blank program icon.
-    $plainExe = Join-Path $appDir 'src\LeanbackMode-noicon.exe'
-    $ico = Join-Path $appDir 'src\leanback.ico'
-    $buildOutput = & $csc @cscArgs "/out:$plainExe" $srcCopy 2>&1
-    if ($LASTEXITCODE -ne 0) {
-        $buildOutput | Where-Object { $_ -match 'error' } | ForEach-Object { Write-Host "    $_" -ForegroundColor Red }
-        throw 'Building LeanbackMode.exe failed (see errors above).'
+    $prebuilt = Join-Path $here 'LeanbackMode.exe'
+    if (Test-Path -LiteralPath $prebuilt) {
+        if (Test-Path -LiteralPath $appExe) { Remove-Item -LiteralPath $appExe -Force }
+        Copy-Item -LiteralPath $prebuilt -Destination $appExe -Force
+        Write-Info 'copied the app (built from this source on GitHub)'
+    } else {
+        & (Join-Path $here 'Build.ps1') -Out $appExe
     }
-    $iconArg = @()
-    Remove-Item -LiteralPath $ico -Force -ErrorAction SilentlyContinue
-    $p = Start-Process -FilePath $plainExe -ArgumentList '--make-icon', "`"$ico`"" -Wait -PassThru -WindowStyle Hidden
-    if ($p.ExitCode -eq 0 -and (Test-Path -LiteralPath $ico)) { $iconArg = @("/win32icon:$ico") }
-    else { Write-Info 'could not draw the app icon; using the plain one' }
-    $buildOutput = & $csc @cscArgs @iconArg "/out:$appExe" $srcCopy 2>&1
-    if ($LASTEXITCODE -ne 0) {
-        $buildOutput | Where-Object { $_ -match 'error' } | ForEach-Object { Write-Host "    $_" -ForegroundColor Red }
-        throw 'Building LeanbackMode.exe failed (see errors above).'
-    }
-    Remove-Item -LiteralPath $plainExe -Force -ErrorAction SilentlyContinue
-    Write-Info "built $appExe"
+    Write-Info "in place: $appExe"
 
     # Upgrade from Controller TV Mode: keep its settings and current mode, then remove it.
     if (Test-Path -LiteralPath $oldDir) {

@@ -23,14 +23,14 @@
 // install.ps1 from the same site and runs it quietly while you're away from the PC (see Updater).
 // That's the only time it goes online. The GitHub buttons just open your browser.
 //
-// Built on your PC by Install.ps1 with the C# compiler that ships with Windows (.NET Framework 4.x, C# 5).
+// Built by Build.ps1 with the C# compiler that ships with Windows (.NET Framework 4.x, C# 5).
 // The window layouts (Theme.xaml, MainWindow.xaml, Flyout.xaml) are embedded with /resource.
 //
 // Options:
 //   --settings            start and open the settings window (used right after install)
 //   --profile <name>      switch to a saved profile (starts the toolkit if it isn't running)
 //   --exit                close the running copy (used by the installer and uninstaller)
-//   --make-icon <file.ico>  write the app icon (Install.ps1 builds it into the .exe for the taskbar and Start menu)
+//   --make-icon <file.ico>  write the app icon (Build.ps1 builds it into the .exe for the taskbar and Start menu)
 //   --selftest <folder> [layout.amgp]   render every page to PNG with sample data and check bindings, then exit
 // ---------------------------------------------------------------------------
 
@@ -68,7 +68,7 @@ namespace OysterToolkit
 
     static class Program
     {
-        public const string Version = "2.33";
+        public const string Version = "2.35";
         public const string Site = "https://2wanderingcrows.github.io/oyster-toolkit/";
         public const string Repo = "https://github.com/2wanderingcrows/oyster-toolkit";
         public const string Kofi = "https://ko-fi.com/wanderingcrow";
@@ -4147,27 +4147,23 @@ namespace OysterToolkit
     }
 
     // Opening the settings window without a white flash. Windows puts a window on screen as soon as it's shown,
-    // before WPF has drawn anything into it, and on a PC where the window switches to the graphics card as it opens
-    // (GpuDrawing) that first frame is a blank, white surface. So the window is shown hidden from view (cloaked:
-    // shown as far as Windows and WPF know, but not drawn on screen), WPF draws a few frames into it, and only then
-    // is it revealed, with its contents fading in softly over the window's own background. A timer reveals it
-    // anyway if frames never come, so it can't be left invisible.
-    // Opening the settings window without a white flash. Windows puts a window on screen as soon as it's shown,
-    // before WPF has drawn anything into it. On a PC where the window switches to the graphics card as it opens
-    // (GpuDrawing), it's worse when the window is opened again: it was drawn on the CPU while hidden, and once
-    // shown WPF swaps it to the graphics card, whose very first frame is blank white, about a tenth of a second in.
-    // So the window is shown hidden from view (cloaked: shown as far as Windows and WPF know, but not drawn on
-    // screen) and is only revealed once WPF has drawn a few frames into it and, when it was swapped, the blank
-    // frame has passed. Then its contents fade in softly over the window's background.
-    // A timer reveals it anyway if that never comes, so it can't be left invisible.
+    // before WPF has drawn anything into it, and on a PC where the window uses the graphics card (GpuDrawing) the
+    // card's first frame for a new drawing surface is blank white. That surface is new on every open: a new window
+    // gets one, and a reopened window is moved from the CPU to the card as it shows. So the window is shown hidden
+    // from view (cloaked: shown as far as Windows and WPF know, but not drawn on screen) and only revealed once WPF
+    // has drawn a few frames into it and the blank frame has had time to pass (HoldMs). Then its contents fade in
+    // softly over the window's background. A timer reveals it anyway, so it can't be left invisible.
     static class FirstFrame
     {
         [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
         [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr hwnd, int attr, out int value, int size);
-        // SwapHoldMs: the blank frame of a swap came about 110 ms after showing in CI's tests, every time; three
-        // times that leaves room for a slower PC. (The window's own picture, read back while it's cloaked, never
-        // shows that frame, so it can't be watched for.)
-        const int DWMWA_CLOAK = 13, DWMWA_CLOAKED = 14, Frames = 3, SwapHoldMs = 320, GiveUpMs = 800;
+        // HoldMs: the blank frame is the first one the graphics card puts on screen for a new drawing surface, and it
+        // comes later than the frames WPF reports drawing (they're handed to the card and shown afterwards): about
+        // 110 ms after showing a reopened window in CI, and up to 150 ms for a new window (2.33 held only reopened
+        // ones, and a new window flashed once in a while). Every open is held about twice that. Nothing in WPF or
+        // Windows says when that first frame has been shown: the window's own picture, read back while it's cloaked,
+        // never shows it, so it can't be watched for.
+        const int DWMWA_CLOAK = 13, DWMWA_CLOAKED = 14, Frames = 3, HoldMs = 320, GiveUpMs = 800;
 
         public static int LastRevealMs = -1; // self-test: how long the window stayed cloaked
         public static string LastTrace = "";  // self-test: when frames came while it was cloaked
@@ -4209,7 +4205,7 @@ namespace OysterToolkit
             finally { bmp.UnlockBits(d); }
         }
 
-        // swapped: the window existed and GpuDrawing just moved it to the graphics card, so a blank frame is coming.
+        // swapped: the window existed and GpuDrawing just moved it to the graphics card (for the self-test's report).
         public static void Show(Window w, bool swapped)
         {
             IntPtr h = new System.Windows.Interop.WindowInteropHelper(w).EnsureHandle();
@@ -4246,7 +4242,7 @@ namespace OysterToolkit
             {
                 int ms = (int)(DateTime.Now - started).TotalMilliseconds;
                 LastTrace += " " + ms;
-                if (++frames >= Frames && (!swapped || ms >= SwapHoldMs)) w.Dispatcher.BeginInvoke(DispatcherPriority.Normal, reveal); // above Render, which these frames keep busy
+                if (++frames >= Frames && ms >= HoldMs) w.Dispatcher.BeginInvoke(DispatcherPriority.Normal, reveal); // above Render, which these frames keep busy
             };
             CompositionTarget.Rendering += tick;
             giveUp.Tick += delegate { LastTrace += " gave up"; reveal(); };
@@ -12567,7 +12563,7 @@ namespace OysterToolkit
                    "Open Settings > Apps > Installed apps, find Oyster Toolkit and choose Uninstall. You can pick which tools to remove, and anything a tool changed, like display scaling, is put back. If Oyster Toolkit isn't listed there, download the setup app from the website and choose Remove tools.",
                    "Open Installed apps", delegate { Procs.Open("ms-settings:appsfeatures"); })
                 .Q("Windows Defender says the toolkit is a threat",
-                   "The toolkit isn't code-signed yet and is built on your PC, so Defender or SmartScreen sometimes mistakes it for something else. It's a false positive: all of its code is public on GitHub. To get it back, open Windows Security > Virus & threat protection > Protection history, pick the Oyster Toolkit item and choose Restore, then open Oyster Toolkit from the Start menu. Reporting it to Microsoft as a false positive helps everyone.",
+                   "The toolkit isn't code-signed yet, so Defender or SmartScreen sometimes mistakes one of its apps for something else. It's a false positive: all of its code is public on GitHub. To get it back, open Windows Security > Virus & threat protection > Protection history, pick the Oyster Toolkit item and choose Restore, then open Oyster Toolkit from the Start menu. Reporting it to Microsoft as a false positive helps everyone.",
                    "Open Windows Security", delegate { Procs.Open("windowsdefender://threat"); })
                 .Q("How do I report a bug?",
                    "Open an issue on GitHub. Say what you did, what you expected and what happened instead, and paste the last few lines of the tool's log.txt. Your version number is at the top of Updates and about.",
@@ -17091,7 +17087,7 @@ namespace OysterToolkit
         // Opening the settings window never shows a white frame (Max, 2026-12-17: a white flash from the tray menu's
         // Open Oyster Toolkit). The real window is opened the way the menu and the gear do it (ShowSettings), as on a
         // PC with an NVIDIA driver, where it switches to the graphics card as it opens, in the dark and light themes,
-        // first open and opened again. A thread copies the middle of the window from the screen as fast as it can
+        // three new windows and three reopened ones each (a flash can be occasional). A thread copies the middle of the window from the screen as fast as it can
         // while it opens: in dark mode no copy may be mostly white, and in light mode none may be blank white. Every
         // open must end with the window revealed (not left cloaked) and fully drawn.
         [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out RECT r);
@@ -17108,12 +17104,12 @@ namespace OysterToolkit
                 foreach (var mode in new[] { "Dark", "Light" })
                 {
                     Theme.Mode = mode; Theme.Apply();
-                    shell.DropSettingsWindow();
-                    var w = shell.SettingsWindow;
-                    w.WindowStartupLocation = WindowStartupLocation.Manual;
-                    w.Left = 40; w.Top = 40; w.Width = 1000; w.Height = 720;
-                    for (int round = 1; round <= 2; round++)
+                    for (int round = 1; round <= 6; round++)
                     {
+                        if (round % 2 == 1) shell.DropSettingsWindow();
+                        var w = shell.SettingsWindow;
+                        w.WindowStartupLocation = WindowStartupLocation.Manual;
+                        w.Left = 40; w.Top = 40; w.Width = 1000; w.Height = 720;
                         // Where it will be, without making its window yet: a first open makes it as it opens.
                         RECT r;
                         IntPtr h = new System.Windows.Interop.WindowInteropHelper(w).Handle;

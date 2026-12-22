@@ -36,6 +36,8 @@ INSTALL
 
 It starts automatically each time you sign in.
 
+It's in the Start menu too: search for Sound Mixer to open the mixer.
+
 Its tray icon is a slider above a speaker, with a green knob and a green
 speaker, so you can tell it apart from Windows' own. The knob slides along
 with your volume. On Windows 11 it stays on the taskbar next to the wifi and
@@ -304,9 +306,9 @@ WHAT IT DOES (AND DOESN'T DO)
 - Sending an app to another output needs Windows 10 (April 2018 update) or
   newer. It uses the same switch as Settings > Volume mixer > Output device.
   Credit to the EarTrumpet project, which worked out how to reach it.
-- It's built on your PC from SoundMixer.cs and Mixer.xaml (readable source
-  code) using the C# compiler that already comes with Windows. No admin rights
-  needed.
+- SoundMixer.exe is built from SoundMixer.cs and Mixer.xaml (readable source
+  code) by GitHub Actions with the C# compiler that comes with Windows, so
+  everyone gets the same file. No admin rights needed.
 - "Use it as the Windows volume icon" turns on the Windows setting "Remove
   the volume control icon" for your account only (HideSCAVolume under
   HKCU\Software\Microsoft\Windows\CurrentVersion\Policies\Explorer), and

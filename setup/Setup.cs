@@ -879,7 +879,7 @@ namespace OysterToolkitSetup
         {
             get
             {
-                return "Each tool is built on your PC from readable source code, with no admin rights needed. Leanback Mode also installs AntiMicroX (free and open source) with winget if you don\u2019t have it. Build " + manifest.Build + ".";
+                return "Every tool is open source, built from its public code on GitHub, and needs no admin rights. Leanback Mode also installs AntiMicroX (free and open source) with winget if you don\u2019t have it. Build " + manifest.Build + ".";
             }
         }
 
@@ -905,7 +905,7 @@ namespace OysterToolkitSetup
             get
             {
                 bool remove = RunMode == "uninstall";
-                if (IsWork) return remove ? "This takes a few seconds." : "Each tool is being built on your PC. This takes a minute, and Windows may ask once to let AntiMicroX install.";
+                if (IsWork) return remove ? "This takes a few seconds." : "This takes a minute, and Windows may ask once to let AntiMicroX install.";
                 if (!doneOk) return "Open the details below to see what happened. Running setup again usually fixes it; if not, report a problem and paste the details.";
                 if (remove) return "Those tools are gone, and the settings they changed are back to how they were.";
                 var tray = Tray;
@@ -1122,8 +1122,8 @@ namespace OysterToolkitSetup
                 RunMode = "install";
                 string[] states = mode == "work" ? new[] { "ok", "running", "pending", "pending" } : new[] { "ok", "ok", "ok", "ok" };
                 for (int i = 0; i < Tools.Count; i++) Tools[i].State = i < states.Length ? states[i] : "pending";
-                log.AppendLine("==> Building Leanback Mode");
-                log.AppendLine("    built C:\\Users\\you\\AppData\\Local\\LeanbackMode\\LeanbackMode.exe");
+                log.AppendLine("==> Leanback Mode app");
+                log.AppendLine("    in place: C:\\Users\\you\\AppData\\Local\\LeanbackMode\\LeanbackMode.exe");
                 showLog = mode == "work";
                 doneOk = true;
             }
