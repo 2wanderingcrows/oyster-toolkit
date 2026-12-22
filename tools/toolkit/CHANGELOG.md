@@ -1,5 +1,8 @@
 # Toolkit tray app changelog
 
+## 2.34
+- The settings window no longer flashes white the first time you open it after the toolkit starts. 2.33 fixed this for opening it again, but the first open could still show a white frame now and then.
+
 ## 2.33
 - The settings window no longer flashes white as it opens, whether you open it from the tray menu's Open Oyster Toolkit or the panel's gear. It now waits until it's fully drawn before it appears, then fades in softly.
 

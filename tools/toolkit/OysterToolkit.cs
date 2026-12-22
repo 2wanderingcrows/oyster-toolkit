@@ -68,7 +68,7 @@ namespace OysterToolkit
 
     static class Program
     {
-        public const string Version = "2.33";
+        public const string Version = "2.34";
         public const string Site = "https://2wanderingcrows.github.io/oyster-toolkit/";
         public const string Repo = "https://github.com/2wanderingcrows/oyster-toolkit";
         public const string Kofi = "https://ko-fi.com/wanderingcrow";
@@ -4147,32 +4147,26 @@ namespace OysterToolkit
     }
 
     // Opening the settings window without a white flash. Windows puts a window on screen as soon as it's shown,
-    // before WPF has drawn anything into it, and on a PC where the window switches to the graphics card as it opens
-    // (GpuDrawing) that first frame is a blank, white surface. So the window is shown hidden from view (cloaked:
-    // shown as far as Windows and WPF know, but not drawn on screen), WPF draws a few frames into it, and only then
-    // is it revealed, with its contents fading in softly over the window's own background. A timer reveals it
-    // anyway if frames never come, so it can't be left invisible.
-    // Opening the settings window without a white flash. Windows puts a window on screen as soon as it's shown,
-    // before WPF has drawn anything into it. On a PC where the window switches to the graphics card as it opens
-    // (GpuDrawing), it's worse when the window is opened again: it was drawn on the CPU while hidden, and once
-    // shown WPF swaps it to the graphics card, whose very first frame is blank white, about a tenth of a second in.
-    // So the window is shown hidden from view (cloaked: shown as far as Windows and WPF know, but not drawn on
-    // screen) and is only revealed once WPF has drawn a few frames into it and, when it was swapped, the blank
-    // frame has passed. Then its contents fade in softly over the window's background.
-    // A timer reveals it anyway if that never comes, so it can't be left invisible.
+    // before WPF has drawn anything into it, and on a PC where the window uses the graphics card (GpuDrawing) the
+    // card's first frame for a new drawing surface is blank white. That surface is new on every open: a new window
+    // gets one, and a reopened window is moved from the CPU to the card as it shows. So the window is shown hidden
+    // from view (cloaked: shown as far as Windows and WPF know, but not drawn on screen) and only revealed once WPF
+    // has drawn a few frames into it and the blank frame has had time to pass (HoldMs). Then its contents fade in
+    // softly over the window's background. A timer reveals it anyway, so it can't be left invisible.
     static class FirstFrame
     {
         [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
         [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr hwnd, int attr, out int value, int size);
-        // SwapHoldMs: the blank frame of a swap came about 110 ms after showing in CI's tests, every time; three
-        // times that leaves room for a slower PC. (The window's own picture, read back while it's cloaked, never
-        // shows that frame, so it can't be watched for.)
-        const int DWMWA_CLOAK = 13, DWMWA_CLOAKED = 14, Frames = 3, SwapHoldMs = 320, GiveUpMs = 800;
+        // HoldMs: the blank frame is the first one the graphics card puts on screen for a new drawing surface, and it
+        // comes later than the frames WPF reports drawing (they're handed to the card and shown afterwards): about
+        // 110 ms after showing a reopened window in CI, and up to 150 ms for a new window (2.33 held only reopened
+        // ones, and a new window flashed once in a while). Every open is held about twice that. Nothing in WPF or
+        // Windows says when that first frame has been shown: the window's own picture, read back while it's cloaked,
+        // never shows it, so it can't be watched for.
+        const int DWMWA_CLOAK = 13, DWMWA_CLOAKED = 14, Frames = 3, HoldMs = 320, GiveUpMs = 800;
 
         public static int LastRevealMs = -1; // self-test: how long the window stayed cloaked
         public static string LastTrace = "";  // self-test: when frames came while it was cloaked
-        public static bool TraceAll;          // self-test: also trace every frame for a while (AllTrace)
-        public static string AllTrace = "";
 
         static bool Cloak(IntPtr h, bool on)
         {
@@ -4211,7 +4205,7 @@ namespace OysterToolkit
             finally { bmp.UnlockBits(d); }
         }
 
-        // swapped: the window existed and GpuDrawing just moved it to the graphics card, so a blank frame is coming.
+        // swapped: the window existed and GpuDrawing just moved it to the graphics card (for the self-test's report).
         public static void Show(Window w, bool swapped)
         {
             IntPtr h = new System.Windows.Interop.WindowInteropHelper(w).EnsureHandle();
@@ -4248,26 +4242,9 @@ namespace OysterToolkit
             {
                 int ms = (int)(DateTime.Now - started).TotalMilliseconds;
                 LastTrace += " " + ms;
-                if (++frames >= Frames && (!swapped || ms >= SwapHoldMs)) w.Dispatcher.BeginInvoke(DispatcherPriority.Normal, reveal); // above Render, which these frames keep busy
+                if (++frames >= Frames && ms >= HoldMs) w.Dispatcher.BeginInvoke(DispatcherPriority.Normal, reveal); // above Render, which these frames keep busy
             };
             CompositionTarget.Rendering += tick;
-            if (TraceAll)
-            {
-                // Self-test: every frame for 600 ms, with WPF's own frame time, and where the reveal came.
-                EventHandler all = null;
-                double first = -1;
-                all = delegate(object s2, EventArgs e2)
-                {
-                    int ms = (int)(DateTime.Now - started).TotalMilliseconds;
-                    var re = e2 as RenderingEventArgs;
-                    double rt = re == null ? -1 : re.RenderingTime.TotalMilliseconds;
-                    if (first < 0) first = rt;
-                    AllTrace += " " + ms + "/" + (int)(rt - first) + (done ? "" : "c");
-                    if (ms > 600) CompositionTarget.Rendering -= all;
-                };
-                AllTrace = "";
-                CompositionTarget.Rendering += all;
-            }
             giveUp.Tick += delegate { LastTrace += " gave up"; reveal(); };
             giveUp.Start();
             // Hidden again before it was revealed (closed at once): show it normally next time.
@@ -17110,7 +17087,7 @@ namespace OysterToolkit
         // Opening the settings window never shows a white frame (Max, 2026-12-17: a white flash from the tray menu's
         // Open Oyster Toolkit). The real window is opened the way the menu and the gear do it (ShowSettings), as on a
         // PC with an NVIDIA driver, where it switches to the graphics card as it opens, in the dark and light themes,
-        // first open and opened again. A thread copies the middle of the window from the screen as fast as it can
+        // three new windows and three reopened ones each (a flash can be occasional). A thread copies the middle of the window from the screen as fast as it can
         // while it opens: in dark mode no copy may be mostly white, and in light mode none may be blank white. Every
         // open must end with the window revealed (not left cloaked) and fully drawn.
         [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out RECT r);
@@ -17121,7 +17098,6 @@ namespace OysterToolkit
             int rc = 0;
             bool wasNvidia = GpuDrawing.Emulate(true);
             string wasMode = Theme.Mode;
-            FirstFrame.TraceAll = true;
             report.AppendLine("open flash: drawing tier " + (RenderCapability.Tier >> 16) + " (0 = no graphics card here, so CI can't show a GPU-only flash; the cloak and reveal are still checked)");
             try
             {
@@ -17186,7 +17162,6 @@ namespace OysterToolkit
                             " screen copies (whitest " + worst.ToString("0.00", CultureInfo.InvariantCulture) + "), revealed after " + FirstFrame.LastRevealMs + " ms" +
                             (whenWhite.Count > 0 ? ", white at " + string.Join(", ", whenWhite.ToArray()) : "") + ", " + FirstFrame.LastTrace +
                             (cloaked ? ", STILL CLOAKED" : "") + (op > 0.99 ? "" : ", contents at opacity " + op.ToString("0.00", CultureInfo.InvariantCulture)));
-                        report.AppendLine("      all frames (ms since showing / WPF frame time, c = still cloaked):" + FirstFrame.AllTrace);
                         if (!ok) rc |= 1;
                         w.Hide();
                         Ui.Pump(150);
@@ -17196,7 +17171,6 @@ namespace OysterToolkit
             catch (Exception ex) { report.AppendLine("FAILED: open flash: " + ex.Message); rc |= 1; }
             finally
             {
-                FirstFrame.TraceAll = false;
                 shell.DropSettingsWindow();
                 GpuDrawing.Emulate(wasNvidia);
                 Theme.Mode = wasMode; Theme.Apply();
