@@ -228,6 +228,19 @@ try {
         Set-ItemProperty -Path $runKey -Name $AppName -Value ('"' + $exe + '"')
     }
 
+    # In the Start menu, so Windows search finds it, with its icon, as "Sound Mixer" or "soundmixer".
+    # Opening it there opens the mixer (or starts Sound Mixer with the mixer open).
+    try {
+        $menuLink = Join-Path ([Environment]::GetFolderPath('Programs')) 'Sound Mixer.lnk'
+        $lnk = (New-Object -ComObject WScript.Shell).CreateShortcut($menuLink)
+        $lnk.TargetPath = $exe
+        $lnk.Arguments = '--open'
+        $lnk.WorkingDirectory = $target
+        $lnk.IconLocation = "$exe,0"
+        $lnk.Description = 'Set the volume of each app'
+        $lnk.Save()
+    } catch { Say '     Could not add it to the Start menu.' 'Yellow' }
+
     Say '4/4  Starting it...'
     if (-not (Test-Path -LiteralPath $parked)) {
         Start-Process -FilePath $exe
