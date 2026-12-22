@@ -8664,6 +8664,62 @@ namespace SoundMixer
             return list;
         }
 
+        // The carousel is as tall as the card in the middle, whatever the other players' titles are (up to 1.74 a long
+        // title on a side card stretched every card to its height). A long title in the middle still wraps in full.
+        static bool CardHeightCheck(MixerVm vm, Carousel car, FrameworkElement root, string outDir, StringBuilder report)
+        {
+            bool ok = true;
+            Func<CardVm, string, MediaItem> retitle = (c, title) =>
+            {
+                var i = c.Item;
+                return new MediaItem { Id = i.Id, AppName = i.AppName, Title = title, Artist = i.Artist, Playing = i.Playing, CanPrev = i.CanPrev, CanNext = i.CanNext,
+                                       CanToggle = i.CanToggle, CanSeek = i.CanSeek, Position = i.Position, Duration = i.Duration, Updated = i.Updated, Icon = i.Icon,
+                                       Thumb = i.Thumb, LikeKind = i.LikeKind, CanLike = i.CanLike, CanDislike = i.CanDislike, Liked = i.Liked,
+                                       CanShuffle = i.CanShuffle, ShuffleOn = i.ShuffleOn, ShuffleNative = i.ShuffleNative };
+            };
+            Action layout = delegate
+            {
+                for (int i = 0; i < 3; i++) { Settle(); root.Measure(new Size(W, double.PositiveInfinity)); root.Arrange(new Rect(0, 0, W, root.DesiredSize.Height)); root.UpdateLayout(); }
+            };
+            int mid = vm.Media.ActiveIndex, side = mid == 0 ? 1 : 0;
+            var sideCard = vm.Media.Cards[side];
+            string oldTitle = sideCard.Item.Title;
+            layout();
+            double before = car.ActualHeight;
+            string longTitle = string.Join(" ", Enumerable.Repeat("A very long title that a web page might send as its whole description", 8).ToArray());
+            sideCard.Update(retitle(sideCard, longTitle));
+            layout();
+            double with = car.ActualHeight;
+            report.AppendLine("media card height: " + before.ToString("0.#", CultureInfo.InvariantCulture) + " px, with a long title on a side card " +
+                              with.ToString("0.#", CultureInfo.InvariantCulture) + " px");
+            if (before < vm.Media.CardMin - 0.5 || before > vm.Media.CardMin + 40)
+            { report.AppendLine("media card height: FAILED: expected about " + vm.Media.CardMin + " px, as tall as Windows' own media card"); ok = false; }
+            if (Math.Abs(with - before) > 0.5)
+            { report.AppendLine("media card height: FAILED: a side card's long title changed the card's height"); ok = false; }
+            // Every card, pills included, is as tall as the carousel.
+            foreach (var cp in FindAll<ContentPresenter>(car).Where(x => VisualTreeHelper.GetParent(x) == car))
+                if (cp.ActualWidth > 0.5 && Math.Abs(cp.ActualHeight - with) > 0.5)
+                { report.AppendLine("media card height: FAILED: a card is " + cp.ActualHeight.ToString("0.#", CultureInfo.InvariantCulture) + " px, not the carousel's height"); ok = false; break; }
+            Save(root, W, Path.Combine(outDir, "mixer-media-long-side.png"), report);
+
+            // That player in the middle: its card grows to fit the whole title.
+            vm.Media.ActiveIndex = side;
+            car.Snap();
+            layout();
+            double grown = car.ActualHeight;
+            report.AppendLine("media card height: the long title in the middle " + grown.ToString("0.#", CultureInfo.InvariantCulture) + " px");
+            if (grown < with + 60) { report.AppendLine("media card height: FAILED: the long title in the middle should make the card taller"); ok = false; }
+            Save(root, W, Path.Combine(outDir, "mixer-media-long-middle.png"), report);
+
+            sideCard.Update(retitle(sideCard, oldTitle));
+            vm.Media.ActiveIndex = mid;
+            car.Snap();
+            layout();
+            if (Math.Abs(car.ActualHeight - before) > 0.5)
+            { report.AppendLine("media card height: FAILED: back to " + car.ActualHeight.ToString("0.#", CultureInfo.InvariantCulture) + " px, not " + before.ToString("0.#", CultureInfo.InvariantCulture)); ok = false; }
+            return ok;
+        }
+
         static bool CarouselCheck(Mixer mixer, FrameworkElement root, string outDir, StringBuilder report)
         {
             bool ok = true;
@@ -8674,6 +8730,8 @@ namespace SoundMixer
             report.AppendLine("media carousel: " + ws.Length + " cards, widths " + string.Join(", ", ws.Select(x => x.ToString("0.#", CultureInfo.InvariantCulture)).ToArray()) + ", middle " + car.Index);
             if (ws.Length != 3 || car.Index != 1 || ws[1] < 250 || Math.Abs(ws[0] - Carousel.Pill) > 0.5 || Math.Abs(ws[2] - Carousel.Pill) > 0.5)
             { report.AppendLine("media carousel: FAILED: expected a full card between two pills"); ok = false; }
+
+            if (!CardHeightCheck(vm, car, root, outDir, report)) ok = false;
 
             // Light: the card without a picture; then scrubbing (the times show where previous and next were).
             string first = vm.Media.Current.Id;
@@ -11243,6 +11301,8 @@ namespace SoundMixer
         // Set by the carousel: 1 while this is the full card, 0 once it's a side card; and its full width.
         public double Open { get { return open; } set { if (Math.Abs(open - value) < 0.001) return; open = value; Raise("Open"); } }
         public double Full { get { return full; } set { if (Math.Abs(full - value) < 0.5) return; full = value; Raise("Full"); } }
+        // How tall the words and buttons on this card are, measured by the Snug around them (see Carousel).
+        public double Natural;
 
         public bool IsActive { get { return active; } set { if (active == value) return; active = value; Raise("IsActive"); Raise("Tip"); } }
         public string Title { get { return item.Title; } }
@@ -11772,6 +11832,30 @@ namespace SoundMixer
     // into slim pill cards on each side. Swipe (drag, touchpad, mouse wheel) or click a side card to bring it to
     // the middle; the cards morph between the two sizes on a spring, as Material 3 Expressive's motion does.
     // ======================================================================
+    // Holds a media card's words and buttons. It measures them at their full height and hands that to the card's data
+    // (CardVm.Natural) instead of asking for it, then lays them out in whatever height the carousel gives the card.
+    // A card asking for its own height would be laid out that tall and cut off at the carousel's height, which
+    // pushed a tall side card's rounded foot and its small play button out of sight.
+    public class Snug : Decorator
+    {
+        protected override Size MeasureOverride(Size avail)
+        {
+            var child = Child;
+            if (child == null) return new Size();
+            child.Measure(new Size(avail.Width, double.PositiveInfinity));
+            var cv = DataContext as CardVm;
+            if (cv != null) cv.Natural = child.DesiredSize.Height;
+            return new Size(Math.Min(avail.Width, child.DesiredSize.Width), 0);
+        }
+
+        protected override Size ArrangeOverride(Size size)
+        {
+            var child = Child;
+            if (child != null) child.Arrange(new Rect(size));
+            return size;
+        }
+    }
+
     public class Carousel : Panel
     {
         public static int Measures, Arranges;   // for the self-test's stall report
@@ -11939,6 +12023,7 @@ namespace SoundMixer
             // (The words inside keep the full card's width, so they don't rewrap as it shrinks.)
             double[] nowGaps;
             var now = Widths(width, pos, out nowGaps);
+            var tall = new double[n];
             for (int k = 0; k < n; k++)
             {
                 var child = InternalChildren[k];
@@ -11948,7 +12033,20 @@ namespace SoundMixer
                 var cv = VmOf(child);
                 if (cv != null) cv.Full = full;
                 child.Measure(new Size(Math.Max(0, k < now.Length ? now[k] : full), double.PositiveInfinity));
-                h = Math.Max(h, child.DesiredSize.Height);
+                // The card's frame (its least height) or its words and buttons plus the 1 px border, whichever is taller.
+                tall[k] = Math.Max(child.DesiredSize.Height, cv != null && cv.Natural > 0 ? cv.Natural + 2 : 0);
+            }
+            // As tall as the card in the middle needs, never as tall as the tallest card in the lineup: up to 1.74 a
+            // side card or one out of sight with a long title stretched the middle card and every pill to its height,
+            // with an empty band above and below the words. (A card's words sit in a Snug, which tells the card how
+            // tall they are without making it that tall, so a pill with a long title is still cut to the same height.)
+            // While the cards move, the height glides from one middle card's to the next.
+            if (n > 0)
+            {
+                double p = Math.Max(0, Math.Min(n - 1, pos));
+                int a = (int)Math.Floor(p), b = Math.Min(n - 1, a + 1);
+                double f = p - a;
+                h = tall[a] + (tall[b] - tall[a]) * f;
             }
             return new Size(width, h);
         }

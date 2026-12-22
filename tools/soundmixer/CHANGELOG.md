@@ -1,5 +1,9 @@
 # Sound Mixer changelog
 
+## 1.75
+- The media card is the right size again. Another player's card (one of the slim cards at the side, or one out of sight) with a long title made the whole card and its side cards just as tall, with a big empty space above and below the words, and quitting Sound Mixer didn't help while that player was open. Now the card is only as tall as what's on it, and it changes height smoothly when you switch players.
+- Sound Mixer is in the Start menu with its own icon, so searching for "Sound Mixer" or "soundmixer" finds it. Opening it there opens the mixer.
+
 ## 1.73
 - Play on the media card now only resumes the media. It never brings the app or browser forward, never switches tabs and never takes the focus, not even for a moment. Only clicking the card itself takes you to the player.
 - If a player says yes to play but stays paused (Edge does this with a tab it has put to sleep), Sound Mixer asks it again and tries Windows' play/pause toggle, and that's all. If it still won't play, the card goes back to paused.
