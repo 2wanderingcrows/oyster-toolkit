@@ -171,7 +171,7 @@ jobs:
           if ($hung) { Get-Content (Join-Path $shots 'selftest-stall.txt') -ErrorAction SilentlyContinue | Select-Object -Last 60 }
           if ($hung) { Get-ChildItem $shots -Filter *.png | Sort-Object LastWriteTime | Select-Object -Last 5 | ForEach-Object { Write-Host "last drawn: $($_.Name)" }; exit 1 }
           # The pictures as text, so they can be read from the log too.
-          foreach ($f in 'menu-tooltip-light.png', 'menu-tooltip-dark.png', 'tray-mixer-sizes.png', 'mixer.png', 'mixer-media-glow.png', 'mixer-media-noart.png', 'mixer-media-scrub.png', 'mixer-media-first.png', 'mixer-media-dark.png', 'mixer-media-noart-dark.png', 'mixer-dark.png', 'mixer-pills.png', 'mixer-pills-dark.png', 'mixer-glass.png', 'mixer-glass-dark.png', 'mixer-175-1440p.png', 'mixer-175-1440p-mic.png', 'mixer-175-1080p-mic.png', 'mixer-175-1440p-mic-dark.png', 'mixer-175-1080p-dark.png', 'mixer-mic-inputs.png') {
+          foreach ($f in 'menu-tooltip-light.png', 'menu-tooltip-dark.png', 'tray-mixer-sizes.png', 'mixer.png', 'mixer-media-glow.png', 'mixer-media-noart.png', 'mixer-media-scrub.png', 'mixer-media-first.png', 'mixer-media-dark.png', 'mixer-media-noart-dark.png', 'mixer-dark.png', 'mixer-pills.png', 'mixer-pills-dark.png', 'mixer-glass.png', 'mixer-glass-dark.png', 'mixer-175-1440p.png', 'mixer-175-1440p-mic.png', 'mixer-175-1080p-mic.png', 'mixer-175-1440p-mic-dark.png', 'mixer-175-1080p-dark.png', 'mixer-mic-inputs.png', 'mixer-media-long-side.png', 'mixer-media-long-middle.png') {
             $png = Join-Path $shots $f
             if (Test-Path $png) { Write-Host "PNG-BEGIN $f"; [Convert]::ToBase64String([IO.File]::ReadAllBytes($png)) -split '(.{4000})' | Where-Object { $_ } | ForEach-Object { Write-Host "PNG: $_" }; Write-Host "PNG-END $f" }
           }
@@ -366,6 +366,29 @@ jobs:
           Run-Installer 'uninstall' 'focusguard'
           Check 'removing the last tool removed the updater' (-not (Test-Path $upd))
           Check 'and its Start menu entry' (-not (Test-Path $lnk))
+          if ($script:bad) { exit 1 }
+
+      - name: Install Sound Mixer and check it has its icon and a Start menu entry
+        timeout-minutes: 10
+        shell: powershell
+        run: |
+          $env:OYSTER_QUIET = '1'
+          $exe = Join-Path $env:LOCALAPPDATA 'SoundMixer\SoundMixer.exe'
+          $lnk = Join-Path ([Environment]::GetFolderPath('Programs')) 'Sound Mixer.lnk'
+          $script:bad = 0
+          function Check([string]$What, [bool]$Ok) { if ($Ok) { Write-Host "OK  $What" } else { Write-Host "::error::$What"; $script:bad++ } }
+          Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public static class SmIcons { [DllImport("shell32.dll", CharSet = CharSet.Unicode)] public static extern uint ExtractIconEx(string file, int index, IntPtr[] big, IntPtr[] small, uint n); }'
+          & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Resolve-Path 'tools\soundmixer\Install.ps1').Path 2>&1 | ForEach-Object { Write-Host "  $_" }
+          Check 'SoundMixer.exe was built' (Test-Path $exe)
+          Check 'SoundMixer.exe has an icon inside' ((Test-Path $exe) -and [SmIcons]::ExtractIconEx($exe, -1, $null, $null, 0) -gt 0)
+          Check 'Sound Mixer is in the Start menu' (Test-Path $lnk)
+          if (Test-Path $lnk) {
+            $s = (New-Object -ComObject WScript.Shell).CreateShortcut($lnk)
+            Check 'the Start menu entry opens the mixer' ($s.TargetPath -eq $exe -and $s.Arguments -eq '--open')
+          }
+          & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Resolve-Path 'tools\soundmixer\Uninstall.ps1').Path 2>&1 | ForEach-Object { Write-Host "  $_" }
+          Check 'uninstalling removed the Start menu entry' (-not (Test-Path $lnk))
+          Check 'uninstalling removed SoundMixer.exe' (-not (Test-Path $exe))
           if ($script:bad) { exit 1 }
 
       - name: Keep the screenshots with this run
