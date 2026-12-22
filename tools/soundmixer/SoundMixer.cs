@@ -8026,9 +8026,9 @@ namespace SoundMixer
                 }
                 foreach (var a in vm.Apps)
                 {
-                    report.AppendLine("pill colour " + a.Name + ": " + (a.IsSystemSounds ? "graphite" : vm.PillColor(a).ToString()));
+                    report.AppendLine("pill color " + a.Name + ": " + (a.IsSystemSounds ? "graphite" : vm.PillColor(a).ToString()));
                     var ic = Look.IconColor(a.Icon);
-                    report.AppendLine("icon colour " + a.Name + ": " + (a.Icon == null ? "no icon" : ic.HasValue ? ic.Value.ToString() : "grey, uses the slider colour"));
+                    report.AppendLine("icon color " + a.Name + ": " + (a.Icon == null ? "no icon" : ic.HasValue ? ic.Value.ToString() : "gray, uses the slider color"));
                 }
                 Look.Shape(null, true, false);
                 foreach (var a in vm.Apps) a.RaisePills();   // like the real panel: pills in, so the level shade hides while it is only a sliver
@@ -8248,7 +8248,7 @@ namespace SoundMixer
                     report.AppendLine("card opens the paused tab behind a newer one: " + jump);
                     if (jump.StartsWith("FAILED")) rc = 1;
                     string playIn = PlayCheck();
-                    report.AppendLine("play pressed in a background tab without its window coming forward: " + playIn);
+                    report.AppendLine("play that didn't take: only media controls used, window in front never changes: " + playIn);
                     if (playIn.StartsWith("FAILED")) rc = 1;
                     string likes = LikeCheck();
                     report.AppendLine("like buttons read and pressed in a minimized page: " + likes);
@@ -8355,7 +8355,7 @@ namespace SoundMixer
                 Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), @"Google\Chrome\Application\chrome.exe"),
                 Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), @"Google\Chrome\Application\chrome.exe"),
                 Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), @"Microsoft\Edge\Application\msedge.exe") })
-                if (File.Exists(c)) return TabJump.PlaySelfCheck(c);
+                if (File.Exists(c)) return TabJump.ResumeSelfCheck(c);
             return "no Chrome or Edge here, skipped";
         }
 
@@ -8406,9 +8406,9 @@ namespace SoundMixer
                     helpers++;
                     var w = WebApps.ForProcess(pid, exe);
                     if (w != null && w.Id == "selftest") known++;
-                    if (cl.IndexOf("audio", StringComparison.OrdinalIgnoreCase) >= 0) sb.Append("audio process " + (w != null ? "recognised" : "NOT recognised") + "; ");
+                    if (cl.IndexOf("audio", StringComparison.OrdinalIgnoreCase) >= 0) sb.Append("audio process " + (w != null ? "recognized" : "NOT recognized") + "; ");
                 }
-                sb.Append(known + " of " + helpers + " helper processes recognised; window app id: " + WebApps.WindowAumid(a) + "; windows: " + WebApps.Describe(a));
+                sb.Append(known + " of " + helpers + " helper processes recognized; window app id: " + WebApps.WindowAumid(a) + "; windows: " + WebApps.Describe(a));
             }
             catch (Exception ex) { sb.Append("error: " + ex.Message); }
             finally
@@ -10014,17 +10014,22 @@ namespace SoundMixer
         // The web app a browser process (or the audio process under it) runs, or null. It goes by the settings
         // folder on the browser's command line, which the browser's helper processes don't always repeat, so it
         // also looks at the process that started it.
+        // Remembered with the process's start time: Windows soon hands a closed process's id to a new one.
         static readonly Dictionary<uint, KeyValuePair<DateTime, App>> byPid = new Dictionary<uint, KeyValuePair<DateTime, App>>();
+        static readonly Dictionary<uint, long> byPidBorn = new Dictionary<uint, long>();
 
         public static App ForProcess(uint pid, string path)
         {
             if (pid == 0 || !IsBrowser(path)) return null;
             var all = All();
             if (all.Count == 0) return null;
+            long born = Procs.Started(pid);
             lock (byPid)
             {
                 KeyValuePair<DateTime, App> hit;
-                if (byPid.TryGetValue(pid, out hit) && (DateTime.UtcNow - hit.Key).TotalSeconds < 30) return hit.Value;
+                long was;
+                if (byPid.TryGetValue(pid, out hit) && byPidBorn.TryGetValue(pid, out was) && was == born && born != 0
+                    && (DateTime.UtcNow - hit.Key).TotalSeconds < 30) return hit.Value;
             }
             App match = null;
             string root = Root + "\\";
@@ -10048,8 +10053,9 @@ namespace SoundMixer
             }
             lock (byPid)
             {
-                if (byPid.Count > 400) byPid.Clear();
+                if (byPid.Count > 400) { byPid.Clear(); byPidBorn.Clear(); }
                 byPid[pid] = new KeyValuePair<DateTime, App>(DateTime.UtcNow, match);
+                byPidBorn[pid] = born;
             }
             return match;
         }
@@ -12490,6 +12496,30 @@ namespace SoundMixer
         static Action<List<MediaItem>> post;
         static long beat = DateTime.UtcNow.Ticks;
 
+        // Everything a play press may do once the player said yes and stayed paused. It's given only the player's
+        // media controls (askPlay, askToggle), so it has no way to touch a window; the self-test checks that the
+        // window in front, the browser's place and its tabs stay just as they were.
+        internal static string ResumeQuietly(Func<bool> playing, Func<bool> stillWanted, Func<bool> askPlay, Func<bool> askToggle, int waitMs)
+        {
+            if (playing()) return "is playing.";
+            if (!stillWanted()) return "was pressed again; not checked.";
+            bool again = askPlay();
+            if (WaitPlaying(playing, waitMs)) return "said yes but stayed paused; asked again, and it played.";
+            if (!stillWanted()) return "said yes but stayed paused; pressed again since, so left alone.";
+            if (playing()) return "said yes but stayed paused; asked again, and it played.";
+            bool toggled = askToggle();
+            if (WaitPlaying(playing, waitMs)) return "said yes but stayed paused; asked again (" + (again ? "accepted" : "refused") + "), then Windows' play/pause toggle started it.";
+            return "said yes but stayed paused; asked again (" + (again ? "accepted" : "refused") + ") and tried the play/pause toggle (" + (toggled ? "accepted" : "refused") +
+                   "), still paused. It doesn't take play from Windows' media controls right now (Edge does this with a tab it has put to sleep). Left alone: nothing was brought forward.";
+        }
+
+        static bool WaitPlaying(Func<bool> playing, int ms)
+        {
+            var t = Stopwatch.StartNew();
+            while (t.ElapsedMilliseconds < ms) { if (playing()) return true; Thread.Sleep(50); }
+            return playing();
+        }
+
         // False when Sound Mixer was built without Windows' media controls (very old Windows).
 #if MEDIACARD
         public static readonly bool Built = true;
@@ -12629,12 +12659,14 @@ namespace SoundMixer
             return default(T);
         }
 
-        // A player can say yes to Play and still not play. Edge does this with a YouTube tab it put to sleep after a
-        // long pause (and even with the tab showing, Windows' Play was taken and nothing happened). Up to
-        // 1.68 the fallback brought the player's window forward, which opened the tab and still didn't play. Now a
-        // press of play never moves a window: a second and a half later, if it still isn't playing, it's asked once
-        // more, and then the player's own Play button is pressed with UI Automation (the way a screen reader
-        // would), in a background tab if need be, and that tab is put back the way it was. Each step goes in the log.
+        // A play press only ever talks to the player through Windows' media controls. It never brings a window, tab or
+        // app forward, never switches tabs and never takes the keyboard focus, not even for a moment: only a click on
+        // the card itself goes to the player. Up to 1.68 a play that didn't take brought the browser forward on its
+        // tab; 1.70 and 1.72 switched to the tab inside its window and pressed the page's Play button, which also
+        // pulled the window forward for a moment. Both are gone.
+        // A player can say yes to Play and still not play (Edge does this with a tab it has put to sleep after a long
+        // pause). Then it's asked once more, and then Windows' play/pause toggle is tried. If it still won't play,
+        // it's left alone, the card goes back to paused, and the log says so.
         static void CheckPlayed(global::Windows.Media.Control.GlobalSystemMediaTransportControlsSession s, string id, int gen)
         {
             try
@@ -12644,18 +12676,9 @@ namespace SoundMixer
                     try
                     {
                         Thread.Sleep(1500);
-                        if (PlayingNow(s, id)) { Program.Log("Media card: play: " + id + " is playing."); return; }
-                        if (!StillWanted(id, gen)) { Program.Log("Media card: play: " + id + " was pressed again; not checked."); return; }
-                        bool again = Wait(s.TryPlayAsync(), 1500);
-                        Thread.Sleep(700);
-                        if (PlayingNow(s, id)) { Program.Log("Media card: play: " + id + " said yes but stayed paused; asked again, and it played."); return; }
-                        if (!StillWanted(id, gen)) { Program.Log("Media card: play: " + id + " said yes but stayed paused; pressed again since, so left alone."); return; }
-                        var known = lastList;
-                        MediaItem item = known == null ? null : known.FirstOrDefault(i => i.Id == id);
-                        string pressed = item == null ? "player not in the list." :
-                            TabJump.PlayInPlace(item, delegate { return PlayingNow(s, id); }, delegate { return StillWanted(id, gen); });
-                        Program.Log("Media card: play: " + id + " said yes but stayed paused; asked again (" + (again ? "accepted" : "refused") + "), still paused; " +
-                                    pressed + " " + (PlayingNow(s, id) ? "Now playing." : "Still paused."));
+                        string said = ResumeQuietly(delegate { return PlayingNow(s, id); }, delegate { return StillWanted(id, gen); },
+                            delegate { return Wait(s.TryPlayAsync(), 1500); }, delegate { return Wait(s.TryTogglePlayPauseAsync(), 1500); }, 700);
+                        Program.Log("Media card: play: " + id + " " + said);
                     }
                     catch (Exception ex) { try { Program.Log("Media card: play check failed (" + ex.Message + ")."); } catch { } }
                 });
@@ -14233,7 +14256,6 @@ namespace SoundMixer
         [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr hwnd, int cmd);
         [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr hwnd);
         [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
-        [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int cx, int cy, uint flags);
         [DllImport("user32.dll")] static extern bool AttachThreadInput(uint a, uint b, bool attach);
         [DllImport("user32.dll")] static extern void SwitchToThisWindow(IntPtr hwnd, bool unknown);
         [DllImport("user32.dll")] static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
@@ -14303,258 +14325,6 @@ namespace SoundMixer
         }
         static readonly object pageLock = new object();
         static IUIAutomation pageAutomation;
-
-        // ---- play in place
-        // For a player that said yes to Windows' Play and stayed paused: presses the player's own Play button with
-        // UI Automation, without bringing its window forward. A browser only shows UI Automation the page of the tab
-        // in front of its window, so a tab further back is selected inside its window first (the window stays where
-        // it is, behind whatever is in front), and once the player plays (or after a few seconds) the tab that was
-        // showing is selected again. Gives up quietly as soon as the player is pressed again (stillWanted false).
-        internal static string PlayInPlace(MediaItem item, Func<bool> playing, Func<bool> stillWanted)
-        {
-            if (item == null) return "no player.";
-            if (Interlocked.Exchange(ref busy, 1) == 1) return "a tab switch was already running, so its Play button wasn't pressed.";
-            try { return PlayInPlaceNow(item, playing, stillWanted); }
-            catch (Exception ex) { return "its Play button couldn't be pressed (" + ex.Message + ")."; }
-            finally { Interlocked.Exchange(ref busy, 0); }
-        }
-
-        // Chrome and Edge bring their window forward when a tab or a page button is used through UI Automation (UI
-        // Automation lets them, so locking the foreground doesn't stop it). So whatever was in front is put back at
-        // once after each step (each step says if it was needed), and at the end the browser window goes back to its
-        // place in the stack of windows, and back to the taskbar if it was minimized. The mixer stays open meanwhile.
-        static string PlayInPlaceNow(MediaItem item, Func<bool> playing, Func<bool> stillWanted)
-        {
-            var timer = Stopwatch.StartNew();
-            Likes.LastPress = DateTime.UtcNow;
-            IntPtr front = GetForegroundWindow();
-            string process = (item.Process ?? "").ToLowerInvariant();
-            bool browser = Browsers.Contains(process);
-            IntPtr w = PlayerWindow(item);
-            Tab picked = null, before = null;
-            string how = "";
-            if (w == IntPtr.Zero && browser)
-            {
-                if (automation == null) automation = CreateAutomation();
-                if (automation == null) return "UI Automation isn't available.";
-                // The player's own windows first (its profile's), then the browser's others, as for a card click.
-                var own = new List<IntPtr>();
-                if (!string.IsNullOrEmpty(item.Id))
-                    foreach (var x in AllWindows())
-                        if (string.Equals(Shortcut.WindowAumid(x), item.Id, StringComparison.OrdinalIgnoreCase)) own.Add(x);
-                var windows = BrowserWindows(process);
-                var order = windows.Where(x => own.Contains(x)).Concat(windows.Where(x => !own.Contains(x))).ToList();
-                if (order.Count == 0) return "no open " + process + " windows.";
-                int seen;
-                picked = FindTab(item, order, out seen);
-                if (picked == null) return "none of " + seen + " tabs matched, so its Play button couldn't be reached.";
-                // A minimized browser doesn't show UI Automation a tab's page until its window is on screen again.
-                if (IsIconic(picked.Window)) return "its tab is behind another one in a minimized window, where its Play button can't be reached without showing the window.";
-                before = SelectedTab(picked.Window);
-                how = SelectQuietly(picked);
-                if (how == null) return "its tab couldn't be selected without clicking, so its Play button couldn't be reached." + KeepFront(front, "Selecting its tab");
-                how = " (" + how + " in its window, " + seen + " tabs)" + KeepFront(front, "Selecting its tab");
-                w = picked.Window;
-            }
-            if (w == IntPtr.Zero) return "no window found for the player.";
-            IntPtr above = Above(w);
-            bool wasMin = IsIconic(w);
-            string pressed = "";
-            Likes.LastPress = DateTime.UtcNow;
-            lock (pageLock)
-            {
-                if (pageAutomation == null) pageAutomation = CreateAutomation();
-                if (pageAutomation == null) pressed = "UI Automation isn't available.";
-                else
-                {
-                    // A page that was asleep takes a moment to show its buttons again.
-                    var t = Stopwatch.StartNew();
-                    IUIAutomationElement button = null;
-                    bool pauseShown = false;
-                    while (button == null && !pauseShown && t.ElapsedMilliseconds < 3000)
-                    {
-                        if (playing != null && playing()) { pressed = "it started playing on its own."; break; }
-                        if (stillWanted != null && !stillWanted()) { pressed = "pressed again, so its Play button was left alone."; break; }
-                        button = PlayButton(pageAutomation, w, out pauseShown);
-                        if (button == null && !pauseShown) Thread.Sleep(200);
-                    }
-                    if (pressed.Length > 0) { }
-                    else if (button == null) pressed = pauseShown ? "its page shows Pause (it's playing there)." : "no Play button found in its page.";
-                    else if (playing != null && playing()) pressed = "it started playing on its own.";
-                    else
-                    {
-                        string name = "";
-                        try { name = button.GetCurrentPropertyValue(NameProperty) as string ?? ""; } catch { }
-                        Likes.LastPress = DateTime.UtcNow;
-                        pressed = PressElement(button) ? "pressed its own \"" + name + "\" button" + how + "." : "its \"" + name + "\" button couldn't be pressed.";
-                    }
-                }
-            }
-            pressed += KeepFront(front, "The press");
-            if (before != null && picked != null && before.Element != null)
-            {
-                // Leave the window showing what it showed: wait for the player to start (a playing tab is never put
-                // to sleep), then select the tab that was in front.
-                var t = Stopwatch.StartNew();
-                while (t.ElapsedMilliseconds < 3000 && !(playing != null && playing())) Thread.Sleep(100);
-                Likes.LastPress = DateTime.UtcNow;
-                string back = SelectQuietly(before);
-                pressed += " Put back the tab that was showing (" + (back ?? "couldn't") + ")." + KeepFront(front, "Putting the tab back");
-            }
-            pressed += PutBack(w, above, wasMin);
-            Likes.LastPress = DateTime.UtcNow;
-            return pressed + " (" + timer.ElapsedMilliseconds + " ms)";
-        }
-
-        // The window just above this one in the stack of top-level windows (zero: it's the top one).
-        static IntPtr Above(IntPtr w)
-        {
-            try { return GetWindow(w, 3); } catch { return IntPtr.Zero; }   // GW_HWNDPREV
-        }
-
-        // Puts a window back where it was in the stack (under the window that was above it), without activating it,
-        // and minimizes it again if it was minimized.
-        static string PutBack(IntPtr w, IntPtr above, bool wasMin)
-        {
-            string said = "";
-            try
-            {
-                if (wasMin && !IsIconic(w)) { ShowWindow(w, 7); said += " Minimized its window again."; }   // SW_SHOWMINNOACTIVE
-                else if (!wasMin && above != IntPtr.Zero && Above(w) != above)
-                {
-                    const uint NoMoveSizeActivate = 0x0001 | 0x0002 | 0x0010 | 0x0200;   // NOSIZE, NOMOVE, NOACTIVATE, NOOWNERZORDER
-                    said += SetWindowPos(w, above, 0, 0, 0, 0, NoMoveSizeActivate) ? " Put its window back behind the windows that were in front of it." : " Couldn't put its window back in its place.";
-                }
-            }
-            catch { }
-            return said;
-        }
-
-        // The tab showing in a browser window now (null if none could be told).
-        static Tab SelectedTab(IntPtr window)
-        {
-            foreach (var tab in Tabs(window))
-            {
-                try
-                {
-                    var sel = tab.Element.GetCurrentPattern(SelectionItemPattern) as IUIAutomationSelectionItemPattern;
-                    if (sel != null && sel.get_CurrentIsSelected()) return tab;
-                }
-                catch { }
-            }
-            return null;
-        }
-
-        // Selects a tab through UI Automation only: never with a mouse click, which would bring the window forward.
-        static string SelectQuietly(Tab tab)
-        {
-            try
-            {
-                var sel = tab.Element.GetCurrentPattern(SelectionItemPattern) as IUIAutomationSelectionItemPattern;
-                if (sel != null)
-                {
-                    if (sel.get_CurrentIsSelected()) return "tab already showing";
-                    sel.Select();
-                    var t = Stopwatch.StartNew();
-                    while (t.ElapsedMilliseconds < 700)
-                    {
-                        if (sel.get_CurrentIsSelected()) return "tab selected";
-                        Thread.Sleep(10);
-                    }
-                }
-            }
-            catch { }
-            try
-            {
-                var legacy = tab.Element.GetCurrentPattern(LegacyPattern) as IUIAutomationLegacyIAccessiblePattern;
-                if (legacy != null) { legacy.DoDefaultAction(); return "tab activated"; }
-            }
-            catch { }
-            return null;
-        }
-
-        static bool PressElement(IUIAutomationElement el)
-        {
-            try
-            {
-                var inv = el.GetCurrentPattern(InvokePattern) as IUIAutomationInvokePattern;
-                if (inv != null) { inv.Invoke(); return true; }
-            }
-            catch { }
-            try
-            {
-                var legacy = el.GetCurrentPattern(LegacyPattern) as IUIAutomationLegacyIAccessiblePattern;
-                if (legacy != null) { legacy.DoDefaultAction(); return true; }
-            }
-            catch { }
-            return false;
-        }
-
-        // The player's Play button: "Play (k)" or "Play keyboard shortcut k" on YouTube, "Play" in YouTube Music,
-        // Spotify and most players. Only those exact names count, so "Play all" or "Playlist" is never pressed. One
-        // naming YouTube's shortcut wins; otherwise the last in page order (the player bar comes after the lists).
-        // pauseShown: the page shows a Pause button and no Play one (it's playing as far as the page knows).
-        static IUIAutomationElement PlayButton(IUIAutomation ua, IntPtr window, out bool pauseShown)
-        {
-            pauseShown = false;
-            var req = ua.CreateCacheRequest();
-            req.AddProperty(NameProperty);
-            req.AddProperty(ControlTypeProperty);
-            req.AddProperty(EnabledProperty);
-            req.put_TreeScope(1 | 2);
-            IUIAutomationElement root;
-            try { root = ua.ElementFromHandle(window); } catch { return null; }
-            if (root == null) return null;
-            var stack = new Stack<IUIAutomationElement>();
-            IUIAutomationElement best = null, keyed = null;
-            bool pause = false;
-            int looked = 0;
-            var t = Stopwatch.StartNew();
-            stack.Push(root);
-            while (stack.Count > 0 && looked < 12000 && t.ElapsedMilliseconds < 2500)
-            {
-                var el = stack.Pop();
-                if (el != root)
-                {
-                    try
-                    {
-                        object ty = el.GetCachedPropertyValue(ControlTypeProperty);
-                        int type = ty is int ? (int)ty : 0;
-                        if (type == TButton || type == TSplitButton)
-                        {
-                            string name = (el.GetCachedPropertyValue(NameProperty) as string ?? "").Trim().ToLowerInvariant();
-                            object en = el.GetCachedPropertyValue(EnabledProperty);
-                            bool enabled = !(en is bool && !(bool)en);
-                            if (enabled && IsPlayName(name))
-                            {
-                                best = el;
-                                if (name.Contains("(k)") || name.Contains("shortcut k")) keyed = el;
-                            }
-                            else if (name == "pause" || name.StartsWith("pause (") || name.StartsWith("pause keyboard shortcut")) pause = true;
-                            continue;
-                        }
-                        if (type == TText || type == TImage || type == TEdit || type == TSlider || type == TScrollBar || type == TProgressBar || type == TTabItem) continue;
-                    }
-                    catch { continue; }
-                }
-                IUIAutomationElementArray kids;
-                try { kids = el.BuildUpdatedCache(req).GetCachedChildren(); } catch { continue; }
-                if (kids == null) continue;
-                int count = 0;
-                try { count = kids.get_Length(); } catch { }
-                looked += count;
-                for (int i = count - 1; i >= 0; i--)
-                    try { stack.Push(kids.GetElement(i)); } catch { }
-            }
-            var found = keyed ?? best;
-            if (found == null) pauseShown = pause;
-            return found;
-        }
-
-        internal static bool IsPlayName(string n)
-        {
-            return n == "play" || n == "resume" || n == "play video" || n.StartsWith("play (") || n.StartsWith("play keyboard shortcut") || n.StartsWith("play video (");
-        }
 
         // Looks through the window, web page included, for the player's Next or Previous button. One naming the
         // YouTube shortcut (SHIFT+n / SHIFT+p) or saying video/track/song wins over a bare "Next", which can
@@ -14778,7 +14548,7 @@ namespace SoundMixer
             new LikeRule { Service = "Pandora", Kind = "thumbs", Match = new[] { "pandora" }, Processes = new[] { "pandora" },
                            Like = new[] { "thumb up" }, Liked = new string[0], Dislike = new[] { "thumb down" }, Disliked = new string[0], LockedWhenOn = new string[0] },
             new LikeRule { Service = "Deezer", Kind = "heart", Match = new[] { "deezer" }, Processes = new[] { "deezer" },
-                           Like = new[] { "add to favourite tracks", "add to favorite tracks" }, Liked = new[] { "remove from favourite tracks", "remove from favorite tracks" },
+                           Like = new[] { "add to favourite tracks", "add to favorite tracks" }, Liked = new[] { "remove from favourite tracks", "remove from favorite tracks" }, // spelling-ok: Deezer's own button names
                            Dislike = new string[0], Disliked = new string[0], LockedWhenOn = new string[0] },
             new LikeRule { Service = "TIDAL", Kind = "heart", Match = new[] { "tidal" }, Processes = new[] { "tidal" },
                            Like = new[] { "add to my collection", "add to favorites" }, Liked = new[] { "remove from my collection", "remove from favorites" },
@@ -15099,28 +14869,25 @@ namespace SoundMixer
             return sb.ToString();
         }
 
-        // Self-test: a play press that Windows' Play didn't start. A real browser window with two paused "video" tabs
-        // behind a newer page, and another window in front of it. Play in place must press the video page's own
-        // "Play (k)" button, put the newer page back in front of its window, and leave the other window in front.
-        // Then the same with the browser minimized (reported, not required: a minimized browser may not show a
-        // background tab's page to UI Automation).
-        internal static string PlaySelfCheck(string exe)
+        // Self-test: a play press the player said yes to and didn't start (a sleeping Edge tab). A real browser window
+        // with the paused "video" tab behind another page, and a window of Sound Mixer's own in front, as the mixer is.
+        // The whole resume runs with a player that never starts. It fails if the window in front changes even for a
+        // moment (watched every few milliseconds), if the browser's tab or place in the stack of windows changes, or
+        // if anything but the player's media controls was used.
+        internal static string ResumeSelfCheck(string exe)
         {
-            string dir = Path.Combine(Path.GetTempPath(), "oyster-play-test");
+            string dir = Path.Combine(Path.GetTempPath(), "oyster-resume-test");
             string process = Path.GetFileNameWithoutExtension(exe).ToLowerInvariant();
             var sb = new StringBuilder();
             System.Windows.Forms.Form stand = null;
             try
             {
                 Directory.CreateDirectory(dir);
-                string a = Path.Combine(dir, "other.html"), b = Path.Combine(dir, "video.html"), c = Path.Combine(dir, "clip.html");
+                string a = Path.Combine(dir, "other.html"), b = Path.Combine(dir, "video.html");
                 File.WriteAllText(a, "<!doctype html><title>Some Other Page</title><p>other");
-                const string page = "<!doctype html><title>{0} - YouTube</title><ul><li><button aria-label=\"Play all\">all</button></li></ul>" +
-                    "<div id=player><button aria-label=\"Play (k)\" onclick=\"document.title='{0} PLAYED - YouTube';this.setAttribute('aria-label','Pause (k)')\">&gt;</button></div>";
-                File.WriteAllText(b, string.Format(page, "Video Sample Title"));
-                File.WriteAllText(c, string.Format(page, "Second Sample Clip"));
+                File.WriteAllText(b, "<!doctype html><title>Video Sample Title - YouTube</title><button aria-label=\"Play (k)\" onclick=\"document.title='PLAYED'\">&gt;</button>");
                 string common = "--user-data-dir=\"" + Path.Combine(dir, "profile") + "\" --no-first-run --no-default-browser-check --disable-features=msEdgeTabPreview ";
-                Process.Start(exe, common + "\"" + new Uri(a).AbsoluteUri + "\" \"" + new Uri(b).AbsoluteUri + "\" \"" + new Uri(c).AbsoluteUri + "\"");
+                Process.Start(exe, common + "\"" + new Uri(a).AbsoluteUri + "\" \"" + new Uri(b).AbsoluteUri + "\"");
                 IntPtr win = IntPtr.Zero;
                 var wait = Stopwatch.StartNew();
                 while (win == IntPtr.Zero && wait.ElapsedMilliseconds < 20000)
@@ -15131,72 +14898,60 @@ namespace SoundMixer
                 }
                 if (win == IntPtr.Zero) return "FAILED: test window not found";
                 Thread.Sleep(1500);
-                // A window of Sound Mixer's own in front of the browser, as the mixer is when its card is pressed.
                 IntPtr otherWin = IntPtr.Zero;
-                try
-                {
-                    var ready = new ManualResetEvent(false);
-                    var ui = new Thread(delegate()
-                    {
-                        try
-                        {
-                            stand = new System.Windows.Forms.Form { Text = "Oyster play test", Width = 420, Height = 300, StartPosition = System.Windows.Forms.FormStartPosition.CenterScreen };
-                            stand.Shown += delegate { ready.Set(); };
-                            System.Windows.Forms.Application.Run(stand);
-                        }
-                        catch { ready.Set(); }
-                    });
-                    ui.IsBackground = true;
-                    ui.SetApartmentState(ApartmentState.STA);
-                    ui.Start();
-                    ready.WaitOne(8000);
-                    if (stand != null) { otherWin = (IntPtr)stand.Invoke(new Func<IntPtr>(() => stand.Handle)); BringToFront(otherWin); Thread.Sleep(500); }
-                }
-                catch { }
-                IntPtr frontBefore = GetForegroundWindow();
-                string id = Shortcut.WindowAumid(win);
-                var item = new MediaItem { Process = process, Id = id, Title = "Video Sample Title", AppName = "Browser" };
-                var item2 = new MediaItem { Process = process, Id = id, Title = "Second Sample Clip", AppName = "Browser" };
-                string said = "", said2 = "", tabs = "", tabs2 = "", titleAfter = "";
-                bool played = false, played2 = false, stillMin = false;
-                IntPtr frontAfter = IntPtr.Zero;
-                var t = new Thread(delegate()
+                var ready = new ManualResetEvent(false);
+                var ui = new Thread(delegate()
                 {
                     try
                     {
-                        Func<string, bool> tabPlayed = name =>
-                        {
-                            if (automation == null) return false;
-                            foreach (var tab in Tabs(win)) if (tab.Name.IndexOf(name + " PLAYED", StringComparison.OrdinalIgnoreCase) >= 0) return true;
-                            return false;
-                        };
-                        said = PlayInPlace(item, delegate { return false; }, delegate { return true; });
-                        Thread.Sleep(800);
-                        frontAfter = GetForegroundWindow();
-                        titleAfter = Title(win);
-                        played = tabPlayed("Video Sample Title");
-                        tabs = string.Join(" | ", Tabs(win).Select(x => x.Name).ToArray());
-                        ShowWindow(win, 6); // minimize
-                        Thread.Sleep(1000);
-                        said2 = PlayInPlace(item2, delegate { return false; }, delegate { return true; });
-                        Thread.Sleep(500);
-                        stillMin = IsIconic(win);
-                        ShowWindow(win, 9);
-                        Thread.Sleep(1200);
-                        played2 = tabPlayed("Second Sample Clip");
-                        tabs2 = string.Join(" | ", Tabs(win).Select(x => x.Name).ToArray());
+                        stand = new System.Windows.Forms.Form { Text = "Oyster resume test", Width = 420, Height = 300, StartPosition = System.Windows.Forms.FormStartPosition.CenterScreen };
+                        stand.Shown += delegate { ready.Set(); };
+                        System.Windows.Forms.Application.Run(stand);
                     }
-                    catch (Exception ex) { said = "error " + ex.Message; }
+                    catch { ready.Set(); }
                 });
-                t.SetApartmentState(ApartmentState.MTA);
-                t.Start();
-                t.Join(60000);
-                bool backOk = titleAfter.IndexOf("Some Other Page", StringComparison.OrdinalIgnoreCase) >= 0;
-                bool frontOk = frontAfter == frontBefore && frontAfter != win;
-                bool ok = played && backOk && frontOk && stillMin;
-                sb.Append((ok ? "ok" : "FAILED") + " (" + said + " page played: " + played + ", window shows: " + titleAfter + ", window in front " +
-                          (frontOk ? "unchanged" : "CHANGED") + (otherWin == IntPtr.Zero ? " (no other window could be opened)" : "") + "; tabs: " + tabs +
-                          "; minimized: " + said2 + " page played: " + played2 + ", window " + (stillMin ? "stayed minimized" : "CAME BACK") + "; tabs: " + tabs2 + ")");
+                ui.IsBackground = true;
+                ui.SetApartmentState(ApartmentState.STA);
+                ui.Start();
+                ready.WaitOne(8000);
+                if (stand == null) return "FAILED: couldn't open a window to put in front";
+                otherWin = (IntPtr)stand.Invoke(new Func<IntPtr>(() => stand.Handle));
+                BringToFront(otherWin);
+                Thread.Sleep(800);
+                IntPtr frontBefore = GetForegroundWindow();
+                if (frontBefore != otherWin) return "FAILED: the test window couldn't be put in front (in front: " + Title(frontBefore) + ")";
+                IntPtr aboveBefore = GetWindow(win, 3);
+                string titleBefore = Title(win);
+                // Watch the window in front every few milliseconds for the whole resume.
+                var changes = new List<string>();
+                bool watching = true;
+                var watch = new Thread(delegate()
+                {
+                    while (watching)
+                    {
+                        IntPtr f = GetForegroundWindow();
+                        if (f != frontBefore && changes.Count < 5) changes.Add(Title(f));
+                        Thread.Sleep(3);
+                    }
+                });
+                watch.IsBackground = true;
+                watch.Start();
+                int plays = 0, toggles = 0;
+                string said = NowPlaying.ResumeQuietly(delegate { return false; }, delegate { return true; },
+                    delegate { plays++; return true; }, delegate { toggles++; return true; }, 700);
+                Thread.Sleep(1500);   // anything started late would show by now
+                watching = false;
+                watch.Join(1000);
+                string titleAfter = Title(win);
+                IntPtr aboveAfter = GetWindow(win, 3);
+                bool frontOk = changes.Count == 0 && GetForegroundWindow() == frontBefore;
+                bool tabOk = titleAfter == titleBefore;
+                bool placeOk = aboveAfter == aboveBefore && !IsIconic(win);
+                bool asked = plays == 1 && toggles == 1;
+                bool ok = frontOk && tabOk && placeOk && asked;
+                sb.Append((ok ? "ok" : "FAILED") + " (" + said + " Window in front " + (frontOk ? "never changed" : "CHANGED to: " + string.Join(", ", changes.ToArray())) +
+                          "; browser shows " + titleAfter + (tabOk ? "" : " (WAS " + titleBefore + ")") + "; its place " + (placeOk ? "unchanged" : "CHANGED") +
+                          "; asked to play " + plays + "x, toggle " + toggles + "x)");
             }
             catch (Exception ex) { sb.Append("FAILED: " + ex.Message); }
             finally

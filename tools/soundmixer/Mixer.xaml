@@ -1246,7 +1246,8 @@
       <StackPanel Visibility="{Binding ShowMic, Converter={StaticResource Vis}}">
         <Border Height="1" Background="{DynamicResource Line}"/>
         <StackPanel DataContext="{Binding Mic}">
-          <!-- Lined up with the apps: the tile under their icons, the settings button and the lock under their output buttons. -->
+          <!-- Lined up with the apps: the tile under their icons, the settings button under their output buttons with the
+               lock beside it, and the slider running to the same left and right edges as the app and master sliders. -->
           <Grid Margin="10,6,13,4">
             <Grid.ColumnDefinitions>
               <ColumnDefinition Width="46"/>
@@ -1265,6 +1266,7 @@
                 <Path Width="15" Height="15" Stretch="Uniform" Stroke="{DynamicResource Ink2}" StrokeThickness="1.6" StrokeLineJoin="Round"
                       Data="M 12,9 A 3,3 0 1 0 12,15 A 3,3 0 1 0 12,9 Z M 10.3,2.5 H 13.7 L 14.2,5.1 L 16.4,6.4 L 18.9,5.5 L 20.6,8.4 L 18.6,10.2 V 13.8 L 20.6,15.6 L 18.9,18.5 L 16.4,17.6 L 14.2,18.9 L 13.7,21.5 H 10.3 L 9.8,18.9 L 7.6,17.6 L 5.1,18.5 L 3.4,15.6 L 5.4,13.8 V 10.2 L 3.4,8.4 L 5.1,5.5 L 7.6,6.4 L 9.8,5.1 Z"/>
               </Button>
+              <CheckBox DockPanel.Dock="Right" Style="{StaticResource Lock}" Margin="0,-5,2,-5" IsChecked="{Binding Locked, Mode=TwoWay}" ToolTip="{Binding LockTip}" AutomationProperties.Name="{Binding LockTip}"/>
               <!-- With more than one microphone plugged in, the name opens a list of them (like the output above). -->
               <Grid VerticalAlignment="Center">
                 <TextBlock FontSize="13.5" TextWrapping="Wrap" Text="{Binding Name}" VerticalAlignment="Center" Visibility="{Binding OneInput, Converter={StaticResource Vis}}"/>
@@ -1278,8 +1280,7 @@
                 </Button>
               </Grid>
             </DockPanel>
-            <Slider Grid.Row="1" Grid.Column="1" Style="{DynamicResource VolStyle}" Margin="2,0,4,0" Value="{Binding Volume, Mode=TwoWay}" AutomationProperties.Name="{Binding VolumeTip}"/>
-            <CheckBox Grid.Row="1" Grid.Column="2" Style="{StaticResource Lock}" Margin="0,0,1,0" IsChecked="{Binding Locked, Mode=TwoWay}" ToolTip="{Binding LockTip}" AutomationProperties.Name="{Binding LockTip}"/>
+            <Slider Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2" Style="{DynamicResource VolStyle}" Margin="2,0,8,0" Value="{Binding Volume, Mode=TwoWay}" AutomationProperties.Name="{Binding VolumeTip}"/>
 
             <!-- Who changed the level lately (the newest three). Windows doesn't say which app did it, so it names the
                  apps that had the microphone open at that moment. -->
