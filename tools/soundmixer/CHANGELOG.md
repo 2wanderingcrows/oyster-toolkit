@@ -1,5 +1,9 @@
 # Sound Mixer changelog
 
+## 1.75
+- The media card is the right size again. Another player's card (one of the slim cards at the side, or one out of sight) with a long title made the whole card and its side cards just as tall, with a big empty space above and below the words, and quitting Sound Mixer didn't help while that player was open. Now the card is only as tall as what's on it, and it changes height smoothly when you switch players.
+- Sound Mixer is in the Start menu with its own icon, so searching for "Sound Mixer" or "soundmixer" finds it. Opening it there opens the mixer.
+
 ## 1.74
 - Fixed a rare mix-up where Sound Mixer could take one running app for another. Windows soon gives a closed app's number to a newly started one, and Sound Mixer remembered details (like which browser copy a process belongs to) by that number alone. A web app's browser copy could then be left running after Sound Mixer closed it, or another browser window taken for it. It now checks the process is still the same one before trusting what it remembered.
 - Closing a web app's hidden browser copy after installing it now keeps going until every part of it has really closed. Browsers start new helper processes while they close, and one pass could miss them.

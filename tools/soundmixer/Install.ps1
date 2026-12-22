@@ -216,10 +216,32 @@ try {
 
     Say '2/4  Building it with the compiler built into Windows...'
     if (Test-Path -LiteralPath $exe) { Remove-Item -LiteralPath $exe -Force }
+    # The app's own icon, built into SoundMixer.exe so Windows search and the Start menu show Sound Mixer's
+    # glyph instead of a blank program. It's drawn by the toolkit's icon set inside SoundMixer.cs (the
+    # oyster-glyphs block), compiled on its own into a tiny helper that writes the .ico and is then deleted.
+    $iconArg = @()
+    $ico = Join-Path $target 'SoundMixer.ico'
+    $iconDir = Join-Path $env:TEMP ('SoundMixerIcon-' + [guid]::NewGuid().ToString('N'))
+    try {
+        $text = [System.IO.File]::ReadAllText($source)
+        $from = $text.IndexOf('// <oyster-glyphs>')
+        $to = $text.IndexOf('// </oyster-glyphs>')
+        if ($from -lt 0 -or $to -le $from) { throw 'no icon set in SoundMixer.cs' }
+        New-Item -ItemType Directory -Force -Path $iconDir | Out-Null
+        $iconCs = Join-Path $iconDir 'MakeIcon.cs'
+        $iconExe = Join-Path $iconDir 'MakeIcon.exe'
+        $main = 'static class MakeIcon { static int Main(string[] a) { OysterGlyphs.WriteIco(a[0], delegate(int s) { return OysterGlyphs.Draw("soundmixer", s, null, false); }); return 0; } }'
+        [System.IO.File]::WriteAllText($iconCs, $text.Substring($from, $to - $from) + "`r`n" + $main)
+        $null = & $csc /nologo /target:exe /optimize+ /r:System.Drawing.dll "/out:$iconExe" $iconCs 2>&1
+        if ($LASTEXITCODE -ne 0) { throw 'the icon helper did not build' }
+        $p = Start-Process -FilePath $iconExe -ArgumentList "`"$ico`"" -Wait -PassThru -WindowStyle Hidden
+        if ($p.ExitCode -eq 0 -and (Test-Path -LiteralPath $ico)) { $iconArg = @("/win32icon:$ico") }
+    } catch { Say '     Could not draw the app icon; using the plain one.' 'Yellow' }
+    Remove-Item -LiteralPath $iconDir -Recurse -Force -ErrorAction SilentlyContinue
     $cscArgs = @('/nologo', '/target:winexe', '/optimize+', "/lib:$wpf",
                  '/r:PresentationFramework.dll', '/r:PresentationCore.dll', '/r:WindowsBase.dll', '/r:System.Xaml.dll',
                  '/r:System.Xml.dll', '/r:System.Windows.Forms.dll', '/r:System.Drawing.dll', '/r:System.Core.dll',
-                 "/resource:$layout,Mixer.xaml", "/out:$exe")
+                 "/resource:$layout,Mixer.xaml", "/out:$exe") + $iconArg
     # First with Windows' media controls (the media card); if this PC can't build that part, without it,
     # so everything else still works and the card just doesn't show.
     $meta = Join-Path $env:WINDIR 'System32\WinMetadata'
@@ -250,6 +272,19 @@ try {
     } else {
         Set-ItemProperty -Path $runKey -Name $AppName -Value ('"' + $exe + '"')
     }
+
+    # In the Start menu, so Windows search finds it, with its icon, as "Sound Mixer" or "soundmixer".
+    # Opening it there opens the mixer (or starts Sound Mixer with the mixer open).
+    try {
+        $menuLink = Join-Path ([Environment]::GetFolderPath('Programs')) 'Sound Mixer.lnk'
+        $lnk = (New-Object -ComObject WScript.Shell).CreateShortcut($menuLink)
+        $lnk.TargetPath = $exe
+        $lnk.Arguments = '--open'
+        $lnk.WorkingDirectory = $target
+        $lnk.IconLocation = "$exe,0"
+        $lnk.Description = 'Set the volume of each app'
+        $lnk.Save()
+    } catch { Say '     Could not add it to the Start menu.' 'Yellow' }
 
     Say '4/4  Starting it...'
     if (-not (Test-Path -LiteralPath $parked)) {
