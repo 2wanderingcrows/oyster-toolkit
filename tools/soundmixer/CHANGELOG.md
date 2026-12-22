@@ -1,5 +1,9 @@
 # Sound Mixer changelog
 
+## 1.74
+- Fixed a rare mix-up where Sound Mixer could take one running app for another. Windows soon gives a closed app's number to a newly started one, and Sound Mixer remembered details (like which browser copy a process belongs to) by that number alone. A web app's browser copy could then be left running after Sound Mixer closed it, or another browser window taken for it. It now checks the process is still the same one before trusting what it remembered.
+- Closing a web app's hidden browser copy after installing it now keeps going until every part of it has really closed. Browsers start new helper processes while they close, and one pass could miss them.
+
 ## 1.73
 - Play on the media card now only resumes the media. It never brings the app or browser forward, never switches tabs and never takes the focus, not even for a moment. Only clicking the card itself takes you to the player.
 - If a player says yes to play but stays paused (Edge does this with a tab it has put to sleep), Sound Mixer asks it again and tries Windows' play/pause toggle, and that's all. If it still won't play, the card goes back to paused.

@@ -8471,12 +8471,7 @@ namespace SoundMixer
                 }
             }) { IsBackground = true };
             server.Start();
-            Action close = delegate
-            {
-                foreach (var p in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(exe)))
-                    try { if (Procs.CommandLine((uint)p.Id).IndexOf(a.Profile, StringComparison.OrdinalIgnoreCase) >= 0) p.Kill(); } catch { }
-                for (int i = 0; i < 20 && WebApps.Running(a); i++) Thread.Sleep(250);
-            };
+            Action close = delegate { if (!WebApps.Stop(a, 10000)) notes.Add("the copy was still running 10 s after closing it"); };
             try
             {
                 try { Directory.Delete(a.Folder, true); } catch { }
@@ -9730,16 +9725,17 @@ namespace SoundMixer
         delegate bool EnumProc(IntPtr hwnd, IntPtr param);
         [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr parent, EnumProc proc, IntPtr param);
 
-        static readonly Dictionary<uint, KeyValuePair<DateTime, string>> cache = new Dictionary<uint, KeyValuePair<DateTime, string>>();
+        static readonly Dictionary<uint, Memo> cache = new Dictionary<uint, Memo>();
 
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern int GetApplicationUserModelId(IntPtr process, ref int length, StringBuilder id);
-        static readonly Dictionary<uint, KeyValuePair<DateTime, string>> appIds = new Dictionary<uint, KeyValuePair<DateTime, string>>();
+        static readonly Dictionary<uint, Memo> appIds = new Dictionary<uint, Memo>();
 
         // The Store app a process belongs to ("MSTeams_8wekyb3d8bbwe!MSTeams"), or "" for an ordinary program.
         public static string AppId(uint pid)
         {
-            KeyValuePair<DateTime, string> hit;
-            lock (appIds) if (appIds.TryGetValue(pid, out hit) && (DateTime.UtcNow - hit.Key).TotalSeconds < 20) return hit.Value;
+            Memo hit;
+            long born = Started(pid);
+            lock (appIds) if (appIds.TryGetValue(pid, out hit) && Fresh(hit, born, 20)) return hit.Value;
             string id = "";
             IntPtr h = OpenProcess(0x1000, false, pid); // PROCESS_QUERY_LIMITED_INFORMATION
             if (h != IntPtr.Zero)
@@ -9756,15 +9752,16 @@ namespace SoundMixer
             lock (appIds)
             {
                 if (appIds.Count > 400) appIds.Clear();
-                appIds[pid] = new KeyValuePair<DateTime, string>(DateTime.UtcNow, id);
+                appIds[pid] = Note(born, id);
             }
             return id;
         }
 
         public static string ImagePath(uint pid)
         {
-            KeyValuePair<DateTime, string> hit;
-            if (cache.TryGetValue(pid, out hit) && (DateTime.UtcNow - hit.Key).TotalSeconds < 20) return hit.Value;
+            Memo hit;
+            long born = Started(pid);
+            lock (cache) if (cache.TryGetValue(pid, out hit) && Fresh(hit, born, 20)) return hit.Value;
             string path = "";
             IntPtr h = OpenProcess(0x1000, false, pid); // PROCESS_QUERY_LIMITED_INFORMATION
             if (h != IntPtr.Zero)
@@ -9777,13 +9774,34 @@ namespace SoundMixer
                 }
                 finally { CloseHandle(h); }
             }
-            if (cache.Count > 400) cache.Clear();
-            cache[pid] = new KeyValuePair<DateTime, string>(DateTime.UtcNow, path);
+            lock (cache)
+            {
+                if (cache.Count > 400) cache.Clear();
+                cache[pid] = Note(born, path);
+            }
             return path;
         }
 
         [DllImport("ntdll.dll")] static extern int NtQueryInformationProcess(IntPtr h, int infoClass, IntPtr info, int length, out int returned);
-        static readonly Dictionary<uint, KeyValuePair<DateTime, string>> lines = new Dictionary<uint, KeyValuePair<DateTime, string>>();
+        [DllImport("kernel32.dll")] static extern bool GetProcessTimes(IntPtr h, out long created, out long exited, out long kernel, out long user);
+
+        // When the process with this id started (0 if Windows won't say). Windows soon hands a closed process's id to
+        // a new one, so what's remembered for an id is only used for the same process: on a test PC a browser copy's
+        // command line was remembered for another browser process that got its id, so the copy itself was never
+        // closed and the other was taken for it (CI, 2026-12-17). Focus Guard had the same trouble with names.
+        public static long Started(uint pid)
+        {
+            IntPtr h = OpenProcess(0x1000, false, pid); // PROCESS_QUERY_LIMITED_INFORMATION
+            if (h == IntPtr.Zero) return 0;
+            try { long c, e, k, u; return GetProcessTimes(h, out c, out e, out k, out u) ? c : 0; }
+            finally { CloseHandle(h); }
+        }
+
+        // What's remembered about a process: when it was looked up, which process it was (its start time), and the answer.
+        sealed class Memo { public DateTime At; public long Born; public string Value; }
+        static Memo Note(long born, string value) { return new Memo { At = DateTime.UtcNow, Born = born, Value = value }; }
+        static bool Fresh(Memo m, long born, int seconds) { return m.Born == born && born != 0 && (DateTime.UtcNow - m.At).TotalSeconds < seconds; }
+        static readonly Dictionary<uint, Memo> lines = new Dictionary<uint, Memo>();
 
         // The process that started this one (0 if Windows won't say).
         public static uint ParentPid(uint pid)
@@ -9805,8 +9823,9 @@ namespace SoundMixer
         // A process's command line ("" if Windows won't say). Windows 8.1 and later.
         public static string CommandLine(uint pid)
         {
-            KeyValuePair<DateTime, string> hit;
-            lock (lines) if (lines.TryGetValue(pid, out hit) && (DateTime.UtcNow - hit.Key).TotalSeconds < 30) return hit.Value;
+            Memo hit;
+            long born = Started(pid);
+            lock (lines) if (lines.TryGetValue(pid, out hit) && Fresh(hit, born, 30)) return hit.Value;
             string text = "";
             IntPtr h = OpenProcess(0x1000, false, pid);
             if (h != IntPtr.Zero)
@@ -9834,7 +9853,7 @@ namespace SoundMixer
             lock (lines)
             {
                 if (lines.Count > 400) lines.Clear();
-                lines[pid] = new KeyValuePair<DateTime, string>(DateTime.UtcNow, text);
+                lines[pid] = Note(born, text);
             }
             return text;
         }
@@ -9995,17 +10014,22 @@ namespace SoundMixer
         // The web app a browser process (or the audio process under it) runs, or null. It goes by the settings
         // folder on the browser's command line, which the browser's helper processes don't always repeat, so it
         // also looks at the process that started it.
+        // Remembered with the process's start time: Windows soon hands a closed process's id to a new one.
         static readonly Dictionary<uint, KeyValuePair<DateTime, App>> byPid = new Dictionary<uint, KeyValuePair<DateTime, App>>();
+        static readonly Dictionary<uint, long> byPidBorn = new Dictionary<uint, long>();
 
         public static App ForProcess(uint pid, string path)
         {
             if (pid == 0 || !IsBrowser(path)) return null;
             var all = All();
             if (all.Count == 0) return null;
+            long born = Procs.Started(pid);
             lock (byPid)
             {
                 KeyValuePair<DateTime, App> hit;
-                if (byPid.TryGetValue(pid, out hit) && (DateTime.UtcNow - hit.Key).TotalSeconds < 30) return hit.Value;
+                long was;
+                if (byPid.TryGetValue(pid, out hit) && byPidBorn.TryGetValue(pid, out was) && was == born && born != 0
+                    && (DateTime.UtcNow - hit.Key).TotalSeconds < 30) return hit.Value;
             }
             App match = null;
             string root = Root + "\\";
@@ -10029,8 +10053,9 @@ namespace SoundMixer
             }
             lock (byPid)
             {
-                if (byPid.Count > 400) byPid.Clear();
+                if (byPid.Count > 400) { byPid.Clear(); byPidBorn.Clear(); }
                 byPid[pid] = new KeyValuePair<DateTime, App>(DateTime.UtcNow, match);
+                byPidBorn[pid] = born;
             }
             return match;
         }
@@ -10542,6 +10567,32 @@ namespace SoundMixer
             return false;
         }
 
+        // Closes the separate copy for good. One pass of killing isn't enough: a Chromium browser starts new helper
+        // processes while it runs, and Edge, on its first start in a new folder, starts more of itself a moment
+        // later, so a copy closed in one pass could be found running again (and wasn't installed: "its window is
+        // open", CI 2026-12-17). The main process (no --type=) goes first, so nothing is left to start new ones,
+        // and it's looked at again until none is left.
+        public static bool Stop(App a, int ms)
+        {
+            var sw = Stopwatch.StartNew();
+            while (true)
+            {
+                var mine = new List<KeyValuePair<Process, bool>>();
+                foreach (var p in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(a.Browser)))
+                {
+                    string cl = "";
+                    try { cl = Procs.CommandLine((uint)p.Id) ?? ""; } catch { }
+                    if (cl.IndexOf(a.Profile, StringComparison.OrdinalIgnoreCase) >= 0) mine.Add(new KeyValuePair<Process, bool>(p, cl.IndexOf("--type=", StringComparison.OrdinalIgnoreCase) < 0));
+                    else p.Dispose();
+                }
+                if (mine.Count == 0) return true;
+                foreach (var kv in mine.OrderBy(kv => kv.Value ? 0 : 1)) { try { kv.Key.Kill(); } catch { } }
+                foreach (var kv in mine) { try { kv.Key.WaitForExit(1000); } catch { } kv.Key.Dispose(); }
+                if (sw.ElapsedMilliseconds > ms) return !Running(a);
+                Thread.Sleep(250);
+            }
+        }
+
         // Returns null when it's installed in its copy, or what went wrong.
         public static string InstallInCopy(App a)
         {
@@ -10628,9 +10679,7 @@ namespace SoundMixer
             {
                 if (browser != null) { try { browser.WaitForExit(10000); } catch { } }
                 // Whatever is left of the hidden copy (nothing else runs this folder: it wasn't open when this began).
-                foreach (var p in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(a.Browser)))
-                    try { if (Procs.CommandLine((uint)p.Id).IndexOf(a.Profile, StringComparison.OrdinalIgnoreCase) >= 0) p.Kill(); } catch { }
-                for (int i = 0; i < 20 && Running(a); i++) Thread.Sleep(250);
+                Stop(a, 8000);
                 try { File.Delete(portFile); } catch { }
             }
         }
