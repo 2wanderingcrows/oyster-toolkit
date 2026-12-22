@@ -48,8 +48,6 @@ $settings = Join-Path $target 'settings.ini'
 $log      = Join-Path $target 'log.txt'
 $runKey   = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
 if (-not (Test-Path -LiteralPath $runKey)) { New-Item -Path $runKey -Force | Out-Null }   # missing on a brand-new Windows account
-$csc      = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
-if (-not (Test-Path -LiteralPath $csc)) { $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework\v4.0.30319\csc.exe' }
 
 function Say([string]$Text, [string]$Color = 'Gray') { Write-Host $Text -ForegroundColor $Color }
 
@@ -61,7 +59,6 @@ try {
     if (-not (Test-Path -LiteralPath $source)) {
         throw "WindowTabs.cs wasn't found next to this installer. Extract the whole zip to a folder first, then run Install.cmd from that folder."
     }
-    if (-not (Test-Path -LiteralPath $csc)) { throw "The C# compiler wasn't found at $csc (it's part of .NET Framework 4.x, built into Windows 10 and 11)." }
 
     Say '1/4  Stopping any copy that is already running (your tabs become windows for a moment)...'
     if (Test-Path -LiteralPath $exe) {
@@ -121,11 +118,14 @@ try {
         }
     }
 
-    Say '2/4  Building it with the compiler built into Windows...'
-    if (Test-Path -LiteralPath $exe) { Remove-Item -LiteralPath $exe -Force }
-    $buildOutput = & $csc /nologo /target:winexe /optimize+ /r:System.Windows.Forms.dll /r:System.Drawing.dll "/out:$exe" $source 2>&1
-    if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $exe)) {
-        throw ("The build failed:`n" + (($buildOutput | Where-Object { $_ -match 'error' }) -join "`n"))
+    $prebuilt = Join-Path $here "$AppName.exe"
+    if (Test-Path -LiteralPath $prebuilt) {
+        Say '2/4  Copying the app (built from this source on GitHub)...'
+        if (Test-Path -LiteralPath $exe) { Remove-Item -LiteralPath $exe -Force }
+        Copy-Item -LiteralPath $prebuilt -Destination $exe -Force
+    } else {
+        Say '2/4  Building it with the compiler built into Windows...'
+        & (Join-Path $here 'Build.ps1') -Out $exe
     }
 
     Say '3/4  Setting it to start automatically when you sign in...'

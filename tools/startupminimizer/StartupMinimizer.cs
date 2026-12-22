@@ -25,7 +25,7 @@
 //   --restore   switch every entry this program held back on again, then exit
 //
 // It doesn't go online and doesn't look at anything except window titles and process names.
-// Built on your PC with the C# compiler that ships with Windows (.NET Framework 4.x, C# 5).
+// Built by Build.ps1 with the C# compiler that ships with Windows (.NET Framework 4.x, C# 5).
 // ---------------------------------------------------------------------------
 
 using System;

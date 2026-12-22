@@ -42,7 +42,7 @@
 // while sites are blocked it also sets Windows' proxy setup script to a tiny script it serves on this PC only
 // (see NetBlock): browsers ask it which sites to refuse, and everything else goes straight to the internet.
 // EveryBrowser=false in settings.ini turns that part off. It never goes online itself.
-// Built on your PC with the C# compiler that ships with Windows (.NET Framework 4.x, C# 5).
+// Built by Build.ps1 with the C# compiler that ships with Windows (.NET Framework 4.x, C# 5).
 // ---------------------------------------------------------------------------
 
 using System;

@@ -304,9 +304,9 @@ WHAT IT DOES (AND DOESN'T DO)
 - Sending an app to another output needs Windows 10 (April 2018 update) or
   newer. It uses the same switch as Settings > Volume mixer > Output device.
   Credit to the EarTrumpet project, which worked out how to reach it.
-- It's built on your PC from SoundMixer.cs and Mixer.xaml (readable source
-  code) using the C# compiler that already comes with Windows. No admin rights
-  needed.
+- SoundMixer.exe is built from SoundMixer.cs and Mixer.xaml (readable source
+  code) by GitHub Actions with the C# compiler that comes with Windows, so
+  everyone gets the same file. No admin rights needed.
 - "Use it as the Windows volume icon" turns on the Windows setting "Remove
   the volume control icon" for your account only (HideSCAVolume under
   HKCU\Software\Microsoft\Windows\CurrentVersion\Policies\Explorer), and

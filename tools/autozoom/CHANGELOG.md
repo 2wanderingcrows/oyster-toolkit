@@ -1,5 +1,8 @@
 # AutoZoom changelog
 
+## 1.6
+- Installs and updates now bring the app ready-built from its public source on GitHub, the same file for everyone, instead of building it on your PC. Updates are quicker, and Microsoft Defender sees one known file instead of a new one on every PC, which makes false alarms rarer.
+
 ## 1.5
 - New setting, Pause in Leanback mode (off unless you turn it on): AutoZoom leaves every app's zoom alone while Leanback Mode has your PC in Leanback mode, and while it switches in or out. Back in desktop mode, each app gets its levels again the next time you use it.
 

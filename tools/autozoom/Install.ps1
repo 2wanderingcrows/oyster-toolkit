@@ -95,12 +95,15 @@ try {
         Say '     Keeping your settings.ini.'
     }
 
-    Say '3/5  Building it with the compiler built into Windows...'
-    $code = [System.IO.File]::ReadAllText($source)
-    if (Test-Path -LiteralPath $exe) { Remove-Item -LiteralPath $exe -Force }
-    Add-Type -TypeDefinition $code -Language CSharp `
-             -OutputAssembly $exe -OutputType WindowsApplication -IgnoreWarnings
-    if (-not (Test-Path -LiteralPath $exe)) { throw 'The build finished but AutoZoom.exe was not created.' }
+    $prebuilt = Join-Path $here "$AppName.exe"
+    if (Test-Path -LiteralPath $prebuilt) {
+        Say '3/5  Copying the app (built from this source on GitHub)...'
+        if (Test-Path -LiteralPath $exe) { Remove-Item -LiteralPath $exe -Force }
+        Copy-Item -LiteralPath $prebuilt -Destination $exe -Force
+    } else {
+        Say '3/5  Building it with the compiler built into Windows...'
+        & (Join-Path $here 'Build.ps1') -Out $exe
+    }
 
     Say '4/5  Setting it to start automatically when you sign in...'
     # If you turned AutoZoom off in the toolkit, leave it off.

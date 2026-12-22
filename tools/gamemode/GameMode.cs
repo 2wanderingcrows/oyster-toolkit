@@ -31,7 +31,7 @@
 //   --exit          turn off and close the running copy (installer, uninstaller)
 //   --recover       wake anything held.txt still lists (uninstaller)
 //
-// It never goes online. Built on your PC with the C# compiler that ships with Windows (.NET Framework 4.x, C# 5).
+// It never goes online. Built by Build.ps1 with the C# compiler that ships with Windows (.NET Framework 4.x, C# 5).
 // ---------------------------------------------------------------------------
 
 using System;

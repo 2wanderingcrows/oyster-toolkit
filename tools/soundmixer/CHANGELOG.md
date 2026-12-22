@@ -1,5 +1,8 @@
 # Sound Mixer changelog
 
+## 1.75
+- Installs and updates now bring the app ready-built from its public source on GitHub, the same file for everyone, instead of building it on your PC. Updates are quicker, and Microsoft Defender sees one known file instead of a new one on every PC, which makes false alarms rarer.
+
 ## 1.74
 - Fixed a rare mix-up where Sound Mixer could take one running app for another. Windows soon gives a closed app's number to a newly started one, and Sound Mixer remembered details (like which browser copy a process belongs to) by that number alone. A web app's browser copy could then be left running after Sound Mixer closed it, or another browser window taken for it. It now checks the process is still the same one before trusting what it remembered.
 - Closing a web app's hidden browser copy after installing it now keeps going until every part of it has really closed. Browsers start new helper processes while they close, and one pass could miss them.

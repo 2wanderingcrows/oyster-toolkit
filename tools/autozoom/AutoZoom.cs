@@ -27,7 +27,7 @@
 // that screen's levels once you let go of it, a quarter second later, once Snap or Window Tabs has put it in place. The first time AutoZoom sees a window it
 // resets that window to 100% once (Ctrl+0), then sets the right level.
 //
-// Nothing here goes online. Built on your PC by Install.ps1 with the C# compiler built into Windows.
+// Nothing here goes online. Built by Build.ps1 with the C# compiler built into Windows.
 // ---------------------------------------------------------------------------
 
 using System;

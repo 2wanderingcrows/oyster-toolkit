@@ -1,7 +1,7 @@
 {
   "id": "mediatabjump",
   "name": "Media Tab Jump",
-  "version": "7.9",
+  "version": "7.10",
   "summary": "Media keys go to what is actually playing, playback pauses when headphones disconnect, and optionally one thing plays at a time.",
   "install": "Install.ps1",
   "uninstall": "Uninstall.ps1",

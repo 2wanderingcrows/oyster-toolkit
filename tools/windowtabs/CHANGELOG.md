@@ -1,5 +1,8 @@
 # Window Tabs changelog
 
+## 1.37
+- Installs and updates now bring the app ready-built from its public source on GitHub, the same file for everyone, instead of building it on your PC. Updates are quicker, and Microsoft Defender sees one known file instead of a new one on every PC, which makes false alarms rarer.
+
 ## 1.36
 - If Window Tabs ever closes without being told to, its log now says when and why (and notes when Windows shuts down or signs out), to help track down a copy that went away.
 - After Window Tabs restarts and brings your groups back, the tabs behind the front one now get a picture in the taskbar preview within a few seconds, instead of only the app's icon until you'd switched to them once. Each one is shown for a moment right behind the front window, where you can't see it, so its picture can be taken.

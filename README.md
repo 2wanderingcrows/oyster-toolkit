@@ -191,8 +191,8 @@ Each tool's folder under [`tools/`](tools) also has its own `Install.cmd`.
 <details>
 <summary>Is it safe?</summary>
 
-All of the code is here and is compiled on your own PC, so nothing is
-pre-built. The tools don't go online. The update check (in the tray app, or in
+All of the code is here. Each app is built from it by GitHub Actions, where
+anyone can read the build log, so everyone gets the same file. The tools don't go online. The update check (in the tray app, or in
 Oyster Toolkit updates when you installed tools on their own) downloads
 `manifest.ini` (the version list) from the website, and `install.ps1` when
 there's an update. Nothing about you is sent.
@@ -202,8 +202,8 @@ there's an update. Nothing about you is sent.
 <summary>What does the setup download?</summary>
 
 Only AntiMicroX (through `winget`), and only if you pick Leanback Mode and
-don't already have it. Because the tools are compiled on your PC, antivirus or
-Smart App Control may ask about them the first time.
+don't already have it. The apps aren't code-signed yet, so antivirus or Smart
+App Control may ask about them the first time.
 </details>
 
 <details>

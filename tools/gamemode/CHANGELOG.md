@@ -1,5 +1,8 @@
 # Game Mode changelog
 
+## 1.3
+- Installs and updates now bring the app ready-built from its public source on GitHub, the same file for everyone, instead of building it on your PC. Updates are quicker, and Microsoft Defender sees one known file instead of a new one on every PC, which makes false alarms rarer.
+
 ## 1.2
 - Desktop shortcuts you make for a mode now show a lightning bolt in the mode's colour.
 

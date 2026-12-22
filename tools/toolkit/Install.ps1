@@ -56,8 +56,7 @@ $srcDir  = Join-Path $appDir 'src'
 $exe     = Join-Path $appDir 'OysterToolkit.exe'
 $runKey  = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
 $fw      = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319'
-if (-not (Test-Path -LiteralPath (Join-Path $fw 'csc.exe'))) { $fw = Join-Path $env:WINDIR 'Microsoft.NET\Framework\v4.0.30319' }
-$csc     = Join-Path $fw 'csc.exe'
+if (-not (Test-Path -LiteralPath (Join-Path $fw 'WPF'))) { $fw = Join-Path $env:WINDIR 'Microsoft.NET\Framework\v4.0.30319' }
 $wpf     = Join-Path $fw 'WPF'
 $sources = 'OysterToolkit.cs', 'Theme.xaml', 'MainWindow.xaml', 'Flyout.xaml'
 $quiet   = $env:OYSTER_QUIET -eq '1'
@@ -77,7 +76,6 @@ try {
     foreach ($f in $sources) {
         if (-not (Test-Path -LiteralPath (Join-Path $here $f))) { throw "Missing $f. Keep it in the same folder as Install.ps1." }
     }
-    if (-not (Test-Path -LiteralPath $csc)) { throw "The C# compiler wasn't found at $csc (it's part of .NET Framework 4.x, built into Windows 10 and 11)." }
     if (-not (Test-Path -LiteralPath (Join-Path $wpf 'PresentationFramework.dll'))) { throw "Windows Presentation Foundation wasn't found in $wpf (it's part of .NET Framework 4.x)." }
 
     Write-Step 'Closing the running copy'
@@ -96,33 +94,18 @@ try {
         Write-Info 'closed the Windows Unlocked Toolkit app (the old name)'
     }
 
-    Write-Step 'Building the tray app'
+    Write-Step 'Tray app'
     New-Item -ItemType Directory -Force -Path $srcDir | Out-Null
     foreach ($f in $sources) { Copy-Item -LiteralPath (Join-Path $here $f) -Destination (Join-Path $srcDir $f) -Force }
-    $cscArgs = @('/nologo', '/target:winexe', '/optimize+', "/lib:$wpf",
-                 '/r:PresentationFramework.dll', '/r:PresentationCore.dll', '/r:WindowsBase.dll', '/r:System.Xaml.dll',
-                 '/r:System.Xml.dll', '/r:System.Windows.Forms.dll', '/r:System.Drawing.dll')
-    foreach ($x in 'Theme.xaml', 'MainWindow.xaml', 'Flyout.xaml') { $cscArgs += "/resource:$(Join-Path $srcDir $x),$x" }
-    # Built twice: first to draw the app icon (--make-icon), then with that icon inside, so the
-    # taskbar, Start menu and Alt+Tab show the toolkit's oyster instead of a blank program icon.
-    $plain = Join-Path $srcDir 'OysterToolkit-noicon.exe'
-    $ico = Join-Path $srcDir 'toolkit.ico'
-    $buildOutput = & $csc @cscArgs "/out:$plain" (Join-Path $srcDir 'OysterToolkit.cs') 2>&1
-    if ($LASTEXITCODE -ne 0) {
-        $buildOutput | Where-Object { $_ -match 'error' } | ForEach-Object { Write-Host "    $_" -ForegroundColor Red }
-        throw 'Building OysterToolkit.exe failed (see errors above).'
+    $prebuilt = Join-Path $here 'OysterToolkit.exe'
+    if (Test-Path -LiteralPath $prebuilt) {
+        if (Test-Path -LiteralPath $exe) { Remove-Item -LiteralPath $exe -Force }
+        Copy-Item -LiteralPath $prebuilt -Destination $exe -Force
+        Write-Info 'copied the app (built from this source on GitHub)'
+    } else {
+        & (Join-Path $here 'Build.ps1') -Out $exe
     }
-    $iconArg = @()
-    $p = Start-Process -FilePath $plain -ArgumentList '--make-icon', "`"$ico`"" -Wait -PassThru -WindowStyle Hidden
-    if ($p.ExitCode -eq 0 -and (Test-Path -LiteralPath $ico)) { $iconArg = @("/win32icon:$ico") }
-    else { Write-Info 'could not draw the app icon; using the plain one' }
-    $buildOutput = & $csc @cscArgs @iconArg "/out:$exe" (Join-Path $srcDir 'OysterToolkit.cs') 2>&1
-    if ($LASTEXITCODE -ne 0) {
-        $buildOutput | Where-Object { $_ -match 'error' } | ForEach-Object { Write-Host "    $_" -ForegroundColor Red }
-        throw 'Building OysterToolkit.exe failed (see errors above).'
-    }
-    Remove-Item -LiteralPath $plain -Force -ErrorAction SilentlyContinue
-    Write-Info "built $exe"
+    Write-Info "in place: $exe"
 
     Write-Step 'Start at sign-in'
     if (-not (Test-Path $runKey)) { New-Item -Path $runKey -Force | Out-Null }
