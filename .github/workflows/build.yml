@@ -33,6 +33,10 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit 1 }
           ./scripts/build-tools.ps1 -Stage $stage -Out bin
 
+      - name: Scan the apps with Microsoft Defender before anyone gets them
+        shell: powershell
+        run: ./scripts/defender-scan.ps1 -Path bin
+
       - name: Keep the unsigned apps
         id: unsigned
         uses: actions/upload-artifact@v4
@@ -473,6 +477,10 @@ jobs:
       - name: Build the setup app and render its screens (fails on layout or binding errors)
         shell: powershell
         run: ./scripts/build-setup.ps1 -SelfTest (Join-Path $env:RUNNER_TEMP 'setup-screens')
+
+      - name: Scan the setup app and installers with Microsoft Defender before anyone gets them
+        shell: powershell
+        run: ./scripts/defender-scan.ps1 -Path dist\OysterToolkitSetup.exe, dist\install.ps1, dist\OysterToolkit.cmd
 
       - name: Keep the unsigned setup app
         id: unsigned
