@@ -4171,6 +4171,8 @@ namespace OysterToolkit
 
         public static int LastRevealMs = -1; // self-test: how long the window stayed cloaked
         public static string LastTrace = "";  // self-test: when frames came while it was cloaked
+        public static bool TraceAll;          // self-test: also trace every frame for a while (AllTrace)
+        public static string AllTrace = "";
 
         static bool Cloak(IntPtr h, bool on)
         {
@@ -4249,6 +4251,23 @@ namespace OysterToolkit
                 if (++frames >= Frames && (!swapped || ms >= SwapHoldMs)) w.Dispatcher.BeginInvoke(DispatcherPriority.Normal, reveal); // above Render, which these frames keep busy
             };
             CompositionTarget.Rendering += tick;
+            if (TraceAll)
+            {
+                // Self-test: every frame for 600 ms, with WPF's own frame time, and where the reveal came.
+                EventHandler all = null;
+                double first = -1;
+                all = delegate(object s2, EventArgs e2)
+                {
+                    int ms = (int)(DateTime.Now - started).TotalMilliseconds;
+                    var re = e2 as RenderingEventArgs;
+                    double rt = re == null ? -1 : re.RenderingTime.TotalMilliseconds;
+                    if (first < 0) first = rt;
+                    AllTrace += " " + ms + "/" + (int)(rt - first) + (done ? "" : "c");
+                    if (ms > 600) CompositionTarget.Rendering -= all;
+                };
+                AllTrace = "";
+                CompositionTarget.Rendering += all;
+            }
             giveUp.Tick += delegate { LastTrace += " gave up"; reveal(); };
             giveUp.Start();
             // Hidden again before it was revealed (closed at once): show it normally next time.
@@ -17102,18 +17121,19 @@ namespace OysterToolkit
             int rc = 0;
             bool wasNvidia = GpuDrawing.Emulate(true);
             string wasMode = Theme.Mode;
+            FirstFrame.TraceAll = true;
             report.AppendLine("open flash: drawing tier " + (RenderCapability.Tier >> 16) + " (0 = no graphics card here, so CI can't show a GPU-only flash; the cloak and reveal are still checked)");
             try
             {
                 foreach (var mode in new[] { "Dark", "Light" })
                 {
                     Theme.Mode = mode; Theme.Apply();
-                    shell.DropSettingsWindow();
-                    var w = shell.SettingsWindow;
-                    w.WindowStartupLocation = WindowStartupLocation.Manual;
-                    w.Left = 40; w.Top = 40; w.Width = 1000; w.Height = 720;
-                    for (int round = 1; round <= 2; round++)
+                    for (int round = 1; round <= 6; round++)
                     {
+                        if (round % 2 == 1) shell.DropSettingsWindow();
+                        var w = shell.SettingsWindow;
+                        w.WindowStartupLocation = WindowStartupLocation.Manual;
+                        w.Left = 40; w.Top = 40; w.Width = 1000; w.Height = 720;
                         // Where it will be, without making its window yet: a first open makes it as it opens.
                         RECT r;
                         IntPtr h = new System.Windows.Interop.WindowInteropHelper(w).Handle;
@@ -17166,6 +17186,7 @@ namespace OysterToolkit
                             " screen copies (whitest " + worst.ToString("0.00", CultureInfo.InvariantCulture) + "), revealed after " + FirstFrame.LastRevealMs + " ms" +
                             (whenWhite.Count > 0 ? ", white at " + string.Join(", ", whenWhite.ToArray()) : "") + ", " + FirstFrame.LastTrace +
                             (cloaked ? ", STILL CLOAKED" : "") + (op > 0.99 ? "" : ", contents at opacity " + op.ToString("0.00", CultureInfo.InvariantCulture)));
+                        report.AppendLine("      all frames (ms since showing / WPF frame time, c = still cloaked):" + FirstFrame.AllTrace);
                         if (!ok) rc |= 1;
                         w.Hide();
                         Ui.Pump(150);
@@ -17175,6 +17196,7 @@ namespace OysterToolkit
             catch (Exception ex) { report.AppendLine("FAILED: open flash: " + ex.Message); rc |= 1; }
             finally
             {
+                FirstFrame.TraceAll = false;
                 shell.DropSettingsWindow();
                 GpuDrawing.Emulate(wasNvidia);
                 Theme.Mode = wasMode; Theme.Apply();
