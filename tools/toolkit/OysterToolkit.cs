@@ -68,7 +68,7 @@ namespace OysterToolkit
 
     static class Program
     {
-        public const string Version = "2.36";
+        public const string Version = "2.37";
         public const string Site = "https://2wanderingcrows.github.io/oyster-toolkit/";
         public const string Repo = "https://github.com/2wanderingcrows/oyster-toolkit";
         public const string Kofi = "https://ko-fi.com/wanderingcrow";
@@ -129,7 +129,6 @@ namespace OysterToolkit
                 };
                 Ui.LoadTheme(app);
                 SmoothScroll.Install(delegate { return Theme.Animate; });
-                SmoothScroll.ScrollLog = delegate(string line) { Log.Write(line + (RenderOptions.ProcessRenderMode == System.Windows.Interop.RenderMode.SoftwareOnly ? ", CPU drawing" : ", graphics card")); };
                 ClickSound.Install();
                 var shell = new Shell(false);
                 shell.Start(first == "--settings" || StartPage != null);
@@ -575,6 +574,19 @@ namespace OysterToolkit
 
     static class Procs
     {
+        // The names of everything running, read once. Asking Windows about each tool on its own reads the whole list
+        // every time, which adds up when the once-a-second check asks about eight of them (see Shell.Refresh).
+        public static HashSet<string> RunningNames()
+        {
+            var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var p in Process.GetProcesses())
+            {
+                try { names.Add(p.ProcessName); } catch { }
+                finally { p.Dispose(); }
+            }
+            return names;
+        }
+
         public static bool Running(string name)
         {
             var list = Process.GetProcessesByName(name);
@@ -14446,6 +14458,7 @@ namespace OysterToolkit
         bool notifyWhenFound; // the update check came from the menu: tell about a found update with a notification
         Window main, flyout;
         DispatcherTimer poll;
+        int pollSkipped;
         string lastKey;
         DateTime fgSessionStamp, fgBlocksStamp, lastFgKick;
         DateTime statusStamp, leanStamp, mtjStamp, azStamp, smStamp, fgStamp, fgRecentStamp, smxStamp, wtStamp, wtGroupsStamp, wtStatusStamp, gmStamp, gmModesStamp, flyoutHidden;
@@ -14609,7 +14622,14 @@ namespace OysterToolkit
 
             poll = new DispatcherTimer();
             poll.Interval = TimeSpan.FromMilliseconds(1000);
-            poll.Tick += delegate { Refresh(); };
+            // The check takes long enough to hold up a frame or more, which shows as a hitch while a page is moving:
+            // it waits until the page has come to rest (but not forever, if someone keeps scrolling).
+            poll.Tick += delegate
+            {
+                if (SmoothScroll.Moving && ++pollSkipped < 10) return;
+                pollSkipped = 0;
+                Refresh();
+            };
             Updater.Finished += delegate { lastKey = null; Refresh(); };
             Updater.QuitRequested += Quit;
             Updater.Changed += delegate { UpdateIcon(); fvm.RaiseAll(); };
@@ -14771,34 +14791,35 @@ namespace OysterToolkit
             if (Demo) return;
             RefreshScreens();
             var s = new Snap();
+            var running = Procs.RunningNames();
             s.LeanInstalled = Leanback.Installed;
-            s.LeanRunning = s.LeanInstalled && Procs.Running("LeanbackMode");
+            s.LeanRunning = s.LeanInstalled && running.Contains("LeanbackMode");
             s.LeanEnabled = Leanback.Enabled;
             s.AmxInstalled = Amx.Installed;
-            s.AmxRunning = s.AmxInstalled && Procs.Running("antimicrox");
+            s.AmxRunning = s.AmxInstalled && running.Contains("antimicrox");
             s.AmxEnabled = Amx.Enabled;
             s.MtjInstalled = Mtj.Installed;
-            s.MtjRunning = s.MtjInstalled && Procs.Running("MediaTabJump");
+            s.MtjRunning = s.MtjInstalled && running.Contains("MediaTabJump");
             s.MtjEnabled = Mtj.Enabled;
             s.GlowOn = !File.Exists(P.MtjGlowOff);
             s.AzInstalled = Az.Installed;
-            s.AzRunning = s.AzInstalled && Procs.Running("AutoZoom");
+            s.AzRunning = s.AzInstalled && running.Contains("AutoZoom");
             s.AzEnabled = Az.Enabled;
             s.SmInstalled = Sm.Installed;
             s.SmEnabled = Sm.Enabled;
             s.FgInstalled = Fg.Installed;
-            s.FgRunning = s.FgInstalled && Procs.Running("FocusGuard");
+            s.FgRunning = s.FgInstalled && running.Contains("FocusGuard");
             s.FgEnabled = Fg.Enabled;
             s.SmxInstalled = Smx.Installed;
-            s.SmxRunning = s.SmxInstalled && Procs.Running("SoundMixer");
+            s.SmxRunning = s.SmxInstalled && running.Contains("SoundMixer");
             s.SmxEnabled = Smx.Enabled;
             if (s.SmxRunning) s.SmxStatus = Ini.Read(P.SmxStatus);
             s.MicMuted = s.SmxRunning && Ini.Bool(s.SmxStatus, "MicMuted", false);
             s.WtInstalled = Wt.Installed;
-            s.WtRunning = s.WtInstalled && Procs.Running("WindowTabs");
+            s.WtRunning = s.WtInstalled && running.Contains("WindowTabs");
             s.WtEnabled = Wt.Enabled;
             s.GmInstalled = Gm.Installed;
-            s.GmRunning = s.GmInstalled && Procs.Running("GameMode");
+            s.GmRunning = s.GmInstalled && running.Contains("GameMode");
             s.GmEnabled = Gm.Enabled;
             if (s.GmRunning) s.GmStatus = Ini.Read(P.GmStatus);
             s.Status = s.LeanRunning ? Ini.Read(P.LeanStatus) : new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -14855,7 +14876,7 @@ namespace OysterToolkit
                 Procs.Background(Fg.Start, Refresh);
             }
 
-            KeepToolsRunning(s);
+            KeepToolsRunning(s, running);
 
             // The display scale can change while we run (Leanback mode does it): redraw the icons for the new size.
             if (tray != null && TrayIconSize() != lastTraySize) UpdateIcon();
@@ -14929,13 +14950,13 @@ namespace OysterToolkit
             return missingSec >= KeepAfterSec && recentTries < KeepTries;
         }
 
-        void KeepToolsRunning(Snap s)
+        void KeepToolsRunning(Snap s, HashSet<string> names)
         {
             if (Demo) return;
             var now = DateTime.Now;
             bool updating = Updater.State == "updating" || !string.IsNullOrEmpty(Updater.InstallingId);
             // Installers build each tool with the C# compiler; starting the old copy then would lock the file it writes.
-            if ((now - lastCscLook).TotalSeconds >= 5) { lastCscLook = now; cscSeen = Procs.Running("csc"); }
+            if ((now - lastCscLook).TotalSeconds >= 5) { lastCscLook = now; cscSeen = names.Contains("csc"); }
             foreach (var k in Kept)
             {
                 string id = k[0], name = k[1];
@@ -15701,7 +15722,13 @@ namespace OysterToolkit
                 if (vm.Game.OfferKey(k, Keyboard.Modifiers)) { e.Handled = true; return; }
                 if (vm.Lean.OfferKey(k, Keyboard.Modifiers)) e.Handled = true;
             };
-            w.IsVisibleChanged += delegate { if (!w.IsVisible) GpuDrawing.Closed(); };
+            w.IsVisibleChanged += delegate
+            {
+                if (w.IsVisible) return;
+                string scrolled = SmoothScroll.Report();
+                if (scrolled != null) Log.Write(scrolled + (RenderOptions.ProcessRenderMode == System.Windows.Interop.RenderMode.SoftwareOnly ? ", CPU drawing" : ", graphics card"));
+                GpuDrawing.Closed();
+            };
             w.Closing += delegate(object s, CancelEventArgs e)
             {
                 vm.Lean.Capturing = false;
@@ -17016,7 +17043,13 @@ namespace OysterToolkit
             else report.AppendLine("tray menu at the screen's right edge: submenu opens left, arrow on the left");
             string glide = SmoothScroll.SelfTest();
             if (glide != null) { report.AppendLine("FAILED: smooth scrolling: " + glide); rc = 1; }
-            else report.AppendLine("smooth scrolling: wheel glides ease in and out, no jolts, same pace at any refresh rate");
+            else report.AppendLine("smooth scrolling: wheel glides ease in and out, no jolts or creeping, same pace at any refresh rate");
+            var took = Stopwatch.StartNew();
+            for (int i = 0; i < 8; i++) Procs.Running("OysterToolkit");
+            double eachLook = took.Elapsed.TotalMilliseconds;
+            took.Restart();
+            Procs.RunningNames();
+            report.AppendLine(string.Format(CultureInfo.InvariantCulture, "once-a-second check: eight looks at the running apps take {0:0.0} ms, one shared look {1:0.0} ms", eachLook, took.Elapsed.TotalMilliseconds));
             report.AppendLine("text fit: checked " + Fit.Checked + " pieces of text");
             if (Fit.Problems.Count > 0)
             {
@@ -17503,19 +17536,40 @@ namespace OysterToolkit
         const double WheelPace = 26;   // per second
         const double PadPace = 55;
 
+        // The page sits on whole pixels so text stays sharp. Left alone, the spring's long tail would creep: a pixel,
+        // a pause, a pixel, a longer pause. So the last few pixels go at this steady speed (px per second) and stop.
+        const double LastSpeed = 72, LastPixels = 8;
+        const int QuietMs = 50;        // no wheel or touchpad step for this long: the glide is on its way to its end
+
         class Glide
         {
             public double Target, Set, Speed, Pace;
+            public int At;
         }
         static readonly System.Collections.Generic.Dictionary<System.Windows.Controls.ScrollViewer, Glide> glides =
             new System.Collections.Generic.Dictionary<System.Windows.Controls.ScrollViewer, Glide>();
         static System.Func<bool> allowed;
         static System.TimeSpan last;
         static bool ticking;
-        // Frame times of the glide in progress, for the log when OYSTER_SCROLL_LOG=1 (to check scrolling keeps up).
-        static readonly bool logFrames = System.Environment.GetEnvironmentVariable("OYSTER_SCROLL_LOG") == "1";
-        static int frames, slow;
+        static double usualMs = 1000.0 / 60; // how long this screen's frames take, from the last ones seen
+        static int lastMoved = System.Environment.TickCount - 60000;
+        // Frame times since the last report (see Report).
+        static int frames, late, slow;
         static double frameMs, worstMs;
+
+        // True while a page glides and just after, between two flicks of the wheel: work that can wait should.
+        public static bool Moving { get { return ticking || System.Environment.TickCount - lastMoved < 300; } }
+
+        // How well scrolling kept up with the screen since the last call, for the log; null when nothing scrolled.
+        public static string Report()
+        {
+            if (frames == 0) return null;
+            string text = string.Format(System.Globalization.CultureInfo.InvariantCulture,
+                "scrolling: {0} frames, {1:0.0} ms average, {2:0.0} ms worst, {3} over 12 ms, {4} over 25 ms",
+                frames, frameMs / frames, worstMs, late, slow);
+            frames = late = slow = 0; frameMs = worstMs = 0;
+            return text;
+        }
 
         // Call once, after the Application exists. 'animate' says whether motion is on right now.
         public static void Install(System.Func<bool> animate)
@@ -17557,13 +17611,13 @@ namespace OysterToolkit
                 glides[sv] = g;
             }
             g.Target = to;
+            g.At = System.Environment.TickCount;
             // A touchpad sends many small steps; a wheel sends whole notches of 120.
             g.Pace = e.Delta % 120 != 0 ? PadPace : WheelPace;
             if (!ticking)
             {
                 ticking = true;
                 last = System.TimeSpan.Zero;
-                frames = slow = 0; frameMs = worstMs = 0;
                 System.Windows.Media.CompositionTarget.Rendering += Tick;
             }
         }
@@ -17616,6 +17670,24 @@ namespace OysterToolkit
             v = (v - pace * k * seconds) * e;
         }
 
+        // Moves the page one frame along: the spring, and once no more input is coming ('ending') a steady last few
+        // pixels to a clean stop.
+        static void Advance(ref double pos, ref double v, double target, double pace, double seconds, bool ending)
+        {
+            double away = target - pos, was = v, x = -away;
+            Step(ref x, ref v, pace, seconds);
+            double next = target + x;
+            if (ending && System.Math.Abs(away) <= LastPixels && was * away >= 0)
+            {
+                double least = LastSpeed * seconds;
+                bool slowNow = System.Math.Abs(next - pos) < least;
+                if (slowNow && System.Math.Abs(away) <= least) { pos = target; v = 0; return; }
+                if (slowNow) next = pos + System.Math.Sign(away) * least;
+                if (System.Math.Abs(v) < LastSpeed) v = System.Math.Sign(away) * LastSpeed;
+            }
+            pos = next;
+        }
+
         static void Tick(object sender, System.EventArgs args)
         {
             var re = args as System.Windows.Media.RenderingEventArgs;
@@ -17623,9 +17695,16 @@ namespace OysterToolkit
             if (now == last) return; // the same frame reported twice
             // The frame's own time (when it will be on screen), not when this code happens to run, so the steps
             // are even. A long stall (the window was dragged, the PC was busy) counts as one ordinary frame.
-            double ms = last == System.TimeSpan.Zero ? 1000.0 / 60 : (now - last).TotalMilliseconds;
-            if (ms > 100) ms = 1000.0 / 60;
-            if (last != System.TimeSpan.Zero) { frames++; frameMs += ms; if (ms > worstMs) worstMs = ms; if (ms > 25) slow++; }
+            double ms = last == System.TimeSpan.Zero ? usualMs : (now - last).TotalMilliseconds;
+            if (last != System.TimeSpan.Zero)
+            {
+                frames++; frameMs += ms;
+                if (ms > worstMs) worstMs = ms;
+                if (ms > 12) late++;
+                if (ms > 25) slow++;
+            }
+            if (ms > 100) ms = usualMs;
+            if (ms < 25) usualMs = ms;
             last = now;
 
             var done = new System.Collections.Generic.List<System.Windows.Controls.ScrollViewer>();
@@ -17638,9 +17717,8 @@ namespace OysterToolkit
                 // (the scroll bar, the keyboard, a jump back to the top).
                 if (!sv.IsVisible || !On || System.Math.Abs(sv.VerticalOffset - System.Math.Min(g.Set, max)) > 1.5) { done.Add(sv); continue; }
                 double target = System.Math.Max(0, System.Math.Min(max, g.Target));
-                double x = g.Set - target, v = g.Speed;
-                Step(ref x, ref v, g.Pace, ms / 1000);
-                double next = target + x;
+                double next = g.Set, v = g.Speed;
+                Advance(ref next, ref v, target, g.Pace, ms / 1000, System.Environment.TickCount - g.At > QuietMs);
                 // Never run past either end of the page.
                 if (next < 0 || next > max) { next = System.Math.Max(0, System.Math.Min(max, next)); v = 0; }
                 if (System.Math.Abs(next - target) < 0.4 && System.Math.Abs(v) < 30) { next = target; v = 0; done.Add(sv); }
@@ -17653,14 +17731,9 @@ namespace OysterToolkit
             {
                 System.Windows.Media.CompositionTarget.Rendering -= Tick;
                 ticking = false;
-                if (logFrames && frames > 0)
-                    ScrollLog(string.Format(System.Globalization.CultureInfo.InvariantCulture,
-                        "scroll: {0} frames, {1:0.0} ms average, {2:0.0} ms worst, {3} slow (over 25 ms)",
-                        frames, frameMs / frames, worstMs, slow));
+                lastMoved = System.Environment.TickCount;
             }
         }
-
-        public static System.Action<string> ScrollLog = delegate { };
 
         // CI check of the motion: null when it's right, otherwise what's wrong.
         public static string SelfTest()
@@ -17697,6 +17770,23 @@ namespace OysterToolkit
             for (int f = 0; f < 5; f++) Step(ref a, ref va, WheelPace, 1 / 50.0);
             for (int f = 0; f < 10; f++) Step(ref b, ref vb, WheelPace, 1 / 100.0);
             if (System.Math.Abs(a - b) > 0.05) return "the glide runs at a different pace at 50 and 100 frames a second";
+            // On whole pixels, at any refresh rate, the page keeps moving until it stops: no pixel-pause-pixel creep.
+            foreach (int hz in new[] { 60, 75, 120, 144, 165, 240 })
+            {
+                double at = 0, speed = 0, still = 0, longest = 0;
+                int shown = 0, f = 0;
+                for (; f < hz && at != 48; f++)
+                {
+                    Advance(ref at, ref speed, 48, WheelPace, 1.0 / hz, f * 1000 / hz > QuietMs);
+                    int px = (int)System.Math.Floor(at + 0.5);
+                    if (px < shown || px > 48) return "a notch overshoots or moves back at " + hz + " Hz";
+                    still = px == shown ? still + 1000.0 / hz : 0;
+                    if (shown > 0 && px != 48 && still > longest) longest = still;
+                    shown = px;
+                }
+                if (at != 48 || f * 1000 / hz > 300) return "a notch takes over 0.3 s to stop at " + hz + " Hz";
+                if (longest > 20) return string.Format(System.Globalization.CultureInfo.InvariantCulture, "the page pauses for {0:0} ms before it stops at {1} Hz", longest, hz);
+            }
             return null;
         }
     }
