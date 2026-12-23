@@ -1,5 +1,9 @@
 # Toolkit tray app changelog
 
+## 2.36
+- Window Tabs page: new "Apps' own menu items" switch, for the per-app sections in a group's taskbar menu.
+- Help: "Where are my apps' own right-click items when they're grouped?"
+
 ## 2.35
 - Installs and updates now bring the app ready-built from its public source on GitHub, the same file for everyone, instead of building it on your PC. Updates are quicker, and Microsoft Defender sees one known file instead of a new one on every PC, which makes false alarms rarer.
 - The Help page's answer about Windows Defender no longer says the toolkit is built on your PC.
