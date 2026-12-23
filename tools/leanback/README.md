@@ -168,9 +168,9 @@ screen. Point the left stick (or the D-pad) at an item and press **A**:
 | Desktop mode / Leanback | Switches between Leanback and desktop mode |
 | Sound | Plays sound on the next output (TV, speakers, headphones). The menu stays open so you can keep going |
 | Keyboard | Opens the Windows touch keyboard, for typing in a search box or a password |
-| Windows | Shows all open windows (Task view) |
+| Task view | Shows all open windows |
 | Sleep | Puts the PC to sleep. Press A twice, so it never happens by accident |
-| Close | Closes the app in front. Press A twice; the app can still ask to save |
+| Close app | Closes the app in front. Press A twice; the app can still ask to save |
 | Show desktop | Minimizes everything |
 | Controller off | Switches the controller off and goes back to desktop mode (Xbox-style controllers; others have their own power button) |
 
@@ -178,6 +178,13 @@ While it's open, the right stick changes the volume (the ring in the middle
 shows it), **X** mutes, and **B** or Home closes the menu. It also shows the
 time, where the sound is playing, and the controller's battery when the
 controller reports it. It closes by itself after 20 seconds without input.
+The menu follows the toolkit's light or dark look.
+
+The menu is yours to change. In the toolkit app, on the Leanback Mode page
+under Quick menu, click a spot on the dial to choose what it does (any item
+above, Mute, Screenshot, Lock, an app to open or keys to press), its icon and
+its color, or move it around. It holds 2 to 8 spots. Press **Y** while the
+menu is open to jump straight to those settings.
 
 A quick tap of Home works as before. If your controller layout opened an app
 on Home (Playnite, say), Leanback Mode now opens it on a quick tap instead, so
@@ -238,7 +245,7 @@ as you save. The file explains each option. The main ones:
 - `IgnoreControllers`: devices that should never count as a controller.
 - `LayerTap`: what a quick tap of the layer button presses (default `Space`). Keys like `Ctrl+Shift+T`, `BrowserBack` or `MediaPlayPause`.
 - `VolumeSpeed`: how fast the volume moves with the right stick tilted all the way, in percent per second (default 50).
-- `QuickMenu`, `QuickMenuItems`: hold Home for the quick menu, and which items it has (up to 8, clockwise from the top, separated by `;`).
+- `QuickMenu`, `QuickMenuItems`: hold Home for the quick menu, and which items it has (up to 8, clockwise from the top, separated by `;`). Each item can end in `|icon|#RRGGBB` for its own icon and color; `Keys:Ctrl+Shift+T` presses keys.
 - `HomeTap`: what a quick tap of Home does, like `LayerTap`, or `Run:C:\path\to\app.exe`.
 - `TvAudio`: sound in Leanback mode. `Auto` (the Leanback screen's speakers), `Off`, or an output's name (part of it is enough).
 - `TvHdr`: turn HDR on for the Leanback screen in Leanback mode.
@@ -270,8 +277,9 @@ AntiMicroX itself stays installed. To remove it too, run
   that app is installed, which app started it, and whether it runs full screen.
 - Leanback Mode never connects to the internet. The installer uses `winget`
   to download AntiMicroX once, if you don't already have it.
-- It's built on your PC from `LeanbackMode.cs` (readable source code) with the
-  C# compiler that comes with Windows. No admin rights needed.
+- `LeanbackMode.exe` is built from `LeanbackMode.cs` (readable source code) by
+  GitHub Actions with the C# compiler that comes with Windows, so everyone gets
+  the same file. No admin rights needed.
 - It lives in `%LOCALAPPDATA%\LeanbackMode`, with a small log (`log.txt`).
 
 Controller-as-mouse is provided by [AntiMicroX](https://github.com/AntiMicroX/antimicrox),
@@ -292,7 +300,7 @@ address bar). It says which controller turned Leanback mode on, for example
 - **Nothing happens when the controller turns on:** check that it shows up in
   Windows Settings > Bluetooth & devices. Then look in the log.
 - **The controller doesn't move the pointer:** right-click the tray icon. The
-  grey line says whether the controller mouse is on or why it's paused (a game,
+  gray line says whether the controller mouse is on or why it's paused (a game,
   or an app like Playnite in front; press **Home** there to take it back). If
   AntiMicroX was quit, open **Leanback Mode** from the Start menu: that starts it again.
 - **A game still gets mouse clicks from the controller:** pick **Pause controller

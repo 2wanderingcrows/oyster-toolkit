@@ -74,7 +74,7 @@
 //           --web-apps-back              move every web app with its own slider back into its browser (the uninstaller)
 //           --selftest <folder>          draw the mixer with sample data into PNG files (used by CI)
 //
-// Built on your PC with the C# compiler that ships with Windows (.NET Framework 4.x, C# 5) and WPF.
+// Built by Build.ps1 with the C# compiler that ships with Windows (.NET Framework 4.x, C# 5) and WPF.
 // ---------------------------------------------------------------------------
 
 using System;
@@ -3018,8 +3018,12 @@ namespace SoundMixer
                         }));
                     }
                 }
+                // Each one installed inside its own copy too, so its site stops offering to install it.
+                int waiting = 0;
+                try { waiting = WebApps.InstallMissing(); }
+                catch (Exception ex) { Program.Log("Web apps: " + ex.Message); }
                 last = on;
-                webAppWake.WaitOne(on ? 60000 : Timeout.Infinite);
+                webAppWake.WaitOne(on || waiting > 0 ? 60000 : Timeout.Infinite);
             }
         }
 
@@ -8022,9 +8026,9 @@ namespace SoundMixer
                 }
                 foreach (var a in vm.Apps)
                 {
-                    report.AppendLine("pill colour " + a.Name + ": " + (a.IsSystemSounds ? "graphite" : vm.PillColor(a).ToString()));
+                    report.AppendLine("pill color " + a.Name + ": " + (a.IsSystemSounds ? "graphite" : vm.PillColor(a).ToString()));
                     var ic = Look.IconColor(a.Icon);
-                    report.AppendLine("icon colour " + a.Name + ": " + (a.Icon == null ? "no icon" : ic.HasValue ? ic.Value.ToString() : "grey, uses the slider colour"));
+                    report.AppendLine("icon color " + a.Name + ": " + (a.Icon == null ? "no icon" : ic.HasValue ? ic.Value.ToString() : "gray, uses the slider color"));
                 }
                 Look.Shape(null, true, false);
                 foreach (var a in vm.Apps) a.RaisePills();   // like the real panel: pills in, so the level shade hides while it is only a sliver
@@ -8244,7 +8248,7 @@ namespace SoundMixer
                     report.AppendLine("card opens the paused tab behind a newer one: " + jump);
                     if (jump.StartsWith("FAILED")) rc = 1;
                     string playIn = PlayCheck();
-                    report.AppendLine("play pressed in a background tab without its window coming forward: " + playIn);
+                    report.AppendLine("play that didn't take: only media controls used, window in front never changes: " + playIn);
                     if (playIn.StartsWith("FAILED")) rc = 1;
                     string likes = LikeCheck();
                     report.AppendLine("like buttons read and pressed in a minimized page: " + likes);
@@ -8265,6 +8269,15 @@ namespace SoundMixer
                     string split = SplitAllCheck();
                     report.AppendLine("split all installed web apps: " + split);
                     if (split.StartsWith("FAILED")) rc = 1;
+                    foreach (var browser in new[] {
+                        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), @"Google\Chrome\Application\chrome.exe"),
+                        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), @"Microsoft\Edge\Application\msedge.exe") })
+                    {
+                        if (!File.Exists(browser)) continue;
+                        string inst = InstallCheck(browser);
+                        report.AppendLine("web app installed inside its own copy (" + Path.GetFileName(browser) + "): " + inst);
+                        if (inst.StartsWith("FAILED")) rc = 1;
+                    }
                 }
 
                 // Windows can tell Sound Mixer about level changes the moment they happen, and the mic lock answers them.
@@ -8342,7 +8355,7 @@ namespace SoundMixer
                 Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), @"Google\Chrome\Application\chrome.exe"),
                 Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), @"Google\Chrome\Application\chrome.exe"),
                 Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), @"Microsoft\Edge\Application\msedge.exe") })
-                if (File.Exists(c)) return TabJump.PlaySelfCheck(c);
+                if (File.Exists(c)) return TabJump.ResumeSelfCheck(c);
             return "no Chrome or Edge here, skipped";
         }
 
@@ -8393,9 +8406,9 @@ namespace SoundMixer
                     helpers++;
                     var w = WebApps.ForProcess(pid, exe);
                     if (w != null && w.Id == "selftest") known++;
-                    if (cl.IndexOf("audio", StringComparison.OrdinalIgnoreCase) >= 0) sb.Append("audio process " + (w != null ? "recognised" : "NOT recognised") + "; ");
+                    if (cl.IndexOf("audio", StringComparison.OrdinalIgnoreCase) >= 0) sb.Append("audio process " + (w != null ? "recognized" : "NOT recognized") + "; ");
                 }
-                sb.Append(known + " of " + helpers + " helper processes recognised; window app id: " + WebApps.WindowAumid(a) + "; windows: " + WebApps.Describe(a));
+                sb.Append(known + " of " + helpers + " helper processes recognized; window app id: " + WebApps.WindowAumid(a) + "; windows: " + WebApps.Describe(a));
             }
             catch (Exception ex) { sb.Append("error: " + ex.Message); }
             finally
@@ -8406,6 +8419,114 @@ namespace SoundMixer
                 try { Directory.Delete(a.Folder, true); } catch { }
             }
             return sb.ToString();
+        }
+
+        // A web app with its own slider is installed inside its own copy too, so its site stops offering to install
+        // it (YouTube Music's "Install" banner). A little web app is served from this PC: before, the copy's page
+        // hears the browser's install offer (beforeinstallprompt); after installing, it mustn't, and none of the
+        // browser's own shortcuts or Apps list entries for the copy may be left behind.
+        static string InstallCheck(string exe)
+        {
+            var fails = new List<string>();
+            var notes = new List<string>();
+            var a = new WebApps.App { Id = "selftest-install", Name = "Oyster Install Test", Browser = exe, AppId = "" };
+            int offers = 0;
+            bool stop = false;
+            var listener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+            listener.Start();
+            int port = ((System.Net.IPEndPoint)listener.LocalEndpoint).Port;
+            byte[] icon192 = TestIcon(192), icon512 = TestIcon(512);
+            var server = new Thread(delegate()
+            {
+                while (!stop)
+                {
+                    System.Net.Sockets.TcpClient c;
+                    try { c = listener.AcceptTcpClient(); } catch { return; }
+                    ThreadPool.QueueUserWorkItem(delegate
+                    {
+                        try
+                        {
+                            using (c)
+                            {
+                                var st = c.GetStream();
+                                var rd = new StreamReader(st, Encoding.ASCII);
+                                string line = rd.ReadLine() ?? "";
+                                while (!string.IsNullOrEmpty(rd.ReadLine())) { }
+                                string[] parts = line.Split(' ');
+                                string path = parts.Length > 1 ? parts[1] : "/";
+                                string type = "text/html";
+                                byte[] body;
+                                if (path.StartsWith("/offer")) { Interlocked.Increment(ref offers); body = new byte[0]; type = "text/plain"; }
+                                else if (path == "/m.json") { type = "application/manifest+json"; body = Encoding.UTF8.GetBytes("{\"name\":\"Oyster Install Test\",\"short_name\":\"Oyster Test\",\"start_url\":\"/\",\"display\":\"standalone\",\"icons\":[{\"src\":\"/i192.png\",\"sizes\":\"192x192\",\"type\":\"image/png\"},{\"src\":\"/i512.png\",\"sizes\":\"512x512\",\"type\":\"image/png\"}]}"); }
+                                else if (path == "/i192.png") { type = "image/png"; body = icon192; }
+                                else if (path == "/i512.png") { type = "image/png"; body = icon512; }
+                                else body = Encoding.UTF8.GetBytes("<!doctype html><html><head><title>Oyster Install Test</title><link rel=\"manifest\" href=\"/m.json\"><script>addEventListener('beforeinstallprompt',function(){fetch('/offer?'+Date.now());});</script></head><body><p>Sound Mixer self-test</p></body></html>");
+                                var head = Encoding.ASCII.GetBytes("HTTP/1.1 200 OK\r\nContent-Type: " + type + "\r\nContent-Length: " + body.Length + "\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n");
+                                st.Write(head, 0, head.Length);
+                                st.Write(body, 0, body.Length);
+                            }
+                        }
+                        catch { }
+                    });
+                }
+            }) { IsBackground = true };
+            server.Start();
+            Action close = delegate { if (!WebApps.Stop(a, 10000)) notes.Add("the copy was still running 10 s after closing it"); };
+            try
+            {
+                try { Directory.Delete(a.Folder, true); } catch { }
+                Directory.CreateDirectory(a.Profile);
+                a.Url = "http://127.0.0.1:" + port + "/";
+                File.WriteAllText(Path.Combine(a.Folder, "app.ini"), "Name=" + a.Name + "\r\nUrl=" + a.Url + "\r\nBrowser=" + exe + "\r\n");
+                WebApps.Reset();
+
+                // Before: the copy hears the install offer, as YouTube Music did.
+                WebApps.Launch(a);
+                for (int i = 0; i < 40 && offers == 0; i++) Thread.Sleep(250);
+                int before = offers;
+                notes.Add("before: " + (before > 0 ? "offered install" : "no install offer heard") + ", window app id " + WebApps.WindowAumid(a));
+                close();
+
+                var sw = Stopwatch.StartNew();
+                string problem = WebApps.InstallInCopy(a);
+                notes.Add("installed in " + sw.ElapsedMilliseconds + " ms");
+                if (problem != null) fails.Add("install: " + problem);
+                if (!a.InCopy) fails.Add("not marked as installed");
+                var d = Ini.Read(Path.Combine(a.Folder, "app.ini"));
+                if (!Ini.Bool(d, "InCopy", false)) fails.Add("app.ini doesn't say it's installed");
+                foreach (var left in WebApps.Leftovers(a)) fails.Add("left behind: " + left);
+                if (WebApps.Running(a)) fails.Add("the hidden copy is still running");
+
+                // After: the same page in the copy hears no offer.
+                Interlocked.Exchange(ref offers, 0);
+                WebApps.Launch(a);
+                Thread.Sleep(8000);
+                notes.Add("after: window app id " + WebApps.WindowAumid(a) + ", windows " + WebApps.Describe(a));
+                if (offers > 0) fails.Add("its page still hears the browser's install offer");
+                else if (before == 0) notes.Add("(no offer before either, so this can't tell)");
+                close();
+                if (WebApps.NeedsInstall(a)) fails.Add("would install again");
+            }
+            catch (Exception ex) { fails.Add("error: " + ex.Message); }
+            finally
+            {
+                close();
+                stop = true;
+                try { listener.Stop(); } catch { }
+                Thread.Sleep(1000);
+                try { Directory.Delete(a.Folder, true); } catch { }
+                WebApps.Reset();
+            }
+            return (fails.Count == 0 ? "ok" : "FAILED: " + string.Join("; ", fails.ToArray())) + " (" + string.Join("; ", notes.ToArray()) + ")";
+        }
+
+        static byte[] TestIcon(int size)
+        {
+            using (var bmp = new SD.Bitmap(size, size))
+            {
+                using (var g = SD.Graphics.FromImage(bmp)) g.Clear(SD.Color.FromArgb(255, 40, 120, 220));
+                using (var ms = new MemoryStream()) { bmp.Save(ms, SD.Imaging.ImageFormat.Png); return ms.ToArray(); }
+            }
         }
 
         // "Split all installed web apps": a web app's Start menu shortcut is pointed at a copy of its own when the
@@ -8538,6 +8659,62 @@ namespace SoundMixer
             return list;
         }
 
+        // The carousel is as tall as the card in the middle, whatever the other players' titles are (up to 1.74 a long
+        // title on a side card stretched every card to its height). A long title in the middle still wraps in full.
+        static bool CardHeightCheck(MixerVm vm, Carousel car, FrameworkElement root, string outDir, StringBuilder report)
+        {
+            bool ok = true;
+            Func<CardVm, string, MediaItem> retitle = (c, title) =>
+            {
+                var i = c.Item;
+                return new MediaItem { Id = i.Id, AppName = i.AppName, Title = title, Artist = i.Artist, Playing = i.Playing, CanPrev = i.CanPrev, CanNext = i.CanNext,
+                                       CanToggle = i.CanToggle, CanSeek = i.CanSeek, Position = i.Position, Duration = i.Duration, Updated = i.Updated, Icon = i.Icon,
+                                       Thumb = i.Thumb, LikeKind = i.LikeKind, CanLike = i.CanLike, CanDislike = i.CanDislike, Liked = i.Liked,
+                                       CanShuffle = i.CanShuffle, ShuffleOn = i.ShuffleOn, ShuffleNative = i.ShuffleNative };
+            };
+            Action layout = delegate
+            {
+                for (int i = 0; i < 3; i++) { Settle(); root.Measure(new Size(W, double.PositiveInfinity)); root.Arrange(new Rect(0, 0, W, root.DesiredSize.Height)); root.UpdateLayout(); }
+            };
+            int mid = vm.Media.ActiveIndex, side = mid == 0 ? 1 : 0;
+            var sideCard = vm.Media.Cards[side];
+            string oldTitle = sideCard.Item.Title;
+            layout();
+            double before = car.ActualHeight;
+            string longTitle = string.Join(" ", Enumerable.Repeat("A very long title that a web page might send as its whole description", 8).ToArray());
+            sideCard.Update(retitle(sideCard, longTitle));
+            layout();
+            double with = car.ActualHeight;
+            report.AppendLine("media card height: " + before.ToString("0.#", CultureInfo.InvariantCulture) + " px, with a long title on a side card " +
+                              with.ToString("0.#", CultureInfo.InvariantCulture) + " px");
+            if (before < vm.Media.CardMin - 0.5 || before > vm.Media.CardMin + 40)
+            { report.AppendLine("media card height: FAILED: expected about " + vm.Media.CardMin + " px, as tall as Windows' own media card"); ok = false; }
+            if (Math.Abs(with - before) > 0.5)
+            { report.AppendLine("media card height: FAILED: a side card's long title changed the card's height"); ok = false; }
+            // Every card, pills included, is as tall as the carousel.
+            foreach (var cp in FindAll<ContentPresenter>(car).Where(x => VisualTreeHelper.GetParent(x) == car))
+                if (cp.ActualWidth > 0.5 && Math.Abs(cp.ActualHeight - with) > 0.5)
+                { report.AppendLine("media card height: FAILED: a card is " + cp.ActualHeight.ToString("0.#", CultureInfo.InvariantCulture) + " px, not the carousel's height"); ok = false; break; }
+            Save(root, W, Path.Combine(outDir, "mixer-media-long-side.png"), report);
+
+            // That player in the middle: its card grows to fit the whole title.
+            vm.Media.ActiveIndex = side;
+            car.Snap();
+            layout();
+            double grown = car.ActualHeight;
+            report.AppendLine("media card height: the long title in the middle " + grown.ToString("0.#", CultureInfo.InvariantCulture) + " px");
+            if (grown < with + 60) { report.AppendLine("media card height: FAILED: the long title in the middle should make the card taller"); ok = false; }
+            Save(root, W, Path.Combine(outDir, "mixer-media-long-middle.png"), report);
+
+            sideCard.Update(retitle(sideCard, oldTitle));
+            vm.Media.ActiveIndex = mid;
+            car.Snap();
+            layout();
+            if (Math.Abs(car.ActualHeight - before) > 0.5)
+            { report.AppendLine("media card height: FAILED: back to " + car.ActualHeight.ToString("0.#", CultureInfo.InvariantCulture) + " px, not " + before.ToString("0.#", CultureInfo.InvariantCulture)); ok = false; }
+            return ok;
+        }
+
         static bool CarouselCheck(Mixer mixer, FrameworkElement root, string outDir, StringBuilder report)
         {
             bool ok = true;
@@ -8548,6 +8725,8 @@ namespace SoundMixer
             report.AppendLine("media carousel: " + ws.Length + " cards, widths " + string.Join(", ", ws.Select(x => x.ToString("0.#", CultureInfo.InvariantCulture)).ToArray()) + ", middle " + car.Index);
             if (ws.Length != 3 || car.Index != 1 || ws[1] < 250 || Math.Abs(ws[0] - Carousel.Pill) > 0.5 || Math.Abs(ws[2] - Carousel.Pill) > 0.5)
             { report.AppendLine("media carousel: FAILED: expected a full card between two pills"); ok = false; }
+
+            if (!CardHeightCheck(vm, car, root, outDir, report)) ok = false;
 
             // Light: the card without a picture; then scrubbing (the times show where previous and next were).
             string first = vm.Media.Current.Id;
@@ -9604,16 +9783,17 @@ namespace SoundMixer
         delegate bool EnumProc(IntPtr hwnd, IntPtr param);
         [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr parent, EnumProc proc, IntPtr param);
 
-        static readonly Dictionary<uint, KeyValuePair<DateTime, string>> cache = new Dictionary<uint, KeyValuePair<DateTime, string>>();
+        static readonly Dictionary<uint, Memo> cache = new Dictionary<uint, Memo>();
 
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern int GetApplicationUserModelId(IntPtr process, ref int length, StringBuilder id);
-        static readonly Dictionary<uint, KeyValuePair<DateTime, string>> appIds = new Dictionary<uint, KeyValuePair<DateTime, string>>();
+        static readonly Dictionary<uint, Memo> appIds = new Dictionary<uint, Memo>();
 
         // The Store app a process belongs to ("MSTeams_8wekyb3d8bbwe!MSTeams"), or "" for an ordinary program.
         public static string AppId(uint pid)
         {
-            KeyValuePair<DateTime, string> hit;
-            lock (appIds) if (appIds.TryGetValue(pid, out hit) && (DateTime.UtcNow - hit.Key).TotalSeconds < 20) return hit.Value;
+            Memo hit;
+            long born = Started(pid);
+            lock (appIds) if (appIds.TryGetValue(pid, out hit) && Fresh(hit, born, 20)) return hit.Value;
             string id = "";
             IntPtr h = OpenProcess(0x1000, false, pid); // PROCESS_QUERY_LIMITED_INFORMATION
             if (h != IntPtr.Zero)
@@ -9630,15 +9810,16 @@ namespace SoundMixer
             lock (appIds)
             {
                 if (appIds.Count > 400) appIds.Clear();
-                appIds[pid] = new KeyValuePair<DateTime, string>(DateTime.UtcNow, id);
+                appIds[pid] = Note(born, id);
             }
             return id;
         }
 
         public static string ImagePath(uint pid)
         {
-            KeyValuePair<DateTime, string> hit;
-            if (cache.TryGetValue(pid, out hit) && (DateTime.UtcNow - hit.Key).TotalSeconds < 20) return hit.Value;
+            Memo hit;
+            long born = Started(pid);
+            lock (cache) if (cache.TryGetValue(pid, out hit) && Fresh(hit, born, 20)) return hit.Value;
             string path = "";
             IntPtr h = OpenProcess(0x1000, false, pid); // PROCESS_QUERY_LIMITED_INFORMATION
             if (h != IntPtr.Zero)
@@ -9651,13 +9832,34 @@ namespace SoundMixer
                 }
                 finally { CloseHandle(h); }
             }
-            if (cache.Count > 400) cache.Clear();
-            cache[pid] = new KeyValuePair<DateTime, string>(DateTime.UtcNow, path);
+            lock (cache)
+            {
+                if (cache.Count > 400) cache.Clear();
+                cache[pid] = Note(born, path);
+            }
             return path;
         }
 
         [DllImport("ntdll.dll")] static extern int NtQueryInformationProcess(IntPtr h, int infoClass, IntPtr info, int length, out int returned);
-        static readonly Dictionary<uint, KeyValuePair<DateTime, string>> lines = new Dictionary<uint, KeyValuePair<DateTime, string>>();
+        [DllImport("kernel32.dll")] static extern bool GetProcessTimes(IntPtr h, out long created, out long exited, out long kernel, out long user);
+
+        // When the process with this id started (0 if Windows won't say). Windows soon hands a closed process's id to
+        // a new one, so what's remembered for an id is only used for the same process: on a test PC a browser copy's
+        // command line was remembered for another browser process that got its id, so the copy itself was never
+        // closed and the other was taken for it (CI, 2026-12-17). Focus Guard had the same trouble with names.
+        public static long Started(uint pid)
+        {
+            IntPtr h = OpenProcess(0x1000, false, pid); // PROCESS_QUERY_LIMITED_INFORMATION
+            if (h == IntPtr.Zero) return 0;
+            try { long c, e, k, u; return GetProcessTimes(h, out c, out e, out k, out u) ? c : 0; }
+            finally { CloseHandle(h); }
+        }
+
+        // What's remembered about a process: when it was looked up, which process it was (its start time), and the answer.
+        sealed class Memo { public DateTime At; public long Born; public string Value; }
+        static Memo Note(long born, string value) { return new Memo { At = DateTime.UtcNow, Born = born, Value = value }; }
+        static bool Fresh(Memo m, long born, int seconds) { return m.Born == born && born != 0 && (DateTime.UtcNow - m.At).TotalSeconds < seconds; }
+        static readonly Dictionary<uint, Memo> lines = new Dictionary<uint, Memo>();
 
         // The process that started this one (0 if Windows won't say).
         public static uint ParentPid(uint pid)
@@ -9679,8 +9881,9 @@ namespace SoundMixer
         // A process's command line ("" if Windows won't say). Windows 8.1 and later.
         public static string CommandLine(uint pid)
         {
-            KeyValuePair<DateTime, string> hit;
-            lock (lines) if (lines.TryGetValue(pid, out hit) && (DateTime.UtcNow - hit.Key).TotalSeconds < 30) return hit.Value;
+            Memo hit;
+            long born = Started(pid);
+            lock (lines) if (lines.TryGetValue(pid, out hit) && Fresh(hit, born, 30)) return hit.Value;
             string text = "";
             IntPtr h = OpenProcess(0x1000, false, pid);
             if (h != IntPtr.Zero)
@@ -9708,7 +9911,7 @@ namespace SoundMixer
             lock (lines)
             {
                 if (lines.Count > 400) lines.Clear();
-                lines[pid] = new KeyValuePair<DateTime, string>(DateTime.UtcNow, text);
+                lines[pid] = Note(born, text);
             }
             return text;
         }
@@ -9777,6 +9980,7 @@ namespace SoundMixer
         {
             public string Id = "", Name = "", Url = "", Browser = "", Icon = "", AppId = "", Aumid = "";
             public bool Auto;   // split by "Split all installed web apps": moved back when that's turned off
+            public bool InCopy; // installed as a web app inside its own copy too, so sites don't offer to install it
             public List<string> Links = new List<string>();   // path>target>args>aumid>icon, as each shortcut was
             public string Folder { get { return Path.Combine(Root, Id); } }
             // The browser names its windows on the taskbar after this folder's name, so it's the app's own id.
@@ -9823,7 +10027,7 @@ namespace SoundMixer
                             {
                                 Id = Path.GetFileName(dir), Name = Ini.Get(d, "Name", ""), Url = Ini.Get(d, "Url", ""), Browser = Ini.Get(d, "Browser", ""),
                                 Icon = Ini.Get(d, "Icon", ""), AppId = Ini.Get(d, "AppId", ""), Aumid = Ini.Get(d, "Aumid", ""),
-                                Auto = Ini.Bool(d, "Auto", false)
+                                Auto = Ini.Bool(d, "Auto", false), InCopy = Ini.Bool(d, "InCopy", false)
                             };
                             for (int i = 0; i < 16; i++) { string l = Ini.Get(d, "Link" + i, ""); if (l.Length > 0) a.Links.Add(l); }
                             if (a.Name.Length > 0 && a.Url.Length > 0) list.Add(a);
@@ -9844,6 +10048,7 @@ namespace SoundMixer
                 "Name=" + a.Name, "Url=" + a.Url, "Browser=" + a.Browser, "Icon=" + a.Icon, "AppId=" + a.AppId, "Aumid=" + a.Aumid
             };
             if (a.Auto) lines.Add("Auto=true");
+            if (a.InCopy) lines.Add("InCopy=true");
             for (int i = 0; i < a.Links.Count; i++) lines.Add("Link" + i + "=" + a.Links[i]);
             Directory.CreateDirectory(a.Folder);
             File.WriteAllLines(Path.Combine(a.Folder, "app.ini"), lines.ToArray());
@@ -9867,17 +10072,22 @@ namespace SoundMixer
         // The web app a browser process (or the audio process under it) runs, or null. It goes by the settings
         // folder on the browser's command line, which the browser's helper processes don't always repeat, so it
         // also looks at the process that started it.
+        // Remembered with the process's start time: Windows soon hands a closed process's id to a new one.
         static readonly Dictionary<uint, KeyValuePair<DateTime, App>> byPid = new Dictionary<uint, KeyValuePair<DateTime, App>>();
+        static readonly Dictionary<uint, long> byPidBorn = new Dictionary<uint, long>();
 
         public static App ForProcess(uint pid, string path)
         {
             if (pid == 0 || !IsBrowser(path)) return null;
             var all = All();
             if (all.Count == 0) return null;
+            long born = Procs.Started(pid);
             lock (byPid)
             {
                 KeyValuePair<DateTime, App> hit;
-                if (byPid.TryGetValue(pid, out hit) && (DateTime.UtcNow - hit.Key).TotalSeconds < 30) return hit.Value;
+                long was;
+                if (byPid.TryGetValue(pid, out hit) && byPidBorn.TryGetValue(pid, out was) && was == born && born != 0
+                    && (DateTime.UtcNow - hit.Key).TotalSeconds < 30) return hit.Value;
             }
             App match = null;
             string root = Root + "\\";
@@ -9901,8 +10111,9 @@ namespace SoundMixer
             }
             lock (byPid)
             {
-                if (byPid.Count > 400) byPid.Clear();
+                if (byPid.Count > 400) { byPid.Clear(); byPidBorn.Clear(); }
                 byPid[pid] = new KeyValuePair<DateTime, App>(DateTime.UtcNow, match);
+                byPidBorn[pid] = born;
             }
             return match;
         }
@@ -10250,7 +10461,7 @@ namespace SoundMixer
             }
             Program.Log("Gave " + a.Name + " (" + a.Url + ") its own slider: it runs in " + a.Folder + ".");
             lock (gate) found = null;
-            if (!auto) Launch(a);
+            if (!auto) { InstallInCopy(a); Launch(a); }
             made = a;
             return null;
         }
@@ -10369,6 +10580,313 @@ namespace SoundMixer
         {
             try { Process.Start(new ProcessStartInfo(a.Browser, a.Args) { UseShellExecute = false }); }
             catch (Exception ex) { Program.Log("Couldn't start " + a.Name + ": " + ex.Message); }
+        }
+
+        // ---- the web app installed inside its own copy
+        //
+        // The separate copy is a browser profile of its own that never installed the app, so the browser tells
+        // the site it can be installed and sites like YouTube Music show an "Install" banner in their own window.
+        // The browser offers no switch to stop that; only the app being installed in that profile does. So the
+        // copy is started once, hidden, and asked to install the app through the browser's own DevTools
+        // (PWA.install, the same install as its menu's). The browser then also makes shortcuts and an Apps list
+        // entry of its own for that copy; those are taken away again, and any of yours it wrote over go back.
+
+        static readonly Dictionary<string, int> installTries = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+
+        // Does it still need installing inside its copy (and is it worth trying now)?
+        public static bool NeedsInstall(App a)
+        {
+            if (a.InCopy || !File.Exists(a.Browser) || !a.Url.StartsWith("http", StringComparison.OrdinalIgnoreCase)) return false;
+            int n;
+            lock (installTries) installTries.TryGetValue(a.Id, out n);
+            return n < 3;
+        }
+
+        // Installs every web app with its own slider that isn't installed in its copy yet and isn't open now.
+        // Returns how many still wait (open ones are tried again later).
+        public static int InstallMissing()
+        {
+            int waiting = 0;
+            foreach (var a in All().ToList())
+            {
+                if (!NeedsInstall(a)) continue;
+                if (Running(a)) { waiting++; continue; }
+                InstallInCopy(a);
+                if (NeedsInstall(a)) waiting++;
+            }
+            return waiting;
+        }
+
+        // Is the separate copy running (its window open, or still closing)?
+        public static bool Running(App a)
+        {
+            foreach (var p in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(a.Browser)))
+                try { if (Procs.CommandLine((uint)p.Id).IndexOf(a.Profile, StringComparison.OrdinalIgnoreCase) >= 0) return true; } catch { }
+            return false;
+        }
+
+        // Closes the separate copy for good. One pass of killing isn't enough: a Chromium browser starts new helper
+        // processes while it runs, and Edge, on its first start in a new folder, starts more of itself a moment
+        // later, so a copy closed in one pass could be found running again (and wasn't installed: "its window is
+        // open", CI 2026-12-17). The main process (no --type=) goes first, so nothing is left to start new ones,
+        // and it's looked at again until none is left.
+        public static bool Stop(App a, int ms)
+        {
+            var sw = Stopwatch.StartNew();
+            while (true)
+            {
+                var mine = new List<KeyValuePair<Process, bool>>();
+                foreach (var p in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(a.Browser)))
+                {
+                    string cl = "";
+                    try { cl = Procs.CommandLine((uint)p.Id) ?? ""; } catch { }
+                    if (cl.IndexOf(a.Profile, StringComparison.OrdinalIgnoreCase) >= 0) mine.Add(new KeyValuePair<Process, bool>(p, cl.IndexOf("--type=", StringComparison.OrdinalIgnoreCase) < 0));
+                    else p.Dispose();
+                }
+                if (mine.Count == 0) return true;
+                foreach (var kv in mine.OrderBy(kv => kv.Value ? 0 : 1)) { try { kv.Key.Kill(); } catch { } }
+                foreach (var kv in mine) { try { kv.Key.WaitForExit(1000); } catch { } kv.Key.Dispose(); }
+                if (sw.ElapsedMilliseconds > ms) return !Running(a);
+                Thread.Sleep(250);
+            }
+        }
+
+        // Returns null when it's installed in its copy, or what went wrong.
+        public static string InstallInCopy(App a)
+        {
+            lock (installTries) { int n; installTries.TryGetValue(a.Id, out n); installTries[a.Id] = n + 1; }
+            if (Running(a)) return "its window is open";
+            var links = LinkFiles();
+            var entries = UninstallEntries();
+            string problem = null;
+            for (int pass = 0; pass < 2; pass++)
+            {
+                // Hidden first; a browser that can't install without a window gets one far off screen.
+                problem = InstallOnce(a, pass == 0);
+                if (problem == null) break;
+                Program.Log(a.Name + ": installing it in its own copy" + (pass == 0 ? " (hidden)" : "") + " didn't work: " + problem);
+            }
+            TidyAfterInstall(a, links, entries);
+            if (problem != null) return problem;
+            a.InCopy = true;
+            try { Save(a); } catch { }
+            Program.Log(a.Name + " is installed in its own copy, so its site no longer offers to install it.");
+            return null;
+        }
+
+        static string InstallOnce(App a, bool hidden)
+        {
+            string portFile = Path.Combine(a.Profile, "DevToolsActivePort");
+            try { File.Delete(portFile); } catch { }
+            Process browser = null;
+            try
+            {
+                Directory.CreateDirectory(a.Profile);
+                string args = "--user-data-dir=\"" + a.Profile + "\" --remote-debugging-port=0 --enable-devtools-pwa-handler --no-first-run --no-default-browser-check --no-startup-window " +
+                              (hidden ? "--headless=new " : "--window-position=-32000,-32000 --window-size=200,200 ") + "about:blank";
+                browser = Process.Start(new ProcessStartInfo(a.Browser, args) { UseShellExecute = false });
+                string[] port = null;
+                for (int i = 0; i < 60 && port == null; i++)
+                {
+                    Thread.Sleep(250);
+                    try { if (File.Exists(portFile)) { var l = File.ReadAllLines(portFile); if (l.Length >= 2 && l[1].Length > 0) port = l; } } catch { }
+                    if (browser.HasExited && port == null && i > 8) return "the browser closed (exit " + browser.ExitCode + ")";
+                }
+                if (port == null) return "the browser didn't open DevTools";
+                using (var cdp = new Cdp("ws://127.0.0.1:" + port[0].Trim() + port[1].Trim()))
+                {
+                    string target = Cdp.Str(cdp.Call("Target.createTarget", "{\"url\":" + Cdp.Js(a.Url) + (hidden ? "" : ",\"left\":-32000,\"top\":-32000,\"width\":200,\"height\":200") + "}", null), "targetId");
+                    if (target == null) return "couldn't open its page";
+                    string session = Cdp.Str(cdp.Call("Target.attachToTarget", "{\"targetId\":" + Cdp.Js(target) + ",\"flatten\":true}", null), "sessionId");
+                    if (session == null) return "couldn't reach its page";
+                    // The app's id comes from the site's manifest, once the page has loaded it.
+                    string id = null, last = "";
+                    for (int i = 0; i < 40 && id == null; i++)
+                    {
+                        last = cdp.Call("Page.getAppId", "{}", session);
+                        id = Cdp.Str(last, "appId");
+                        if (id == null) Thread.Sleep(750);
+                    }
+                    if (id == null) return "its page has no web app manifest (" + Cdp.Short(last) + ")";
+                    string res = cdp.Call("PWA.install", "{\"manifestId\":" + Cdp.Js(id) + "}", session);
+                    if (res.IndexOf("\"error\"", StringComparison.Ordinal) >= 0)
+                    {
+                        // From its address instead of the open page.
+                        string again = cdp.Call("PWA.install", "{\"manifestId\":" + Cdp.Js(id) + ",\"installUrlOrBundleUrl\":" + Cdp.Js(a.Url) + "}", null);
+                        if (again.IndexOf("\"error\"", StringComparison.Ordinal) >= 0) return "the browser said " + Cdp.Short(res) + " / " + Cdp.Short(again);
+                    }
+                    // Installed to open in a tab, the browser still offers it as an app of its own; so it opens in its own window.
+                    string mode = cdp.Call("PWA.changeAppUserSettings", "{\"manifestId\":" + Cdp.Js(id) + ",\"displayMode\":\"standalone\"}", null);
+                    if (mode.IndexOf("\"error\"", StringComparison.Ordinal) >= 0) Program.Log(a.Name + ": couldn't set it to open in its own window: " + Cdp.Short(mode));
+                    // Did it take? The page is loaded again, listening for the browser's install offer.
+                    cdp.Call("Page.enable", "{}", session);
+                    cdp.Call("Page.addScriptToEvaluateOnNewDocument", "{\"source\":\"addEventListener('beforeinstallprompt',function(){window.__oysterOffer=1;});\"}", session);
+                    cdp.Call("Page.reload", "{}", session);
+                    for (int i = 0; i < 12; i++)
+                    {
+                        Thread.Sleep(500);
+                        string v = cdp.Call("Runtime.evaluate", "{\"expression\":\"window.__oysterOffer===1\",\"returnByValue\":true}", session);
+                        if (v.IndexOf("\"value\":true", StringComparison.Ordinal) >= 0) { cdp.Call("Browser.close", "{}", null, 5000); return "installed, but the site is still offered an install"; }
+                    }
+                    cdp.Call("Browser.close", "{}", null, 5000);
+                }
+                return null;
+            }
+            catch (Exception ex) { return ex.Message; }
+            finally
+            {
+                if (browser != null) { try { browser.WaitForExit(10000); } catch { } }
+                // Whatever is left of the hidden copy (nothing else runs this folder: it wasn't open when this began).
+                Stop(a, 8000);
+                try { File.Delete(portFile); } catch { }
+            }
+        }
+
+        // Every shortcut the browser might write, as it is now.
+        static Dictionary<string, byte[]> LinkFiles()
+        {
+            var d = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
+            foreach (var f in Shortcuts()) try { d[f] = File.ReadAllBytes(f); } catch { }
+            return d;
+        }
+
+        const string UninstallKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall";
+        static HashSet<string> UninstallEntries()
+        {
+            var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            try { using (var k = Registry.CurrentUser.OpenSubKey(UninstallKey)) if (k != null) foreach (var n in k.GetSubKeyNames()) set.Add(n); } catch { }
+            return set;
+        }
+
+        // Takes away the shortcuts and Apps list entry the browser made for the copy, and puts back any shortcut it wrote over.
+        static void TidyAfterInstall(App a, Dictionary<string, byte[]> before, HashSet<string> entries)
+        {
+            foreach (var f in Shortcuts())
+            {
+                byte[] was, now;
+                try { now = File.ReadAllBytes(f); } catch { continue; }
+                if (before.TryGetValue(f, out was))
+                {
+                    if (was.SequenceEqual(now)) continue;
+                    try { File.WriteAllBytes(f, was); Program.Log("Put back " + f + " after installing " + a.Name + " in its copy."); } catch { }
+                    continue;
+                }
+                var l = Shortcut.Read(f);
+                if (l == null || (l.Args + " " + l.Target).IndexOf(a.Profile, StringComparison.OrdinalIgnoreCase) < 0) continue;
+                try
+                {
+                    File.Delete(f);
+                    Program.Log("Took away the browser's extra shortcut " + f + ".");
+                    string dir = Path.GetDirectoryName(f);
+                    if (Directory.Exists(dir) && !Directory.EnumerateFileSystemEntries(dir).Any() && !before.Keys.Any(k => k.StartsWith(dir + "\\", StringComparison.OrdinalIgnoreCase))) Directory.Delete(dir);
+                }
+                catch { }
+            }
+            try
+            {
+                using (var k = Registry.CurrentUser.OpenSubKey(UninstallKey, true))
+                    if (k != null)
+                        foreach (var n in k.GetSubKeyNames())
+                        {
+                            if (entries.Contains(n)) continue;
+                            bool ours = false;
+                            using (var e = k.OpenSubKey(n))
+                                if (e != null) foreach (var v in e.GetValueNames()) { var s = e.GetValue(v) as string; if (s != null && s.IndexOf(a.Profile, StringComparison.OrdinalIgnoreCase) >= 0) ours = true; }
+                            if (!ours) continue;
+                            k.DeleteSubKeyTree(n, false);
+                            Program.Log("Took away the browser's extra Apps list entry for " + a.Name + ".");
+                        }
+            }
+            catch (Exception ex) { Program.Log("Web apps: " + ex.Message); }
+        }
+
+        // Shortcuts and Apps list entries that start this copy but aren't Sound Mixer's own (the self-test's check).
+        public static List<string> Leftovers(App a)
+        {
+            var list = new List<string>();
+            var mine = new HashSet<string>(a.Links.Select(x => x.Split('>')[0]), StringComparer.OrdinalIgnoreCase);
+            foreach (var f in Shortcuts())
+            {
+                if (mine.Contains(f)) continue;
+                var l = Shortcut.Read(f);
+                if (l != null && (l.Args + " " + l.Target).IndexOf(a.Profile, StringComparison.OrdinalIgnoreCase) >= 0) list.Add(f);
+            }
+            try
+            {
+                using (var k = Registry.CurrentUser.OpenSubKey(UninstallKey))
+                    if (k != null)
+                        foreach (var n in k.GetSubKeyNames())
+                            using (var e = k.OpenSubKey(n))
+                                if (e != null && e.GetValueNames().Any(v => { var s = e.GetValue(v) as string; return s != null && s.IndexOf(a.Profile, StringComparison.OrdinalIgnoreCase) >= 0; })) list.Add("Apps list entry " + n);
+            }
+            catch { }
+            return list;
+        }
+
+        // A DevTools connection to a browser (one command at a time).
+        sealed class Cdp : IDisposable
+        {
+            readonly System.Net.WebSockets.ClientWebSocket ws = new System.Net.WebSockets.ClientWebSocket();
+            int next;
+
+            public Cdp(string url)
+            {
+                if (!ws.ConnectAsync(new Uri(url), CancellationToken.None).Wait(10000)) throw new TimeoutException("DevTools didn't answer");
+            }
+
+            // Sends a command and waits for its answer (events in between are skipped). Returns the raw answer.
+            public string Call(string method, string json, string session, int ms = 60000)
+            {
+                int id = ++next;
+                string msg = "{\"id\":" + id + ",\"method\":" + Js(method) + ",\"params\":" + json + (session != null ? ",\"sessionId\":" + Js(session) : "") + "}";
+                var bytes = Encoding.UTF8.GetBytes(msg);
+                ws.SendAsync(new ArraySegment<byte>(bytes), System.Net.WebSockets.WebSocketMessageType.Text, true, CancellationToken.None).Wait(10000);
+                var until = DateTime.UtcNow.AddMilliseconds(ms);
+                var buf = new byte[65536];
+                string head = "{\"id\":" + id + ",";
+                while (DateTime.UtcNow < until)
+                {
+                    var all = new MemoryStream();
+                    System.Net.WebSockets.WebSocketReceiveResult r;
+                    do
+                    {
+                        var left = until - DateTime.UtcNow;
+                        if (left <= TimeSpan.Zero) return "{\"error\":\"timed out\"}";
+                        var t = ws.ReceiveAsync(new ArraySegment<byte>(buf), CancellationToken.None);
+                        if (!t.Wait(left)) return "{\"error\":\"timed out\"}";
+                        r = t.Result;
+                        if (r.MessageType == System.Net.WebSockets.WebSocketMessageType.Close) return "{\"error\":\"closed\"}";
+                        all.Write(buf, 0, r.Count);
+                    } while (!r.EndOfMessage);
+                    string text = Encoding.UTF8.GetString(all.ToArray());
+                    if (text.StartsWith(head, StringComparison.Ordinal)) return text;
+                }
+                return "{\"error\":\"timed out\"}";
+            }
+
+            public void Dispose() { try { ws.Dispose(); } catch { } }
+
+            public static string Js(string s)
+            {
+                var sb = new StringBuilder("\"");
+                foreach (char c in s ?? "")
+                {
+                    if (c == '"' || c == '\\') sb.Append('\\').Append(c);
+                    else if (c < ' ') sb.Append("\\u").Append(((int)c).ToString("x4"));
+                    else sb.Append(c);
+                }
+                return sb.Append('"').ToString();
+            }
+
+            // A string value from an answer, or null.
+            public static string Str(string json, string key)
+            {
+                var m = System.Text.RegularExpressions.Regex.Match(json ?? "", "\"" + key + "\":\"((?:[^\"\\\\]|\\\\.)*)\"");
+                if (!m.Success || m.Groups[1].Value.Length == 0) return null;
+                return System.Text.RegularExpressions.Regex.Unescape(m.Groups[1].Value);
+            }
+
+            public static string Short(string s) { s = s ?? ""; return s.Length > 200 ? s.Substring(0, 200) : s; }
         }
 
         // The taskbar groups windows by their app id. Once the separate copy's window is up, its id goes on the
@@ -11361,6 +11879,54 @@ namespace SoundMixer
     // into slim pill cards on each side. Swipe (drag, touchpad, mouse wheel) or click a side card to bring it to
     // the middle; the cards morph between the two sizes on a spring, as Material 3 Expressive's motion does.
     // ======================================================================
+    // Holds a media card's words and buttons. It gives them the full card's width (the carousel's Full, so the words
+    // don't rewrap while the card shrinks into a pill) and measures them at their full height, which it hands to the
+    // carousel (Carousel.Natural, on the card) instead of asking for it; then it lays them out in whatever height the
+    // carousel gives the card. A card asking for its own height would be laid out that tall and cut off at the
+    // carousel's height, which pushed a tall side card's rounded foot and its small play button out of sight.
+    // Both values live on this card's own elements, not its data: the self-test draws several mixers from one set
+    // of cards, and a value kept in the card's data was overwritten by whichever mixer was laid out last.
+    public class Snug : Decorator
+    {
+        static Snug()
+        {
+            Carousel.FullProperty.OverrideMetadata(typeof(Snug), new FrameworkPropertyMetadata(300.0,
+                FrameworkPropertyMetadataOptions.Inherits | FrameworkPropertyMetadataOptions.AffectsMeasure));
+        }
+
+        protected override Size MeasureOverride(Size avail)
+        {
+            var child = Child as FrameworkElement;
+            if (child == null) return new Size();
+            double w = Math.Max(0, Carousel.GetFull(this) - 2);   // less the card's 1 px border
+            if (double.IsNaN(child.Width) || Math.Abs(child.Width - w) > 0.5) child.Width = w;
+            child.Measure(new Size(avail.Width, double.PositiveInfinity));
+            var card = Card();
+            if (card != null) Carousel.SetNatural(card, child.DesiredSize.Height);
+            return new Size(Math.Min(avail.Width, child.DesiredSize.Width), 0);
+        }
+
+        protected override Size ArrangeOverride(Size size)
+        {
+            var child = Child;
+            if (child != null) child.Arrange(new Rect(size));
+            return size;
+        }
+
+        // The carousel's child this sits in.
+        UIElement Card()
+        {
+            DependencyObject d = this;
+            while (d != null)
+            {
+                var up = VisualTreeHelper.GetParent(d);
+                if (up is Carousel) return d as UIElement;
+                d = up;
+            }
+            return null;
+        }
+    }
+
     public class Carousel : Panel
     {
         public static int Measures, Arranges;   // for the self-test's stall report
@@ -11375,6 +11941,12 @@ namespace SoundMixer
         public static readonly DependencyProperty OpenProperty = DependencyProperty.RegisterAttached("Open", typeof(double), typeof(Carousel),
             new FrameworkPropertyMetadata(1.0, FrameworkPropertyMetadataOptions.Inherits));
         public static double GetOpen(DependencyObject d) { return (double)d.GetValue(OpenProperty); }
+
+        // How tall a card's words and buttons are, set by the Snug around them (see Snug).
+        public static readonly DependencyProperty NaturalProperty = DependencyProperty.RegisterAttached("Natural", typeof(double), typeof(Carousel),
+            new PropertyMetadata(0.0));
+        public static double GetNatural(DependencyObject d) { return (double)d.GetValue(NaturalProperty); }
+        public static void SetNatural(DependencyObject d, double v) { d.SetValue(NaturalProperty, v); }
         public static void SetOpen(DependencyObject d, double v) { d.SetValue(OpenProperty, v); }
 
         public static readonly DependencyProperty IndexProperty = DependencyProperty.Register("Index", typeof(int), typeof(Carousel),
@@ -11528,6 +12100,7 @@ namespace SoundMixer
             // (The words inside keep the full card's width, so they don't rewrap as it shrinks.)
             double[] nowGaps;
             var now = Widths(width, pos, out nowGaps);
+            var tall = new double[n];
             for (int k = 0; k < n; k++)
             {
                 var child = InternalChildren[k];
@@ -11537,7 +12110,21 @@ namespace SoundMixer
                 var cv = VmOf(child);
                 if (cv != null) cv.Full = full;
                 child.Measure(new Size(Math.Max(0, k < now.Length ? now[k] : full), double.PositiveInfinity));
-                h = Math.Max(h, child.DesiredSize.Height);
+                // The card's frame (its least height) or its words and buttons plus the 1 px border, whichever is taller.
+                double natural = GetNatural(child);
+                tall[k] = Math.Max(child.DesiredSize.Height, natural > 0 ? natural + 2 : 0);
+            }
+            // As tall as the card in the middle needs, never as tall as the tallest card in the lineup: up to 1.74 a
+            // side card or one out of sight with a long title stretched the middle card and every pill to its height,
+            // with an empty band above and below the words. (A card's words sit in a Snug, which tells the carousel how
+            // tall they are without making the card that tall, so a pill with a long title is still cut to the same height.)
+            // While the cards move, the height glides from one middle card's to the next.
+            if (n > 0)
+            {
+                double p = Math.Max(0, Math.Min(n - 1, pos));
+                int a = (int)Math.Floor(p), b = Math.Min(n - 1, a + 1);
+                double f = p - a;
+                h = tall[a] + (tall[b] - tall[a]) * f;
             }
             return new Size(width, h);
         }
@@ -12036,6 +12623,30 @@ namespace SoundMixer
         static Action<List<MediaItem>> post;
         static long beat = DateTime.UtcNow.Ticks;
 
+        // Everything a play press may do once the player said yes and stayed paused. It's given only the player's
+        // media controls (askPlay, askToggle), so it has no way to touch a window; the self-test checks that the
+        // window in front, the browser's place and its tabs stay just as they were.
+        internal static string ResumeQuietly(Func<bool> playing, Func<bool> stillWanted, Func<bool> askPlay, Func<bool> askToggle, int waitMs)
+        {
+            if (playing()) return "is playing.";
+            if (!stillWanted()) return "was pressed again; not checked.";
+            bool again = askPlay();
+            if (WaitPlaying(playing, waitMs)) return "said yes but stayed paused; asked again, and it played.";
+            if (!stillWanted()) return "said yes but stayed paused; pressed again since, so left alone.";
+            if (playing()) return "said yes but stayed paused; asked again, and it played.";
+            bool toggled = askToggle();
+            if (WaitPlaying(playing, waitMs)) return "said yes but stayed paused; asked again (" + (again ? "accepted" : "refused") + "), then Windows' play/pause toggle started it.";
+            return "said yes but stayed paused; asked again (" + (again ? "accepted" : "refused") + ") and tried the play/pause toggle (" + (toggled ? "accepted" : "refused") +
+                   "), still paused. It doesn't take play from Windows' media controls right now (Edge does this with a tab it has put to sleep). Left alone: nothing was brought forward.";
+        }
+
+        static bool WaitPlaying(Func<bool> playing, int ms)
+        {
+            var t = Stopwatch.StartNew();
+            while (t.ElapsedMilliseconds < ms) { if (playing()) return true; Thread.Sleep(50); }
+            return playing();
+        }
+
         // False when Sound Mixer was built without Windows' media controls (very old Windows).
 #if MEDIACARD
         public static readonly bool Built = true;
@@ -12175,12 +12786,14 @@ namespace SoundMixer
             return default(T);
         }
 
-        // A player can say yes to Play and still not play. Edge does this with a YouTube tab it put to sleep after a
-        // long pause (and even with the tab showing, Windows' Play was taken and nothing happened). Up to
-        // 1.68 the fallback brought the player's window forward, which opened the tab and still didn't play. Now a
-        // press of play never moves a window: a second and a half later, if it still isn't playing, it's asked once
-        // more, and then the player's own Play button is pressed with UI Automation (the way a screen reader
-        // would), in a background tab if need be, and that tab is put back the way it was. Each step goes in the log.
+        // A play press only ever talks to the player through Windows' media controls. It never brings a window, tab or
+        // app forward, never switches tabs and never takes the keyboard focus, not even for a moment: only a click on
+        // the card itself goes to the player. Up to 1.68 a play that didn't take brought the browser forward on its
+        // tab; 1.70 and 1.72 switched to the tab inside its window and pressed the page's Play button, which also
+        // pulled the window forward for a moment. Both are gone.
+        // A player can say yes to Play and still not play (Edge does this with a tab it has put to sleep after a long
+        // pause). Then it's asked once more, and then Windows' play/pause toggle is tried. If it still won't play,
+        // it's left alone, the card goes back to paused, and the log says so.
         static void CheckPlayed(global::Windows.Media.Control.GlobalSystemMediaTransportControlsSession s, string id, int gen)
         {
             try
@@ -12190,18 +12803,9 @@ namespace SoundMixer
                     try
                     {
                         Thread.Sleep(1500);
-                        if (PlayingNow(s, id)) { Program.Log("Media card: play: " + id + " is playing."); return; }
-                        if (!StillWanted(id, gen)) { Program.Log("Media card: play: " + id + " was pressed again; not checked."); return; }
-                        bool again = Wait(s.TryPlayAsync(), 1500);
-                        Thread.Sleep(700);
-                        if (PlayingNow(s, id)) { Program.Log("Media card: play: " + id + " said yes but stayed paused; asked again, and it played."); return; }
-                        if (!StillWanted(id, gen)) { Program.Log("Media card: play: " + id + " said yes but stayed paused; pressed again since, so left alone."); return; }
-                        var known = lastList;
-                        MediaItem item = known == null ? null : known.FirstOrDefault(i => i.Id == id);
-                        string pressed = item == null ? "player not in the list." :
-                            TabJump.PlayInPlace(item, delegate { return PlayingNow(s, id); }, delegate { return StillWanted(id, gen); });
-                        Program.Log("Media card: play: " + id + " said yes but stayed paused; asked again (" + (again ? "accepted" : "refused") + "), still paused; " +
-                                    pressed + " " + (PlayingNow(s, id) ? "Now playing." : "Still paused."));
+                        string said = ResumeQuietly(delegate { return PlayingNow(s, id); }, delegate { return StillWanted(id, gen); },
+                            delegate { return Wait(s.TryPlayAsync(), 1500); }, delegate { return Wait(s.TryTogglePlayPauseAsync(), 1500); }, 700);
+                        Program.Log("Media card: play: " + id + " " + said);
                     }
                     catch (Exception ex) { try { Program.Log("Media card: play check failed (" + ex.Message + ")."); } catch { } }
                 });
@@ -13779,7 +14383,6 @@ namespace SoundMixer
         [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr hwnd, int cmd);
         [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr hwnd);
         [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
-        [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int cx, int cy, uint flags);
         [DllImport("user32.dll")] static extern bool AttachThreadInput(uint a, uint b, bool attach);
         [DllImport("user32.dll")] static extern void SwitchToThisWindow(IntPtr hwnd, bool unknown);
         [DllImport("user32.dll")] static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
@@ -13849,258 +14452,6 @@ namespace SoundMixer
         }
         static readonly object pageLock = new object();
         static IUIAutomation pageAutomation;
-
-        // ---- play in place
-        // For a player that said yes to Windows' Play and stayed paused: presses the player's own Play button with
-        // UI Automation, without bringing its window forward. A browser only shows UI Automation the page of the tab
-        // in front of its window, so a tab further back is selected inside its window first (the window stays where
-        // it is, behind whatever is in front), and once the player plays (or after a few seconds) the tab that was
-        // showing is selected again. Gives up quietly as soon as the player is pressed again (stillWanted false).
-        internal static string PlayInPlace(MediaItem item, Func<bool> playing, Func<bool> stillWanted)
-        {
-            if (item == null) return "no player.";
-            if (Interlocked.Exchange(ref busy, 1) == 1) return "a tab switch was already running, so its Play button wasn't pressed.";
-            try { return PlayInPlaceNow(item, playing, stillWanted); }
-            catch (Exception ex) { return "its Play button couldn't be pressed (" + ex.Message + ")."; }
-            finally { Interlocked.Exchange(ref busy, 0); }
-        }
-
-        // Chrome and Edge bring their window forward when a tab or a page button is used through UI Automation (UI
-        // Automation lets them, so locking the foreground doesn't stop it). So whatever was in front is put back at
-        // once after each step (each step says if it was needed), and at the end the browser window goes back to its
-        // place in the stack of windows, and back to the taskbar if it was minimized. The mixer stays open meanwhile.
-        static string PlayInPlaceNow(MediaItem item, Func<bool> playing, Func<bool> stillWanted)
-        {
-            var timer = Stopwatch.StartNew();
-            Likes.LastPress = DateTime.UtcNow;
-            IntPtr front = GetForegroundWindow();
-            string process = (item.Process ?? "").ToLowerInvariant();
-            bool browser = Browsers.Contains(process);
-            IntPtr w = PlayerWindow(item);
-            Tab picked = null, before = null;
-            string how = "";
-            if (w == IntPtr.Zero && browser)
-            {
-                if (automation == null) automation = CreateAutomation();
-                if (automation == null) return "UI Automation isn't available.";
-                // The player's own windows first (its profile's), then the browser's others, as for a card click.
-                var own = new List<IntPtr>();
-                if (!string.IsNullOrEmpty(item.Id))
-                    foreach (var x in AllWindows())
-                        if (string.Equals(Shortcut.WindowAumid(x), item.Id, StringComparison.OrdinalIgnoreCase)) own.Add(x);
-                var windows = BrowserWindows(process);
-                var order = windows.Where(x => own.Contains(x)).Concat(windows.Where(x => !own.Contains(x))).ToList();
-                if (order.Count == 0) return "no open " + process + " windows.";
-                int seen;
-                picked = FindTab(item, order, out seen);
-                if (picked == null) return "none of " + seen + " tabs matched, so its Play button couldn't be reached.";
-                // A minimized browser doesn't show UI Automation a tab's page until its window is on screen again.
-                if (IsIconic(picked.Window)) return "its tab is behind another one in a minimized window, where its Play button can't be reached without showing the window.";
-                before = SelectedTab(picked.Window);
-                how = SelectQuietly(picked);
-                if (how == null) return "its tab couldn't be selected without clicking, so its Play button couldn't be reached." + KeepFront(front, "Selecting its tab");
-                how = " (" + how + " in its window, " + seen + " tabs)" + KeepFront(front, "Selecting its tab");
-                w = picked.Window;
-            }
-            if (w == IntPtr.Zero) return "no window found for the player.";
-            IntPtr above = Above(w);
-            bool wasMin = IsIconic(w);
-            string pressed = "";
-            Likes.LastPress = DateTime.UtcNow;
-            lock (pageLock)
-            {
-                if (pageAutomation == null) pageAutomation = CreateAutomation();
-                if (pageAutomation == null) pressed = "UI Automation isn't available.";
-                else
-                {
-                    // A page that was asleep takes a moment to show its buttons again.
-                    var t = Stopwatch.StartNew();
-                    IUIAutomationElement button = null;
-                    bool pauseShown = false;
-                    while (button == null && !pauseShown && t.ElapsedMilliseconds < 3000)
-                    {
-                        if (playing != null && playing()) { pressed = "it started playing on its own."; break; }
-                        if (stillWanted != null && !stillWanted()) { pressed = "pressed again, so its Play button was left alone."; break; }
-                        button = PlayButton(pageAutomation, w, out pauseShown);
-                        if (button == null && !pauseShown) Thread.Sleep(200);
-                    }
-                    if (pressed.Length > 0) { }
-                    else if (button == null) pressed = pauseShown ? "its page shows Pause (it's playing there)." : "no Play button found in its page.";
-                    else if (playing != null && playing()) pressed = "it started playing on its own.";
-                    else
-                    {
-                        string name = "";
-                        try { name = button.GetCurrentPropertyValue(NameProperty) as string ?? ""; } catch { }
-                        Likes.LastPress = DateTime.UtcNow;
-                        pressed = PressElement(button) ? "pressed its own \"" + name + "\" button" + how + "." : "its \"" + name + "\" button couldn't be pressed.";
-                    }
-                }
-            }
-            pressed += KeepFront(front, "The press");
-            if (before != null && picked != null && before.Element != null)
-            {
-                // Leave the window showing what it showed: wait for the player to start (a playing tab is never put
-                // to sleep), then select the tab that was in front.
-                var t = Stopwatch.StartNew();
-                while (t.ElapsedMilliseconds < 3000 && !(playing != null && playing())) Thread.Sleep(100);
-                Likes.LastPress = DateTime.UtcNow;
-                string back = SelectQuietly(before);
-                pressed += " Put back the tab that was showing (" + (back ?? "couldn't") + ")." + KeepFront(front, "Putting the tab back");
-            }
-            pressed += PutBack(w, above, wasMin);
-            Likes.LastPress = DateTime.UtcNow;
-            return pressed + " (" + timer.ElapsedMilliseconds + " ms)";
-        }
-
-        // The window just above this one in the stack of top-level windows (zero: it's the top one).
-        static IntPtr Above(IntPtr w)
-        {
-            try { return GetWindow(w, 3); } catch { return IntPtr.Zero; }   // GW_HWNDPREV
-        }
-
-        // Puts a window back where it was in the stack (under the window that was above it), without activating it,
-        // and minimizes it again if it was minimized.
-        static string PutBack(IntPtr w, IntPtr above, bool wasMin)
-        {
-            string said = "";
-            try
-            {
-                if (wasMin && !IsIconic(w)) { ShowWindow(w, 7); said += " Minimized its window again."; }   // SW_SHOWMINNOACTIVE
-                else if (!wasMin && above != IntPtr.Zero && Above(w) != above)
-                {
-                    const uint NoMoveSizeActivate = 0x0001 | 0x0002 | 0x0010 | 0x0200;   // NOSIZE, NOMOVE, NOACTIVATE, NOOWNERZORDER
-                    said += SetWindowPos(w, above, 0, 0, 0, 0, NoMoveSizeActivate) ? " Put its window back behind the windows that were in front of it." : " Couldn't put its window back in its place.";
-                }
-            }
-            catch { }
-            return said;
-        }
-
-        // The tab showing in a browser window now (null if none could be told).
-        static Tab SelectedTab(IntPtr window)
-        {
-            foreach (var tab in Tabs(window))
-            {
-                try
-                {
-                    var sel = tab.Element.GetCurrentPattern(SelectionItemPattern) as IUIAutomationSelectionItemPattern;
-                    if (sel != null && sel.get_CurrentIsSelected()) return tab;
-                }
-                catch { }
-            }
-            return null;
-        }
-
-        // Selects a tab through UI Automation only: never with a mouse click, which would bring the window forward.
-        static string SelectQuietly(Tab tab)
-        {
-            try
-            {
-                var sel = tab.Element.GetCurrentPattern(SelectionItemPattern) as IUIAutomationSelectionItemPattern;
-                if (sel != null)
-                {
-                    if (sel.get_CurrentIsSelected()) return "tab already showing";
-                    sel.Select();
-                    var t = Stopwatch.StartNew();
-                    while (t.ElapsedMilliseconds < 700)
-                    {
-                        if (sel.get_CurrentIsSelected()) return "tab selected";
-                        Thread.Sleep(10);
-                    }
-                }
-            }
-            catch { }
-            try
-            {
-                var legacy = tab.Element.GetCurrentPattern(LegacyPattern) as IUIAutomationLegacyIAccessiblePattern;
-                if (legacy != null) { legacy.DoDefaultAction(); return "tab activated"; }
-            }
-            catch { }
-            return null;
-        }
-
-        static bool PressElement(IUIAutomationElement el)
-        {
-            try
-            {
-                var inv = el.GetCurrentPattern(InvokePattern) as IUIAutomationInvokePattern;
-                if (inv != null) { inv.Invoke(); return true; }
-            }
-            catch { }
-            try
-            {
-                var legacy = el.GetCurrentPattern(LegacyPattern) as IUIAutomationLegacyIAccessiblePattern;
-                if (legacy != null) { legacy.DoDefaultAction(); return true; }
-            }
-            catch { }
-            return false;
-        }
-
-        // The player's Play button: "Play (k)" or "Play keyboard shortcut k" on YouTube, "Play" in YouTube Music,
-        // Spotify and most players. Only those exact names count, so "Play all" or "Playlist" is never pressed. One
-        // naming YouTube's shortcut wins; otherwise the last in page order (the player bar comes after the lists).
-        // pauseShown: the page shows a Pause button and no Play one (it's playing as far as the page knows).
-        static IUIAutomationElement PlayButton(IUIAutomation ua, IntPtr window, out bool pauseShown)
-        {
-            pauseShown = false;
-            var req = ua.CreateCacheRequest();
-            req.AddProperty(NameProperty);
-            req.AddProperty(ControlTypeProperty);
-            req.AddProperty(EnabledProperty);
-            req.put_TreeScope(1 | 2);
-            IUIAutomationElement root;
-            try { root = ua.ElementFromHandle(window); } catch { return null; }
-            if (root == null) return null;
-            var stack = new Stack<IUIAutomationElement>();
-            IUIAutomationElement best = null, keyed = null;
-            bool pause = false;
-            int looked = 0;
-            var t = Stopwatch.StartNew();
-            stack.Push(root);
-            while (stack.Count > 0 && looked < 12000 && t.ElapsedMilliseconds < 2500)
-            {
-                var el = stack.Pop();
-                if (el != root)
-                {
-                    try
-                    {
-                        object ty = el.GetCachedPropertyValue(ControlTypeProperty);
-                        int type = ty is int ? (int)ty : 0;
-                        if (type == TButton || type == TSplitButton)
-                        {
-                            string name = (el.GetCachedPropertyValue(NameProperty) as string ?? "").Trim().ToLowerInvariant();
-                            object en = el.GetCachedPropertyValue(EnabledProperty);
-                            bool enabled = !(en is bool && !(bool)en);
-                            if (enabled && IsPlayName(name))
-                            {
-                                best = el;
-                                if (name.Contains("(k)") || name.Contains("shortcut k")) keyed = el;
-                            }
-                            else if (name == "pause" || name.StartsWith("pause (") || name.StartsWith("pause keyboard shortcut")) pause = true;
-                            continue;
-                        }
-                        if (type == TText || type == TImage || type == TEdit || type == TSlider || type == TScrollBar || type == TProgressBar || type == TTabItem) continue;
-                    }
-                    catch { continue; }
-                }
-                IUIAutomationElementArray kids;
-                try { kids = el.BuildUpdatedCache(req).GetCachedChildren(); } catch { continue; }
-                if (kids == null) continue;
-                int count = 0;
-                try { count = kids.get_Length(); } catch { }
-                looked += count;
-                for (int i = count - 1; i >= 0; i--)
-                    try { stack.Push(kids.GetElement(i)); } catch { }
-            }
-            var found = keyed ?? best;
-            if (found == null) pauseShown = pause;
-            return found;
-        }
-
-        internal static bool IsPlayName(string n)
-        {
-            return n == "play" || n == "resume" || n == "play video" || n.StartsWith("play (") || n.StartsWith("play keyboard shortcut") || n.StartsWith("play video (");
-        }
 
         // Looks through the window, web page included, for the player's Next or Previous button. One naming the
         // YouTube shortcut (SHIFT+n / SHIFT+p) or saying video/track/song wins over a bare "Next", which can
@@ -14324,7 +14675,7 @@ namespace SoundMixer
             new LikeRule { Service = "Pandora", Kind = "thumbs", Match = new[] { "pandora" }, Processes = new[] { "pandora" },
                            Like = new[] { "thumb up" }, Liked = new string[0], Dislike = new[] { "thumb down" }, Disliked = new string[0], LockedWhenOn = new string[0] },
             new LikeRule { Service = "Deezer", Kind = "heart", Match = new[] { "deezer" }, Processes = new[] { "deezer" },
-                           Like = new[] { "add to favourite tracks", "add to favorite tracks" }, Liked = new[] { "remove from favourite tracks", "remove from favorite tracks" },
+                           Like = new[] { "add to favourite tracks", "add to favorite tracks" }, Liked = new[] { "remove from favourite tracks", "remove from favorite tracks" }, // spelling-ok: Deezer's own button names
                            Dislike = new string[0], Disliked = new string[0], LockedWhenOn = new string[0] },
             new LikeRule { Service = "TIDAL", Kind = "heart", Match = new[] { "tidal" }, Processes = new[] { "tidal" },
                            Like = new[] { "add to my collection", "add to favorites" }, Liked = new[] { "remove from my collection", "remove from favorites" },
@@ -14587,11 +14938,12 @@ namespace SoundMixer
                     "<p>Comment <button aria-label=\"Like this comment\">+</button></p>" +
                     "<div id=player-bar><button aria-label=\"Dislike\" aria-pressed=\"false\" " + tg + ">-</button>" +
                     "<button aria-label=\"Like\" aria-pressed=\"false\" " + tg + ">+</button><button aria-label=\"Shuffle\">~</button></div>");
-                string common = "--user-data-dir=\"" + Path.Combine(dir, "profile") + "\" --no-first-run --no-default-browser-check --new-window ";
-                Process.Start(exe, common + "\"" + new Uri(a).AbsoluteUri + "\"");
+                string common = "--user-data-dir=\"" + Path.Combine(dir, "profile") + "\" --no-first-run --no-default-browser-check --new-window --disable-gpu --disable-extensions --disable-background-networking ";
+                string likeArgs = common + "\"" + new Uri(a).AbsoluteUri + "\"";
+                Process.Start(exe, likeArgs);
                 IntPtr win = IntPtr.Zero;
                 var wait = Stopwatch.StartNew();
-                while (win == IntPtr.Zero && wait.ElapsedMilliseconds < 20000)
+                while (win == IntPtr.Zero && wait.ElapsedMilliseconds < 60000)
                 {
                     Thread.Sleep(500);
                     foreach (var w in BrowserWindows(process))
@@ -14644,28 +14996,25 @@ namespace SoundMixer
             return sb.ToString();
         }
 
-        // Self-test: a play press that Windows' Play didn't start. A real browser window with two paused "video" tabs
-        // behind a newer page, and another window in front of it. Play in place must press the video page's own
-        // "Play (k)" button, put the newer page back in front of its window, and leave the other window in front.
-        // Then the same with the browser minimized (reported, not required: a minimized browser may not show a
-        // background tab's page to UI Automation).
-        internal static string PlaySelfCheck(string exe)
+        // Self-test: a play press the player said yes to and didn't start (a sleeping Edge tab). A real browser window
+        // with the paused "video" tab behind another page, and a window of Sound Mixer's own in front, as the mixer is.
+        // The whole resume runs with a player that never starts. It fails if the window in front changes even for a
+        // moment (watched every few milliseconds), if the browser's tab or place in the stack of windows changes, or
+        // if anything but the player's media controls was used.
+        internal static string ResumeSelfCheck(string exe)
         {
-            string dir = Path.Combine(Path.GetTempPath(), "oyster-play-test");
+            string dir = Path.Combine(Path.GetTempPath(), "oyster-resume-test");
             string process = Path.GetFileNameWithoutExtension(exe).ToLowerInvariant();
             var sb = new StringBuilder();
             System.Windows.Forms.Form stand = null;
             try
             {
                 Directory.CreateDirectory(dir);
-                string a = Path.Combine(dir, "other.html"), b = Path.Combine(dir, "video.html"), c = Path.Combine(dir, "clip.html");
+                string a = Path.Combine(dir, "other.html"), b = Path.Combine(dir, "video.html");
                 File.WriteAllText(a, "<!doctype html><title>Some Other Page</title><p>other");
-                const string page = "<!doctype html><title>{0} - YouTube</title><ul><li><button aria-label=\"Play all\">all</button></li></ul>" +
-                    "<div id=player><button aria-label=\"Play (k)\" onclick=\"document.title='{0} PLAYED - YouTube';this.setAttribute('aria-label','Pause (k)')\">&gt;</button></div>";
-                File.WriteAllText(b, string.Format(page, "Video Sample Title"));
-                File.WriteAllText(c, string.Format(page, "Second Sample Clip"));
+                File.WriteAllText(b, "<!doctype html><title>Video Sample Title - YouTube</title><button aria-label=\"Play (k)\" onclick=\"document.title='PLAYED'\">&gt;</button>");
                 string common = "--user-data-dir=\"" + Path.Combine(dir, "profile") + "\" --no-first-run --no-default-browser-check --disable-features=msEdgeTabPreview ";
-                Process.Start(exe, common + "\"" + new Uri(a).AbsoluteUri + "\" \"" + new Uri(b).AbsoluteUri + "\" \"" + new Uri(c).AbsoluteUri + "\"");
+                Process.Start(exe, common + "\"" + new Uri(a).AbsoluteUri + "\" \"" + new Uri(b).AbsoluteUri + "\"");
                 IntPtr win = IntPtr.Zero;
                 var wait = Stopwatch.StartNew();
                 while (win == IntPtr.Zero && wait.ElapsedMilliseconds < 20000)
@@ -14676,72 +15025,60 @@ namespace SoundMixer
                 }
                 if (win == IntPtr.Zero) return "FAILED: test window not found";
                 Thread.Sleep(1500);
-                // A window of Sound Mixer's own in front of the browser, as the mixer is when its card is pressed.
                 IntPtr otherWin = IntPtr.Zero;
-                try
-                {
-                    var ready = new ManualResetEvent(false);
-                    var ui = new Thread(delegate()
-                    {
-                        try
-                        {
-                            stand = new System.Windows.Forms.Form { Text = "Oyster play test", Width = 420, Height = 300, StartPosition = System.Windows.Forms.FormStartPosition.CenterScreen };
-                            stand.Shown += delegate { ready.Set(); };
-                            System.Windows.Forms.Application.Run(stand);
-                        }
-                        catch { ready.Set(); }
-                    });
-                    ui.IsBackground = true;
-                    ui.SetApartmentState(ApartmentState.STA);
-                    ui.Start();
-                    ready.WaitOne(8000);
-                    if (stand != null) { otherWin = (IntPtr)stand.Invoke(new Func<IntPtr>(() => stand.Handle)); BringToFront(otherWin); Thread.Sleep(500); }
-                }
-                catch { }
-                IntPtr frontBefore = GetForegroundWindow();
-                string id = Shortcut.WindowAumid(win);
-                var item = new MediaItem { Process = process, Id = id, Title = "Video Sample Title", AppName = "Browser" };
-                var item2 = new MediaItem { Process = process, Id = id, Title = "Second Sample Clip", AppName = "Browser" };
-                string said = "", said2 = "", tabs = "", tabs2 = "", titleAfter = "";
-                bool played = false, played2 = false, stillMin = false;
-                IntPtr frontAfter = IntPtr.Zero;
-                var t = new Thread(delegate()
+                var ready = new ManualResetEvent(false);
+                var ui = new Thread(delegate()
                 {
                     try
                     {
-                        Func<string, bool> tabPlayed = name =>
-                        {
-                            if (automation == null) return false;
-                            foreach (var tab in Tabs(win)) if (tab.Name.IndexOf(name + " PLAYED", StringComparison.OrdinalIgnoreCase) >= 0) return true;
-                            return false;
-                        };
-                        said = PlayInPlace(item, delegate { return false; }, delegate { return true; });
-                        Thread.Sleep(800);
-                        frontAfter = GetForegroundWindow();
-                        titleAfter = Title(win);
-                        played = tabPlayed("Video Sample Title");
-                        tabs = string.Join(" | ", Tabs(win).Select(x => x.Name).ToArray());
-                        ShowWindow(win, 6); // minimize
-                        Thread.Sleep(1000);
-                        said2 = PlayInPlace(item2, delegate { return false; }, delegate { return true; });
-                        Thread.Sleep(500);
-                        stillMin = IsIconic(win);
-                        ShowWindow(win, 9);
-                        Thread.Sleep(1200);
-                        played2 = tabPlayed("Second Sample Clip");
-                        tabs2 = string.Join(" | ", Tabs(win).Select(x => x.Name).ToArray());
+                        stand = new System.Windows.Forms.Form { Text = "Oyster resume test", Width = 420, Height = 300, StartPosition = System.Windows.Forms.FormStartPosition.CenterScreen };
+                        stand.Shown += delegate { ready.Set(); };
+                        System.Windows.Forms.Application.Run(stand);
                     }
-                    catch (Exception ex) { said = "error " + ex.Message; }
+                    catch { ready.Set(); }
                 });
-                t.SetApartmentState(ApartmentState.MTA);
-                t.Start();
-                t.Join(60000);
-                bool backOk = titleAfter.IndexOf("Some Other Page", StringComparison.OrdinalIgnoreCase) >= 0;
-                bool frontOk = frontAfter == frontBefore && frontAfter != win;
-                bool ok = played && backOk && frontOk && stillMin;
-                sb.Append((ok ? "ok" : "FAILED") + " (" + said + " page played: " + played + ", window shows: " + titleAfter + ", window in front " +
-                          (frontOk ? "unchanged" : "CHANGED") + (otherWin == IntPtr.Zero ? " (no other window could be opened)" : "") + "; tabs: " + tabs +
-                          "; minimized: " + said2 + " page played: " + played2 + ", window " + (stillMin ? "stayed minimized" : "CAME BACK") + "; tabs: " + tabs2 + ")");
+                ui.IsBackground = true;
+                ui.SetApartmentState(ApartmentState.STA);
+                ui.Start();
+                ready.WaitOne(8000);
+                if (stand == null) return "FAILED: couldn't open a window to put in front";
+                otherWin = (IntPtr)stand.Invoke(new Func<IntPtr>(() => stand.Handle));
+                BringToFront(otherWin);
+                Thread.Sleep(800);
+                IntPtr frontBefore = GetForegroundWindow();
+                if (frontBefore != otherWin) return "FAILED: the test window couldn't be put in front (in front: " + Title(frontBefore) + ")";
+                IntPtr aboveBefore = GetWindow(win, 3);
+                string titleBefore = Title(win);
+                // Watch the window in front every few milliseconds for the whole resume.
+                var changes = new List<string>();
+                bool watching = true;
+                var watch = new Thread(delegate()
+                {
+                    while (watching)
+                    {
+                        IntPtr f = GetForegroundWindow();
+                        if (f != frontBefore && changes.Count < 5) changes.Add(Title(f));
+                        Thread.Sleep(3);
+                    }
+                });
+                watch.IsBackground = true;
+                watch.Start();
+                int plays = 0, toggles = 0;
+                string said = NowPlaying.ResumeQuietly(delegate { return false; }, delegate { return true; },
+                    delegate { plays++; return true; }, delegate { toggles++; return true; }, 700);
+                Thread.Sleep(1500);   // anything started late would show by now
+                watching = false;
+                watch.Join(1000);
+                string titleAfter = Title(win);
+                IntPtr aboveAfter = GetWindow(win, 3);
+                bool frontOk = changes.Count == 0 && GetForegroundWindow() == frontBefore;
+                bool tabOk = titleAfter == titleBefore;
+                bool placeOk = aboveAfter == aboveBefore && !IsIconic(win);
+                bool asked = plays == 1 && toggles == 1;
+                bool ok = frontOk && tabOk && placeOk && asked;
+                sb.Append((ok ? "ok" : "FAILED") + " (" + said + " Window in front " + (frontOk ? "never changed" : "CHANGED to: " + string.Join(", ", changes.ToArray())) +
+                          "; browser shows " + titleAfter + (tabOk ? "" : " (WAS " + titleBefore + ")") + "; its place " + (placeOk ? "unchanged" : "CHANGED") +
+                          "; asked to play " + plays + "x, toggle " + toggles + "x)");
             }
             catch (Exception ex) { sb.Append("FAILED: " + ex.Message); }
             finally
@@ -14769,13 +15106,14 @@ namespace SoundMixer
                 string a = Path.Combine(dir, "video.html"), b = Path.Combine(dir, "other.html");
                 File.WriteAllText(a, "<!doctype html><title>Owner Video Sample Title - YouTube</title><p>video");
                 File.WriteAllText(b, "<!doctype html><title>Some Other Page</title><p>other");
-                string common = "--user-data-dir=\"" + Path.Combine(dir, "profile") + "\" --no-first-run --no-default-browser-check --disable-features=msEdgeTabPreview --enable-logging --v=1 ";
+                string common = "--user-data-dir=\"" + Path.Combine(dir, "profile") + "\" --no-first-run --no-default-browser-check --disable-features=msEdgeTabPreview --enable-logging --v=1 --disable-gpu --disable-extensions --disable-background-networking ";
                 // One window, two tabs: the browser shows the first address it's given, the video waits behind it.
-                Process.Start(exe, common + "\"" + new Uri(b).AbsoluteUri + "\" \"" + new Uri(a).AbsoluteUri + "\"");
+                string jumpArgs = common + "\"" + new Uri(b).AbsoluteUri + "\" \"" + new Uri(a).AbsoluteUri + "\"";
+                Process.Start(exe, jumpArgs);
                 IntPtr win = IntPtr.Zero;
                 var wait = Stopwatch.StartNew();
                 string titles = "";
-                while (win == IntPtr.Zero && wait.ElapsedMilliseconds < 20000)
+                while (win == IntPtr.Zero && wait.ElapsedMilliseconds < 60000)
                 {
                     Thread.Sleep(500);
                     titles = "";

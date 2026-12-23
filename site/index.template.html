@@ -310,7 +310,7 @@
 
 <section id="why" style="padding:24px 0 8px">
   <div class="wrap">
-    <p class="plain">Open source and built on your own PC. Only the update check goes online, and nothing about you is sent. Every tool removes cleanly, and updates keep your settings.</p>
+    <p class="plain">Open source, and every app is built in public from that code. Only the update check goes online, and nothing about you is sent. Every tool removes cleanly, and updates keep your settings.</p>
   </div>
 </section>
 
@@ -370,11 +370,11 @@
   <div class="wrap">
     <div class="head"><h2>Questions</h2></div>
     <div class="faq">
-      <details><summary>Is it safe?</summary><p>Everything is open source and built on your own PC, nothing is pre-compiled. The tools only use standard Windows features and don't go online. The update check downloads a version list from this website, and the installer when there's something new. Nothing about you is sent.</p></details>
+      <details><summary>Is it safe?</summary><p>Everything is open source. Each app is built from that code by GitHub Actions, where anyone can read the build log, so everyone gets the same file. The tools only use standard Windows features and don't go online. The update check downloads a version list from this website, and the installer when there's something new. Nothing about you is sent.</p></details>
       <details><summary>How do updates work?</summary><p>The tray app checks every few hours and installs new versions while you're away from your PC. Your settings, buttons and turned-off tools stay as they are. Switch it off under <b>Updates and about</b>. Tools installed on their own update the same way: open <b>Oyster Toolkit updates</b> from the Start menu to check now or switch it off. Every version is on the <a href="{{REPO_URL}}/releases">releases page</a>.</p></details>
       <details><summary>How do I remove a tool?</summary><p><b>Settings &gt; Apps &gt; Oyster Toolkit &gt; Uninstall</b>, then pick what goes. Settings a tool changed, like display scaling, go back to how they were.</p></details>
       <details><summary>Will it slow my PC down?</summary><p>No. They're small helpers that sleep until needed.</p></details>
-      <details><summary>What does the installer download?</summary><p>Only AntiMicroX, through Windows' own <code>winget</code>, and only if you pick Leanback Mode and don't have it. Everything else is inside the setup as source code and built on your PC, so antivirus or Smart App Control may ask about it the first time.</p></details>
+      <details><summary>What does the installer download?</summary><p>Only AntiMicroX, through Windows' own <code>winget</code>, and only if you pick Leanback Mode and don't have it. Everything else is inside the setup. The apps aren't code-signed yet, so antivirus or Smart App Control may ask about them the first time.</p></details>
       <details><summary>Which Windows versions work?</summary><p>Made on Windows 11. Windows 10 should work too.</p></details>
       <details><summary>Can I suggest a tool or report a bug?</summary><p><a href="{{REPO_URL}}/issues">Open an issue on GitHub</a>.</p></details>
     </div>

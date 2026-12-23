@@ -1,5 +1,25 @@
 # Sound Mixer changelog
 
+## 1.76
+- Installs and updates now bring the app ready-built from its public source on GitHub, the same file for everyone, instead of building it on your PC. Updates are quicker, and Microsoft Defender sees one known file instead of a new one on every PC, which makes false alarms rarer.
+
+## 1.75
+- The media card is the right size again. Another player's card (one of the slim cards at the side, or one out of sight) with a long title made the whole card and its side cards just as tall, with a big empty space above and below the words, and quitting Sound Mixer didn't help while that player was open. Now the card is only as tall as what's on it, and it changes height smoothly when you switch players.
+- Sound Mixer is in the Start menu with its own icon, so searching for "Sound Mixer" or "soundmixer" finds it. Opening it there opens the mixer.
+
+## 1.74
+- Fixed a rare mix-up where Sound Mixer could take one running app for another. Windows soon gives a closed app's number to a newly started one, and Sound Mixer remembered details (like which browser copy a process belongs to) by that number alone. A web app's browser copy could then be left running after Sound Mixer closed it, or another browser window taken for it. It now checks the process is still the same one before trusting what it remembered.
+- Closing a web app's hidden browser copy after installing it now keeps going until every part of it has really closed. Browsers start new helper processes while they close, and one pass could miss them.
+
+## 1.73
+- Play on the media card now only resumes the media. It never brings the app or browser forward, never switches tabs and never takes the focus, not even for a moment. Only clicking the card itself takes you to the player.
+- If a player says yes to play but stays paused (Edge does this with a tab it has put to sleep), Sound Mixer asks it again and tries Windows' play/pause toggle, and that's all. If it still won't play, the card goes back to paused.
+- The microphone's lock now sits beside its settings button, so the microphone slider is as long as the app and master volume sliders and lines up with them.
+
+## 1.72
+- A web app with its own slider (YouTube Music, say) no longer shows its site's "Install" banner as if it weren't installed. Sound Mixer now installs the app inside the app's own browser copy too, quietly and once. Apps you split before get this the next time their window is closed.
+- The browser's extra shortcuts and Apps list entry from that install are taken away, so your Start menu and desktop look the same as before.
+
 ## 1.71
 - Pills sliders: the microphone, master volume and System sounds sliders are now a neutral graphite, so they never look like one of your apps.
 - Pills sliders: apps whose icons share a color (3CX, Edge and Steam are all the same blue) no longer get look-alike sliders. Going down the list, an app whose color is taken uses its icon's second color if it has one (Edge turns green), and colors that are still too close are nudged apart while staying near each icon's own color.

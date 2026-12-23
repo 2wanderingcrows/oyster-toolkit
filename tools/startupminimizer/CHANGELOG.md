@@ -1,5 +1,8 @@
 # Startup Minimizer changelog
 
+## 2.3
+- Installs and updates now bring the app ready-built from its public source on GitHub, the same file for everyone, instead of building it on your PC. Updates are quicker, and Microsoft Defender sees one known file instead of a new one on every PC, which makes false alarms rarer.
+
 ## 2.2
 - Fixes apps like Discord and Claude staying open at sign-in. They show a splash or updater window first and their real window later; it used to minimize only the first one. Now it watches each app for the whole watch time and minimizes every window it opens.
 - An app that pops back up after loading is minimized again even if you're moving the mouse. It only backs off once you open the app yourself.

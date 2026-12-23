@@ -31,7 +31,7 @@
 //   --preview [tv|desktop]                      play the transition without changing any settings, then exit
 //   --capture-test <file.txt>                   check that screen captures skip the overlay, then exit
 //   --layer-test <layout.amgp> <out.txt> [combo...]  write which button the layout holds for the controller layer
-//   --render-menu <file.png> [items]            save a picture of the quick menu, then exit
+//   --render-menu <file.png> [items] [light]    save a picture of the quick menu, then exit
 //   --list-audio <out.txt>                      list sound outputs and HDR support, then exit
 
 using System;
@@ -150,9 +150,9 @@ namespace LeanbackMode
             }
             if (args.Length >= 2 && args[0] == "--render-menu")
             {
-                // --render-menu <file.png> [items]: save what the quick menu looks like (1920 x 1080), then exit
-                var items = TrayApp.MenuLayout(args.Length >= 3 ? args[2] : Settings.DefaultMenuItems, true);
-                QuickMenu.RenderTo(args[1], items, new Size(1920, 1080), 1);
+                // --render-menu <file.png> [items] [light]: save what the quick menu looks like (1920 x 1080), then exit
+                var items = TrayApp.MenuLayout(args.Length >= 3 && args[2].Length > 0 ? args[2] : Settings.DefaultMenuItems, true);
+                QuickMenu.RenderTo(args[1], items, new Size(1920, 1080), 1, !(args.Length >= 4 && args[3] == "light"));
                 return;
             }
             if (args.Length >= 2 && args[0] == "--list-audio")
@@ -453,10 +453,11 @@ namespace LeanbackMode
             sb.AppendLine("VolumeSpeed=" + VolumeSpeed);
             sb.AppendLine("#");
             sb.AppendLine("# Quick menu: hold the Home / Xbox button for a round menu (Xbox-style controllers). Point the left stick or the");
-            sb.AppendLine("# D-pad at an item and press A; the right stick changes the volume, X mutes, B or Home closes it.");
+            sb.AppendLine("# D-pad at an item and press A; the right stick changes the volume, X mutes, Y opens these settings, B or Home closes it.");
             sb.AppendLine("# QuickMenuItems: up to 8, clockwise from the top, separated by ;. Mode (Leanback / desktop mode), Sound (next");
             sb.AppendLine("# sound output), Keyboard (touch keyboard), Windows (task view), Sleep, Close (close the app in front), Desktop");
-            sb.AppendLine("# (show the desktop), ControllerOff (switch the controller off), Mute, Screenshot, Lock, Run:C:\\path\\to\\app.exe.");
+            sb.AppendLine("# (show the desktop), ControllerOff (switch the controller off), Mute, Screenshot, Lock, Run:C:\\path\\to\\app.exe,");
+            sb.AppendLine("# Keys:Ctrl+Shift+T. Each can add |icon|#RRGGBB for its own icon and color (the toolkit app's settings set these).");
             sb.AppendLine("QuickMenu=" + (QuickMenuOn ? "true" : "false"));
             sb.AppendLine("QuickMenuItems=" + QuickMenuItems);
             sb.AppendLine("# A quick tap of the Home button: keys like LayerTap, or Run:C:\\path\\to\\app.exe. Empty = nothing.");
@@ -495,7 +496,7 @@ namespace LeanbackMode
             sb.AppendLine("#");
             sb.AppendLine("# Pause the controller mouse (AntiMicroX) while a game is the window in front, so the game gets the controller.");
             sb.AppendLine("# A game = anything run from Steam/Epic/Xbox/GOG/EA/Ubisoft/Riot/Rockstar game folders, a folder in GameFolders,");
-            sb.AppendLine("# a game Windows Game Bar has recognised, anything running full screen the way games do (exclusive full screen),");
+            sb.AppendLine("# a game Windows Game Bar has recognized, anything running full screen the way games do (exclusive full screen),");
             sb.AppendLine("# an app in PauseForApps, or (with PauseForLaunchedGames) anything started from a launcher in GameLaunchers,");
             sb.AppendLine("# like an emulator Playnite opens. NotGames lists exe names to never treat as games.");
             sb.AppendLine("# PauseForApps: exe names (* matches anything, e.g. Ryujinx*.exe) or words from the window title, separated by ;");
@@ -3669,6 +3670,8 @@ namespace LeanbackMode
         public class Item
         {
             public string Id = "", Glyph = "", Label = "", Detail = "";
+            public Color Tint = Color.FromArgb(255, 79, 134, 255); // the item's circle
+            public bool OwnGlyph;            // an icon chosen in settings (else Mode and Mute change theirs as they switch)
             public string Confirm;           // ask for a second press first ("Press A again to sleep")
             public bool Stay;                // keep the menu open afterwards (and redraw with a new Detail)
             public Func<string> Run;         // does the thing; with Stay, returns the new Detail (null = keep)
@@ -3702,7 +3705,7 @@ namespace LeanbackMode
         [DllImport("xinput1_4.dll")] static extern uint XInputGetBatteryInformation(uint index, byte devType, out BATTERY battery);
         [StructLayout(LayoutKind.Sequential)] struct BATTERY { public byte type, level; }
 
-        const ushort UP = 0x1, DOWN = 0x2, LEFT = 0x4, RIGHT = 0x8, BTN_A = 0x1000, BTN_B = 0x2000, BTN_X = 0x4000;
+        const ushort UP = 0x1, DOWN = 0x2, LEFT = 0x4, RIGHT = 0x8, BTN_A = 0x1000, BTN_B = 0x2000, BTN_X = 0x4000, BTN_Y = 0x8000;
 
         readonly List<Item> items;
         readonly Rectangle bounds;
@@ -3760,6 +3763,8 @@ namespace LeanbackMode
         {
             IsOpen = true;
             soft = Fx.On;
+            dark = DarkLook();
+            canEdit = File.Exists(ToolkitExe);
             previous = GetForegroundWindow();
             pointerWas = Cursor.Position;
             ReadSound();
@@ -3915,6 +3920,7 @@ namespace LeanbackMode
             }
             if ((pressed & BTN_X) != 0 && volume >= 0) { muted = !muted; try { Sound.SetMute(muted); } catch { } dirty = true; }
 
+            if ((pressed & BTN_Y) != 0 && canEdit) { CloseMenu(OpenSettings); return; }
             if ((pressed & BTN_A) != 0) Activate(selected);
             if ((DateTime.Now - lastInput).TotalSeconds > 20) { CloseMenu(null); return; }
             if (dirty) { dirty = false; Render(); Push(o < 1 ? (byte)(255 * (1 - Math.Pow(1 - o, 3))) : (byte)255); }
@@ -3973,132 +3979,290 @@ namespace LeanbackMode
             base.OnKeyDown(e);
         }
 
+        // ---- icons and colors, shared with the toolkit app's quick menu editor (QuickMenuIcons there: keep in step)
+
+        // Icon names as QuickMenuItems stores them, and their Segoe Fluent Icons characters.
+        public static readonly string[][] Icons =
+        {
+            new[] { "tv", "\uE7F4" }, new[] { "desktop", "\uE770" }, new[] { "sound", "\uE7F5" }, new[] { "mute", "\uE74F" },
+            new[] { "keyboard", "\uE765" }, new[] { "windows", "\uE7C4" }, new[] { "sleep", "\uE708" }, new[] { "power", "\uE7E8" },
+            new[] { "close", "\uE711" }, new[] { "home", "\uE80F" }, new[] { "camera", "\uE722" }, new[] { "lock", "\uE72E" },
+            new[] { "apps", "\uE71D" }, new[] { "game", "\uE7FC" }, new[] { "music", "\uE8D6" }, new[] { "video", "\uE714" },
+            new[] { "globe", "\uE774" }, new[] { "settings", "\uE713" }, new[] { "star", "\uE734" }, new[] { "mic", "\uE720" },
+            new[] { "folder", "\uE8B7" }, new[] { "chat", "\uE8BD" }, new[] { "brightness", "\uE706" }, new[] { "search", "\uE721" }
+        };
+
+        public static string GlyphFor(string name)
+        {
+            if (string.IsNullOrEmpty(name)) return null;
+            foreach (var i in Icons) if (i[0].Equals(name, StringComparison.OrdinalIgnoreCase)) return i[1];
+            return null;
+        }
+
+        public static bool TryColor(string hex, out Color c)
+        {
+            c = Color.Empty;
+            string h = (hex ?? "").Trim().TrimStart('#');
+            if (h.Length != 6) return false;
+            int v;
+            if (!int.TryParse(h, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out v)) return false;
+            c = Color.FromArgb(255, (v >> 16) & 255, (v >> 8) & 255, v & 255);
+            return true;
+        }
+
+        public static Color ParseColor(string hex) { Color c; return TryColor(hex, out c) ? c : Color.FromArgb(255, 79, 134, 255); }
+
+        // The toolkit app's Theme setting (System, Light or Dark), as its menus read it.
+        static bool DarkLook()
+        {
+            string mode = "System";
+            try
+            {
+                string ini = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "OysterToolkit", "settings.ini");
+                if (File.Exists(ini))
+                    foreach (var raw in File.ReadAllLines(ini))
+                    {
+                        int eq = raw.IndexOf('=');
+                        if (eq > 0 && raw.Substring(0, eq).Trim().Equals("Theme", StringComparison.OrdinalIgnoreCase)) mode = raw.Substring(eq + 1).Trim();
+                    }
+            }
+            catch { }
+            if (mode.Equals("Dark", StringComparison.OrdinalIgnoreCase)) return true;
+            if (mode.Equals("Light", StringComparison.OrdinalIgnoreCase)) return false;
+            try
+            {
+                using (var k = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"))
+                {
+                    object v = k == null ? null : k.GetValue("AppsUseLightTheme");
+                    return v is int && (int)v == 0;
+                }
+            }
+            catch { return true; }
+        }
+
+        // The toolkit app, which Y opens on the quick menu's settings.
+        public static string ToolkitExe { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), @"OysterToolkit\App\OysterToolkit.exe"); } }
+        [DllImport("user32.dll")] static extern bool AllowSetForegroundWindow(int pid);
+
+        static void OpenSettings()
+        {
+            try
+            {
+                AllowSetForegroundWindow(-1); // the toolkit may bring its settings window to the front
+                var p = Process.Start(new ProcessStartInfo(ToolkitExe, "--settings --page quickmenu") { UseShellExecute = false });
+                if (p != null) p.Dispose();
+            }
+            catch (Exception ex) { Log.Write("quick menu: couldn't open the toolkit's settings: " + ex.Message); }
+        }
+
+        bool dark = true, canEdit;
+
+        static Color A(int a, Color c) { return Color.FromArgb(a, c.R, c.G, c.B); }
+
+        static double Luma(Color c)
+        {
+            Func<int, double> lin = delegate(int v) { double x = v / 255.0; return x <= 0.04045 ? x / 12.92 : Math.Pow((x + 0.055) / 1.055, 2.4); };
+            return 0.2126 * lin(c.R) + 0.7152 * lin(c.G) + 0.0722 * lin(c.B);
+        }
+
+        // Text on a filled wedge: white on deep colors, near-black on light ones (cyan, yellow, lime), whichever reads better.
+        static Color OnTint(Color c)
+        {
+            double l = Luma(c);
+            return (1.05) / (l + 0.05) >= (l + 0.05) / (Luma(Color.FromArgb(255, 27, 27, 33)) + 0.05) ? Color.White : Color.FromArgb(255, 27, 27, 33);
+        }
+
+        // An icon's color on the light dial: darkened until it stands out from the white wedge (3:1).
+        static Color Deep(Color c)
+        {
+            for (int i = 0; i < 12 && 1.05 / (Luma(c) + 0.05) < 3.0; i++)
+                c = Color.FromArgb(255, (int)(c.R * 0.9), (int)(c.G * 0.9), (int)(c.B * 0.9));
+            return c;
+        }
+
         void Render()
         {
             if (frame == null) frame = new Bitmap(bounds.Width, bounds.Height, PixelFormat.Format32bppPArgb);
             pushedBitmap = false; // the next Push uploads the new picture
             float u = Math.Min(bounds.Height / 1080f, bounds.Width / 1920f);
-            float cx = bounds.Width / 2f, cy = bounds.Height / 2f - 20 * u;
-            float R = 300 * u, r = 122 * u;
+            float cx = bounds.Width / 2f, cy = bounds.Height / 2f - 40 * u;
+            float R = 300 * u, r = 150 * u, hr = 132 * u;
             int n = items.Count;
-            float step = 360f / n, gap = 1.6f;
-            Color accentA = Color.FromArgb(255, 77, 141, 255), accentB = Color.FromArgb(255, 139, 92, 246);
+            float step = 360f / n, gap = 1.4f;
+            var cur = items[selected];
+            Color ink = dark ? Color.White : Color.FromArgb(255, 27, 27, 33);
+            Color mut = dark ? Color.FromArgb(184, 255, 255, 255) : Color.FromArgb(170, 27, 27, 33);
+            Color seg = dark ? Color.FromArgb(244, 32, 35, 46) : Color.FromArgb(246, 251, 251, 253);
+            Color ringBack = dark ? Color.FromArgb(244, 39, 42, 54) : Color.FromArgb(246, 230, 232, 238);
+            Color hub = dark ? Color.FromArgb(250, 21, 23, 31) : Color.FromArgb(252, 255, 255, 255);
+            Color line = dark ? Color.FromArgb(26, 255, 255, 255) : Color.FromArgb(22, 0, 0, 0);
             using (var g = Graphics.FromImage(frame))
             {
                 g.SmoothingMode = SmoothingMode.AntiAlias;
                 g.TextRenderingHint = TextRenderingHint.AntiAlias;
                 g.PixelOffsetMode = PixelOffsetMode.HighQuality;
-                g.Clear(Color.FromArgb(160, 6, 8, 14));
+                g.Clear(dark ? Color.FromArgb(158, 6, 8, 14) : Color.FromArgb(150, 236, 239, 246));
 
-                // A soft glow behind the ring.
+                // A soft glow in the chosen item's color behind the ring, and a shadow under it.
                 using (var glow = new GraphicsPath())
                 {
                     glow.AddEllipse(cx - R * 1.45f, cy - R * 1.45f, R * 2.9f, R * 2.9f);
                     using (var pb = new PathGradientBrush(glow))
                     {
-                        pb.CenterColor = Color.FromArgb(70, 90, 110, 255);
-                        pb.SurroundColors = new[] { Color.FromArgb(0, 90, 110, 255) };
+                        pb.CenterColor = A(dark ? 76 : 56, cur.Tint);
+                        pb.SurroundColors = new[] { A(0, cur.Tint) };
                         g.FillPath(pb, glow);
                     }
                 }
-
-                using (var iconF = new Font(iconFont, 30 * u, GraphicsUnit.Pixel))
-                using (var labelF = new Font(textFont, 16 * u, FontStyle.Regular, GraphicsUnit.Pixel))
-                using (var labelSel = new Font(textFont, 16 * u, FontStyle.Bold, GraphicsUnit.Pixel))
-                using (var center = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap })
+                using (var shade = new GraphicsPath())
                 {
+                    float sr = R + 34 * u;
+                    shade.AddEllipse(cx - sr, cy + 10 * u - sr, sr * 2, sr * 2);
+                    using (var pb = new PathGradientBrush(shade))
+                    {
+                        pb.CenterColor = Color.FromArgb(dark ? 120 : 46, 0, 0, 0);
+                        pb.SurroundColors = new[] { Color.FromArgb(0, 0, 0, 0) };
+                        pb.FocusScales = new PointF(0.86f, 0.86f);
+                        g.FillPath(pb, shade);
+                    }
+                }
+                using (var b = new SolidBrush(ringBack)) g.FillEllipse(b, cx - R, cy - R, R * 2, R * 2);
+
+                using (var iconF = new Font(iconFont, 32 * u, GraphicsUnit.Pixel))
+                using (var labelF = new Font(textFont, 15 * u, GraphicsUnit.Pixel))
+                using (var labelSel = new Font(textFont, 15 * u, FontStyle.Bold, GraphicsUnit.Pixel))
+                using (var center = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
+                using (var wrapTop = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Near })
+                {
+                    float chord = (float)(2 * ((R + r) / 2) * Math.Sin(Math.PI / Math.Max(n, 3))) - 24 * u;
+                    float labelW = Math.Max(90 * u, Math.Min(170 * u, chord));
                     for (int i = 0; i < n; i++)
                     {
                         bool sel = i == selected;
-                        float outer = sel ? R + 16 * u : R, inner = r;
+                        var it = items[i];
+                        float outer = sel ? R + 10 * u : R;
                         float start = -90 + i * step - step / 2 + gap / 2, sweep = step - gap;
-                        using (var path = Wedge(cx, cy, outer, inner, start, sweep))
+                        using (var path = Wedge(cx, cy, outer, r, start, sweep))
                         {
-                            if (sel)
-                            {
-                                using (var halo = new Pen(Color.FromArgb(70, accentB), 14 * u)) { halo.LineJoin = LineJoin.Round; g.DrawPath(halo, path); }
-                                using (var b = new LinearGradientBrush(new RectangleF(cx - outer, cy - outer, outer * 2, outer * 2), accentA, accentB, 45f))
-                                    g.FillPath(b, path);
-                            }
-                            else
-                            {
-                                using (var b = new SolidBrush(Color.FromArgb(236, 30, 33, 44))) g.FillPath(b, path);
-                                using (var p = new Pen(Color.FromArgb(22, 255, 255, 255), Math.Max(1f, u))) g.DrawPath(p, path);
-                            }
+                            using (var b = new SolidBrush(sel ? it.Tint : seg)) g.FillPath(b, path);
+                            if (sel) using (var p = new Pen(A(90, Color.White), 1.5f * u)) { p.LineJoin = LineJoin.Round; g.DrawPath(p, path); }
                         }
                         double mid = (-90 + i * step) * Math.PI / 180;
-                        float rad = (outer + inner) / 2;
+                        float rad = (outer + r) / 2;
                         float x = cx + (float)Math.Cos(mid) * rad, y = cy + (float)Math.Sin(mid) * rad;
-                        var it = items[i];
-                        using (var ib = new SolidBrush(sel ? Color.White : Color.FromArgb(225, 232, 236, 248)))
-                        {
-                            g.DrawString(it.Glyph, iconF, ib, new RectangleF(x - 40 * u, y - 36 * u, 80 * u, 44 * u), center);
-                            g.DrawString(it.Label, sel ? labelSel : labelF, ib, new RectangleF(x - 70 * u, y + 10 * u, 140 * u, 24 * u), center);
-                        }
+                        Color fg = sel ? OnTint(it.Tint) : ink;
+                        Color glyph = sel ? fg : (dark ? it.Tint : Deep(it.Tint));
+                        var lf = sel ? labelSel : labelF;
+                        var ls = g.MeasureString(it.Label, lf, (int)Math.Ceiling(labelW), wrapTop);
+                        float lh = Math.Min(ls.Height, lf.GetHeight(g) * 2 + 2), ih = 38 * u, block = ih + 4 * u + lh;
+                        float top = y - block / 2;
+                        using (var gb = new SolidBrush(glyph)) g.DrawString(it.Glyph, iconF, gb, new RectangleF(x - 30 * u, top, 60 * u, ih), center);
+                        using (var tb = new SolidBrush(fg)) g.DrawString(it.Label, lf, tb, new RectangleF(x - labelW / 2, top + ih + 4 * u, labelW, lh + 2), wrapTop);
                     }
 
-                    // The middle: the time, the volume as a ring, and where the sound is going.
-                    float cr = r - 14 * u;
-                    using (var b = new SolidBrush(Color.FromArgb(248, 16, 18, 26))) g.FillEllipse(b, cx - cr, cy - cr, cr * 2, cr * 2);
-                    float vr = cr - 9 * u;
-                    using (var track = new Pen(Color.FromArgb(34, 255, 255, 255), 5 * u)) g.DrawEllipse(track, cx - vr, cy - vr, vr * 2, vr * 2);
+                    // The middle: the time, the chosen item, A and B, and the volume (as a ring in the item's color).
+                    using (var b = new SolidBrush(hub)) g.FillEllipse(b, cx - hr, cy - hr, hr * 2, hr * 2);
+                    using (var p = new Pen(line, Math.Max(1f, u))) g.DrawEllipse(p, cx - hr, cy - hr, hr * 2, hr * 2);
+                    float vr = hr - 10 * u;
+                    using (var track = new Pen(dark ? Color.FromArgb(28, 255, 255, 255) : Color.FromArgb(18, 0, 0, 0), 4 * u)) g.DrawEllipse(track, cx - vr, cy - vr, vr * 2, vr * 2);
                     if (volume > 0.001f)
-                    {
-                        using (var fill = new Pen(muted ? Color.FromArgb(120, 160, 160, 170) : accentA, 5 * u))
+                        using (var fill = new Pen(muted ? Color.FromArgb(150, 150, 154, 166) : cur.Tint, 4 * u))
                         {
                             fill.StartCap = fill.EndCap = LineCap.Round;
                             g.DrawArc(fill, cx - vr, cy - vr, vr * 2, vr * 2, -90, Math.Max(1f, 360f * volume));
                         }
-                    }
-                    using (var timeF = new Font(textFont, 40 * u, FontStyle.Bold, GraphicsUnit.Pixel))
-                    using (var smallF = new Font(textFont, 14 * u, GraphicsUnit.Pixel))
-                    using (var white = new SolidBrush(Color.White))
-                    using (var dim = new SolidBrush(Color.FromArgb(170, 220, 225, 240)))
+
+                    using (var timeF = new Font(textFont, 34 * u, FontStyle.Bold, GraphicsUnit.Pixel))
+                    using (var nameF = new Font(textFont, 20 * u, FontStyle.Bold, GraphicsUnit.Pixel))
+                    using (var smallF = new Font(textFont, 13 * u, GraphicsUnit.Pixel))
+                    using (var inkB = new SolidBrush(ink))
+                    using (var mutB = new SolidBrush(mut))
                     {
-                        g.DrawString(DateTime.Now.ToString("t", CultureInfo.CurrentCulture), timeF, white, new RectangleF(cx - cr, cy - 46 * u, cr * 2, 50 * u), center);
+                        float tw = (hr - 30 * u) * 2;
+                        var nameSize = g.MeasureString(cur.Label, nameF, (int)Math.Ceiling(tw), wrapTop);
+                        float timeH = timeF.GetHeight(g), nameH = Math.Min(nameSize.Height, nameF.GetHeight(g) * 2 + 2);
+                        float total = timeH + nameH + 10 * u + 24 * u + 10 * u + 16 * u;
+                        float y = cy - total / 2;
+                        g.DrawString(DateTime.Now.ToString("t", CultureInfo.CurrentCulture), timeF, inkB, new RectangleF(cx - tw / 2 - 10 * u, y, tw + 20 * u, timeH + 2), wrapTop);
+                        y += timeH;
+                        g.DrawString(cur.Label, nameF, inkB, new RectangleF(cx - tw / 2, y, tw, nameH + 2), wrapTop);
+                        y += nameH + 10 * u;
+                        float keysW = Keys2Width(g, u, new[] { "Select", "Close" });
+                        DrawKeys(g, u, cx - keysW / 2, y + 12 * u, new[] { new[] { "A", "Select" }, new[] { "B", "Close" } }, mut);
+                        y += 24 * u + 10 * u;
                         string vol = volume < 0 ? "No sound output" : muted ? "Muted" : "Volume " + Math.Round(volume * 100) + "%";
-                        g.DrawString(vol, smallF, dim, new RectangleF(cx - cr + 10 * u, cy + 8 * u, cr * 2 - 20 * u, 20 * u), center);
-                        if (output.Length > 0) g.DrawString(output, smallF, dim, new RectangleF(cx - cr + 16 * u, cy + 28 * u, cr * 2 - 32 * u, 20 * u), center);
+                        if (output.Length > 0) vol += "  \u00B7  " + output;
+                        g.DrawString(vol, smallF, mutB, new RectangleF(cx - tw / 2, y, tw, 36 * u), wrapTop);
                     }
 
-                    // Under the ring: what the chosen item does, then the buttons.
-                    var cur = items[selected];
+                    // Under the ring: what the chosen item does, then the other buttons.
                     string detail = confirming == selected && cur.Confirm != null ? cur.Confirm : cur.Detail;
+                    Color warn = dark ? Color.FromArgb(255, 255, 214, 102) : Color.FromArgb(255, 168, 98, 0);
                     using (var detailF = new Font(textFont, 20 * u, GraphicsUnit.Pixel))
-                    using (var b = new SolidBrush(confirming == selected ? Color.FromArgb(255, 255, 214, 102) : Color.FromArgb(235, 240, 242, 250)))
-                        g.DrawString(detail ?? "", detailF, b, new RectangleF(cx - 600 * u, cy + R + 34 * u, 1200 * u, 32 * u), center);
-                    DrawLegend(g, u, cx, cy + R + 92 * u);
+                    using (var b = new SolidBrush(confirming == selected ? warn : ink))
+                    using (var wrap = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Near })
+                        g.DrawString(detail ?? "", detailF, b, new RectangleF(cx - 600 * u, cy + R + 44 * u, 1200 * u, 56 * u), wrap);
+                    DrawLegend(g, u, cx, cy + R + 118 * u, ink, mut);
                 }
             }
         }
 
-        void DrawLegend(Graphics g, float u, float cx, float y)
+        static readonly Dictionary<string, Color> KeyColors = new Dictionary<string, Color>
         {
-            var parts = new List<string[]> { new[] { "A", "Select" }, new[] { "B", "Close" }, new[] { "X", "Mute" }, new[] { "R", "Volume" } };
-            if (battery.Length > 0) parts.Add(new[] { "", battery });
+            { "A", Color.FromArgb(255, 46, 160, 67) }, { "B", Color.FromArgb(255, 220, 58, 52) },
+            { "X", Color.FromArgb(255, 37, 112, 230) }, { "Y", Color.FromArgb(255, 196, 132, 0) }
+        };
+
+        float Keys2Width(Graphics g, float u, string[] labels)
+        {
+            using (var f = new Font(textFont, 15 * u, GraphicsUnit.Pixel))
+            {
+                float w = 0;
+                foreach (var l in labels) w += 22 * u + 7 * u + g.MeasureString(l, f).Width;
+                return w + 16 * u * (labels.Length - 1);
+            }
+        }
+
+        // Controller buttons as Xbox-style colored circles with their letter, each followed by what it does.
+        float DrawKeys(Graphics g, float u, float x, float y, string[][] parts, Color text)
+        {
             using (var f = new Font(textFont, 15 * u, GraphicsUnit.Pixel))
             using (var key = new Font(textFont, 12 * u, FontStyle.Bold, GraphicsUnit.Pixel))
-            using (var dim = new SolidBrush(Color.FromArgb(190, 220, 225, 240)))
-            using (var keyBg = new SolidBrush(Color.FromArgb(60, 255, 255, 255)))
+            using (var key2 = new Font(textFont, 9.5f * u, FontStyle.Bold, GraphicsUnit.Pixel))
             using (var white = new SolidBrush(Color.White))
             using (var mid = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
             {
-                float d = 24 * u, gapIn = 8 * u, gapOut = 28 * u, total = 0;
-                var widths = new List<float>();
-                foreach (var p in parts) { float w = g.MeasureString(p[1], f).Width; widths.Add(w); total += (p[0].Length > 0 ? d + gapIn : 0) + w; }
-                total += gapOut * (parts.Count - 1);
-                float x = cx - total / 2;
-                for (int i = 0; i < parts.Count; i++)
+                float d = 22 * u;
+                foreach (var p in parts)
                 {
-                    if (parts[i][0].Length > 0)
+                    if (p[0].Length > 0)
                     {
-                        g.FillEllipse(keyBg, x, y - d / 2, d, d);
-                        g.DrawString(parts[i][0], key, white, new RectangleF(x, y - d / 2, d, d), mid);
-                        x += d + gapIn;
+                        Color kc;
+                        if (!KeyColors.TryGetValue(p[0], out kc)) kc = dark ? Color.FromArgb(255, 88, 92, 106) : Color.FromArgb(255, 120, 124, 138);
+                        using (var kb = new SolidBrush(kc)) g.FillEllipse(kb, x, y - d / 2, d, d);
+                        g.DrawString(p[0], p[0].Length > 1 ? key2 : key, white, new RectangleF(x, y - d / 2 + 0.5f * u, d, d), mid);
+                        x += d + 7 * u;
                     }
-                    g.DrawString(parts[i][1], f, dim, new PointF(x, y - f.Height / 2f));
-                    x += widths[i] + gapOut;
+                    using (var tb = new SolidBrush(text)) g.DrawString(p[1], f, tb, new PointF(x, y - f.GetHeight(g) / 2f));
+                    x += g.MeasureString(p[1], f).Width + 16 * u;
                 }
+                return x;
+            }
+        }
+
+        void DrawLegend(Graphics g, float u, float cx, float y, Color ink, Color mut)
+        {
+            var parts = new List<string[]> { new[] { "X", "Mute" }, new[] { "RS", "Volume" } };
+            if (canEdit) parts.Add(new[] { "Y", "Edit this menu" });
+            if (battery.Length > 0) parts.Add(new[] { "", battery });
+            using (var f = new Font(textFont, 15 * u, GraphicsUnit.Pixel))
+            {
+                float total = 0;
+                foreach (var p in parts) total += (p[0].Length > 0 ? 29 * u : 0) + g.MeasureString(p[1], f).Width + 16 * u;
+                total -= 16 * u;
+                // a little more room between the groups than inside them
+                float x = cx - (total + 12 * u * (parts.Count - 1)) / 2;
+                foreach (var p in parts) x = DrawKeys(g, u, x, y, new[] { p }, p[0] == "Y" ? ink : mut) + 12 * u;
             }
         }
 
@@ -4112,9 +4276,11 @@ namespace LeanbackMode
         }
 
         // Saves a picture of the menu (for tests and the README), without showing it.
-        public static void RenderTo(string file, List<Item> items, Size size, int selectedIndex)
+        public static void RenderTo(string file, List<Item> items, Size size, int selectedIndex, bool dark)
         {
             var m = new QuickMenu(items, new Rectangle(Point.Empty, size), selectedIndex);
+            m.dark = dark;
+            m.canEdit = true;
             m.volume = 0.42f;
             m.output = "LG TV SSCR2";
             m.battery = "Battery full";
@@ -4520,36 +4686,51 @@ namespace LeanbackMode
         }
 
         // The items, clockwise from the top. Labels only; BuildMenu adds what they do.
+        // Each is Id|icon|#RRGGBB (icon and color optional, as the toolkit app's quick menu editor writes them):
+        // Mode, Sound, Keyboard, Windows, Sleep, Close, Desktop, ControllerOff, Mute, Screenshot, Lock,
+        // Run:C:\path\to\app.exe or Keys:Ctrl+Shift+T.
         public static List<QuickMenu.Item> MenuLayout(string spec, bool tv)
         {
             var list = new List<QuickMenu.Item>();
             foreach (var raw in (spec ?? "").Split(';'))
             {
-                string id = raw.Trim();
+                string[] parts = raw.Split('|');
+                string id = parts[0].Trim();
                 if (id.Length == 0) continue;
                 var it = new QuickMenu.Item { Id = id };
+                string defColor;
                 switch (id.ToLowerInvariant())
                 {
-                    case "mode": it.Glyph = tv ? "\uE770" : "\uE7F4"; it.Label = tv ? "Desktop mode" : "Leanback"; it.Detail = tv ? "Back to desktop mode" : "Switch to Leanback mode"; break;
-                    case "sound": it.Glyph = "\uE7F5"; it.Label = "Sound"; it.Detail = "Press A to play sound on the next output"; break;
-                    case "keyboard": it.Glyph = "\uE765"; it.Label = "Keyboard"; it.Detail = "Type with the touch keyboard"; break;
-                    case "windows": it.Glyph = "\uE7C4"; it.Label = "Windows"; it.Detail = "Pick an open window"; break;
-                    case "sleep": it.Glyph = "\uE708"; it.Label = "Sleep"; it.Detail = "Put the PC to sleep"; it.Confirm = "Press A again to put the PC to sleep"; break;
-                    case "close": it.Glyph = "\uE711"; it.Label = "Close"; it.Detail = "Close the app in front"; it.Confirm = "Press A again to close it"; break;
-                    case "desktop": it.Glyph = "\uE80F"; it.Label = "Show desktop"; it.Detail = "Minimize everything and show the desktop"; break;
-                    case "mute": it.Glyph = "\uE74F"; it.Label = "Mute"; it.Detail = "Mute or unmute the sound"; break;
-                    case "screenshot": it.Glyph = "\uE722"; it.Label = "Screenshot"; it.Detail = "Save a screenshot to Pictures > Screenshots"; break;
-                    case "lock": it.Glyph = "\uE72E"; it.Label = "Lock"; it.Detail = "Lock the PC"; break;
-                    case "controlleroff": it.Glyph = "\uE7E8"; it.Label = "Controller off"; it.Detail = "Switch the controller off and go back to desktop mode"; break;
+                    case "mode": it.Glyph = tv ? "\uE770" : "\uE7F4"; it.Label = tv ? "Desktop mode" : "Leanback"; it.Detail = tv ? "Back to desktop mode" : "Switch to Leanback mode"; defColor = "#4F86FF"; break;
+                    case "sound": it.Glyph = "\uE7F5"; it.Label = "Sound"; it.Detail = "Press A to play sound on the next output"; defColor = "#22C3E6"; break;
+                    case "keyboard": it.Glyph = "\uE765"; it.Label = "Keyboard"; it.Detail = "Type with the touch keyboard"; defColor = "#B07CFF"; break;
+                    case "windows": it.Glyph = "\uE7C4"; it.Label = "Task view"; it.Detail = "Pick an open window"; defColor = "#7C8CFF"; break;
+                    case "sleep": it.Glyph = "\uE708"; it.Label = "Sleep"; it.Detail = "Put the PC to sleep"; it.Confirm = "Press A again to put the PC to sleep"; defColor = "#98A2B5"; break;
+                    case "close": it.Glyph = "\uE711"; it.Label = "Close app"; it.Detail = "Close the app in front"; it.Confirm = "Press A again to close it"; defColor = "#FF5E6C"; break;
+                    case "desktop": it.Glyph = "\uE80F"; it.Label = "Show desktop"; it.Detail = "Minimize everything and show the desktop"; defColor = "#FFB938"; break;
+                    case "mute": it.Glyph = "\uE74F"; it.Label = "Mute"; it.Detail = "Mute or unmute the sound"; defColor = "#FF8A4C"; break;
+                    case "screenshot": it.Glyph = "\uE722"; it.Label = "Screenshot"; it.Detail = "Save a screenshot to Pictures > Screenshots"; defColor = "#FF7AC6"; break;
+                    case "lock": it.Glyph = "\uE72E"; it.Label = "Lock"; it.Detail = "Lock the PC"; defColor = "#7C8CFF"; break;
+                    case "controlleroff": it.Glyph = "\uE7E8"; it.Label = "Controller off"; it.Detail = "Switch the controller off and go back to desktop mode"; defColor = "#2FC98E"; break;
                     default:
+                        if (id.StartsWith("Keys:", StringComparison.OrdinalIgnoreCase))
+                        {
+                            string keys = id.Substring(5).Trim();
+                            if (keys.Length == 0) continue;
+                            it.Glyph = "\uE765"; it.Label = keys; it.Detail = "Press " + keys; defColor = "#FF8A4C";
+                            break;
+                        }
                         if (!id.StartsWith("Run:", StringComparison.OrdinalIgnoreCase)) continue;
                         string exe = id.Substring(4).Trim();
                         string name = Path.GetFileNameWithoutExtension(exe);
                         try { var vi = FileVersionInfo.GetVersionInfo(exe); if (!string.IsNullOrEmpty(vi.FileDescription)) name = vi.FileDescription; } catch { }
-                        if (name.Length > 14) name = name.Substring(0, 13) + "\u2026";
-                        it.Glyph = "\uE71D"; it.Label = name; it.Detail = "Open " + name;
+                        it.Glyph = "\uE71D"; it.Label = name; it.Detail = "Open " + name; defColor = "#A3D93B";
                         break;
                 }
+                string own = parts.Length > 1 ? QuickMenu.GlyphFor(parts[1].Trim()) : null;
+                if (own != null) { it.Glyph = own; it.OwnGlyph = true; }
+                Color c;
+                it.Tint = parts.Length > 2 && QuickMenu.TryColor(parts[2].Trim(), out c) ? c : QuickMenu.ParseColor(defColor);
                 list.Add(it);
                 if (list.Count == 8) break;
             }
@@ -4584,13 +4765,14 @@ namespace LeanbackMode
                     case "desktop": it.After = delegate { Inject.Combo("Win+D"); }; break;
                     case "mute":
                         it.Stay = true;
-                        try { if (Sound.GetMute()) { it.Label = "Unmute"; it.Glyph = "\uE767"; } } catch { }
+                        try { if (Sound.GetMute()) { it.Label = "Unmute"; if (!it.OwnGlyph) it.Glyph = "\uE767"; } } catch { }
                         var self = it;
                         it.Run = delegate
                         {
                             bool m = !Sound.GetMute();
                             Sound.SetMute(m);
-                            self.Label = m ? "Unmute" : "Mute"; self.Glyph = m ? "\uE767" : "\uE74F";
+                            self.Label = m ? "Unmute" : "Mute";
+                            if (!self.OwnGlyph) self.Glyph = m ? "\uE767" : "\uE74F";
                             return m ? "Sound muted" : "Sound on";
                         };
                         break;
@@ -4611,7 +4793,10 @@ namespace LeanbackMode
                             Log.Write(n > 0 ? "quick menu: switched " + n + " controller" + (n == 1 ? "" : "s") + " off" : "quick menu: Windows couldn't switch the controller off");
                         };
                         break;
-                    default: string run = it.Id; it.After = delegate { Inject.Combo(run); }; break;
+                    default:
+                        string run = it.Id.StartsWith("Keys:", StringComparison.OrdinalIgnoreCase) ? it.Id.Substring(5).Trim() : it.Id;
+                        it.After = delegate { Inject.Combo(run); };
+                        break;
                 }
             }
             return list;
@@ -4632,7 +4817,6 @@ namespace LeanbackMode
             GetWindowText(hwnd, t, t.Capacity);
             string title = t.ToString().Trim();
             if (title.Length == 0) return null;
-            if (title.Length > 48) title = title.Substring(0, 47) + "\u2026";
             return title;
         }
 

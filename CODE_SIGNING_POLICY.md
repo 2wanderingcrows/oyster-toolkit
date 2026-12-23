@@ -10,8 +10,12 @@ It is built from this repository by GitHub Actions
 ([`.github/workflows/build.yml`](.github/workflows/build.yml)) on GitHub-hosted
 runners. Only that build is signed, and only from the `main` branch.
 
-The tools it installs are not prebuilt: their source code is inside the setup
-app and is compiled on your PC with the C# compiler that ships with Windows.
+It also covers each tool's app (`OysterToolkit.exe`, `SoundMixer.exe` and the
+others) and the standalone updater (`OysterUpdater.exe`). The same workflow
+builds them from the source in [`tools/`](tools) with the C# compiler that
+ships with Windows (each tool's `Build.ps1`, run by
+[`scripts/build-tools.ps1`](scripts/build-tools.ps1)), and the setup app and
+`install.ps1` carry those signed files.
 
 ## Team roles
 

@@ -25,6 +25,7 @@ if ((Test-Path -LiteralPath $exe) -and (Test-Path -LiteralPath (Join-Path $targe
     Start-Process -FilePath $exe -ArgumentList '--web-apps-back' -WindowStyle Hidden -Wait -ErrorAction SilentlyContinue
 }
 Remove-ItemProperty -Path $runKey -Name $AppName -ErrorAction SilentlyContinue
+Remove-Item -LiteralPath (Join-Path ([Environment]::GetFolderPath('Programs')) 'Sound Mixer.lnk') -Force -ErrorAction SilentlyContinue
 
 # If Sound Mixer took the place of Windows' volume icon, give it back.
 $marker = Join-Path $target 'replaced-windows-icon.txt'

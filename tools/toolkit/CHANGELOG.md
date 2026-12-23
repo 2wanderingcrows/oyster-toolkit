@@ -1,8 +1,48 @@
 # Toolkit tray app changelog
 
-## 2.26
+## 2.36
 - Window Tabs page: new "Apps' own menu items" switch, for the per-app sections in a group's taskbar menu.
 - Help: "Where are my apps' own right-click items when they're grouped?"
+
+## 2.35
+- Installs and updates now bring the app ready-built from its public source on GitHub, the same file for everyone, instead of building it on your PC. Updates are quicker, and Microsoft Defender sees one known file instead of a new one on every PC, which makes false alarms rarer.
+- The Help page's answer about Windows Defender no longer says the toolkit is built on your PC.
+
+## 2.34
+- The settings window no longer flashes white the first time you open it after the toolkit starts. 2.33 fixed this for opening it again, but the first open could still show a white frame now and then.
+
+## 2.33
+- The settings window no longer flashes white as it opens, whether you open it from the tray menu's Open Oyster Toolkit or the panel's gear. It now waits until it's fully drawn before it appears, then fades in softly.
+
+## 2.32
+- A tool that's switched on now comes back by itself if its program stops running. Before, a tool that was ended from outside (or quit without a crash report) stayed gone until the next sign-in, while its tile said "On, starting". The toolkit now starts it again once it has been missing for 20 seconds.
+- This covers Sound Mixer, Window Tabs, Focus Guard, AutoZoom and Game Mode. It never happens while the toolkit or that tool is paused, while the tool is being turned on or off, or during an update. If a tool keeps stopping, the toolkit tries three times in an hour and then leaves it alone, and the log says so.
+
+## 2.30
+- Live previews in settings. They change as soon as you flip a setting:
+  - Window Tabs: a window with its tabs and its taskbar button, showing tab style, the + button, compact tabs, tab colors, glass, the taskbar badge and its size.
+  - Focus Guard: the page a blocked site shows in the mode you're editing.
+  - Sound Mixer: the "Microphone off" pill on a little screen, at the top or just above the taskbar.
+
+## 2.29
+- Leanback Mode's quick menu is now yours to set up. Under Quick menu, a small dial shows your menu: click a spot to choose what it does (an action, an app to open or keys to press), its icon and its color, move it left or right, or remove it. Add a spot (up to 8) or reset to the menu it came with.
+- Pressing Y in the quick menu on the TV opens this page at the quick menu.
+- Help has a new entry on changing the quick menu.
+
+## 2.28
+- Scrolling in the settings window is smoother. On PCs with an NVIDIA graphics card, the settings window drew everything on the CPU, which couldn't redraw the glass look fast enough to keep up with the screen; it now uses the graphics card while it's open. The tray panel, menus and tooltips still draw on the CPU.
+- A mouse wheel notch now eases in and out, and quick notches in a row build up speed and coast to a stop instead of starting over each time. Touchpad scrolling stays right under your fingers.
+
+## 2.27
+- Sound Mixer is always on now. Its tray panel tile and its On/Off switches are gone, Pause 1 hour and Turn off all leave it running, and profiles no longer switch it. If you had turned it off, it comes back on by itself.
+- The microphone tile stays, and keeps working while the toolkit is paused.
+- New tray panel order: Desktop/Leanback mode, Focus Guard, Window Tabs, Game Mode, Microphone, AutoZoom, Defender. Your panel takes this order once; you can still drag tiles around afterward.
+
+## 2.26
+- Settings pages are about settings now. The intro paragraphs under each tool's name are gone, apart from a short line where it explains how a page works (AutoZoom, Privacy and security, Profiles).
+- Sound Mixer's page no longer has the big "Playing on" banner or the note under it. "Open the mixer" is a small link beside the Sliders heading, so you can still watch style changes as you make them.
+- Game Mode's banner is gone; turn a mode on or off from its own card. Window Tabs' banner is a plain "Open groups" row with Ungroup all.
+- Shorter notes at the bottom of Sound Mixer, Window Tabs, Game Mode and Privacy and security, and the All tools banner just says how many tools are on.
 
 ## 2.25
 - Sound Mixer page: Soft white is now the default glow color for the media card. If you picked a glow color before, you keep it.

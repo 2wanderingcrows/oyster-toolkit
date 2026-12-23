@@ -64,12 +64,15 @@ try {
         Say '     Keeping your settings.ini.'
     }
 
-    Say '2/4  Building it with the compiler built into Windows...'
-    $code = [System.IO.File]::ReadAllText($source)
-    if (Test-Path -LiteralPath $exe) { Remove-Item -LiteralPath $exe -Force }
-    Add-Type -TypeDefinition $code -Language CSharp `
-             -OutputAssembly $exe -OutputType WindowsApplication -IgnoreWarnings
-    if (-not (Test-Path -LiteralPath $exe)) { throw 'The build finished but StartupMinimizer.exe was not created.' }
+    $prebuilt = Join-Path $here "$AppName.exe"
+    if (Test-Path -LiteralPath $prebuilt) {
+        Say '2/4  Copying the app (built from this source on GitHub)...'
+        if (Test-Path -LiteralPath $exe) { Remove-Item -LiteralPath $exe -Force }
+        Copy-Item -LiteralPath $prebuilt -Destination $exe -Force
+    } else {
+        Say '2/4  Building it with the compiler built into Windows...'
+        & (Join-Path $here 'Build.ps1') -Out $exe
+    }
 
     Say '3/4  Setting it to run when you sign in...'
     # If you turned Startup Minimizer off in the toolkit, leave it off.

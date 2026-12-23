@@ -77,8 +77,9 @@ WHAT IT DOES (AND DOESN'T DO)
   those apps show as off in Task Manager. Nothing is deleted, and turning
   Startup Minimizer off or removing it switches them back on.
 - It never connects to the internet.
-- It's built on your PC from StartupMinimizer.cs (readable source code) using
-  the C# compiler that already comes with Windows. No admin rights needed.
+- StartupMinimizer.exe is built from StartupMinimizer.cs (readable source code)
+  by GitHub Actions with the C# compiler that comes with Windows, so everyone
+  gets the same file. No admin rights needed.
 - It lives in %LOCALAPPDATA%\StartupMinimizer and keeps a small log there
   (log.txt) with one line per app it minimized or opened.
 

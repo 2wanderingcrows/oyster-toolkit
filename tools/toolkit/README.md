@@ -6,11 +6,12 @@
 One icon in the system tray for the whole toolkit.
 
 - **Click the icon** for quick switches: a Leanback card with a Lean back (or Desktop) button,
-  and a round toggle for each installed tool: Leanback Mode, the controller mouse, Media Tab Jump, AutoZoom, Focus Guard, Sound Mixer, Window Tabs, a Microphone toggle that mutes and unmutes your
-  microphone in every app (through Sound Mixer) and Game Mode. Each one glows in its own color when it's on; the microphone is green while it works and red, with a slash, while it's muted.
+  and a toggle for each installed tool, in this order: Leanback Mode (Desktop mode or Leanback), Focus Guard, Window Tabs, Game Mode,
+  a Microphone toggle that mutes and unmutes your microphone in every app (through Sound Mixer), AutoZoom and Defender.
+  Sound Mixer has no toggle: it is always on. Each one glows in its own color when it's on; the microphone is green while it works and red, with a slash, while it's muted.
   Drag a toggle to move it; the panel remembers the order. **Right-click a toggle** for its menu, as in
   Windows' Quick Settings: Go to settings, Turn off, Restart, Remove from panel, Check for updates, plus
-  shortcuts for that tool (Sound Mixer's output and Mute all sound, the microphone's level lock and
+  shortcuts for that tool (the microphone's level lock and
   history, Back to desktop and the controller mouse, Ungroup all windows, Add the app you were using to
   AutoZoom, Pause AutoZoom or Focus Guard for a while, Game Mode's modes). Tools you haven't installed,
   and ones you removed from the panel, fold into one "more" tile: click it for the list, with an
@@ -62,7 +63,7 @@ button on their tile and at the top of their page, which adds just that tool.
 
 ## Profiles
 
-A profile remembers which tools are on and the settings of Leanback Mode, Media
+A profile remembers which tools are on (Sound Mixer is always on) and the settings of Leanback Mode, Media
 Tab Jump, AutoZoom, Focus Guard, Sound Mixer and Window Tabs. Set things up the way you like them at your
 desk, save that as **Desk**; set them up for the couch, save **Couch**. Then
 switch from the tray menu (click the icon, or right-click > **Profile**).
@@ -81,7 +82,8 @@ switch from the tray menu (click the icon, or right-click > **Profile**).
 
 ## Install
 
-Double-click `Install.cmd`. It builds the app on your PC and starts it with the
+Double-click `Install.cmd`. It builds the app on your PC (the website's setup
+brings a ready-built copy instead) and starts it with the
 settings window open. It then starts each time you sign in, and it's in the
 Start menu as **Oyster Toolkit** (that opens the settings window).
 
@@ -135,8 +137,9 @@ at sign-in, and Leanback Mode shows its own tray icon again.
 - **Microsoft Defender.** The toolkit only reads Defender's status (through WMI, which needs no
   administrator rights) and never changes Defender's settings. Earlier versions (up to 1.96) could
   turn real-time protection off; Defender treats any app that does that as a threat, so it's gone.
-- It's built on your PC from `OysterToolkit.cs` and the `.xaml`
-  layout files (readable source) with the C# compiler that comes with Windows.
+- `OysterToolkit.exe` is built from `OysterToolkit.cs` and the `.xaml`
+  layout files (readable source) by GitHub Actions with the C# compiler that
+  comes with Windows, so everyone gets the same file.
   No admin rights needed.
 - It lives in `%LOCALAPPDATA%\OysterToolkit\App`, with its settings
   and a small log (`log.txt`) one folder up.

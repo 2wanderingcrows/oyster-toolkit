@@ -1,6 +1,6 @@
 # Window Tabs changelog
 
-## 1.35
+## 1.38
 - Right-clicking a group's taskbar button now shows each app's own menu too. Every app in the group gets a section named after it, with what its own taskbar button would show: its tasks (like New window or New Private window), pinned and recent items, and its own extras (like Teams' status, or a browser's recently closed tabs). Ungroup and Save group come last. The group's own tabs are no longer listed there, which leaves more room for the apps' items (switch tabs from the previews or the tab row).
 - Store apps' items show their real names and their own icons (like Teams' status dots), not an internal app name.
 - Items run the app exactly as its own menu would. Store apps like the new Teams are started the same way Windows starts them.
@@ -10,6 +10,14 @@
 - Taskbar previews of a group's tabs are now all the same size and shape, matching the group's window, every time you point at the button. A tab's picture is kept fresh while it's in front, so a tab you switch away from shows a real preview instead of its app icon.
 - Previews no longer flash white when they appear (seen with Aloha and other browsers): the last picture shows at once and a fresh one follows, and a blank picture never replaces a real one.
 - Pointing at the taskbar button no longer makes a browser-based app in front (like Aloha, or the new Teams and Outlook) flash white: Window Tabs copies what's on screen instead of asking the app to redraw itself, and leaves a covered browser window alone. The full-size view you get while pointing at a preview uses the saved picture too, so the window itself no longer flashes the first time you point at it.
+
+## 1.37
+- Installs and updates now bring the app ready-built from its public source on GitHub, the same file for everyone, instead of building it on your PC. Updates are quicker, and Microsoft Defender sees one known file instead of a new one on every PC, which makes false alarms rarer.
+
+## 1.36
+- If Window Tabs ever closes without being told to, its log now says when and why (and notes when Windows shuts down or signs out), to help track down a copy that went away.
+- After Window Tabs restarts and brings your groups back, the tabs behind the front one now get a picture in the taskbar preview within a few seconds, instead of only the app's icon until you'd switched to them once. Each one is shown for a moment right behind the front window, where you can't see it, so its picture can be taken.
+- Together with toolkit 2.32, which starts Window Tabs again when it stops running, holding Shift to make tabs no longer stops working until the next sign-in.
 
 ## 1.34
 - Smoother, sharper tab edges. The rounded corners, outlines and glass highlights of the tabs, the + button, the +N pill and the compact tab bar are now drawn at four times the detail and scaled down, so they no longer look jagged or stair-stepped, at any display scale.

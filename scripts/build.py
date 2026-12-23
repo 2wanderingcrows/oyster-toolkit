@@ -1,7 +1,14 @@
 #!/usr/bin/env python3
 """Build the all-in-one installer and the website from the tools/ folder.
 
-Usage:  python scripts/build.py
+Usage:  python scripts/build.py                    installer with each tool's source only
+        python scripts/build.py --stage <dir>      write the tool folders as packed, for building
+        python scripts/build.py --binaries <dir>   installer that also carries the built apps
+
+Every tool's app is built once on GitHub (scripts/build-tools.ps1 runs each tool's Build.ps1 on the
+--stage folders) and packed with --binaries, so every PC gets the same file, which can be code-signed.
+Each Install.ps1 copies that file into place, and runs Build.ps1 itself only when there is none (a
+build without --binaries, or a tool folder copied straight from the repository).
 
 Writes to dist/ (not committed; GitHub Actions publishes it to GitHub Pages):
   dist/install.ps1                 for:  irm <site>/install.ps1 | iex
@@ -79,7 +86,8 @@ def load_tools():
         for key in ("install", "uninstall"):
             if not (folder / meta[key]).is_file():
                 fail(f"{meta_path}: {key} script '{meta[key]}' doesn't exist")
-        files = sorted(p for p in folder.rglob("*") if p.is_file() and p.name != "tool.json")
+        # CLAUDE.md holds the tool's rules for Claude sessions; users don't need it on their PC.
+        files = sorted(p for p in folder.rglob("*") if p.is_file() and p.name not in ("tool.json", "CLAUDE.md"))
         meta["files"] = [(p.relative_to(folder).as_posix().replace("/", "\\"), p.read_bytes()) for p in files]
         if meta["id"] == "toolkit":
             # The tray app compares its own version with the installed one to decide whether it needs
@@ -101,6 +109,39 @@ def load_tools():
         fail("no tools found in tools/")
     tools.sort(key=lambda t: (t["order"], t["name"].lower()))
     return tools
+
+
+def stage(tools, out):
+    """The tool folders exactly as the installer packs them (tool.json and CLAUDE.md left out, the tray app's
+    version stamped), plus the updater, for scripts/build-tools.ps1 to build on Windows."""
+    if out.exists():
+        shutil.rmtree(out)
+    for t in tools:
+        for name, data in t["files"]:
+            f = out / t["id"] / name.replace("\\", "/")
+            f.parent.mkdir(parents=True, exist_ok=True)
+            f.write_bytes(data)
+    for name in ("OysterUpdater.cs", "Build.ps1"):
+        f = out / "updater" / name
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_bytes((ROOT / "updater" / name).read_bytes())
+    print(f"Staged {len(tools)} tool(s) and the updater in {out}")
+
+
+def add_binaries(tools, bins):
+    """Every tool with a Build.ps1 carries the app GitHub built from it (<bins>/<id>/<App>.exe), next to its
+    source. A missing one fails the build, so the website never ships an installer that compiles on the PC."""
+    for t in tools:
+        if not any(name == "Build.ps1" for name, _ in t["files"]):
+            continue
+        exes = sorted((bins / t["id"]).glob("*.exe"))
+        if len(exes) != 1:
+            fail(f"{bins / t['id']} should hold exactly one built .exe for {t['name']} (found {len(exes)})")
+        t["files"].append((exes[0].name, exes[0].read_bytes()))
+    updater = bins / "updater" / "OysterUpdater.exe"
+    if not updater.is_file():
+        fail(f"{updater} is missing")
+    return updater.read_bytes()
 
 
 def tool_block(t):
@@ -285,17 +326,20 @@ def build_manifest(tools, build):
     return "\r\n".join(lines) + "\r\n"
 
 
-def updater_parts():
-    """The standalone updater's source (updater/OysterUpdater.cs), embedded in every installer. It keeps
-    tools installed without the tray app up to date. The stamp changes whenever the source does, so an
-    installer only rebuilds it when it changed."""
+def updater_parts(exe=None):
+    """The standalone updater (updater/OysterUpdater.cs), embedded in every installer. It keeps tools
+    installed without the tray app up to date. With the app GitHub built from it, the installer carries
+    that too and puts it in place; without, the installer builds it. The stamp changes whenever what it
+    carries does, so an installer only replaces it when it changed."""
     data = (ROOT / "updater" / "OysterUpdater.cs").read_bytes()
-    return base64.b64encode(data).decode(), hashlib.sha1(data).hexdigest()[:12]
+    stamp = hashlib.sha1(exe if exe else data).hexdigest()[:12]
+    return base64.b64encode(data).decode(), (base64.b64encode(exe).decode() if exe else ""), stamp
 
 
-def make_script(template, tools, build):
-    updater, stamp = updater_parts()
+def make_script(template, tools, build, updater_exe=None):
+    updater, updater_bin, stamp = updater_parts(updater_exe)
     script = (template.replace("__TOOLS__", ",\n".join(tool_block(t) for t in tools))
+                      .replace("__UPDATER_EXE__", updater_bin)
                       .replace("__UPDATER__", updater)
                       .replace("__UPDATER_STAMP__", stamp)
                       .replace("__BUILD__", build)
@@ -400,19 +444,202 @@ def check_focus_ring():
         fail("buttons could keep a ring after a click: " + "; ".join(problems))
 
 
+def _sources(suffixes, folders=None):
+    """(path, text) of every file with one of these suffixes under the apps' folders."""
+    out = []
+    for folder in folders or (TOOLS, ROOT / "setup", ROOT / "updater"):
+        for f in sorted(folder.rglob("*")):
+            if f.is_file() and f.suffix.lower() in suffixes:
+                out.append((f, f.read_text(encoding="utf-8", errors="replace")))
+    return out
+
+
+def _cs_strings(line):
+    """The string literals on one line of C#, skipping a line that is only a comment."""
+    if line.lstrip().startswith("//"):
+        return []
+    return [m.group(1) for m in re.finditer(r'@?"((?:[^"\\]|\\.)*)"', line)]
+
+
+def _user_text(include_cs=True):
+    """(place, text) of everything a user reads: READMEs, the site, XAML text and C# string literals."""
+    out = []
+    docs = [ROOT / "README.md", ROOT / "site" / "showcase.json", ROOT / "site" / "index.template.html"]
+    docs += sorted(TOOLS.glob("*/README.md"))
+    for f in docs:
+        if f.is_file():
+            for n, line in enumerate(f.read_text(encoding="utf-8").splitlines(), 1):
+                out.append((f"{f.relative_to(ROOT)}:{n}", line))
+    for f, text in _sources((".xaml",)):
+        for n, line in enumerate(text.splitlines(), 1):
+            for a in re.finditer(r'\b(Text|Content|Header|ToolTip|Title|Tag)="([^"]*)"', line):
+                out.append((f"{f.relative_to(ROOT)}:{n}", a.group(2)))
+    if include_cs:
+        for f, text in _sources((".cs",)):
+            for n, line in enumerate(text.splitlines(), 1):
+                if "spelling-ok" in line:
+                    continue
+                for s in _cs_strings(line):
+                    out.append((f"{f.relative_to(ROOT)}:{n}", s))
+    return out
+
+
+BRITISH = re.compile(r"\b(colour\w*|favourite\w*|behaviour\w*|centre[sd]?|centring|grey\w*|"
+                     r"(organ|custom|recogn|minim|maxim|optim|personal|summar|prior|initial|real|synchron|normal|"
+                     r"apolog|categor|visual|util|author|emphas)is(e|ed|es|ing|ation)s?)\b", re.I)
+
+
+def check_american_spelling():
+    """Max's rule: American spelling everywhere users read (color, gray, recognize). A line that has to match
+    another app's own British text (a button name to find) carries the comment spelling-ok."""
+    found = [f"{place} ({m.group(0)})" for place, text in _user_text() if "spelling-ok" not in text
+             for m in BRITISH.finditer(text)]
+    if found:
+        fail("British spelling in text users read (use American spelling): " + ", ".join(found))
+
+
+EMOJI = re.compile("[\U0001F000-\U0001FAFF\u2600-\u27BF\u2B00-\u2BFF\uFE0F]")
+
+
+def check_no_emoji():
+    """Max's rule: no emoji in READMEs, the site or the apps' text."""
+    found = [place for place, text in _user_text() if EMOJI.search(text)]
+    found += [f"{f.relative_to(ROOT)}" for f in sorted(TOOLS.glob("*/CHANGELOG.md"))
+              if EMOJI.search(f.read_text(encoding="utf-8"))]
+    if found:
+        fail("emoji in user-facing text: " + ", ".join(found))
+
+
+def check_no_hand_cursor():
+    """Max's rule: never the hand/pointer cursor anywhere. Keep the arrow and show a hover shade instead."""
+    banned = re.compile(r"Cursors\.Hand\b|Cursor=\"Hand\"|IDC_HAND\b|\b32649\b")
+    found = [f"{f.relative_to(ROOT)}:{n}" for f, text in _sources((".cs", ".xaml"))
+             for n, line in enumerate(text.splitlines(), 1) if banned.search(line)]
+    if found:
+        fail("hand cursor used (keep the arrow and add a hover shade): " + ", ".join(found))
+
+
+def check_defender_read_only():
+    """Max's rule since tray 1.97: the toolkit only reads Microsoft Defender's status. Nothing may change Defender's
+    settings or add exclusions (that got the tray app flagged as a Trojan)."""
+    banned = re.compile(r"(Set|Add|Remove)-MpPreference|Exclusion(Path|Process|Extension)|DisableAntiSpyware|"
+                        r"MpPreference\W{1,6}(Set|Add|Remove)\b|Windows Defender.{1,3}Exclusions", re.I)
+    found = [f"{f.relative_to(ROOT)}:{n}" for f, text in _sources((".cs", ".ps1", ".cmd", ".xaml"),
+                                                                     (TOOLS, ROOT / "setup", ROOT / "updater", ROOT / "scripts"))
+             for n, line in enumerate(text.splitlines(), 1) if banned.search(line)]
+    if found:
+        fail("code that changes Microsoft Defender (the toolkit may only read its status): " + ", ".join(found))
+
+
+# The only files allowed to name the old product: they carry deliberate migration fallbacks for old installs.
+OLD_NAME_FALLBACKS = {"scripts/installer-template.ps1", "setup/Setup.cs", "tools/toolkit/Install.ps1",
+                      "tools/toolkit/Uninstall.ps1", "tools/toolkit/OysterToolkit.cs"}
+
+
+def check_old_names():
+    """Max's rule: the toolkit is Oyster. Nothing new says "Windows Unlocked" or "wut" (env vars, folders, copy)."""
+    banned = re.compile(r"windows ?unlocked|\bwut(_\w+)?\b", re.I)
+    found = []
+    for f, text in _sources((".cs", ".ps1", ".cmd", ".xaml", ".md", ".json", ".html", ".py", ".yml"),
+                            (TOOLS, ROOT / "setup", ROOT / "updater", ROOT / "scripts", ROOT / "site")):
+        rel = f.relative_to(ROOT).as_posix()
+        if rel in OLD_NAME_FALLBACKS or f.name in ("CHANGELOG.md", "CLAUDE.md") or rel == "scripts/build.py":
+            continue
+        found += [f"{rel}:{n}" for n, line in enumerate(text.splitlines(), 1) if banned.search(line)]
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    found += [f"README.md:{n}" for n, line in enumerate(readme.splitlines(), 1) if banned.search(line)]
+    if found:
+        fail("old product name (use Oyster names): " + ", ".join(found))
+
+
+def check_changelog_version():
+    """Every version bump has its own section at the top of the tool's CHANGELOG.md (the release notes)."""
+    for meta_path in sorted(TOOLS.glob("*/tool.json")):
+        version = str(json.loads(meta_path.read_text(encoding="utf-8"))["version"])
+        log = meta_path.parent / "CHANGELOG.md"
+        if not log.is_file():
+            fail(f"{meta_path.parent.relative_to(ROOT)} has no CHANGELOG.md")
+        top = next((l[3:].strip() for l in log.read_text(encoding="utf-8").splitlines() if l.startswith("## ")), None)
+        if top != version:
+            fail(f"{log.relative_to(ROOT)}: the top section is '## {top}' but tool.json says {version}; add a section for {version}")
+
+
+def check_install_scripts():
+    """Install and uninstall scripts run silently during automatic updates: plain ASCII, and they never wait for
+    the user."""
+    for f in sorted(TOOLS.glob("*/*.ps1")):
+        data = f.read_bytes()
+        if not data.isascii():
+            fail(f"{f.relative_to(ROOT)} must be plain ASCII")
+        for n, line in enumerate(data.decode("ascii").splitlines(), 1):
+            code = line.split("#")[0]
+            if re.search(r"\bRead-Host\b|^\s*pause\s*$|\[Console\]::ReadKey", code, re.I):
+                fail(f"{f.relative_to(ROOT)}:{n}: waits for the user (updates run it in a hidden window)")
+
+
+def check_prebuilt_apps():
+    """Users get the app GitHub built (and signs), so each tool has a Build.ps1 that compiles it, and its
+    Install.ps1 copies the built copy into place, calling Build.ps1 only when there is none. An Install.ps1
+    that compiles by itself would put a different, unsigned exe on every PC (see CLAUDE.md)."""
+    for meta_path in sorted(TOOLS.glob("*/tool.json")):
+        folder = meta_path.parent
+        if not list(folder.glob("*.cs")):
+            continue
+        rel = folder.relative_to(ROOT)
+        if len(list(folder.glob("*.cs"))) != 1:
+            fail(f"{rel}: Build.ps1 builds one .cs file per tool")
+        if not (folder / "Build.ps1").is_file():
+            fail(f"{rel} has no Build.ps1 (see CLAUDE.md, Adding a tool)")
+        install = (folder / "Install.ps1").read_text(encoding="ascii")
+        code = "\n".join(line.split("#")[0] for line in install.splitlines())
+        if "Build.ps1" not in code:
+            fail(f"{rel}/Install.ps1 must call Build.ps1 when there is no ready-built app next to it")
+        if re.search(r"/out:|-OutputAssembly|csc\.exe", code, re.I):
+            fail(f"{rel}/Install.ps1 compiles the app itself; leave that to Build.ps1 (see CLAUDE.md)")
+
+
+def check_tool_rules_files():
+    """Every tool keeps its standing rules in tools/<id>/CLAUDE.md, which Claude sessions read first. Sound Mixer is
+    always on, so it never has startup entries a toolkit install would park."""
+    for meta_path in sorted(TOOLS.glob("*/tool.json")):
+        if not (meta_path.parent / "CLAUDE.md").is_file():
+            fail(f"{meta_path.parent.relative_to(ROOT)} has no CLAUDE.md with its rules (see the other tools)")
+    sm = TOOLS / "soundmixer" / "tool.json"
+    if sm.is_file() and json.loads(sm.read_text(encoding="utf-8")).get("startup"):
+        fail("tools/soundmixer/tool.json: Sound Mixer is always on, so it must not list startup entries")
+
+
 def main():
     check_presets()
     check_no_ellipses()
     check_focus_ring()
+    check_no_hand_cursor()
+    check_defender_read_only()
+    check_american_spelling()
+    check_no_emoji()
+    check_old_names()
+    check_changelog_version()
+    check_install_scripts()
+    check_tool_rules_files()
+    check_prebuilt_apps()
     sys.path.insert(0, str(ROOT / "scripts"))
     import icons
     stale = icons.check()
     if stale:
         sys.exit("The icon set is out of date in: " + ", ".join(stale) + ". Run python scripts/icons.py")
     tools = load_tools()
+    args = sys.argv[1:]
+    if len(args) == 2 and args[0] == "--stage":
+        stage(tools, Path(args[1]).resolve())
+        return
+    updater_exe = None
+    if len(args) == 2 and args[0] == "--binaries":
+        updater_exe = add_binaries(tools, Path(args[1]).resolve())
+    elif args:
+        fail("usage: build.py [--stage <dir> | --binaries <dir>]")
     build = build_id()
     template = (ROOT / "scripts" / "installer-template.ps1").read_text(encoding="utf-8")
-    script = make_script(template, tools, build)
+    script = make_script(template, tools, build, updater_exe)
 
     DIST.mkdir(exist_ok=True)
     (DIST / "install.ps1").write_bytes(script.encode("ascii"))
@@ -420,13 +647,14 @@ def main():
     # One tool on its own: the same installer holding just that tool (install-leanback.cmd).
     for t in tools:
         header = CMD_HEADER.replace("title Oyster Toolkit", f"title {t['name']} - Oyster Toolkit")
-        (DIST / f"install-{t['id']}.cmd").write_bytes((header + make_script(template, [t], build)).encode("ascii"))
+        (DIST / f"install-{t['id']}.cmd").write_bytes((header + make_script(template, [t], build, updater_exe)).encode("ascii"))
     (DIST / "manifest.ini").write_bytes(build_manifest(tools, build).encode("ascii"))
     (DIST / "index.html").write_text(build_site(tools, build), encoding="utf-8")
     assets = ROOT / "site" / "assets"
     if assets.is_dir():
         shutil.copytree(assets, DIST / "assets", dirs_exist_ok=True, ignore=shutil.ignore_patterns("*.webp.src"))
-    print(f"Built {len(tools)} tool(s): {', '.join(t['name'] for t in tools)}")
+    print(f"Built {len(tools)} tool(s): {', '.join(t['name'] for t in tools)}"
+          + (" with their apps built on GitHub" if updater_exe else " as source only (each PC builds them)"))
     print(f"Build {build} -> {DIST}")
 
 

@@ -13,7 +13,7 @@ It also does a few things Windows doesn't:
 
 - Shortcuts for the app in front: louder, quieter, mute.
 - Scroll on the tray icon to change the volume, middle-click it to mute. When your
-  sound is muted the icon turns grey with a round red badge, so you can't miss it.
+  sound is muted the icon turns gray with a round red badge, so you can't miss it.
 - Apps get back the volume you gave them, every time they start playing.
 - Pin your headphones or TV, and sound switches to them whenever they connect.
 - Your microphone right below, and one shortcut (Ctrl+Alt+M) that mutes it in
@@ -35,6 +35,8 @@ INSTALL
 3. Wait for "Done!", then press any key to close the window.
 
 It starts automatically each time you sign in.
+
+It's in the Start menu too: search for Sound Mixer to open the mixer.
 
 Its tray icon is a slider above a speaker, with a green knob and a green
 speaker, so you can tell it apart from Windows' own. The knob slides along
@@ -94,7 +96,7 @@ right now. For each app:
 - Click the round output button on the right (a headset, speakers or a screen:
   the kind of device the app plays on) to send it to another output, for
   example music to your headphones and a game to the speakers. A menu opens
-  over the mixer; pick an output and it closes. Grey means it follows Windows'
+  over the mixer; pick an output and it closes. Gray means it follows Windows'
   default; in color, you picked one for it.
 
 With more than one microphone plugged in, click the microphone's name to pick
@@ -130,7 +132,7 @@ sound, and a microphone icon of its own in the tray (green when on, red when
 off, click to switch). In Leanback Mode you can put the shortcut on a
 controller button too.
 
-Lock the level: click the padlock at the end of the microphone's slider. From
+Lock the level: click the padlock beside the microphone's settings button. From
 then on, if an app or Windows changes your microphone's level (some call apps
 quietly turn it down), Sound Mixer gently glides it back to where you set it.
 You can still change it yourself: drag the slider in the mixer and that
@@ -263,11 +265,11 @@ WHAT IT DOES (AND DOESN'T DO)
   the like is the app's own. A player in a browser tab that's behind another
   tab can't be read, so its card shows no like buttons until that tab is in
   front. Shuffle works the same way for players that don't offer it to Windows.
-- Play never brings a player's window forward. If a player says yes to play
-  but stays paused (Edge does this with a tab it put to sleep), the card asks
-  again and then presses the player's own Play button with UI Automation. A tab
-  behind other tabs is shown inside its window just long enough for that, then
-  the tab you had open there comes back.
+- Play never brings a player's window forward, switches tabs or takes the
+  focus. It only uses Windows' media controls: if a player says yes but stays
+  paused (Edge does this with a tab it has put to sleep), the card asks again
+  and tries the play/pause toggle, then leaves it. Click the card itself to go
+  to the player.
 - For a song or video playing in Chrome or Edge, the browser only gives
   Windows a small picture. Sound Mixer looks in the files that browser saved in
   the last few minutes (its cache, on your PC) for the same picture in full
@@ -294,14 +296,19 @@ WHAT IT DOES (AND DOESN'T DO)
   (or uses a short built-in list of well-known ones). It changes that app's
   Start menu, desktop and taskbar shortcuts, and puts them back when you move
   it back or remove Sound Mixer.
+- So the site doesn't keep offering to install it, the web app is also
+  installed inside that copy, using the browser's own install (through its
+  DevTools, on a hidden copy that only listens on your PC and closes right
+  after). The extra shortcuts and Apps list entry the browser makes for it are
+  taken away.
 - It remembers each app's volume in %LOCALAPPDATA%\SoundMixer\volumes.ini, by
   program name (like spotify.exe). Delete a line to make it forget an app.
 - Sending an app to another output needs Windows 10 (April 2018 update) or
   newer. It uses the same switch as Settings > Volume mixer > Output device.
   Credit to the EarTrumpet project, which worked out how to reach it.
-- It's built on your PC from SoundMixer.cs and Mixer.xaml (readable source
-  code) using the C# compiler that already comes with Windows. No admin rights
-  needed.
+- SoundMixer.exe is built from SoundMixer.cs and Mixer.xaml (readable source
+  code) by GitHub Actions with the C# compiler that comes with Windows, so
+  everyone gets the same file. No admin rights needed.
 - "Use it as the Windows volume icon" turns on the Windows setting "Remove
   the volume control icon" for your account only (HideSCAVolume under
   HKCU\Software\Microsoft\Windows\CurrentVersion\Policies\Explorer), and
