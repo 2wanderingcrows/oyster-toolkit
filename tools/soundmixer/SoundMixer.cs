@@ -8253,6 +8253,9 @@ namespace SoundMixer
                     string likes = LikeCheck();
                     report.AppendLine("like buttons read and pressed in a minimized page: " + likes);
                     if (likes.StartsWith("FAILED")) rc = 1;
+                    string late = ArtTrack.SelfCheck();
+                    report.AppendLine("media card picture follows the video, never the last one's: " + late);
+                    if (late.StartsWith("FAILED")) rc = 1;
                     string art = BrowserArt.SelfCheck();
                     report.AppendLine("full-size picture from the browser's saved files: " + art);
                     if (art.StartsWith("FAILED")) rc = 1;
@@ -12712,7 +12715,6 @@ namespace SoundMixer
 
 #if MEDIACARD
         static WMC.GlobalSystemMediaTransportControlsSessionManager manager;
-        static readonly Dictionary<string, KeyValuePair<string, ImageSource>> thumbs = new Dictionary<string, KeyValuePair<string, ImageSource>>();
 
         static void Run()
         {
@@ -13030,59 +13032,33 @@ namespace SoundMixer
                 if (open && item.CanToggle && (!item.CanPrev || !item.CanNext) && TabJump.ShowingInFront(item))
                     item.CanPrev = item.CanNext = true;
 
-                // The album art: read again only when the song changes, and only while the mixer is open.
+                // The picture: see ArtTrack. Read for the whole song, so one that arrives late replaces the old one, and
+                // noted on each song change even while the mixer is closed.
                 string key = item.Title + "|" + item.Artist;
-                KeyValuePair<string, ImageSource> t;
-                if (thumbs.TryGetValue(id, out t) && t.Key == key) item.Thumb = t.Value;
-                else if (open && props != null)
+                var thumbRef = props != null ? props.Thumbnail : null;
+                string artId = id;
+                var art = ArtTrack.Update(id, key, DateTime.UtcNow, open, delegate(out bool failed)
                 {
                     int srcW, srcH;
-                    item.Thumb = ReadThumb(props.Thumbnail, out srcW, out srcH);
-                    // A page often names the song a moment before its picture arrives: no picture yet is asked again,
-                    // a few times.
-                    int tries;
-                    string tryKey = id + "|" + key;
-                    thumbTries.TryGetValue(tryKey, out tries);
-                    thumbTries[tryKey] = ++tries;
-                    if (thumbTries.Count > 200) thumbTries.Clear();
-                    // A browser names the new video before it has fetched its picture, and until then Windows still
-                    // hands over the last video's. So a picture the same as the last song's isn't shown or kept for
-                    // the first 4 s of a song: it's read again until the new one arrives. After that it's taken as the
-                    // real one (songs from one album share a picture).
-                    bool stale = false;
-                    if (item.Thumb != null)
+                    var pic = ReadThumb(thumbRef, out srcW, out srcH);
+                    failed = pic == null && thumbRef != null;
+                    if (pic != null)
                     {
-                        var bs = item.Thumb as BitmapSource;
-                        var print = bs != null ? BrowserArt.Print(bs) : null;
-                        Tuple<string, BrowserArt.Prints> last;
-                        if (print != null && lastArt.TryGetValue(id, out last) && last.Item1 != key && BrowserArt.Differ(last.Item2, print) < 3)
-                        {
-                            DateTime first;
-                            if (!staleSince.TryGetValue(tryKey, out first)) staleSince[tryKey] = first = DateTime.UtcNow;
-                            if (staleSince.Count > 200) staleSince.Clear();
-                            stale = DateTime.UtcNow - first < TimeSpan.FromSeconds(4);
-                            if (stale && tries == 1) Program.Log("Media card: " + id + " still sends the last song's picture; waiting for the new one.");
-                        }
-                        if (stale) item.Thumb = null;
-                        else if (print != null) lastArt[id] = Tuple.Create(key, print);
+                        string sizeKey = artId + " " + srcW + "x" + srcH;
+                        if (!loggedArt.Contains(sizeKey)) { if (loggedArt.Count > 300) loggedArt.Clear(); loggedArt.Add(sizeKey); Program.Log("Media card: " + artId + " sends its picture at " + srcW + " x " + srcH + " px."); }
                     }
-                    if (item.Thumb != null || (tries >= 4 && !stale)) thumbs[id] = new KeyValuePair<string, ImageSource>(key, item.Thumb);
-                    if (item.Thumb != null)
-                    {
-                        string sizeKey = id + " " + srcW + "x" + srcH;
-                        if (!loggedArt.Contains(sizeKey)) { if (loggedArt.Count > 300) loggedArt.Clear(); loggedArt.Add(sizeKey); Program.Log("Media card: " + id + " sends its picture at " + srcW + " x " + srcH + " px."); }
-                    }
-                }
+                    return pic;
+                });
                 // A browser's small picture: the full-size one from the browser's own saved files, once found.
-                if (open && item.Thumb != null)
+                if (open && art.Small != null && art.Shown == art.Small && art.Print != null)
                 {
-                    var big = BrowserArt.Bigger(id, key, item.Process, WebProfileOf(item), item.Thumb);
-                    if (big != null) { item.Thumb = big; thumbs[id] = new KeyValuePair<string, ImageSource>(key, big); }
+                    var big = BrowserArt.Bigger(id, key, item.Process, WebProfileOf(item), art.Small, art.Print, ArtTrack.Earlier(id, key));
+                    if (big != null) art.Shown = big;
                 }
+                item.Thumb = art.Shown;
                 if (id == current) list.Insert(0, item); else list.Add(item);
             }
-            foreach (var old in thumbs.Keys.ToList()) if (!seen.Contains(old)) thumbs.Remove(old);
-            foreach (var old in lastArt.Keys.ToList()) if (!seen.Contains(old)) lastArt.Remove(old);
+            ArtTrack.Keep(seen);
             foreach (var i in list)
                 sig.Append(i.Id).Append('\u0001').Append(i.Title).Append('\u0001').Append(i.Artist).Append('\u0001')
                    .Append(i.Playing).Append(i.CanPrev).Append(i.CanNext).Append(i.CanToggle).Append(i.CanSeek).Append(i.Thumb != null ? i.Thumb.GetHashCode() : 0)
@@ -13102,10 +13078,6 @@ namespace SoundMixer
         }
 
         static readonly HashSet<string> loggedArt = new HashSet<string>();
-        static readonly Dictionary<string, int> thumbTries = new Dictionary<string, int>();
-        // Each player's last song and a fingerprint of its picture, and when a new song first came with that same picture.
-        static readonly Dictionary<string, Tuple<string, BrowserArt.Prints>> lastArt = new Dictionary<string, Tuple<string, BrowserArt.Prints>>();
-        static readonly Dictionary<string, DateTime> staleSince = new Dictionary<string, DateTime>();
 
         static ImageSource ReadThumb(global::Windows.Storage.Streams.IRandomAccessStreamReference reference, out int srcW, out int srcH)
         {
@@ -13403,6 +13375,183 @@ namespace SoundMixer
         }
     }
 
+    // ---- which picture the media card shows for the song or video playing now
+    //
+    // Max (2026-12-23): the card showed an Edge YouTube video's title over the last video's picture. A browser names
+    // the new video before it has fetched its picture, and Windows keeps handing over the old one until then. Up to
+    // 1.76 Sound Mixer held back a picture that matched the last song's for 4 s, then took it as the real one and
+    // never read it again for that song, so a new picture that came later never showed. And it read pictures only
+    // while the mixer was open, so a video played while it was closed wasn't known as "the last one" at all.
+    // Now:
+    //  - the picture is read again for the whole song (every second at first, then every few seconds), so the card
+    //    always follows what the player hands Windows, and a late picture replaces the old one;
+    //  - a picture seen with any of the player's last few songs isn't shown for the first 4 s of another song (songs
+    //    from one album really do share a picture, so after that it's shown, and still replaced if a new one comes);
+    //  - each song's picture is noted even while the mixer is closed (a small read per song, then now and then).
+    // An unchanged picture keeps the same image, so the card doesn't redraw.
+    static class ArtTrack
+    {
+        internal class Art
+        {
+            public string Key = "";
+            public DateTime First, NextRead;
+            public ImageSource Small, Shown;      // the picture Windows hands over, and what the card shows (maybe a bigger copy)
+            public BrowserArt.Prints Print;       // the fingerprint of Small
+            public bool Logged;
+        }
+
+        internal delegate ImageSource Reader(out bool failed);
+
+        public static readonly TimeSpan Hold = TimeSpan.FromSeconds(4);
+        static readonly object gate = new object();
+        static readonly Dictionary<string, Art> arts = new Dictionary<string, Art>();
+        static readonly Dictionary<string, List<Tuple<string, BrowserArt.Prints>>> earlier = new Dictionary<string, List<Tuple<string, BrowserArt.Prints>>>();
+
+        // The player's picture for this song, read again when it's due. read gives the picture now (null when the
+        // player has none) and says when it couldn't be read this time (then the last one stays).
+        internal static Art Update(string id, string key, DateTime now, bool open, Reader read)
+        {
+            Art a;
+            lock (gate)
+            {
+                if (!arts.TryGetValue(id, out a) || a.Key != key)
+                {
+                    // A song that lasted only a moment is usually the page filling in its title and artist one by one.
+                    if (a != null && a.Print != null && now - a.First >= TimeSpan.FromSeconds(1.5)) Remember(id, a.Key, a.Print);
+                    a = new Art { Key = key, First = now, NextRead = now };
+                    arts[id] = a;
+                }
+                if (now < a.NextRead) return a;
+            }
+            bool failed;
+            var pic = read(out failed);
+            lock (gate)
+            {
+                var age = now - a.First;
+                a.NextRead = now + (age < TimeSpan.FromSeconds(20) ? TimeSpan.FromSeconds(open ? 1 : 3) : TimeSpan.FromSeconds(open ? 5 : 30));
+                if (failed) return a;
+                if (pic == null) { a.Small = a.Shown = null; a.Print = null; return a; }
+                var bs = pic as BitmapSource;
+                var print = bs != null ? BrowserArt.Print(bs) : null;
+                if (print == null) { if (a.Small == null) a.Small = a.Shown = pic; return a; }
+                if (age < Hold && SeenBefore(id, key, print))
+                {
+                    if (!a.Logged) Program.Log("Media card: " + id + " still sends an earlier song's picture; waiting for the new one.");
+                    a.Logged = true;
+                    a.Small = a.Shown = null; a.Print = null;
+                    return a;
+                }
+                if (a.Print != null && BrowserArt.Differ(a.Print, print) < 3) return a;
+                if (a.Print != null || a.Logged) Program.Log("Media card: " + id + " sent " + (a.Logged ? "its" : "a new") + " picture " + (int)age.TotalSeconds + " s into the song; showing it.");
+                a.Small = a.Shown = pic; a.Print = print;
+                return a;
+            }
+        }
+
+        static void Remember(string id, string key, BrowserArt.Prints print)
+        {
+            List<Tuple<string, BrowserArt.Prints>> list;
+            if (!earlier.TryGetValue(id, out list)) earlier[id] = list = new List<Tuple<string, BrowserArt.Prints>>();
+            list.RemoveAll(e => e.Item1 == key);
+            list.Insert(0, Tuple.Create(key, print));
+            if (list.Count > 6) list.RemoveAt(list.Count - 1);
+        }
+
+        static bool SeenBefore(string id, string key, BrowserArt.Prints print)
+        {
+            List<Tuple<string, BrowserArt.Prints>> list;
+            if (!earlier.TryGetValue(id, out list)) return false;
+            foreach (var e in list) if (e.Item1 != key && BrowserArt.Differ(e.Item2, print) < 3) return true;
+            return false;
+        }
+
+        // The pictures of the player's earlier songs, so a bigger copy of one of them is never taken for this song's.
+        public static List<BrowserArt.Prints> Earlier(string id, string key)
+        {
+            lock (gate)
+            {
+                List<Tuple<string, BrowserArt.Prints>> list;
+                if (!earlier.TryGetValue(id, out list)) return new List<BrowserArt.Prints>();
+                return list.Where(e => e.Item1 != key).Select(e => e.Item2).ToList();
+            }
+        }
+
+        // Forgets players that are gone.
+        public static void Keep(ICollection<string> ids)
+        {
+            lock (gate)
+            {
+                foreach (var old in arts.Keys.ToList()) if (!ids.Contains(old) && !old.StartsWith("selftest:")) arts.Remove(old);
+                foreach (var old in earlier.Keys.ToList()) if (!ids.Contains(old) && !old.StartsWith("selftest:")) earlier.Remove(old);
+            }
+        }
+
+        // Self-test: a browser that names a new video while still sending the last video's picture, then sends the
+        // new one late, after the 4 s hold (as Edge did on Max's PC). The card must never show the old picture for
+        // the new video while it's held, must show the new picture as soon as it comes, and must keep the same image
+        // while the picture doesn't change.
+        internal static string SelfCheck()
+        {
+            string id = "selftest:" + Guid.NewGuid().ToString("N");
+            try
+            {
+                Func<Color, Color, BitmapSource> art = delegate(Color c1, Color c2)
+                {
+                    var wb = new WriteableBitmap(160, 90, 96, 96, PixelFormats.Bgra32, null);
+                    var px = new byte[160 * 90 * 4];
+                    for (int y = 0; y < 90; y++)
+                        for (int x = 0; x < 160; x++)
+                        {
+                            var c = (x / 20 + y / 15) % 2 == 0 ? c1 : c2;
+                            int i = (y * 160 + x) * 4;
+                            px[i] = c.B; px[i + 1] = c.G; px[i + 2] = c.R; px[i + 3] = 255;
+                        }
+                    wb.WritePixels(new Int32Rect(0, 0, 160, 90), px, 160 * 4, 0);
+                    wb.Freeze();
+                    return wb;
+                };
+                var picA = art(Colors.OrangeRed, Colors.Navy);
+                var picB = art(Colors.LimeGreen, Colors.White);
+                ImageSource sending = picA;
+                Reader read = delegate(out bool failed)
+                {
+                    failed = false;
+                    if (sending == null) return null;
+                    // A fresh copy each time, as Windows hands over.
+                    var copy = new WriteableBitmap((BitmapSource)sending); copy.Freeze(); return copy;
+                };
+                var t0 = new DateTime(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc);
+                Func<double, string, ImageSource> at = (sec, key) => Update(id, key, t0.AddSeconds(sec), true, read).Shown;
+                Func<ImageSource, BitmapSource, bool> looks = (shown, want) =>
+                    shown is BitmapSource && BrowserArt.Differ(BrowserArt.Print((BitmapSource)shown), BrowserArt.Print(want)) < 3;
+
+                // Video A plays for a while, with its picture.
+                var first = at(0, "A|ch");
+                if (!looks(first, picA)) return "FAILED: the first video's picture didn't show";
+                if (at(1, "A|ch") != first || at(30, "A|ch") != first) return "FAILED: an unchanged picture was swapped for a new image (the card would redraw)";
+                // Video B starts; the browser still sends A's picture for 6 s.
+                for (double sec = 40; sec < 44; sec += 0.5)
+                    if (at(sec, "B|ch") != null) return "FAILED: the last video's picture showed for the new one " + (sec - 40) + " s in";
+                // Past the hold the same picture is taken as real (one album's songs share a picture)...
+                var held = at(44.5, "B|ch");
+                if (!looks(held, picA)) return "FAILED: after the hold, the shared picture didn't show";
+                // ...and the new picture, when it comes, replaces it within a read or two.
+                sending = picB;
+                var late = at(46, "B|ch");
+                if (!looks(late, picB)) return "FAILED: the new picture that came late didn't replace the old one";
+                // Video C, much later, with A's picture again: A is still known as an earlier one.
+                sending = picA;
+                if (at(200, "C|ch") != null) return "FAILED: a picture from two videos back showed for the new one";
+                // The player hands over no picture: none shows.
+                sending = null;
+                if (at(206, "C|ch") != null) return "FAILED: a picture showed while the player had none";
+                return "ok";
+            }
+            catch (Exception ex) { return "FAILED: " + ex.Message; }
+            finally { lock (gate) { arts.Remove(id); earlier.Remove(id); } }
+        }
+    }
+
     // ---- the full-size picture, from the browser's own saved copy
     //
     // Max (2026-12-12): "why is this background art still so low resolution? is there a workaround?" Chrome and Edge
@@ -13421,11 +13570,12 @@ namespace SoundMixer
         static Thread worker;
         public static Action Ready;   // a bigger picture was found: look at the players again
 
-        class Job { public string Key = "", Process = "", WebProfile = ""; public BitmapSource Small; }
+        class Job { public string Key = "", Process = "", WebProfile = ""; public BitmapSource Small; public List<Prints> Others = new List<Prints>(); }
+        static readonly Dictionary<string, Prints> askedFor = new Dictionary<string, Prints>();
 
         // On the media thread, with the small picture: a bigger one if it's been found, else null (and a look is
         // asked for, at most three times per song: now, and twice more as the page may load its picture later).
-        public static ImageSource Bigger(string id, string songKey, string process, string webProfile, ImageSource small)
+        public static ImageSource Bigger(string id, string songKey, string process, string webProfile, ImageSource small, Prints smallPrint, List<Prints> others)
         {
             var bs = small as BitmapSource;
             if (bs == null || Math.Min(bs.PixelWidth, bs.PixelHeight) >= 300) return null;
@@ -13437,18 +13587,21 @@ namespace SoundMixer
                 Tuple<ImageSource, Prints> hit;
                 if (found.TryGetValue(key, out hit))
                 {
-                    var now = Print(bs);
-                    if (now != null && Differ(now, hit.Item2) < 10) return hit.Item1;
+                    if (Differ(smallPrint, hit.Item2) < 10) return hit.Item1;
                     found.Remove(key); tries.Remove(key); due.Remove(key);
                     Program.Log("Media card: the small picture changed after the full one was found; looking again.");
                 }
+                // A new small picture for the same song (the page sent its own late) gets looks of its own.
+                Prints was;
+                if (askedFor.TryGetValue(key, out was) && Differ(was, smallPrint) >= 3) { tries.Remove(key); due.Remove(key); }
                 int n; tries.TryGetValue(key, out n);
                 DateTime when; due.TryGetValue(key, out when);
                 if (n >= 3 || DateTime.UtcNow < when) return null;
                 tries[key] = n + 1;
+                askedFor[key] = smallPrint;
                 due[key] = DateTime.UtcNow.AddSeconds(n == 0 ? 4 : 10);
-                if (tries.Count > 300) { tries.Clear(); due.Clear(); }
-                jobs.Enqueue(new Job { Key = key, Process = process.ToLowerInvariant(), WebProfile = webProfile ?? "", Small = bs });
+                if (tries.Count > 300) { tries.Clear(); due.Clear(); askedFor.Clear(); }
+                jobs.Enqueue(new Job { Key = key, Process = process.ToLowerInvariant(), WebProfile = webProfile ?? "", Small = bs, Others = others ?? new List<Prints>() });
                 if (worker == null)
                 {
                     worker = new Thread(Work) { IsBackground = true, Name = "Sound Mixer art", Priority = ThreadPriority.BelowNormal };
@@ -13549,6 +13702,9 @@ namespace SoundMixer
                 if (print == null || Math.Min(w, h) < Math.Min(job.Small.PixelWidth, job.Small.PixelHeight) * 1.5) continue;
                 if (Math.Abs(print.Aspect - aspect) / aspect > 0.07) continue;
                 double score = Differ(small, print);
+                // Closer to an earlier song's picture than to this one's: that's the earlier song's, still in the cache.
+                // (An earlier song with this very picture, from the same album, doesn't count.)
+                if (job.Others.Any(o => Differ(o, small) >= 3 && Differ(o, print) <= score)) continue;
                 if (score < 16 && (score < bestScore - 2 || (score < bestScore + 2 && w * h > bestW * bestH))) { best = img; bestScore = score; bestW = w; bestH = h; }
             }
             if (best == null) { Program.Log("Media card: no bigger copy of the picture in the browser's saved files (" + looked + " pictures of " + files.Count + " recent files, " + t.ElapsedMilliseconds + " ms)."); return null; }

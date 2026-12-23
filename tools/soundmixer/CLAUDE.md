@@ -21,6 +21,10 @@ that enforce a rule are named in brackets (self-tests that CI runs).
   card.
 - Artwork, buttons and text arrive together with the card. The last song's
   artwork never shows for the new song.
+- The picture always belongs to the title shown, for every app and browser.
+  The picture is read again for the whole song, so one that arrives late
+  replaces the old one; an earlier song's picture is held back at the start
+  of a new song, even if the mixer was closed. [ArtTrack.SelfCheck]
 - A card keeps its slot when its player drops out for a moment.
 - "Remove from lineup" holds until that player really starts playing again.
 - Soft white is the default card glow.
