@@ -3048,7 +3048,11 @@ function FindProxyForURL(url, host) { return FocusGuardFind(url, host); }
                 Check(name + ": blocked after quick off and on", Program.ReadBlockPage(address, out s2, out b2));
                 Check(name + ": never sent to the taskbar", Blocker.Minimized == minimizedBefore && !Native.IsIconic(win));
 
-                // Off for good: the page goes back to the site by itself, even though the window is behind.
+                // Off for good: the page goes back to the site by itself, even though the window is behind. Firefox can keep
+                // telling the block page's address for a window that's behind long after the page has changed, so the window's
+                // title counts too: it has to change from the block page's to the site's.
+                string blockedTitle = WindowTitle(win);
+                bool titleBack = false;
                 Program.WriteState(null);
                 Blocker.Current = null;
                 sw.Restart();
@@ -3058,15 +3062,16 @@ function FindProxyForURL(url, host) { return FocusGuardFind(url, host); }
                     Thread.Sleep(400);
                     address = Blocker.Address(win);
                     if (address != null && address.Contains("example.com") && !address.Contains("blocked.html")) break;
+                    titleBack = !blockedTitle.StartsWith("Example Domain") && WindowTitle(win).StartsWith("Example Domain");
+                    if (titleBack) break;
                 }
-                bool backOn = address != null && address.Contains("example.com") && !address.Contains("blocked.html");
+                bool backOn = titleBack || address != null && address.Contains("example.com") && !address.Contains("blocked.html");
+                if (titleBack) report.AppendLine("      the page is back; the browser still tells its old address");
                 if (!backOn)
                 {
-                    var title = new StringBuilder(256);
-                    Native.GetWindowText(win, title, title.Capacity);
                     string state = "(none)";
                     try { state = File.ReadAllText(Path.Combine(folder, "blocked-state.js")).Trim(); } catch (Exception ex) { state = ex.GetType().Name; }
-                    report.AppendLine("      still showing: " + (address ?? "(no address)") + "; title '" + title + "'; blocked-state.js: " + state
+                    report.AppendLine("      still showing: " + (address ?? "(no address)") + "; title '" + WindowTitle(win) + "', on the block page '" + blockedTitle + "'; blocked-state.js: " + state
                         + "; in front: " + (Native.GetForegroundWindow() == win ? "the browser" : "another window"));
                     PageClues(profile);
                 }
@@ -3080,6 +3085,13 @@ function FindProxyForURL(url, host) { return FocusGuardFind(url, host); }
                 if (pad != IntPtr.Zero) Native.PostMessage(pad, 0x0010, IntPtr.Zero, IntPtr.Zero);   // WM_CLOSE, without waiting
                 Close(proc, since, p, profile);
             }
+        }
+
+        static string WindowTitle(IntPtr win)
+        {
+            var title = new StringBuilder(256);
+            Native.GetWindowText(win, title, title.Capacity);
+            return title.ToString();
         }
 
         // When a browser never showed its window: what its processes were doing, and the end of its own log
