@@ -1270,10 +1270,9 @@ namespace WindowTabs
         }
 
         public static ITaskbarList3 ListForTabs() { return List(); }
-        public static int TabFlags;
-        public static int TabProperties(IntPtr tab)
+        public static int LivePeek(IntPtr tab)
         {
-            try { var l = List() as ITaskbarList4; return l == null ? -1 : l.SetTabProperties(tab, TabFlags); }
+            try { var l = List() as ITaskbarList4; return l == null ? -1 : l.SetTabProperties(tab, 8); } // STPF_USEAPPPEEKWHENACTIVE
             catch (Exception ex) { return Marshal.GetHRForException(ex); }
         }
 
@@ -2460,10 +2459,34 @@ namespace WindowTabs
         public static readonly Dictionary<string, int> TakenCount = new Dictionary<string, int>();
         static void Taken(string how) { int n; TakenCount.TryGetValue(how, out n); TakenCount[how] = n + 1; }
 
+        // While you point at the taskbar or its previews, Windows can show another window's big view (its peek) right
+        // where this one is, without anything being in front of it in the stack of windows: a copy of the screen would
+        // then be a picture of the wrong app. So the screen isn't copied then, nor for a moment after, while the peek
+        // fades. The same goes for Task View and Alt+Tab, which rearrange the whole screen.
+        static DateTime shellAt = DateTime.MinValue;
+        static bool ShellWindow(IntPtr h)
+        {
+            if (h == IntPtr.Zero) return false;
+            h = N.GetAncestor(h, N.GA_ROOT);
+            IntPtr bar = N.FindWindow("Shell_TrayWnd", null);
+            if (h == IntPtr.Zero || bar == IntPtr.Zero || W.Pid(h) != W.Pid(bar)) return false;
+            string c = W.ClassOf(h);
+            return c != "Progman" && c != "WorkerW" && c != "CabinetWClass" && c != "ExploreWClass"; // the desktop and folders
+        }
+        [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(N.POINT p);
+        // Called on every tick, so the moment after is counted from when the pointer left.
+        public static bool Peeking()
+        {
+            N.POINT p;
+            if ((N.GetCursorPos(out p) && ShellWindow(WindowFromPoint(p))) || ShellWindow(N.GetForegroundWindow())) shellAt = DateTime.UtcNow;
+            return (DateTime.UtcNow - shellAt).TotalMilliseconds < 900;
+        }
+
         // True when every part of the window's frame is on a screen and nothing you can see is in front of it
         // (its own popups and Window Tabs' own windows aside), so the screen shows exactly the window.
         public static bool Uncovered(IntPtr h, Rectangle fr)
         {
+            if (Peeking()) return false;
             if (fr.Width < 8 || fr.Height < 8 || W.Cloaked(h)) return false;
             if (!System.Windows.Forms.SystemInformation.VirtualScreen.Contains(fr)) return false;
             bool onScreens = true;
@@ -2513,7 +2536,7 @@ namespace WindowTabs
         // the window can't be captured; "slow" is set when capturing took long (then don't keep asking).
         static Bitmap paintBuf;
         [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr h, out N.RECT r);
-        [DllImport("user32.dll")] static extern bool ClientToScreen(IntPtr h, ref Point p);
+        [DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr h, ref Point p);
         public static bool Drawn(IntPtr h, out bool slow)
         {
             slow = false;
@@ -2633,7 +2656,7 @@ namespace WindowTabs
     class TabProxy : NativeWindow
     {
         const int WM_ACTIVATE = 0x06, WM_SYSCOMMAND = 0x112, WM_SETICON = 0x80, WM_PICKED = 0x8000 + 0x51,
-                  WM_DWMSENDICONICTHUMBNAIL = 0x323, WM_DWMSENDICONICLIVEPREVIEWBITMAP = 0x326, WM_FRESH = 0x8000 + 0x52,
+                  WM_DWMSENDICONICTHUMBNAIL = 0x323, WM_DWMSENDICONICLIVEPREVIEWBITMAP = 0x326,
                   SC_CLOSE = 0xF060, SC_RESTORE = 0xF120, SC_MAXIMIZE = 0xF030;
 
         [DllImport("dwmapi.dll")] static extern int DwmSetIconicThumbnail(IntPtr h, IntPtr bmp, uint flags);
@@ -2649,11 +2672,10 @@ namespace WindowTabs
         public string Id;          // the taskbar ID it carries (its group's)
         public bool Asked;         // Explorer has asked it for a picture (logged once)
         public int LastHr = -1;    // what Windows said to the last preview (self-test)
-        public int FreshHr = -1;   // and to the fresh picture sent right after it
+        public int PrimeHr = -1;
+        public static bool Prime;
         static int asksLogged;
         static int peeksLogged;
-        int askW, askH;
-        DateTime freshAt;
         string title;
         IntPtr icon;
         Bitmap iconFrom;
@@ -2689,10 +2711,7 @@ namespace WindowTabs
             }
         }
 
-        public static bool NoInvalidate;
-        public void InvalidateNow() { try { DwmInvalidateIconicBitmaps(Handle); } catch { } }
-        public void Peek(bool on) { int off = on ? 0 : 1; N.DwmSetWindowAttribute(Handle, 11, ref off, 4); }
-        public void Invalidate() { if (!NoInvalidate) InvalidateNow(); }
+        public void Invalidate() { try { DwmInvalidateIconicBitmaps(Handle); } catch { } }
 
         public void Close()
         {
@@ -2711,9 +2730,8 @@ namespace WindowTabs
                         long lp = m.LParam.ToInt64();
                         int w = (int)((lp >> 16) & 0xFFFF), h = (int)(lp & 0xFFFF);
                         if (!Asked) { Asked = true; Program.Log("Taskbar asked for a preview of a tab (" + w + "x" + h + ")."); }
-                        askW = w; askH = h;
-                        // Answer at once with the last picture (taking a new one of a browser can take a moment, and
-                        // until there's an answer the preview shows blank white), then send a fresh one right after.
+                        // Answered with the last picture: nothing is captured while you point at the previews (see
+                        // Shots.Peeking), and until there's an answer the preview shows blank.
                         Point at;
                         bool quick = mgr.HasShot(Tab);
                         using (var b = mgr.PreviewImage(Tab, w, h, false, out at, quick))
@@ -2725,41 +2743,14 @@ namespace WindowTabs
                                 Program.Log("Preview of \"" + title + "\": asked " + w + "x" + h + ", sent " + (b == null ? "nothing" : b.Width + "x" + b.Height) + (quick ? " (last picture)" : " (new picture)") + ", answer 0x" + LastHr.ToString("X8"));
                             }
                         }
-                        if (quick && mgr.IsFront(Tab) && (DateTime.UtcNow - freshAt).TotalMilliseconds > 700) N.PostMessage(Handle, WM_FRESH, IntPtr.Zero, IntPtr.Zero);
+                        if (Prime && !mgr.IsFront(Tab)) PrimeHr = SendPeek();
                         m.Result = IntPtr.Zero;
-                        return;
-                    }
-                    case WM_FRESH:
-                    {
-                        freshAt = DateTime.UtcNow;
-                        if (askW < 1 || askH < 1) return;
-                        Point at;
-                        bool changed = mgr.Refresh(Tab);
-                        if (!changed) return;
-                        using (var b = mgr.PreviewImage(Tab, askW, askH, false, out at, true))
-                        {
-                            FreshHr = Send(b, Point.Empty, false);
-                            if (asksLogged < 60) { asksLogged++; Program.Log("Preview of \"" + title + "\": fresh picture " + (b == null ? "none" : b.Width + "x" + b.Height) + ", answer 0x" + FreshHr.ToString("X8")); }
-                        }
-                        // Windows only takes a picture while it's asking: if it didn't take this one, it asks again.
-                        if (FreshHr != 0) Invalidate();
                         return;
                     }
                     case WM_DWMSENDICONICLIVEPREVIEWBITMAP:
-                    {
-                        Point at;
-                        var clock = Stopwatch.StartNew();
-                        int hr;
-                        string size;
-                        using (var b = mgr.PreviewImage(Tab, 0, 0, true, out at))
-                        {
-                            size = b == null ? "nothing" : b.Width + "x" + b.Height;
-                            hr = Send(b, at, true);
-                        }
-                        if (peeksLogged < 30) { peeksLogged++; Program.Log("Peek of \"" + title + "\": sent " + size + " in " + clock.ElapsedMilliseconds + " ms, answer 0x" + hr.ToString("X8")); }
+                        SendPeek();
                         m.Result = IntPtr.Zero;
                         return;
-                    }
                     case WM_ACTIVATE:
                         if ((m.WParam.ToInt64() & 0xFFFF) != 0) N.PostMessage(Handle, WM_PICKED, IntPtr.Zero, IntPtr.Zero);
                         m.Result = IntPtr.Zero;
@@ -2810,6 +2801,22 @@ namespace WindowTabs
             return hb;
         }
 
+        // The big view of this tab, shown where the window in front is.
+        int SendPeek()
+        {
+            Point at;
+            var clock = Stopwatch.StartNew();
+            int hr;
+            string size;
+            using (var b = mgr.PreviewImage(Tab, 0, 0, true, out at))
+            {
+                size = b == null ? "nothing" : b.Width + "x" + b.Height;
+                hr = Send(b, at, true);
+            }
+            if (peeksLogged < 30) { peeksLogged++; Program.Log("Peek of \"" + title + "\": sent " + size + " in " + clock.ElapsedMilliseconds + " ms, answer 0x" + hr.ToString("X8")); }
+            return hr;
+        }
+
         int Send(Bitmap b, Point offset, bool live)
         {
             if (b == null) return -1;
@@ -2839,6 +2846,7 @@ namespace WindowTabs
         public Bitmap Shot;      // how it looked the last time it showed (for the taskbar previews), or null
         public Point ShotAt;     // where its visible frame sits inside its window rectangle (for peeking)
         public DateTime ShotTime; // when that picture was taken
+        public DateTime ShotTried;
         public DateTime Grace;   // ignore visibility changes until then (we just changed it)
         public DateTime GoneAt;  // when the tab in front was first seen hidden by its app
         public bool ShotFailLogged;
@@ -6549,7 +6557,6 @@ namespace WindowTabs
 
         readonly Dictionary<IntPtr, TabProxy> proxies = new Dictionary<IntPtr, TabProxy>(); // tab window -> its stand-in
         bool previewsFailed;
-        DateTime previewsAt;
         readonly HashSet<string> previewsLogged = new HashSet<string>();
         public const int ShotMax = 1920;
 
@@ -6636,6 +6643,8 @@ namespace WindowTabs
                             try { hr = l.RegisterTab(p.Handle, cur.H); } catch (Exception ex) { hr = Marshal.GetHRForException(ex); }
                             if (hr != 0) { ok = false; Program.Log("Couldn't add tab previews to the taskbar (0x" + hr.ToString("X8") + "); the button shows the tab in front only."); break; }
                             p.Main = cur.H;
+                            // The tab in front peeks with its real window, as any app does; its picture is for the others.
+                            Taskbar.LivePeek(p.Handle);
                         }
                         try { l.SetTabOrder(p.Handle, IntPtr.Zero); } catch { }
                     }
@@ -6647,18 +6656,14 @@ namespace WindowTabs
                         Program.Log("Taskbar previews: " + g.Tabs.Count + " tabs registered on " + (g.AppId ?? "(no ID)") + ".");
                     }
                 }
-                // The tab in front changes while it shows: Windows asks for its picture again next time.
-                if ((DateTime.UtcNow - previewsAt).TotalMilliseconds > 1500)
+                // The tab in front changes while it shows, so its picture is taken again now and then (never while you
+                // point at the taskbar). It also stands ready for when the tab goes behind another one.
+                foreach (var g in Groups)
                 {
-                    previewsAt = DateTime.UtcNow;
-                    foreach (var g in Groups)
-                    {
-                        var cur = g.Current; TabProxy p;
-                        if (cur != null && proxies.TryGetValue(cur.H, out p)) p.Invalidate();
-                        // Keep a recent picture of the tab in front, so it has a real preview as soon as it goes behind
-                        // another one, even if the picture taken right then fails (or after Window Tabs restarted).
-                        if (cur != null && (cur.Shot == null || (DateTime.UtcNow - cur.ShotTime).TotalSeconds > 8)) Refresh(cur);
-                    }
+                    var cur = g.Current; TabProxy p;
+                    if (cur == null || (cur.Shot != null && (DateTime.UtcNow - cur.ShotTime).TotalSeconds < 4) || (DateTime.UtcNow - cur.ShotTried).TotalSeconds < 1) continue;
+                    cur.ShotTried = DateTime.UtcNow;
+                    if (Refresh(cur) && proxies.TryGetValue(cur.H, out p)) p.Invalidate(); // Windows asks for the new one when it's next needed
                 }
             }
             if (proxies.Count == 0) return;
@@ -6744,8 +6749,10 @@ namespace WindowTabs
                         gr.CompositingMode = CompositingMode.SourceCopy;
                         gr.DrawImage(img, 0, 0, fr.Width, fr.Height);
                     }
-                    var wr = W.Bounds(cur.H);
-                    at = new Point(fr.X - wr.X, fr.Y - wr.Y);
+                    // Windows places it from the corner of the window's inside (its client area), not of its frame.
+                    var inside = Point.Empty;
+                    Shots.ClientToScreen(cur.H, ref inside);
+                    at = new Point(fr.X - inside.X, fr.Y - inside.Y);
                     return b;
                 }
                 return Shots.Fit(img, t.Icon, w, h, dark, PreviewShape(g));
@@ -7408,6 +7415,7 @@ namespace WindowTabs
             if ((now - lastFileCheck).TotalMilliseconds > 1000) { lastFileCheck = now; LoadFiles(false); }
             Reconcile();
             SeeThroughSweep();
+            Shots.Peeking();
             Safe(PeekTick);
             foreach (var g in Groups.ToArray())
             {
@@ -9155,7 +9163,7 @@ namespace WindowTabs
                             if (!found) { Program.Log("test: couldn't find the group's taskbar button for " + name); return; }
                             var frontPx = m.ProxyOf(g.Current.H);
                             Pump(600);
-                            if (frontPx != null) Program.Log("test: preview answers: first 0x" + frontPx.LastHr.ToString("X8") + ", fresh 0x" + frontPx.FreshHr.ToString("X8"));
+                            if (frontPx != null) Program.Log("test: preview answers: first 0x" + frontPx.LastHr.ToString("X8"));
                             N.POINT mq; N.GetCursorPos(out mq);
                             N.mouse_event(0x8, 0, 0, 0, IntPtr.Zero); Pump(60); N.mouse_event(0x10, 0, 0, 0, IntPtr.Zero);
                             Pump(1600);
@@ -10160,6 +10168,8 @@ namespace WindowTabs
         // Pointing at the group's previews on the real taskbar, back and forth: the big view of a tab (Windows' peek)
         // has to go straight to that tab's picture, never through a blank or white moment, and pointing around must
         // not mix up the tabs' pictures. A thread grabs the windows' spot the whole time and notes every color.
+        static bool Close(Color x, Color y) { return Math.Abs(x.R - y.R) < 12 && Math.Abs(x.G - y.G) < 12 && Math.Abs(x.B - y.B) < 12; }
+        static Color ColorOf(Tab t, IntPtr a, Color ca, Color cb) { return t.H == a ? ca : cb; }
         static void PeekTest(string dir, Manager m, string exe)
         {
             var started = new List<Process>();
@@ -10178,16 +10188,14 @@ namespace WindowTabs
                 Pump(1500);
                 m.Activate(g, g.IndexOf(b), true); Pump(1200);
                 m.Activate(g, g.IndexOf(a), true); Pump(2500);
-                foreach (string mode in new[] { "as is", "no invalidate", "live front", "no peek" })
+                foreach (string mode in new[] { "answered", "primed" })
                 {
-                    TabProxy.NoInvalidate = mode != "as is";
-                    Taskbar.TabFlags = mode == "live front" ? 0xA : 0;
+                    TabProxy.Prime = mode == "primed";
                     foreach (var t in g.Tabs)
                     {
                         var px = m.ProxyOf(t.H);
-                        px.Peek(mode != "no peek");
-                        Program.Log("test: peek (" + mode + "): tab properties 0x" + Taskbar.TabProperties(px.Handle).ToString("X8"));
-                        px.Asked = false; px.InvalidateNow();
+                        Program.Log("test: peek (" + mode + "): tab properties 0x" + Taskbar.LivePeek(px.Handle).ToString("X8"));
+                        px.Asked = false; px.Invalidate();
                     }
                     MoveTo(new Point(500, 300)); Pump(2000);
                     bool open = SweepTaskbar(dir, "peek-find.png", delegate { foreach (var t in g.Tabs) if (m.ProxyOf(t.H).Asked) return true; return false; }, true);
@@ -10199,7 +10207,7 @@ namespace WindowTabs
                     var area = new Rectangle(fr.Left + fr.Width / 4, fr.Top + fr.Height / 2, fr.Width / 2, fr.Height / 3);
                     var log = new StringBuilder();
                     var clock = Stopwatch.StartNew();
-                    bool stop = false; int grabs = 0, whites = 0;
+                    bool stop = false; int grabs = 0, odd = 0, misplaced = 0;
                     var th = new Thread(delegate()
                     {
                         int last = -1;
@@ -10212,7 +10220,7 @@ namespace WindowTabs
                                 grabs++;
                                 var c1 = bm.GetPixel(10, 10); var c2 = bm.GetPixel(bm.Width / 2, bm.Height / 2);
                                 int v = c2.ToArgb();
-                                if (c2.R > 240 && c2.G > 240 && c2.B > 240) whites++;
+                                if (!Close(c2, ca) && !Close(c2, cb)) odd++;
                                 if (v != last)
                                 {
                                     last = v;
@@ -10228,10 +10236,18 @@ namespace WindowTabs
                             lock (log) log.Append("\r\n   [over the ").Append(dx < 0 ? "left" : "right").Append(" preview at ").Append(clock.ElapsedMilliseconds).Append("] ");
                             MoveTo(new Point(q.X + dx, q.Y - 110)); Pump(150); MoveTo(new Point(q.X + dx + 6, q.Y - 106));
                             Pump(2200);
+                            // Settled: the big view fills exactly the window's spot.
+                            using (var bm = new Bitmap(fr.Width, fr.Height + 40))
+                            {
+                                using (var gr = Graphics.FromImage(bm)) gr.CopyFromScreen(fr.Location, Point.Empty, bm.Size);
+                                Color want = ColorOf(g.Tabs[dx < 0 ? 0 : 1], a, ca, cb);
+                                Color right = bm.GetPixel(fr.Width - 5, fr.Height / 2), left = bm.GetPixel(5, fr.Height / 2), low = bm.GetPixel(fr.Width / 2, fr.Height - 5), below = bm.GetPixel(fr.Width / 2, fr.Height + 12);
+                                if (!Close(left, want) || !Close(right, want) || !Close(low, want) || Close(below, want)) { misplaced++; lock (log) log.Append("(edges ").Append(left).Append(right).Append(low).Append(below).Append(") "); }
+                            }
                             if (round == 0) Shot(dir, "peek-" + mode.Replace(' ', '-') + (dx < 0 ? "-left" : "-right") + ".png", Screen.PrimaryScreen.Bounds);
                         }
                     stop = true; th.Join(1000);
-                    Program.Log("test: peek (" + mode + "): " + grabs + " looks, " + whites + " white; colors by time (ms):" + log);
+                    Program.Log("test: peek (" + mode + "): " + grabs + " looks, " + odd + " odd, " + misplaced + " misplaced; colors by time (ms):" + log);
                     MoveTo(new Point(500, 300)); Pump(1500);
                     foreach (var t in g.Tabs)
                     {
@@ -10239,12 +10255,12 @@ namespace WindowTabs
                         Color got = t.Shot == null ? Color.Empty : t.Shot.GetPixel(t.Shot.Width / 2, t.Shot.Height * 2 / 3);
                         Check(Math.Abs(got.R - want.R) < 12 && Math.Abs(got.G - want.G) < 12, "peek test (" + mode + "): \"" + W.Title(t.H) + "\" keeps its own picture (" + got + ")");
                     }
-                    if (mode == "as is") Check(whites == 0, "peek test: pointing at the previews never shows a white window");
+                    Check(odd == 0, "peek test (" + mode + "): pointing at the previews never shows a blank window");
+                    Check(misplaced == 0, "peek test (" + mode + "): the big view sits exactly where the window is");
                 }
             }
             finally
             {
-                TabProxy.NoInvalidate = false;
                 foreach (var p in started) try { if (!p.HasExited) p.Kill(); } catch { }
                 Pump(300);
             }
