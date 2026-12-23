@@ -1,5 +1,9 @@
 # Sound Mixer changelog
 
+## 1.77
+- The media card's picture now always belongs to the song or video it names. A browser (Edge or Chrome playing YouTube, say) tells Windows the new video's title before it has the new picture, and Sound Mixer could keep showing the last video's picture for the whole video. Now it keeps checking, and swaps in the right picture as soon as the player has it. Until then the card shows no picture rather than the wrong one.
+- This works even if the mixer was closed when the video changed.
+
 ## 1.76
 - Installs and updates now bring the app ready-built from its public source on GitHub, the same file for everyone, instead of building it on your PC. Updates are quicker, and Microsoft Defender sees one known file instead of a new one on every PC, which makes false alarms rarer.
 
