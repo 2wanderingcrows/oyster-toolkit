@@ -1,0 +1,21 @@
+name: peek-probe
+on:
+  push:
+    branches: [claude/project-thread-86xxdd]
+    paths: ['.github/workflows/peek-probe.yml', 'tools/windowtabs/WindowTabs.cs']
+jobs:
+  probe:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - shell: powershell
+        run: |
+          $exe = Join-Path $env:RUNNER_TEMP 'bin\WindowTabs.exe'
+          ./tools/windowtabs/Build.ps1 -Out $exe -Strict
+          $dir = Join-Path $env:RUNNER_TEMP 'peek'
+          $p = Start-Process -FilePath $exe -ArgumentList '--selftest', "`"$dir`"", 'peek' -PassThru
+          if (-not $p.WaitForExit(240000)) { $p.Kill(); Write-Host 'hung' }
+          Get-Content (Join-Path $dir 'selftest.txt') -ErrorAction SilentlyContinue
+          Get-Content (Join-Path $dir 'log.txt') -ErrorAction SilentlyContinue
+          Get-ChildItem $dir -Filter peek-*.png | ForEach-Object { Write-Host "PNG-BEGIN $($_.Name)"; [Convert]::ToBase64String([IO.File]::ReadAllBytes($_.FullName)) -split '(.{4000})' | Where-Object { $_ } | ForEach-Object { Write-Host "PNG: $_" }; Write-Host "PNG-END" }

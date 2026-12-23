@@ -1128,6 +1128,30 @@ namespace WindowTabs
             [PreserveSig] int SetThumbnailClip(IntPtr h, IntPtr clip);
         }
 
+        [ComImport, Guid("C43DC798-95D1-4BEA-9030-BB99E2983A1A"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        public interface ITaskbarList4
+        {
+            [PreserveSig] int HrInit();
+            [PreserveSig] int AddTab(IntPtr h);
+            [PreserveSig] int DeleteTab(IntPtr h);
+            [PreserveSig] int ActivateTab(IntPtr h);
+            [PreserveSig] int SetActiveAlt(IntPtr h);
+            [PreserveSig] int MarkFullscreenWindow(IntPtr h, bool full);
+            [PreserveSig] int SetProgressValue(IntPtr h, ulong done, ulong total);
+            [PreserveSig] int SetProgressState(IntPtr h, int flags);
+            [PreserveSig] int RegisterTab(IntPtr tab, IntPtr main);
+            [PreserveSig] int UnregisterTab(IntPtr tab);
+            [PreserveSig] int SetTabOrder(IntPtr tab, IntPtr before);
+            [PreserveSig] int SetTabActive(IntPtr tab, IntPtr main, int reserved);
+            [PreserveSig] int ThumbBarAddButtons(IntPtr h, uint n, IntPtr buttons);
+            [PreserveSig] int ThumbBarUpdateButtons(IntPtr h, uint n, IntPtr buttons);
+            [PreserveSig] int ThumbBarSetImageList(IntPtr h, IntPtr list);
+            [PreserveSig] int SetOverlayIcon(IntPtr h, IntPtr icon, [MarshalAs(UnmanagedType.LPWStr)] string description);
+            [PreserveSig] int SetThumbnailTooltip(IntPtr h, [MarshalAs(UnmanagedType.LPWStr)] string tip);
+            [PreserveSig] int SetThumbnailClip(IntPtr h, IntPtr clip);
+            [PreserveSig] int SetTabProperties(IntPtr tab, int flags);
+        }
+
         [DllImport("shell32.dll")] static extern int SHGetPropertyStoreForWindow(IntPtr h, ref Guid riid, [MarshalAs(UnmanagedType.Interface)] out IPropertyStore store);
         [DllImport("ole32.dll")] static extern int PropVariantClear(ref PropVar v);
         [DllImport("user32.dll")] static extern bool DestroyIcon(IntPtr h);
@@ -1246,6 +1270,12 @@ namespace WindowTabs
         }
 
         public static ITaskbarList3 ListForTabs() { return List(); }
+        public static int TabFlags;
+        public static int TabProperties(IntPtr tab)
+        {
+            try { var l = List() as ITaskbarList4; return l == null ? -1 : l.SetTabProperties(tab, TabFlags); }
+            catch (Exception ex) { return Marshal.GetHRForException(ex); }
+        }
 
         // Puts a small badge with the number of tabs on the window's taskbar button (count 0 clears it).
         public static int BadgeSize = 1; // 0 small, 1 medium, 2 large (from settings)
@@ -2659,7 +2689,10 @@ namespace WindowTabs
             }
         }
 
-        public void Invalidate() { try { DwmInvalidateIconicBitmaps(Handle); } catch { } }
+        public static bool NoInvalidate;
+        public void InvalidateNow() { try { DwmInvalidateIconicBitmaps(Handle); } catch { } }
+        public void Peek(bool on) { int off = on ? 0 : 1; N.DwmSetWindowAttribute(Handle, 11, ref off, 4); }
+        public void Invalidate() { if (!NoInvalidate) InvalidateNow(); }
 
         public void Close()
         {
@@ -8866,6 +8899,8 @@ namespace WindowTabs
             return n;
         }
 
+        public static string Only = ""; // "peek": just the taskbar peek test
+
         public static int Run(string dir)
         {
             var procs = new List<Process>();
@@ -8878,6 +8913,12 @@ namespace WindowTabs
             // The test windows run from a copy with another name: Window Tabs never tabs its own program.
             string exe = Path.Combine(dir, "WTTestApp.exe");
             try { File.Copy(Application.ExecutablePath, exe, true); } catch { exe = Application.ExecutablePath; }
+            if (Only == "peek")
+            {
+                try { m = new Manager(dir); m.Quiet = true; m.Start(false); Pump(300); PeekTest(dir, m, exe); m.ShowAll(false); m.Dispose(); m = null; }
+                catch (Exception ex) { Check(false, "unexpected error: " + ex); }
+                return Finish(dir, procs, m);
+            }
             try
             {
                 string[] names = { "WT Test Alpha", "WT Test Bravo", "WT Test Charlie" };
@@ -10116,6 +10157,99 @@ namespace WindowTabs
             }
         }
 
+        // Pointing at the group's previews on the real taskbar, back and forth: the big view of a tab (Windows' peek)
+        // has to go straight to that tab's picture, never through a blank or white moment, and pointing around must
+        // not mix up the tabs' pictures. A thread grabs the windows' spot the whole time and notes every color.
+        static void PeekTest(string dir, Manager m, string exe)
+        {
+            var started = new List<Process>();
+            try
+            {
+                Color ca = Color.FromArgb(226, 236, 214), cb = Color.FromArgb(34, 48, 30);
+                started.Add(Process.Start(exe, "--testwindow \"WT Test Tint Peek\" 100 60"));
+                started.Add(Process.Start(exe, "--testwindow \"WT Test Tint Dark Peek\" 100 60"));
+                IntPtr a = WaitWindow("WT Test Tint Peek"), b = WaitWindow("WT Test Tint Dark Peek");
+                Check(a != IntPtr.Zero && b != IntPtr.Zero, "peek test: two test windows opened");
+                if (a == IntPtr.Zero || b == IntPtr.Zero) return;
+                N.SetWindowPos(a, IntPtr.Zero, 100, 60, 640, 380, N.SWP_NOZORDER | N.SWP_NOACTIVATE);
+                N.SetWindowPos(b, IntPtr.Zero, 100, 60, 640, 380, N.SWP_NOZORDER | N.SWP_NOACTIVATE);
+                Pump(500);
+                var g = m.Join(a, b);
+                Pump(1500);
+                m.Activate(g, g.IndexOf(b), true); Pump(1200);
+                m.Activate(g, g.IndexOf(a), true); Pump(2500);
+                foreach (string mode in new[] { "as is", "no invalidate", "live front", "no peek" })
+                {
+                    TabProxy.NoInvalidate = mode != "as is";
+                    Taskbar.TabFlags = mode == "live front" ? 0xA : 0;
+                    foreach (var t in g.Tabs)
+                    {
+                        var px = m.ProxyOf(t.H);
+                        px.Peek(mode != "no peek");
+                        Program.Log("test: peek (" + mode + "): tab properties 0x" + Taskbar.TabProperties(px.Handle).ToString("X8"));
+                        px.Asked = false; px.InvalidateNow();
+                    }
+                    MoveTo(new Point(500, 300)); Pump(2000);
+                    bool open = SweepTaskbar(dir, "peek-find.png", delegate { foreach (var t in g.Tabs) if (m.ProxyOf(t.H).Asked) return true; return false; }, true);
+                    N.POINT q; N.GetCursorPos(out q);
+                    Program.Log("test: peek (" + mode + "): previews open " + open + " at " + q.X + "," + q.Y);
+                    if (!open) { Check(false, "peek test: the group's previews open"); return; }
+                    Pump(900);
+                    var fr = W.Frame(g.Current.H);
+                    var area = new Rectangle(fr.Left + fr.Width / 4, fr.Top + fr.Height / 2, fr.Width / 2, fr.Height / 3);
+                    var log = new StringBuilder();
+                    var clock = Stopwatch.StartNew();
+                    bool stop = false; int grabs = 0, whites = 0;
+                    var th = new Thread(delegate()
+                    {
+                        int last = -1;
+                        using (var bm = new Bitmap(area.Width, area.Height))
+                        using (var gr = Graphics.FromImage(bm))
+                            while (!stop)
+                            {
+                                long at = clock.ElapsedMilliseconds;
+                                try { gr.CopyFromScreen(area.Location, Point.Empty, area.Size); } catch { Thread.Sleep(5); continue; }
+                                grabs++;
+                                var c1 = bm.GetPixel(10, 10); var c2 = bm.GetPixel(bm.Width / 2, bm.Height / 2);
+                                int v = c2.ToArgb();
+                                if (c2.R > 240 && c2.G > 240 && c2.B > 240) whites++;
+                                if (v != last)
+                                {
+                                    last = v;
+                                    lock (log) log.Append(at).Append(':').Append((v & 0xFFFFFF).ToString("x6")).Append(c1 == c2 ? "" : "/" + (c1.ToArgb() & 0xFFFFFF).ToString("x6")).Append(' ');
+                                }
+                                Thread.Sleep(2);
+                            }
+                    });
+                    th.IsBackground = true; th.Start();
+                    for (int round = 0; round < 3; round++)
+                        foreach (int dx in new[] { -105, 105 })
+                        {
+                            lock (log) log.Append("\r\n   [over the ").Append(dx < 0 ? "left" : "right").Append(" preview at ").Append(clock.ElapsedMilliseconds).Append("] ");
+                            MoveTo(new Point(q.X + dx, q.Y - 110)); Pump(150); MoveTo(new Point(q.X + dx + 6, q.Y - 106));
+                            Pump(2200);
+                            if (round == 0) Shot(dir, "peek-" + mode.Replace(' ', '-') + (dx < 0 ? "-left" : "-right") + ".png", Screen.PrimaryScreen.Bounds);
+                        }
+                    stop = true; th.Join(1000);
+                    Program.Log("test: peek (" + mode + "): " + grabs + " looks, " + whites + " white; colors by time (ms):" + log);
+                    MoveTo(new Point(500, 300)); Pump(1500);
+                    foreach (var t in g.Tabs)
+                    {
+                        var want = t.H == a ? ca : cb;
+                        Color got = t.Shot == null ? Color.Empty : t.Shot.GetPixel(t.Shot.Width / 2, t.Shot.Height * 2 / 3);
+                        Check(Math.Abs(got.R - want.R) < 12 && Math.Abs(got.G - want.G) < 12, "peek test (" + mode + "): \"" + W.Title(t.H) + "\" keeps its own picture (" + got + ")");
+                    }
+                    if (mode == "as is") Check(whites == 0, "peek test: pointing at the previews never shows a white window");
+                }
+            }
+            finally
+            {
+                TabProxy.NoInvalidate = false;
+                foreach (var p in started) try { if (!p.HasExited) p.Kill(); } catch { }
+                Pump(300);
+            }
+        }
+
         // No flash or flicker when switching tabs, in any setup: watches the screen as fast as it can during each
         // switch between a Chromium window (Edge, like Electron apps such as Claude, Discord, Slack) and a plain
         // window, both ways, in light and dark colours, on a free-floating group and on a snapped one. Every look at
@@ -10405,6 +10539,7 @@ namespace WindowTabs
             if (first == "--selftest")
             {
                 Application.EnableVisualStyles();
+                SelfTest.Only = args.Length > 2 ? args[2].ToLowerInvariant() : "";
                 return SelfTest.Run(args.Length > 1 ? args[1] : Path.Combine(Path.GetTempPath(), "WindowTabsTest"));
             }
             if (first == "--exit")
