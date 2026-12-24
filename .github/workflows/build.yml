@@ -485,6 +485,42 @@ jobs:
           path: ${{ runner.temp }}/screenshots/
           if-no-files-found: ignore
 
+  previews:
+    # Points at a group's taskbar previews and watches the screen for a blank window or the wrong app's picture. It's a
+    # job of its own because the big view needs peeking turned on in Windows, which means restarting Explorer.
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check Window Tabs' taskbar previews and big view
+        shell: powershell
+        run: |
+          $exe = Join-Path $env:RUNNER_TEMP 'bin\WindowTabs.exe'
+          ./tools/windowtabs/Build.ps1 -Out $exe -Strict
+          # A desktop PC's settings: peeking and animations on (the test machine has them off), no notification pop-ups.
+          Set-ItemProperty 'HKCU:\Software\Microsoft\Windows\DWM' EnableAeroPeek 1 -Type DWord
+          Set-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' TaskbarAnimations 1 -Type DWord
+          Set-ItemProperty 'HKCU:\Control Panel\Desktop' UserPreferencesMask ([byte[]](0x9e,0x3e,0x07,0x80,0x12,0,0,0)) -Type Binary
+          $toast = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\PushNotifications'
+          if (-not (Test-Path $toast)) { New-Item -Path $toast | Out-Null }
+          Set-ItemProperty $toast ToastEnabled 0 -Type DWord
+          Add-Type -Namespace U -Name P -MemberDefinition '[DllImport("user32.dll")] public static extern bool SystemParametersInfo(int a,int b,IntPtr c,int d);'
+          [void][U.P]::SystemParametersInfo(0x1043, 0, [IntPtr]1, 3)
+          Stop-Process -Name explorer -Force; Start-Sleep 6
+          if (-not (Get-Process explorer -ErrorAction SilentlyContinue)) { Start-Process explorer; Start-Sleep 6 }
+          $dir = Join-Path $env:RUNNER_TEMP 'peek'
+          $p = Start-Process -FilePath $exe -ArgumentList '--selftest', "`"$dir`"", 'peek' -PassThru
+          $null = $p.Handle
+          $hung = -not $p.WaitForExit(240000)
+          if ($hung) { $p.Kill(); $p.WaitForExit() }
+          Get-Content (Join-Path $dir 'selftest.txt') -ErrorAction SilentlyContinue
+          Write-Host '--- log ---'
+          Get-Content (Join-Path $dir 'log.txt') -ErrorAction SilentlyContinue
+          Get-ChildItem $dir -Filter peek-*.png | ForEach-Object { Write-Host "PNG-BEGIN $($_.Name)"; [Convert]::ToBase64String([IO.File]::ReadAllBytes($_.FullName)) -split '(.{4000})' | Where-Object { $_ } | ForEach-Object { Write-Host "PNG: $_" }; Write-Host "PNG-END $($_.Name)" }
+          if ($hung) { Write-Host '::error::The preview test never finished'; exit 1 }
+          if ($p.ExitCode -ne 0) { Write-Host "::error::The preview test failed (exit $($p.ExitCode))"; exit 1 }
+
   setup:
     # Builds OysterToolkitSetup.exe (the installer with buttons) around the installer the build job made.
     needs: build
@@ -550,7 +586,7 @@ jobs:
 
   deploy:
     if: github.event_name != 'pull_request'
-    needs: [build, compile, setup]
+    needs: [build, compile, previews, setup]
     runs-on: ubuntu-latest
     permissions:
       pages: write
@@ -645,7 +681,7 @@ jobs:
   release:
     # A GitHub Release with the setup app, whenever a tool's version changes on main.
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [build, compile, setup]
+    needs: [build, compile, previews, setup]
     runs-on: ubuntu-latest
     permissions:
       contents: write
