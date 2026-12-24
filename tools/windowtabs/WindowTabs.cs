@@ -10002,9 +10002,11 @@ namespace WindowTabs
                 var ae = asm.GetType("System.Windows.Automation.AutomationElement");
                 var cond = asm.GetType("System.Windows.Automation.Condition").GetField("TrueCondition").GetValue(null);
                 var below = Enum.Parse(types.GetType("System.Windows.Automation.TreeScope"), "Descendants");
-                foreach (var h in W.TopLevel())
+                // (EnumWindows leaves Explorer's pop-ups out; looking for them by class finds them.)
+                IntPtr h = IntPtr.Zero;
+                while ((h = N.FindWindowEx(IntPtr.Zero, h, "XamlExplorerHostIslandWindow", null)) != IntPtr.Zero)
                 {
-                    if (W.ClassOf(h) != "XamlExplorerHostIslandWindow" || !N.IsWindowVisible(h) || W.Cloaked(h)) continue;
+                    if (!N.IsWindowVisible(h) || W.Cloaked(h)) continue;
                     var root = ae.GetMethod("FromHandle").Invoke(null, new object[] { h });
                     foreach (var el in (System.Collections.IEnumerable)ae.GetMethod("FindAll").Invoke(root, new[] { below, cond }))
                     {
