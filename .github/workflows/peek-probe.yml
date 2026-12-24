@@ -10,7 +10,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mode: [real0, realall, realmixed]
+        mode: [realallcloak, realalllayer, realallcloaklayer]
     env:
       PEEK_MODE: ${{ matrix.mode }}
     steps:

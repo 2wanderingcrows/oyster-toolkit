@@ -2696,7 +2696,7 @@ namespace WindowTabs
 
         // Real: instead of answering Windows with pictures, the stand-in is a real window showing the tab's picture,
         // right behind the window in front, only while you point at the taskbar.
-        public static bool RealWindows;
+        [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW")] static extern IntPtr PSet(IntPtr h, int i, IntPtr v);
         bool real;
         public void Real(bool on, bool answers)
         {
@@ -2707,7 +2707,20 @@ namespace WindowTabs
             int none = 1; N.DwmSetWindowAttribute(Handle, 3, ref none, 4); // no show/hide animation
             var cur = mgr.GroupOf(Tab.H).Current;
             var f = W.Frame(cur.H);
+            string md = Environment.GetEnvironmentVariable("PEEK_MODE") ?? "";
+            if (md.Contains("cloak")) { int c = 1; Program.Log("test: cloak " + N.DwmSetWindowAttribute(Handle, 13, ref c, 4)); }
+            if (md.Contains("layer"))
+            {
+                PSet(Handle, -16, new IntPtr(unchecked((int)0x80000000) | 0x00080000));
+                PSet(Handle, -20, new IntPtr(0x80 | 0x08000000 | 0x00080000));
+            }
             N.SetWindowPos(Handle, cur.H, f.X, f.Y, f.Width, f.Height, 0x0010 | 0x0040 | 0x0020); // no activate, show, frame changed
+            if (md.Contains("layer") && Tab.Shot != null)
+                using (var b = new Bitmap(f.Width, f.Height, PixelFormat.Format32bppPArgb))
+                {
+                    using (var g = Graphics.FromImage(b)) { g.PixelOffsetMode = PixelOffsetMode.Half; g.DrawImage(Tab.Shot, 0, 0, f.Width, f.Height); }
+                    Look.Present(Handle, b, f.Location);
+                }
             Program.Log("test: real stand-in of \"" + title + "\" at " + W.Bounds(Handle) + ", frame " + f);
         }
 
@@ -10240,8 +10253,8 @@ namespace WindowTabs
                     if (mode.StartsWith("real")) foreach (var t in g.Tabs)
                     {
                         var px = m.ProxyOf(t.H); bool front = t == g.Current;
-                        Taskbar.TabProps(px.Handle, front && mode != "realall" ? 0xA : 0);
-                        if (!front || mode == "realall") px.Real(true, mode == "realmixed");
+                        Taskbar.TabProps(px.Handle, front && !mode.StartsWith("realall") ? 0xA : 0);
+                        if (!front || mode.StartsWith("realall")) px.Real(true, mode == "realmixed");
                     }
                     MoveTo(new Point(500, 300)); Pump(2000);
                     bool open = SweepTaskbar(dir, "peek-find.png", delegate { if (mode.StartsWith("real") && mode != "realmixed") return N.FindWindowEx(IntPtr.Zero, IntPtr.Zero, "XamlExplorerHostIslandWindow", null) != IntPtr.Zero && Cursor.Position.X >= 735; foreach (var t in g.Tabs) if (m.ProxyOf(t.H).Asked) return true; return false; }, true);
