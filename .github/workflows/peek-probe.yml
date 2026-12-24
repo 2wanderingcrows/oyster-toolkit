@@ -10,7 +10,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mode: [realallcloak, realalllayer, realallcloaklayer]
+        mode: [peek, full]
     env:
       PEEK_MODE: ${{ matrix.mode }}
     steps:
@@ -30,8 +30,8 @@ jobs:
           Stop-Process -Name explorer -Force; Start-Sleep 6
           if (-not (Get-Process explorer -ErrorAction SilentlyContinue)) { Start-Process explorer; Start-Sleep 6 }
           $dir = Join-Path $env:RUNNER_TEMP 'peek'
-          $p = Start-Process -FilePath $exe -ArgumentList '--selftest', "`"$dir`"", 'peek' -PassThru
-          if (-not $p.WaitForExit(240000)) { $p.Kill(); Write-Host 'hung' }
+          $p = Start-Process -FilePath $exe -ArgumentList $(if ($env:PEEK_MODE -eq 'peek') { @('--selftest', "`"$dir`"", 'peek') } else { @('--selftest', "`"$dir`"") }) -PassThru
+          if (-not $p.WaitForExit(420000)) { $p.Kill(); Write-Host 'hung' }
           Get-Content (Join-Path $dir 'selftest.txt') -ErrorAction SilentlyContinue
           Get-Content (Join-Path $dir 'log.txt') -ErrorAction SilentlyContinue
-          Get-ChildItem $dir -Filter peek-*.png | ForEach-Object { Write-Host "PNG-BEGIN $($_.Name)"; [Convert]::ToBase64String([IO.File]::ReadAllBytes($_.FullName)) -split '(.{4000})' | Where-Object { $_ } | ForEach-Object { Write-Host "PNG: $_" }; Write-Host "PNG-END" }
+          Get-ChildItem $dir -Include peek-*.png,taskbar-*.png -Recurse | ForEach-Object { Write-Host "PNG-BEGIN $($_.Name)"; [Convert]::ToBase64String([IO.File]::ReadAllBytes($_.FullName)) -split '(.{4000})' | Where-Object { $_ } | ForEach-Object { Write-Host "PNG: $_" }; Write-Host "PNG-END" }
