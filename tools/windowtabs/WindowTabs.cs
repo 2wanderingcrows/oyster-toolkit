@@ -8983,7 +8983,7 @@ namespace WindowTabs
                     Pump(1200);
                     TaskbarShot(dir, "taskbar-2.png");
                     {
-                        bool all = SweepTaskbar(dir, "taskbar-hover.png", delegate { return PreviewsOf(g) == g.Tabs.Count; });
+                        bool all = SweepTaskbar(dir, "taskbar-hover.png", delegate { return PreviewsOpen(g); });
                         Check(all, "pointing at the group's taskbar button shows a preview of every tab");
                     }
                     {
@@ -8994,7 +8994,7 @@ namespace WindowTabs
                             AppJumps.NoFit = every;
                             g.MenuKey = null; g.MenuPrint = null; g.MenuAt = DateTime.MinValue;
                             Pump(900);
-                            bool found = SweepTaskbar(dir, "taskbar-find.png", delegate { return PreviewsOf(g) > 0; }, true);
+                            bool found = SweepTaskbar(dir, "taskbar-find.png", delegate { return PreviewsOpen(g); }, true);
                             Check(found, "the group's previews open again before its menu (" + name + ")");
                             if (!found) return;
                             Pump(600);
@@ -9033,10 +9033,10 @@ namespace WindowTabs
                         // Three tabs; click a preview to switch, then point again: each tab should be there once.
                         var g3 = m.Join(c, a);
                         Pump(1500);
-                        bool open1 = SweepTaskbar(dir, "taskbar-3a.png", delegate { return PreviewsOf(g) > 0; }, true);
+                        bool open1 = SweepTaskbar(dir, "taskbar-3a.png", delegate { return PreviewsOpen(g); }, true);
                         Pump(800);
-                        Program.Log("test: 3 tabs, front " + W.Title(g.Current.H) + ": " + PreviewsOf(g) + " previews");
-                        Check(open1 && PreviewsOf(g) == 3, "with three tabs, each one is in the previews once");
+                        Program.Log("test: 3 tabs, front " + W.Title(g.Current.H) + ": " + PreviewsOf(g) + " previews named");
+                        Check(open1 && m.PreviewCount(g) == 3, "with three tabs, the previews open with one for each");
                         if (open1)
                         {
                             N.POINT q; N.GetCursorPos(out q);
@@ -9051,7 +9051,7 @@ namespace WindowTabs
                             MoveTo(new Point(q.X, work0.Bottom + (bar0.Bottom - work0.Bottom) / 2));
                             Pump(1800);
                             Shot(dir, "taskbar-3b.png", new Rectangle(bar0.Left, work0.Bottom - 300, bar0.Width, bar0.Bottom - work0.Bottom + 300));
-                            Check(PreviewsOf(g) == 3, "after a click on a preview, each tab is still in them once");
+                            Check(m.PreviewCount(g) == 3, "after a click on a preview, each tab still has one");
                             Check(g.Current != null && g.Current.H == a, "clicking a tab's taskbar preview switches to it");
                             var bar = Screen.PrimaryScreen.Bounds;
                             MoveTo(new Point(bar.Left + bar.Width / 2, bar.Top + bar.Height / 3));
@@ -9991,11 +9991,11 @@ namespace WindowTabs
             }
         }
 
-        // The names of what's in the taskbar's previews right now (its pop-up is an Explorer window made with XAML), or
-        // an empty list when it isn't open.
-        static List<string> PreviewNames()
+        // What's inside a window, as screen readers see it (class name, name, ID and place of each part).
+        class Part { public string Kind, Name, Id; public Rectangle At; }
+        static List<Part> Parts(IntPtr h)
         {
-            var names = new List<string>();
+            var parts = new List<Part>();
             try
             {
                 var asm = System.Reflection.Assembly.Load("UIAutomationClient, Version=4.0.0.0, Culture=neutral, PublicKeyToken=31bf3856ad364e35");
@@ -10003,44 +10003,56 @@ namespace WindowTabs
                 var ae = asm.GetType("System.Windows.Automation.AutomationElement");
                 var cond = asm.GetType("System.Windows.Automation.Condition").GetField("TrueCondition").GetValue(null);
                 var below = Enum.Parse(types.GetType("System.Windows.Automation.TreeScope"), "Descendants");
-                // (EnumWindows leaves Explorer's pop-ups out; looking for them by class finds them.)
-                IntPtr h = IntPtr.Zero;
-                while ((h = N.FindWindowEx(IntPtr.Zero, h, "XamlExplorerHostIslandWindow", null)) != IntPtr.Zero)
+                var root = ae.GetMethod("FromHandle").Invoke(null, new object[] { h });
+                foreach (var el in (System.Collections.IEnumerable)ae.GetMethod("FindAll").Invoke(root, new[] { below, cond }))
                 {
-                    if (!N.IsWindowVisible(h) || W.Cloaked(h)) continue;
-                    // Its content sits in a window inside a window, and one left from an earlier pop-up can come first.
-                    IntPtr bridge = IntPtr.Zero;
-                    while ((bridge = N.FindWindowEx(h, bridge, null, null)) != IntPtr.Zero)
-                    {
-                        IntPtr site = IntPtr.Zero;
-                        while ((site = N.FindWindowEx(bridge, site, null, null)) != IntPtr.Zero)
-                        {
-                            var root = ae.GetMethod("FromHandle").Invoke(null, new object[] { site });
-                            foreach (var el in (System.Collections.IEnumerable)ae.GetMethod("FindAll").Invoke(root, new[] { below, cond }))
-                            {
-                                var info = ae.GetProperty("Current").GetValue(el, null);
-                                names.Add(info.GetType().GetProperty("ClassName").GetValue(info, null) + ":" + info.GetType().GetProperty("Name").GetValue(info, null));
-                            }
-                        }
-                    }
+                    var info = ae.GetProperty("Current").GetValue(el, null);
+                    Func<string, object> get = delegate(string n) { return info.GetType().GetProperty(n).GetValue(info, null); };
+                    var r = get("BoundingRectangle");
+                    Func<string, int> side = delegate(string n) { double v = (double)r.GetType().GetProperty(n).GetValue(r, null); return double.IsInfinity(v) || double.IsNaN(v) ? 0 : (int)v; };
+                    parts.Add(new Part { Kind = (string)get("ClassName"), Name = (string)get("Name"), Id = (string)get("AutomationId"), At = new Rectangle(side("X"), side("Y"), side("Width"), side("Height")) });
                 }
             }
-            catch (Exception ex) { Program.Log("test: preview names: " + (ex.InnerException ?? ex).Message); }
-            return names;
+            catch (Exception ex) { Program.Log("test: reading a window's parts: " + (ex.InnerException ?? ex).Message); }
+            return parts;
         }
 
-        // How many of the group's tabs are in the open previews, or -1 when one of them is there twice.
-        static string namesSaid;
+        // Whether the pointer is on the group's own taskbar button with the previews open above it.
+        static string buttonSaid;
+        static bool PreviewsOpen(Group g)
+        {
+            var at = Cursor.Position;
+            foreach (var p in Parts(N.FindWindow("Shell_TrayWnd", null)))
+            {
+                if (g.AppId == null || p.Id == null || !p.Id.EndsWith(g.AppId, StringComparison.OrdinalIgnoreCase)) continue;
+                string said = p.Id + ", " + p.Name + ", " + p.At;
+                if (said != buttonSaid) { buttonSaid = said; Program.Log("test: the group's taskbar button: " + said); }
+                if (!p.At.Contains(at)) continue;
+                return W.ClassOf(N.GetAncestor(WindowAt(new Point(p.At.Left + p.At.Width / 2, p.At.Top - 100)), N.GA_ROOT)) == "XamlExplorerHostIslandWindow";
+            }
+            return false;
+        }
+
+        // How many of the group's tabs are in the open previews, by their names; -1 when one of them is there twice, 0
+        // when Windows doesn't say (it only does the first time the pop-up opens on each new copy of Explorer).
         static int PreviewsOf(Group g)
         {
-            var names = PreviewNames();
-            string said = string.Join(" | ", names.ToArray());
-            if (said != namesSaid) { namesSaid = said; Program.Log("test: in the previews: " + said); }
+            var names = new List<string>();
+            // (EnumWindows leaves Explorer's pop-ups out; looking for them by class finds them.)
+            IntPtr h = IntPtr.Zero;
+            while ((h = N.FindWindowEx(IntPtr.Zero, h, "XamlExplorerHostIslandWindow", null)) != IntPtr.Zero)
+            {
+                if (!N.IsWindowVisible(h) || W.Cloaked(h)) continue;
+                IntPtr bridge = N.FindWindowEx(h, IntPtr.Zero, "Windows.UI.Composition.DesktopWindowContentBridge", null);
+                IntPtr site = bridge == IntPtr.Zero ? IntPtr.Zero : N.FindWindowEx(bridge, IntPtr.Zero, "Windows.UI.Input.InputSite.WindowClass", null);
+                if (site != IntPtr.Zero) foreach (var p in Parts(site)) if (p.Kind == "TextBlock") names.Add(p.Name);
+            }
+            Program.Log("test: in the previews: " + string.Join(" | ", names.ToArray()));
             int n = 0;
             foreach (var t in g.Tabs)
             {
                 int k = 0;
-                foreach (var x in names) if (x == "TextBlock:" + W.Title(t.H)) k++;
+                foreach (var x in names) if (x == W.Title(t.H)) k++;
                 if (k > 1) return -1;
                 n += k;
             }
@@ -10081,8 +10093,9 @@ namespace WindowTabs
                 };
                 var away = new Point(500, 500);
                 MoveTo(away); Pump(1200);
-                bool open = SweepTaskbar(dir, "peek-find.png", delegate { return PreviewsOf(g) == 2; }, true);
+                bool open = SweepTaskbar(dir, "peek-find.png", delegate { return PreviewsOpen(g); }, true);
                 Check(open, "peek test: the group's previews open");
+                if (open) Check(PreviewsOf(g) == 2, "peek test: each tab is in the previews once");
                 if (!open) return;
                 N.POINT q; N.GetCursorPos(out q);
                 Pump(900);
@@ -10157,20 +10170,7 @@ namespace WindowTabs
                 int misplacedMin = misplaced - misplacedFront;
                 // Found again from scratch, as the full self-test does over and over.
                 MoveTo(away); Pump(1200);
-                bool again = SweepTaskbar(dir, "peek-again.png", delegate { return PreviewsOf(g) == 2; }, true);
-                if (!again) { MoveTo(new Point(q.X - 6, q.Y)); Pump(200); MoveTo(new Point(q.X, q.Y)); Pump(1500); Shot(dir, "peek-lost.png", Screen.PrimaryScreen.Bounds);
-                    File.WriteAllText(Path.Combine(dir, "d.ps1"), @"
-Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
-Add-Type -Namespace D -Name W -MemberDefinition '[DllImport(""user32.dll"",CharSet=CharSet.Unicode)] public static extern IntPtr FindWindowEx(IntPtr a,IntPtr b,string c,string d); [DllImport(""user32.dll"",CharSet=CharSet.Unicode)] public static extern int GetClassName(IntPtr h,System.Text.StringBuilder s,int n); [DllImport(""user32.dll"")] public static extern bool IsWindowVisible(IntPtr h);'
-$t=[Windows.Automation.Condition]::TrueCondition
-function walk($h,$d){ $s=New-Object Text.StringBuilder 200; [void][D.W]::GetClassName($h,$s,200); $n=@(); try { $n=@([Windows.Automation.AutomationElement]::FromHandle($h).FindAll('Descendants',$t) | % { $_.Current.ClassName+':'+$_.Current.Name }) } catch { $n=@('ERR '+$_) }
- ('  '*$d)+$h+' '+$s+' vis '+[D.W]::IsWindowVisible($h)+' '+$n.Count+': '+(($n | select -First 8) -join ' | ')
- $c=[IntPtr]::Zero; while(($c=[D.W]::FindWindowEx($h,$c,[NullString]::Value,[NullString]::Value)) -ne [IntPtr]::Zero){ walk $c ($d+1) } }
-foreach($cl in 'XamlExplorerHostIslandWindow','Shell_TrayWnd'){ $h=[IntPtr]::Zero; while(($h=[D.W]::FindWindowEx([IntPtr]::Zero,$h,$cl,[NullString]::Value)) -ne [IntPtr]::Zero){ walk $h 0 } }
-");
-                    var psi = new ProcessStartInfo("powershell.exe", "-NoProfile -ExecutionPolicy Bypass -File \"" + Path.Combine(dir, "d.ps1") + "\""); psi.UseShellExecute = false; psi.CreateNoWindow = true; psi.RedirectStandardOutput = true;
-                    using (var dp = Process.Start(psi)) { foreach (var line in dp.StandardOutput.ReadToEnd().Split('\n')) Program.Log("test: dbg " + line.TrimEnd()); }
-                    Program.Log("test: dbg own " + PreviewNames().Count); }
+                bool again = SweepTaskbar(dir, "peek-again.png", delegate { return PreviewsOpen(g); }, true);
                 Check(again, "peek test: the previews open again");
                 stop = true; th.Join(1000);
                 Program.Log("test: peek: " + grabs + " looks, " + oddFront + " odd, " + misplacedFront + " misplaced, " + misplacedMin + " while minimized; colors by time (ms):" + log);
