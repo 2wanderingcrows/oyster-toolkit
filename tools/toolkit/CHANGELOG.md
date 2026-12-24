@@ -1,5 +1,9 @@
 # Toolkit tray app changelog
 
+## 2.37
+- Scrolling in the settings window no longer hitches. Once a second the toolkit checks which tools are running, which held the page still for a moment in the middle of a scroll. The check is much lighter now and waits until the page has stopped moving.
+- Pages come to a clean stop. Before, the last few pixels of a scroll crept along one at a time with pauses in between.
+
 ## 2.36
 - Window Tabs page: new "Apps' own menu items" switch, for the per-app sections in a group's taskbar menu.
 - Help: "Where are my apps' own right-click items when they're grouped?"
