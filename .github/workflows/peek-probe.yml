@@ -7,6 +7,12 @@ jobs:
   probe:
     runs-on: windows-latest
     timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [real0, realall, realmixed]
+    env:
+      PEEK_MODE: ${{ matrix.mode }}
     steps:
       - uses: actions/checkout@v4
       - shell: powershell

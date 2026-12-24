@@ -2698,9 +2698,9 @@ namespace WindowTabs
         // right behind the window in front, only while you point at the taskbar.
         public static bool RealWindows;
         bool real;
-        public void Real(bool on)
+        public void Real(bool on, bool answers)
         {
-            int v = on ? 0 : 1;
+            int v = on && !answers ? 0 : 1;
             N.DwmSetWindowAttribute(Handle, 7, ref v, 4); N.DwmSetWindowAttribute(Handle, 10, ref v, 4);
             real = on;
             if (!on) { N.ShowWindow(Handle, 0); return; }
@@ -10229,7 +10229,7 @@ namespace WindowTabs
                 Pump(1500);
                 m.Activate(g, g.IndexOf(b), true); Pump(1200);
                 m.Activate(g, g.IndexOf(a), true); Pump(2500);
-                foreach (string mode in new[] { "answered", "real" })
+                foreach (string mode in new[] { Environment.GetEnvironmentVariable("PEEK_MODE") ?? "answered" })
                 {
                     foreach (var t in g.Tabs)
                     {
@@ -10237,9 +10237,14 @@ namespace WindowTabs
                         Program.Log("test: peek (" + mode + "): tab properties 0x" + Taskbar.LivePeek(px.Handle).ToString("X8"));
                         px.Asked = false; px.Invalidate();
                     }
-                    if (mode == "real") foreach (var t in g.Tabs) { var px = m.ProxyOf(t.H); Taskbar.TabProps(px.Handle, 0xA); if (t != g.Current) px.Real(true); }
+                    if (mode.StartsWith("real")) foreach (var t in g.Tabs)
+                    {
+                        var px = m.ProxyOf(t.H); bool front = t == g.Current;
+                        Taskbar.TabProps(px.Handle, front && mode != "realall" ? 0xA : 0);
+                        if (!front || mode == "realall") px.Real(true, mode == "realmixed");
+                    }
                     MoveTo(new Point(500, 300)); Pump(2000);
-                    bool open = SweepTaskbar(dir, "peek-find.png", delegate { if (mode == "real") return N.FindWindowEx(IntPtr.Zero, IntPtr.Zero, "XamlExplorerHostIslandWindow", null) != IntPtr.Zero && lastOpen.X > 0 && Cursor.Position.X >= lastOpen.X; foreach (var t in g.Tabs) if (m.ProxyOf(t.H).Asked) return true; return false; }, true);
+                    bool open = SweepTaskbar(dir, "peek-find.png", delegate { if (mode.StartsWith("real") && mode != "realmixed") return N.FindWindowEx(IntPtr.Zero, IntPtr.Zero, "XamlExplorerHostIslandWindow", null) != IntPtr.Zero && Cursor.Position.X >= 735; foreach (var t in g.Tabs) if (m.ProxyOf(t.H).Asked) return true; return false; }, true);
                     N.POINT q; N.GetCursorPos(out q);
                     Program.Log("test: peek (" + mode + "): previews open " + open + " at " + q.X + "," + q.Y);
                     lastOpen = new Point(q.X, q.Y);
