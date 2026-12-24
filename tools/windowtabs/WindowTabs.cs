@@ -8995,7 +8995,8 @@ namespace WindowTabs
                             g.MenuKey = null; g.MenuPrint = null; g.MenuAt = DateTime.MinValue;
                             Pump(900);
                             bool found = SweepTaskbar(dir, "taskbar-find.png", delegate { return PreviewsOf(g) > 0; }, true);
-                            if (!found) { Program.Log("test: couldn't find the group's taskbar button for " + name); return; }
+                            Check(found, "the group's previews open again before its menu (" + name + ")");
+                            if (!found) return;
                             Pump(600);
                             N.POINT mq; N.GetCursorPos(out mq);
                             N.mouse_event(0x8, 0, 0, 0, IntPtr.Zero); Pump(60); N.mouse_event(0x10, 0, 0, 0, IntPtr.Zero);
@@ -9035,7 +9036,7 @@ namespace WindowTabs
                         bool open1 = SweepTaskbar(dir, "taskbar-3a.png", delegate { return PreviewsOf(g) > 0; }, true);
                         Pump(800);
                         Program.Log("test: 3 tabs, front " + W.Title(g.Current.H) + ": " + PreviewsOf(g) + " previews");
-                        if (open1) Check(PreviewsOf(g) == 3, "with three tabs, each one is in the previews once");
+                        Check(open1 && PreviewsOf(g) == 3, "with three tabs, each one is in the previews once");
                         if (open1)
                         {
                             N.POINT q; N.GetCursorPos(out q);
@@ -10007,14 +10008,20 @@ namespace WindowTabs
                 while ((h = N.FindWindowEx(IntPtr.Zero, h, "XamlExplorerHostIslandWindow", null)) != IntPtr.Zero)
                 {
                     if (!N.IsWindowVisible(h) || W.Cloaked(h)) continue;
-                    IntPtr bridge = N.FindWindowEx(h, IntPtr.Zero, "Windows.UI.Composition.DesktopWindowContentBridge", null);
-                    IntPtr site = bridge == IntPtr.Zero ? IntPtr.Zero : N.FindWindowEx(bridge, IntPtr.Zero, "Windows.UI.Input.InputSite.WindowClass", null);
-                    if (site == IntPtr.Zero) continue;
-                    var root = ae.GetMethod("FromHandle").Invoke(null, new object[] { site });
-                    foreach (var el in (System.Collections.IEnumerable)ae.GetMethod("FindAll").Invoke(root, new[] { below, cond }))
+                    // Its content sits in a window inside a window, and one left from an earlier pop-up can come first.
+                    IntPtr bridge = IntPtr.Zero;
+                    while ((bridge = N.FindWindowEx(h, bridge, null, null)) != IntPtr.Zero)
                     {
-                        var info = ae.GetProperty("Current").GetValue(el, null);
-                        names.Add(info.GetType().GetProperty("ClassName").GetValue(info, null) + ":" + info.GetType().GetProperty("Name").GetValue(info, null));
+                        IntPtr site = IntPtr.Zero;
+                        while ((site = N.FindWindowEx(bridge, site, null, null)) != IntPtr.Zero)
+                        {
+                            var root = ae.GetMethod("FromHandle").Invoke(null, new object[] { site });
+                            foreach (var el in (System.Collections.IEnumerable)ae.GetMethod("FindAll").Invoke(root, new[] { below, cond }))
+                            {
+                                var info = ae.GetProperty("Current").GetValue(el, null);
+                                names.Add(info.GetType().GetProperty("ClassName").GetValue(info, null) + ":" + info.GetType().GetProperty("Name").GetValue(info, null));
+                            }
+                        }
                     }
                 }
             }
@@ -10148,6 +10155,11 @@ namespace WindowTabs
                 point(behind, "peek-minimized.png");
                 point(1 - behind, null);
                 int misplacedMin = misplaced - misplacedFront;
+                // Found again from scratch, as the full self-test does over and over.
+                MoveTo(away); Pump(1200);
+                bool again = SweepTaskbar(dir, "peek-again.png", delegate { return PreviewsOf(g) == 2; }, true);
+                if (!again) { MoveTo(new Point(q.X - 6, q.Y)); Pump(200); MoveTo(new Point(q.X, q.Y)); Pump(1500); Shot(dir, "peek-lost.png", Screen.PrimaryScreen.Bounds); }
+                Check(again, "peek test: the previews open again");
                 stop = true; th.Join(1000);
                 Program.Log("test: peek: " + grabs + " looks, " + oddFront + " odd, " + misplacedFront + " misplaced, " + misplacedMin + " while minimized; colors by time (ms):" + log);
                 Check(oddFront == 0, "peek test: pointing at the previews never shows a blank window");
