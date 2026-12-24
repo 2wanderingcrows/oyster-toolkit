@@ -10073,7 +10073,20 @@ namespace WindowTabs
                 MoveTo(away); Pump(1200);
                 bool open = SweepTaskbar(dir, "peek-find.png", delegate { return PreviewsOf(g) == 2; }, true);
                 Check(open, "peek test: the group's previews open");
-                if (!open) return;
+                if (!open)
+                {
+                    var bb = Screen.PrimaryScreen.Bounds;
+                    foreach (int x in new[] { 690, 735, 750 })
+                    {
+                        MoveTo(new Point(x, bb.Bottom - 24)); Pump(1500);
+                        Shot(dir, "peek-dbg" + x + ".png", bb);
+                        IntPtr under = N.GetAncestor(WindowAt(new Point(x, bb.Bottom - 130)), N.GA_ROOT);
+                        Program.Log("test: dbg x " + x + " cursor " + Cursor.Position + " above: " + W.ClassOf(under) + " vis " + N.IsWindowVisible(under) + " cloaked " + W.Cloaked(under) + " " + W.Bounds(under) + "; names " + string.Join("|", PreviewNames().ToArray()));
+                        IntPtr h2 = IntPtr.Zero;
+                        while ((h2 = N.FindWindowEx(IntPtr.Zero, h2, "XamlExplorerHostIslandWindow", null)) != IntPtr.Zero) Program.Log("test: dbg island " + h2 + " vis " + N.IsWindowVisible(h2) + " cloaked " + W.Cloaked(h2) + " " + W.Bounds(h2));
+                    }
+                    return;
+                }
                 N.POINT q; N.GetCursorPos(out q);
                 Pump(900);
                 var fr = W.Frame(g.Current.H);
