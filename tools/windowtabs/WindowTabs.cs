@@ -10229,7 +10229,7 @@ namespace WindowTabs
                 Pump(1500);
                 m.Activate(g, g.IndexOf(b), true); Pump(1200);
                 m.Activate(g, g.IndexOf(a), true); Pump(2500);
-                foreach (string mode in new[] { "real" })
+                foreach (string mode in new[] { "answered", "real" })
                 {
                     foreach (var t in g.Tabs)
                     {
