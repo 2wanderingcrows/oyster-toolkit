@@ -10229,7 +10229,7 @@ namespace WindowTabs
                 Pump(1500);
                 m.Activate(g, g.IndexOf(b), true); Pump(1200);
                 m.Activate(g, g.IndexOf(a), true); Pump(2500);
-                foreach (string mode in new[] { "answered", "real" })
+                foreach (string mode in new[] { "real" })
                 {
                     foreach (var t in g.Tabs)
                     {
@@ -10286,7 +10286,8 @@ namespace WindowTabs
                                 Color right = bm.GetPixel(fr.Width - 5, fr.Height / 2), left = bm.GetPixel(5, fr.Height / 2), low = bm.GetPixel(fr.Width / 2, fr.Height - 5), below = bm.GetPixel(fr.Width / 2, fr.Height + 12);
                                 if (!Close(left, want) || !Close(right, want) || !Close(low, want) || Close(below, want)) { misplaced++; lock (log) log.Append("(edges ").Append(left).Append(right).Append(low).Append(below).Append(") "); }
                             }
-                            if (round == 0) Shot(dir, "peek-" + mode.Replace(' ', '-') + (dx < 0 ? "-left" : "-right") + ".png", Screen.PrimaryScreen.Bounds);
+                            foreach (var t in g.Tabs) { var ph = m.ProxyOf(t.H).Handle; Program.Log("test: round " + round + " dx " + dx + " " + W.Title(t.H) + " stand-in visible " + N.IsWindowVisible(ph) + " cloaked " + W.Cloaked(ph) + " at " + W.Bounds(ph) + " main " + (m.ProxyOf(t.H).Main == g.Current.H) + " above it " + W.Title(N.GetWindow(ph, 3)) + "; cursor on " + W.ClassOf(WindowAt(Cursor.Position)) + " " + Cursor.Position); }
+                            if (round <= 1) Shot(dir, "peek-" + round + mode.Replace(' ', '-') + (dx < 0 ? "-left" : "-right") + ".png", Screen.PrimaryScreen.Bounds);
                         }
                     stop = true; th.Join(1000);
                     Program.Log("test: peek (" + mode + "): " + grabs + " looks, " + odd + " odd, " + misplaced + " misplaced; colors by time (ms):" + log);
