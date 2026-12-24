@@ -14752,9 +14752,21 @@ namespace SoundMixer
             if (automation == null) { BringToFront(fallback); return "UI Automation isn't available; brought the browser forward."; }
             int seen = 0, more;
             Tab best = first.Count > 0 ? FindTab(item, first, out seen) : null;
-            // The player's own windows have no tabs at all: a web app in its own window. That's the place.
+            // The player's own windows have no tabs at all: a web app in its own window. That's the place. A browser that
+            // was never asked for its tabs before can also say it has none for a moment, though (seen with Chrome), and
+            // then the window came forward on the wrong tab. So unless it's surely a web app, keep looking a little.
             if (best == null && first.Count > 0 && seen == 0)
-                return "brought the player's own window forward: " + (BringToFront(first[0]) ?? "Windows refused") + ".";
+            {
+                string front = BringToFront(first[0]);
+                var wait = Stopwatch.StartNew();
+                while (best == null && seen == 0 && !WebApps.IsWebAppPlayer(item) && wait.ElapsedMilliseconds < 2000)
+                {
+                    Thread.Sleep(100);
+                    best = FindTab(item, first, out seen);
+                }
+                if (best == null && seen == 0)
+                    return "brought the player's own window forward: " + (front ?? "Windows refused") + ".";
+            }
             if (best == null && rest.Count > 0) { best = FindTab(item, rest, out more); seen += more; }
             if (best == null)
             {
