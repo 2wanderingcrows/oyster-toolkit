@@ -1,5 +1,8 @@
 # Sound Mixer changelog
 
+## 1.78
+- Clicking a media card always opens the right tab, also when the browser needs a moment to list its tabs. Before, its window could come forward on another tab.
+
 ## 1.77
 - The media card's picture now always belongs to the song or video it names. A browser (Edge or Chrome playing YouTube, say) tells Windows the new video's title before it has the new picture, and Sound Mixer could keep showing the last video's picture for the whole video. Now it keeps checking, and swaps in the right picture as soon as the player has it. Until then the card shows no picture rather than the wrong one.
 - This works even if the mixer was closed when the video changed.

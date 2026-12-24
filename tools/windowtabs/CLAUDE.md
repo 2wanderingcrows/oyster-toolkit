@@ -23,6 +23,10 @@ that enforce a rule are named in brackets (self-tests that CI runs).
   icon for two tabs, a stacked deck for three or more (no number).
 - Taskbar previews show every tab, in the group window's shape, never blank
   or icon-only.
+- Pointing at the previews never flashes, not even the first time, and each one
+  always shows its own app, small and big. So the previews are real, cloaked
+  stand-in windows (never pictures handed over when Windows asks), and the
+  screen is never copied while the pointer is on the taskbar. [PeekTest]
 - The group's taskbar menu has a titled section per app with that app's own
   jump list, sharing Windows' 10 slots.
 - If Window Tabs stops unexpectedly, the toolkit starts it again.

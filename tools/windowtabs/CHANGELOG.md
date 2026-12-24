@@ -1,5 +1,10 @@
 # Window Tabs changelog
 
+## 1.39
+- Pointing at a tab's taskbar preview no longer flashes a blank window before its big view shows, the first time included.
+- A tab's preview always shows its own app. Going back and forth between previews could turn one tab's picture into another's (seen with Teams and Aloha in one group).
+- The big view sits exactly where the window is, instead of a little down and to the right. A minimized group's big views show where its window was.
+
 ## 1.38
 - Right-clicking a group's taskbar button now shows each app's own menu too. Every app in the group gets a section named after it, with what its own taskbar button would show: its tasks (like New window or New Private window), pinned and recent items, and its own extras (like Teams' status, or a browser's recently closed tabs). Ungroup and Save group come last. The group's own tabs are no longer listed there, which leaves more room for the apps' items (switch tabs from the previews or the tab row).
 - Store apps' items show their real names and their own icons (like Teams' status dots), not an internal app name.
