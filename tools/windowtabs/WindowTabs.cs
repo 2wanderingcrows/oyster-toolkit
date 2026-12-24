@@ -1270,6 +1270,7 @@ namespace WindowTabs
         }
 
         public static ITaskbarList3 ListForTabs() { return List(); }
+        public static int TabProps(IntPtr tab, int f) { try { var l = List() as ITaskbarList4; return l == null ? -1 : l.SetTabProperties(tab, f); } catch (Exception ex) { return Marshal.GetHRForException(ex); } }
         public static int LivePeek(IntPtr tab)
         {
             try { var l = List() as ITaskbarList4; return l == null ? -1 : l.SetTabProperties(tab, 8); } // STPF_USEAPPPEEKWHENACTIVE
@@ -2693,6 +2694,23 @@ namespace WindowTabs
             Update();
         }
 
+        // Real: instead of answering Windows with pictures, the stand-in is a real window showing the tab's picture,
+        // right behind the window in front, only while you point at the taskbar.
+        public static bool RealWindows;
+        bool real;
+        public void Real(bool on)
+        {
+            int v = on ? 0 : 1;
+            N.DwmSetWindowAttribute(Handle, 7, ref v, 4); N.DwmSetWindowAttribute(Handle, 10, ref v, 4);
+            real = on;
+            if (!on) { N.ShowWindow(Handle, 0); return; }
+            int none = 1; N.DwmSetWindowAttribute(Handle, 3, ref none, 4); // no show/hide animation
+            var cur = mgr.GroupOf(Tab.H).Current;
+            var f = W.Frame(cur.H);
+            N.SetWindowPos(Handle, cur.H, f.X, f.Y, f.Width, f.Height, 0x0010 | 0x0040 | 0x0020); // no activate, show, frame changed
+            Program.Log("test: real stand-in of \"" + title + "\" at " + W.Bounds(Handle) + ", frame " + f);
+        }
+
         // Keeps its title and icon the same as the tab's.
         public void Update()
         {
@@ -2724,6 +2742,17 @@ namespace WindowTabs
             {
                 switch (m.Msg)
                 {
+                    case 0x83: // WM_NCCALCSIZE: all of it is picture, no title bar of its own
+                        if (real) { m.Result = IntPtr.Zero; return; }
+                        break;
+                    case 0x14: if (real) { m.Result = new IntPtr(1); return; } break; // WM_ERASEBKGND
+                    case 0x0F: // WM_PAINT
+                        if (real && Tab.Shot != null)
+                        {
+                            var r = W.Bounds(Handle);
+                            using (var g = Graphics.FromHwnd(Handle)) { g.InterpolationMode = InterpolationMode.Bilinear; g.PixelOffsetMode = PixelOffsetMode.Half; g.DrawImage(Tab.Shot, 0, 0, r.Width, r.Height); }
+                        }
+                        break;
                     case WM_DWMSENDICONICTHUMBNAIL:
                     {
                         long lp = m.LParam.ToInt64();
@@ -10179,7 +10208,7 @@ namespace WindowTabs
         // Pointing at the group's previews on the real taskbar, back and forth: the big view of a tab (Windows' peek)
         // has to go straight to that tab's picture, never through a blank or white moment, and pointing around must
         // not mix up the tabs' pictures. A thread grabs the windows' spot the whole time and notes every color.
-        static bool slowLook;
+        static bool slowLook; static Point lastOpen;
         static bool Close(Color x, Color y) { return Math.Abs(x.R - y.R) < 12 && Math.Abs(x.G - y.G) < 12 && Math.Abs(x.B - y.B) < 12; }
         static Color ColorOf(Tab t, IntPtr a, Color ca, Color cb) { return t.H == a ? ca : cb; }
         static void PeekTest(string dir, Manager m, string exe)
@@ -10200,19 +10229,20 @@ namespace WindowTabs
                 Pump(1500);
                 m.Activate(g, g.IndexOf(b), true); Pump(1200);
                 m.Activate(g, g.IndexOf(a), true); Pump(2500);
-                foreach (string mode in new[] { "answered", "calm" })
+                foreach (string mode in new[] { "answered", "real" })
                 {
-                    slowLook = mode == "calm";
                     foreach (var t in g.Tabs)
                     {
                         var px = m.ProxyOf(t.H);
                         Program.Log("test: peek (" + mode + "): tab properties 0x" + Taskbar.LivePeek(px.Handle).ToString("X8"));
                         px.Asked = false; px.Invalidate();
                     }
+                    if (mode == "real") foreach (var t in g.Tabs) { var px = m.ProxyOf(t.H); Taskbar.TabProps(px.Handle, 0xA); if (t != g.Current) px.Real(true); }
                     MoveTo(new Point(500, 300)); Pump(2000);
-                    bool open = SweepTaskbar(dir, "peek-find.png", delegate { foreach (var t in g.Tabs) if (m.ProxyOf(t.H).Asked) return true; return false; }, true);
+                    bool open = SweepTaskbar(dir, "peek-find.png", delegate { if (mode == "real") return N.FindWindowEx(IntPtr.Zero, IntPtr.Zero, "XamlExplorerHostIslandWindow", null) != IntPtr.Zero && lastOpen.X > 0 && Cursor.Position.X >= lastOpen.X; foreach (var t in g.Tabs) if (m.ProxyOf(t.H).Asked) return true; return false; }, true);
                     N.POINT q; N.GetCursorPos(out q);
                     Program.Log("test: peek (" + mode + "): previews open " + open + " at " + q.X + "," + q.Y);
+                    lastOpen = new Point(q.X, q.Y);
                     if (!open) { Check(false, "peek test: the group's previews open"); return; }
                     Pump(900);
                     var fr = W.Frame(g.Current.H);
