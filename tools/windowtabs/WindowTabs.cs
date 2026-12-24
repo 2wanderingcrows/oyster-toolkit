@@ -10158,7 +10158,19 @@ namespace WindowTabs
                 // Found again from scratch, as the full self-test does over and over.
                 MoveTo(away); Pump(1200);
                 bool again = SweepTaskbar(dir, "peek-again.png", delegate { return PreviewsOf(g) == 2; }, true);
-                if (!again) { MoveTo(new Point(q.X - 6, q.Y)); Pump(200); MoveTo(new Point(q.X, q.Y)); Pump(1500); Shot(dir, "peek-lost.png", Screen.PrimaryScreen.Bounds); }
+                if (!again) { MoveTo(new Point(q.X - 6, q.Y)); Pump(200); MoveTo(new Point(q.X, q.Y)); Pump(1500); Shot(dir, "peek-lost.png", Screen.PrimaryScreen.Bounds);
+                    File.WriteAllText(Path.Combine(dir, "d.ps1"), @"
+Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
+Add-Type -Namespace D -Name W -MemberDefinition '[DllImport(""user32.dll"",CharSet=CharSet.Unicode)] public static extern IntPtr FindWindowEx(IntPtr a,IntPtr b,string c,string d); [DllImport(""user32.dll"",CharSet=CharSet.Unicode)] public static extern int GetClassName(IntPtr h,System.Text.StringBuilder s,int n); [DllImport(""user32.dll"")] public static extern bool IsWindowVisible(IntPtr h);'
+$t=[Windows.Automation.Condition]::TrueCondition
+function walk($h,$d){ $s=New-Object Text.StringBuilder 200; [void][D.W]::GetClassName($h,$s,200); $n=@(); try { $n=@([Windows.Automation.AutomationElement]::FromHandle($h).FindAll('Descendants',$t) | % { $_.Current.ClassName+':'+$_.Current.Name }) } catch { $n=@('ERR '+$_) }
+ ('  '*$d)+$h+' '+$s+' vis '+[D.W]::IsWindowVisible($h)+' '+$n.Count+': '+(($n | select -First 8) -join ' | ')
+ $c=[IntPtr]::Zero; while(($c=[D.W]::FindWindowEx($h,$c,[NullString]::Value,[NullString]::Value)) -ne [IntPtr]::Zero){ walk $c ($d+1) } }
+foreach($cl in 'XamlExplorerHostIslandWindow','Shell_TrayWnd'){ $h=[IntPtr]::Zero; while(($h=[D.W]::FindWindowEx([IntPtr]::Zero,$h,$cl,[NullString]::Value)) -ne [IntPtr]::Zero){ walk $h 0 } }
+");
+                    var psi = new ProcessStartInfo("powershell.exe", "-NoProfile -ExecutionPolicy Bypass -File \"" + Path.Combine(dir, "d.ps1") + "\""); psi.UseShellExecute = false; psi.CreateNoWindow = true; psi.RedirectStandardOutput = true;
+                    using (var dp = Process.Start(psi)) { foreach (var line in dp.StandardOutput.ReadToEnd().Split('\n')) Program.Log("test: dbg " + line.TrimEnd()); }
+                    Program.Log("test: dbg own " + PreviewNames().Count); }
                 Check(again, "peek test: the previews open again");
                 stop = true; th.Join(1000);
                 Program.Log("test: peek: " + grabs + " looks, " + oddFront + " odd, " + misplacedFront + " misplaced, " + misplacedMin + " while minimized; colors by time (ms):" + log);
