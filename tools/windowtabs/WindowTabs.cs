@@ -10082,6 +10082,33 @@ namespace WindowTabs
                         Shot(dir, "peek-dbg" + x + ".png", bb);
                         IntPtr under = N.GetAncestor(WindowAt(new Point(x, bb.Bottom - 130)), N.GA_ROOT);
                         Program.Log("test: dbg x " + x + " cursor " + Cursor.Position + " above: " + W.ClassOf(under) + " vis " + N.IsWindowVisible(under) + " cloaked " + W.Cloaked(under) + " " + W.Bounds(under) + "; names " + string.Join("|", PreviewNames().ToArray()));
+                        try
+                        {
+                            var asm = System.Reflection.Assembly.Load("UIAutomationClient, Version=4.0.0.0, Culture=neutral, PublicKeyToken=31bf3856ad364e35");
+                            var types = System.Reflection.Assembly.Load("UIAutomationTypes, Version=4.0.0.0, Culture=neutral, PublicKeyToken=31bf3856ad364e35");
+                            var wb = System.Reflection.Assembly.Load("WindowsBase, Version=4.0.0.0, Culture=neutral, PublicKeyToken=31bf3856ad364e35");
+                            var ae = asm.GetType("System.Windows.Automation.AutomationElement");
+                            var cond = asm.GetType("System.Windows.Automation.Condition").GetField("TrueCondition").GetValue(null);
+                            var below = Enum.Parse(types.GetType("System.Windows.Automation.TreeScope"), "Descendants");
+                            Func<object, string> say = delegate(object el) { if (el == null) return "null"; var info = ae.GetProperty("Current").GetValue(el, null); return info.GetType().GetProperty("ClassName").GetValue(info, null) + ":" + info.GetType().GetProperty("Name").GetValue(info, null); };
+                            foreach (int py in new[] { 200, 100 })
+                            {
+                                object el = ae.GetMethod("FromPoint").Invoke(null, new object[] { Activator.CreateInstance(wb.GetType("System.Windows.Point"), new object[] { (double)(x - 100), (double)(bb.Bottom - py) }) });
+                                Program.Log("test: dbg point " + py + " " + say(el));
+                            }
+                            var kids = new List<IntPtr>();
+                            IntPtr k = IntPtr.Zero;
+                            Action<IntPtr> walk = null;
+                            walk = delegate(IntPtr par) { IntPtr c = IntPtr.Zero; while ((c = N.FindWindowEx(par, c, null, null)) != IntPtr.Zero) { kids.Add(c); walk(c); } };
+                            walk(under);
+                            foreach (var c in kids)
+                            {
+                                var sb = new StringBuilder(); int cnt = 0;
+                                try { foreach (var el in (System.Collections.IEnumerable)ae.GetMethod("FindAll").Invoke(ae.GetMethod("FromHandle").Invoke(null, new object[] { c }), new[] { below, cond })) { cnt++; sb.Append(say(el)).Append(" | "); } } catch (Exception ex) { sb.Append((ex.InnerException ?? ex).Message); }
+                                Program.Log("test: dbg child " + W.ClassOf(c) + " " + W.Bounds(c) + " " + cnt + ": " + sb);
+                            }
+                        }
+                        catch (Exception ex) { Program.Log("test: dbg " + ex); }
                         IntPtr h2 = IntPtr.Zero;
                         while ((h2 = N.FindWindowEx(IntPtr.Zero, h2, "XamlExplorerHostIslandWindow", null)) != IntPtr.Zero) Program.Log("test: dbg island " + h2 + " vis " + N.IsWindowVisible(h2) + " cloaked " + W.Cloaked(h2) + " " + W.Bounds(h2));
                     }
