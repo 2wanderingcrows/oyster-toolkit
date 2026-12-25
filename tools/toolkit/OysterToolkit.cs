@@ -4011,8 +4011,7 @@ namespace OysterToolkit
                 // Solid cards, so the text on them can use ClearType: the card's color as the glass shows it over the
                 // window's middle, without letting anything through.
                 Color win = ((SolidColorBrush)r["BgWin"]).Color;
-                Color under = Over(win, FromHsl(h, sat, Dark ? 0.42 : 0.70), Dark ? 0.10 : 0.08);
-                r["CardFill"] = Brush(Dark ? Over(Over(under, Colors.White, 40 / 255.0), Colors.White, 0.02) : Over(under, Colors.White, 0.86));
+                r["CardFill"] = Brush(Dark ? Over(win, Colors.White, 0.10) : Over(win, Colors.White, 0.82));
             }
         }
 
@@ -16685,7 +16684,7 @@ namespace OysterToolkit
                     shell.DropSettingsWindow();
                     var w = shell.SettingsWindow;
                     w.WindowStartupLocation = WindowStartupLocation.Manual;
-                    w.Left = 20; w.Top = 20; w.Width = 1100; w.Height = 800;
+                    w.Left = 8; w.Top = 8; w.Width = 1000; w.Height = 680;
                     shell.ShowSettings("sound");
                     Pump(1500);
                     var sv = w.FindName("Scroller") as ScrollViewer;
