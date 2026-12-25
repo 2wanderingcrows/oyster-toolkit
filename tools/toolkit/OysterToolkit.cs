@@ -85,6 +85,7 @@ namespace OysterToolkit
         {
             string first = args.Length > 0 ? args[0].ToLowerInvariant() : "";
             if (first == "--selftest") return SelfTest.Run(args.Length > 1 ? args[1] : ".", args.Length > 2 ? args[2] : null);
+            if (first == "--textshots") return SelfTest.TextShots(args.Length > 1 ? args[1] : ".", args.Length > 2 ? args[2] : "0");
             if (first == "--exit") return AskToExit();
             if (first == "--make-icon") return Shell.WriteAppIcon(args.Length > 1 ? args[1] : "toolkit.ico");
 
@@ -3584,6 +3585,8 @@ namespace OysterToolkit
         // Sound Mixer's Glass background switch (on unless turned off): the tray panel and this window wear the same
         // frosted look then, soft pools of the accent's colors behind see-through cards (Max, 2026-12-15).
         public static bool Glass = true;
+        // Picture-only trial (not shipped): 0 = today, 1 = solid cards with ClearType + clearer descriptions, 2 = clearer descriptions only.
+        public static int TextVariant = 0;
         public static void SetGlass(bool on)
         {
             if (on == Glass) return;
@@ -3841,6 +3844,7 @@ namespace OysterToolkit
                 double t = tint[i] * amount * (Dark ? 1.3 : 1);
                 if (keys[i] == "BgCard" && Tint == "Rich") t = Dark ? 0.05 : 0.025;
                 if (t > 0) c = Mix(c, Accent, t);
+                if (keys[i] == "Mut" && TextVariant > 0) c = Parse(Dark ? "#C8C8D0" : "#575763", Colors.Gray); // like Windows 11 Settings' secondary text
                 r[keys[i]] = Brush(c);
             }
             r["Accent"] = Brush(Accent);
@@ -4002,6 +4006,14 @@ namespace OysterToolkit
             r["FlyoutSheet"] = r["FlyoutBg"];
             // The settings pages' cards: see-through like Sound Mixer's rows, a little more solid so long text stays easy to read.
             r["CardFill"] = Brush(Dark ? Color.FromArgb(40, 255, 255, 255) : Color.FromArgb(170, 255, 255, 255));
+            if (TextVariant == 1)
+            {
+                // Solid cards, so the text on them can use ClearType: the card's color as the glass shows it over the
+                // window's middle, without letting anything through.
+                Color win = ((SolidColorBrush)r["BgWin"]).Color;
+                Color under = Over(win, FromHsl(h, sat, Dark ? 0.42 : 0.70), Dark ? 0.10 : 0.08);
+                r["CardFill"] = Brush(Dark ? Over(Over(under, Colors.White, 40 / 255.0), Colors.White, 0.02) : Over(under, Colors.White, 0.86));
+            }
         }
 
         static void ToHsl(Color c, out double h, out double s, out double l)
@@ -4408,6 +4420,18 @@ namespace OysterToolkit
             Tips.Defaults();
             var theme = (ResourceDictionary)LoadXaml("Theme.xaml");
             Tips.Place(theme[typeof(ToolTip)] as Style);
+            if (Theme.TextVariant > 0)
+            {
+                var hint = new Style(typeof(TextBlock), (Style)theme["Hint"]);
+                hint.Setters.Add(new Setter(TextBlock.FontSizeProperty, 13.5));
+                theme["Hint"] = hint;
+            }
+            if (Theme.TextVariant == 1)
+            {
+                var card = new Style(typeof(Border), (Style)theme["Card"]);
+                card.Setters.Add(new Setter(RenderOptions.ClearTypeHintProperty, ClearTypeHint.Enabled));
+                theme["Card"] = card;
+            }
             app.Resources.MergedDictionaries.Add(theme);
             Theme.Apply();
         }
@@ -16629,6 +16653,78 @@ namespace OysterToolkit
             public override void Write(string message) { Text.Append(message); }
             public override void WriteLine(string message) { Text.AppendLine(message); Count++; }
         }
+
+        [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h, int attr, out RECT r, int size);
+
+        // Picture-only trial: the real settings window on screen (Mica, ClearType and all), Sound Mixer's page scrolled to
+        // the glass setting, copied from the screen at full size in light and dark.
+        public static int TextShots(string outDir, string variant)
+        {
+            var report = new StringBuilder();
+            try
+            {
+                Directory.CreateDirectory(outDir);
+                Theme.TextVariant = int.Parse(variant, CultureInfo.InvariantCulture);
+                var app = new Application();
+                app.ShutdownMode = ShutdownMode.OnExplicitShutdown;
+                Ui.LoadTheme(app);
+                Theme.Glass = true; Theme.Mica = true; Theme.Tint = "Soft";
+                Theme.Mode = "Dark"; Theme.AccentKey = "#C8385F"; Theme.Apply();
+                var shell = new Shell(true);
+                var s = shell.State;
+                s.SmxInstalled = s.SmxRunning = s.SmxEnabled = true;
+                s.MtjInstalled = s.MtjRunning = s.MtjEnabled = true;
+                s.LeanInstalled = s.FgInstalled = s.WtInstalled = s.GmInstalled = s.AzInstalled = s.SmInstalled = true;
+                shell.Vm.Sound.Sample();
+                shell.Vm.Refresh();
+                int fs = 0, ft = 0; SystemParametersInfo(0x200A, 0, ref ft, 0); SystemParametersInfo(0x004A, 0, ref fs, 0);
+                report.AppendLine("Mica supported " + Theme.MicaSupported + ", font smoothing " + fs + " type " + ft + ", tier " + (RenderCapability.Tier >> 16));
+                foreach (var mode in new[] { "Dark", "Light" })
+                {
+                    Theme.Mode = mode; Theme.Apply();
+                    shell.DropSettingsWindow();
+                    var w = shell.SettingsWindow;
+                    w.WindowStartupLocation = WindowStartupLocation.Manual;
+                    w.Left = 20; w.Top = 20; w.Width = 1100; w.Height = 800;
+                    shell.ShowSettings("sound");
+                    Pump(1500);
+                    var sv = w.FindName("Scroller") as ScrollViewer;
+                    TextBlock target = null;
+                    Action<DependencyObject> find = null;
+                    find = delegate(DependencyObject d)
+                    {
+                        if (target != null || d == null) return;
+                        var tb = d as TextBlock;
+                        if (tb != null && tb.Text == "Glass background" && tb.IsVisible) { target = tb; return; }
+                        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(d); i++) find(VisualTreeHelper.GetChild(d, i));
+                    };
+                    find(w);
+                    if (sv != null && target != null)
+                    {
+                        var at = target.TransformToAncestor(sv).Transform(new Point(0, 0));
+                        sv.ScrollToVerticalOffset(sv.VerticalOffset + at.Y - 40);
+                    }
+                    report.AppendLine(mode + ": scroller " + (sv != null) + ", glass row " + (target != null) + ", Dressed with Mica " + (Theme.Mica && Theme.MicaSupported));
+                    Pump(2500);
+                    IntPtr h = new System.Windows.Interop.WindowInteropHelper(w).Handle;
+                    RECT r;
+                    if (DwmGetWindowAttribute(h, 9, out r, Marshal.SizeOf(typeof(RECT))) != 0) GetWindowRect(h, out r);
+                    using (var bmp = new SD.Bitmap(r.Right - r.Left, r.Bottom - r.Top))
+                    {
+                        using (var g = SD.Graphics.FromImage(bmp)) g.CopyFromScreen(r.Left, r.Top, 0, 0, bmp.Size);
+                        string file = Path.Combine(outDir, "text-v" + variant + "-" + mode.ToLowerInvariant() + ".png");
+                        bmp.Save(file, SD.Imaging.ImageFormat.Png);
+                        report.AppendLine("saved " + file + " " + bmp.Width + "x" + bmp.Height);
+                    }
+                }
+                shell.DropSettingsWindow();
+            }
+            catch (Exception ex) { report.AppendLine("FAILED: " + ex); }
+            File.WriteAllText(Path.Combine(outDir, "textshots-" + variant + ".txt"), report.ToString());
+            return 0;
+        }
+        [DllImport("user32.dll")] static extern bool SystemParametersInfo(int a, int b, ref int v, int c);
+        static void Pump(int ms) { Ui.Pump(ms); }
 
         // Focus Guard's page in each mode (and a mode you made), so the legibility check reads the banner text on
         // every picture, and for previews of them.

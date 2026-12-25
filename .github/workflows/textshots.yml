@@ -1,0 +1,31 @@
+# Temporary (picture-only trial for the settings text, not to merge).
+name: textshots
+on:
+  push:
+    branches: [claude/project-thread-fxfkwo]
+jobs:
+  shots:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: ClearType on, like a normal PC
+        shell: powershell
+        run: |
+          (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion').CurrentBuildNumber
+          Add-Type -Namespace W -Name S -MemberDefinition '[DllImport("user32.dll")] public static extern bool SystemParametersInfo(int a, int b, System.IntPtr v, int c);'
+          [W.S]::SystemParametersInfo(0x4B, 1, [IntPtr]::Zero, 3) | Out-Null
+          [W.S]::SystemParametersInfo(0x200B, 0, [IntPtr]2, 3) | Out-Null
+          $k = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\PushNotifications'
+          if (-not (Test-Path $k)) { New-Item -Path $k | Out-Null }
+          Set-ItemProperty -Path $k -Name ToastEnabled -Type DWord -Value 0
+      - name: Build and take pictures
+        shell: powershell
+        run: |
+          $exe = Join-Path $env:RUNNER_TEMP 'bin\OysterToolkit.exe'
+          & tools\toolkit\Build.ps1 -Out $exe
+          $shots = Join-Path $env:RUNNER_TEMP 'textshots'
+          foreach ($v in '0', '1', '2') {
+            $p = Start-Process -FilePath $exe -ArgumentList '--textshots', "`"$shots`"", $v -Wait -PassThru
+            Get-Content (Join-Path $shots "textshots-$v.txt") -ErrorAction SilentlyContinue
+          }
+          Get-ChildItem $shots -Filter '*.png' | ForEach-Object { $f = $_.Name; Write-Host "PNG-BEGIN $f"; [Convert]::ToBase64String([IO.File]::ReadAllBytes($_.FullName)) -split '(.{4000})' | Where-Object { $_ } | ForEach-Object { Write-Host "PNG: $_" }; Write-Host "PNG-END $f" }
