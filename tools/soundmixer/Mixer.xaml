@@ -177,12 +177,14 @@
         <Setter.Value>
           <ControlTemplate TargetType="RepeatButton">
             <Grid Background="Transparent">
-              <!-- Runs on under the knob to its middle, so the tint meets the knob with no gap. -->
-              <Border x:Name="F" Height="26" CornerRadius="13" Margin="0,0,-13,0" VerticalAlignment="Center" Background="{Binding PillFill}"/>
+              <!-- Runs on under the knob to its middle, so the tint meets the knob with no gap. The end under the knob is
+                   square: a rounded end there curves away from the round knob and leaves a thin sliver of the darker track
+                   showing above and below the knob's left side. -->
+              <Border x:Name="F" Height="26" CornerRadius="13,0,0,13" Margin="0,0,-13,0" VerticalAlignment="Center" Background="{Binding PillFill}"/>
               <!-- The live sound level, like the standard slider's but quieter: a slightly deeper shade of the same
                    colour inside the tint, no glow. It has the tint's exact shape and is uncovered from the very left edge up to
                    the level (PeakMask), so it follows the pill's rounded start; squeezing it narrower left a thin bar at low levels. -->
-              <Border x:Name="M" Height="26" CornerRadius="13" Margin="0,0,-13,0" VerticalAlignment="Center" Background="{Binding PillLevel}"
+              <Border x:Name="M" Height="26" CornerRadius="13,0,0,13" Margin="0,0,-13,0" VerticalAlignment="Center" Background="{Binding PillLevel}"
                       OpacityMask="{Binding PeakMask}"/>
             </Grid>
             <ControlTemplate.Triggers>

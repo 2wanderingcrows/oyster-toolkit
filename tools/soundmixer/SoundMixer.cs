@@ -8040,6 +8040,7 @@ namespace SoundMixer
                 Save(Detach(mixer.BuildPanel()), W, Path.Combine(outDir, "mixer-glass.png"), report);
                 Look.Shape(null, true, false);
                 Save(Detach(mixer.BuildPanel()), W, Path.Combine(outDir, "mixer-pills.png"), report);
+                if (!KnobSeam(mixer, outDir, report)) rc = 1;
                 Look.Shape(null, false, false);
                 Look.Apply(true, Color.FromRgb(0x7C, 0x5C, 0xFF));
 
@@ -8837,6 +8838,74 @@ namespace SoundMixer
 
         // The panel on screens the height of a 1440p and a 1080p screen at 175%, less the taskbar (in 96-dpi units,
         // as the app sees them), with the lists closed and with the output list or the microphone's options open.
+        // The pill slider's tint must meet its round knob with no sliver of the darker track between them, at any
+        // position and at 100% and 175% scaling. Drawn with the tint and knob both white on a black track, the bar left
+        // of the knob's middle must be as white, row for row, as a plain stretch of tint further left.
+        public class PillProbe
+        {
+            public Brush PillFill { get { return Brushes.White; } }
+            public Brush PillLevel { get { return Brushes.White; } }
+            public Brush PillKnob { get { return Brushes.White; } }
+            public Brush PillTrack { get { return Brushes.Black; } }
+            public Brush PeakMask { get { return null; } }
+            public bool Muted { get { return false; } }
+            public string VolumeText { get { return ""; } }
+        }
+        static bool KnobSeam(Mixer mixer, string outDir, StringBuilder report)
+        {
+            Stall.Step = "checking the pill knob seam";
+            bool ok = true;
+            var style = mixer.BuildPanel().Resources["VolPill"] as Style;
+            if (style == null) { report.AppendLine("FAIL knob seam: no VolPill style"); return false; }
+            var strips = new List<BitmapSource>();
+            foreach (double dpi in new[] { 96.0, 168.0 })
+                foreach (double v in new[] { 10.0, 37.0, 63.0, 90.0, 100.0 })
+                {
+                    var host = new Grid { Background = new SolidColorBrush(Color.FromRgb(0x80, 0x80, 0x80)), Width = 300, Height = 40, DataContext = new PillProbe() };
+                    var sl = new Slider { Style = style, Width = 300, Value = v };
+                    host.Children.Add(sl);
+                    host.Measure(new Size(300, 40)); host.Arrange(new Rect(0, 0, 300, 40)); host.UpdateLayout();
+                    var track = sl.Template.FindName("PART_Track", sl) as Track;
+                    if (track == null || track.Thumb == null) { report.AppendLine("FAIL knob seam: no track"); return false; }
+                    double k = dpi / 96;
+                    Point c = track.Thumb.TranslatePoint(new Point(track.Thumb.ActualWidth / 2, track.Thumb.ActualHeight / 2), host);
+                    int pw = (int)Math.Ceiling(300 * k), ph = (int)Math.Ceiling(40 * k);
+                    var rtb = new RenderTargetBitmap(pw, ph, dpi, dpi, PixelFormats.Pbgra32);
+                    rtb.Render(host); rtb.Freeze();
+                    strips.Add(rtb);
+                    var px = new byte[pw * ph * 4];
+                    rtb.CopyPixels(px, pw * 4, 0);
+                    Func<int, int, int> lum = (x, y) => { int i = (y * pw + x) * 4; return (px[i] + px[i + 1] + px[i + 2]) / 3; };
+                    int refX = (int)Math.Round((c.X - 20) * k), top = (int)Math.Floor((c.Y - 14) * k), bottom = (int)Math.Ceiling((c.Y + 14) * k);
+                    int worst = 0, wx = 0, wy = 0;
+                    for (int x = (int)Math.Round((c.X - 13) * k); x <= (int)Math.Floor(c.X * k); x++)
+                        for (int y = Math.Max(0, top); y < Math.Min(ph, bottom); y++)
+                        {
+                            int d = lum(refX, y) - lum(x, y);
+                            if (d > worst) { worst = d; wx = x; wy = y; }
+                        }
+                    string what = "knob seam " + (int)(k * 100) + "% at " + v + ": darkest drop " + worst;
+                    if (worst > 24) { report.AppendLine("FAIL " + what + " at " + wx + "," + wy + " px (the track shows between tint and knob)"); ok = false; }
+                    else report.AppendLine(what);
+                }
+            // One picture of every case, enlarged 4 times, for a look in the CI log.
+            int sw = 0, sh = 0;
+            foreach (var b in strips) { sw = Math.Max(sw, b.PixelWidth); sh += b.PixelHeight; }
+            var dv = new DrawingVisual();
+            using (var dc = dv.RenderOpen())
+            {
+                RenderOptions.SetBitmapScalingMode(dv, BitmapScalingMode.NearestNeighbor);
+                double y = 0;
+                foreach (var b in strips) { dc.DrawImage(b, new Rect(0, y, b.PixelWidth * 4, b.PixelHeight * 4)); y += b.PixelHeight * 4; }
+            }
+            var all = new RenderTargetBitmap(sw * 4, sh * 4, 96, 96, PixelFormats.Pbgra32);
+            all.Render(dv);
+            var enc = new PngBitmapEncoder();
+            enc.Frames.Add(BitmapFrame.Create(all));
+            using (var f = File.Create(Path.Combine(outDir, "pill-knobs.png"))) enc.Save(f);
+            return ok;
+        }
+
         static bool FitsShort(Mixer mixer, string outDir, StringBuilder report, string theme)
         {
             bool ok = true;
