@@ -1,5 +1,8 @@
 # Sound Mixer changelog
 
+## 1.79
+- With the App colors sliders, the color now runs right up to the knob. A thin sliver of the darker bar showed above and below the knob's left side.
+
 ## 1.78
 - Clicking a media card always opens the right tab, also when the browser needs a moment to list its tabs. Before, its window could come forward on another tab.
 
