@@ -13894,6 +13894,9 @@ namespace SoundMixer
             return list;
         }
 
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder sb, int max);
+        static string Title(IntPtr h) { var sb = new StringBuilder(256); GetWindowText(h, sb, sb.Capacity); return sb.ToString(); }
+
         // In a web app's own copy, or not a browser's window at all.
         static bool InCopy(IntPtr h)
         {
@@ -13919,7 +13922,14 @@ namespace SoundMixer
             bool started = open.Count == 0;
             if (started) WebApps.Launch(app);
             var t = Stopwatch.StartNew();
-            while (open.Count == 0 && t.ElapsedMilliseconds < 15000) { Thread.Sleep(100); open = WebApps.Windows(app); }
+            bool again = false;
+            while (open.Count == 0 && t.ElapsedMilliseconds < 15000)
+            {
+                Thread.Sleep(100);
+                open = WebApps.Windows(app);
+                // A copy whose window was closed a moment ago can still be shutting down, and takes the request with it.
+                if (open.Count == 0 && !again && t.ElapsedMilliseconds > 2000 && !WebApps.Running(app)) { again = true; WebApps.Launch(app); }
+            }
             if (open.Count == 0) { Program.Log(app.Name + ": its own window didn't open, so the one in " + app.BrowserName + " stays."); return false; }
             PostMessage(window, 0x10, IntPtr.Zero, IntPtr.Zero);   // WM_CLOSE
             TabJump.BringToFront(open[0]);
@@ -13944,7 +13954,7 @@ namespace SoundMixer
                 foreach (var w in BrowserWindows())
                 {
                     uint pid; GetWindowThreadProcessId(w, out pid);
-                    if (Procs.CommandLine(pid).IndexOf(main, StringComparison.OrdinalIgnoreCase) >= 0 && Shortcut.WindowAumid(w).Length > 0) l.Add(w);
+                    if (Procs.CommandLine(pid).IndexOf(main, StringComparison.OrdinalIgnoreCase) >= 0 && Title(w).StartsWith("Original Test") && Shortcut.WindowAumid(w).Length > 0) l.Add(w);
                 }
                 return l;
             };
@@ -13952,6 +13962,13 @@ namespace SoundMixer
             {
                 for (int i = 0; i < 150; i++) { if (mains().Count == n) return true; Thread.Sleep(100); }
                 return false;
+            };
+            Func<string> state = delegate
+            {
+                int n = 0;
+                foreach (var p in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(exe)))
+                    try { string cl = Procs.CommandLine((uint)p.Id); if (cl.IndexOf(main, StringComparison.OrdinalIgnoreCase) >= 0 && cl.IndexOf("--type=", StringComparison.OrdinalIgnoreCase) < 0) n++; } catch { }
+                return " (main browser " + (n > 0 ? "running" : "not running") + ", " + mains().Count + " of its windows)";
             };
             Action openMain = delegate
             {
@@ -13963,8 +13980,18 @@ namespace SoundMixer
                 string page = Path.Combine(a.Folder, "page.html");
                 File.WriteAllText(page, "<!doctype html><title>Original Test</title><p>Sound Mixer self-test");
                 a.Url = new Uri(page).AbsoluteUri;
+                // The main browser has a window of its own throughout, as it does on a real PC. Without one it shuts down
+                // each time the original closes, and a request to open it again in that moment is lost (CI, 2026-12-28).
+                Process.Start(new ProcessStartInfo(exe, "--user-data-dir=\"" + main + "\" --no-first-run --no-default-browser-check about:blank") { UseShellExecute = false });
+                bool up = false;
+                for (int i = 0; i < 150 && !up; i++)
+                {
+                    Thread.Sleep(100);
+                    up = BrowserWindows().Any(delegate(IntPtr w) { uint pid; GetWindowThreadProcessId(w, out pid); return Title(w).Length > 0 && Procs.CommandLine(pid).IndexOf(main, StringComparison.OrdinalIgnoreCase) >= 0; });
+                }
+                if (!up) return "FAILED: the main browser didn't open";
                 openMain();
-                if (!wait(1)) return "FAILED: the original's window didn't open";
+                if (!wait(1)) return "FAILED: the original's window didn't open" + state();
                 var first = mains()[0];
                 string id = Shortcut.WindowAumid(first);
                 string ini = "Name=" + a.Name + "\r\nUrl=" + a.Url + "\r\nBrowser=" + exe + "\r\nAppId=x\r\nLink0=C:\\none.lnk>C:\\none.exe>>";
@@ -13976,13 +14003,13 @@ namespace SoundMixer
                 if (!Original(first)) fails.Add("its own window didn't take the original's place");
                 if (!wait(0)) fails.Add("the original stayed open");
                 if (WebApps.Windows(a).Count != 1) fails.Add("own windows: " + WebApps.Windows(a).Count);
-                openMain();
-                if (!wait(1)) fails.Add("the original didn't open again");
-                else
+                for (int round = 2; round <= 5 && fails.Count == 0; round++)
                 {
-                    if (!Original(mains()[0])) fails.Add("second time: not replaced");
-                    if (!wait(0)) fails.Add("second time: the original stayed open");
-                    if (WebApps.Windows(a).Count != 1) fails.Add("second time: own windows: " + WebApps.Windows(a).Count);
+                    openMain();
+                    if (!wait(1)) { fails.Add("time " + round + ": the original didn't open again" + state()); break; }
+                    if (!Original(mains()[0])) fails.Add("time " + round + ": not replaced");
+                    if (!wait(0)) fails.Add("time " + round + ": the original stayed open" + state());
+                    if (WebApps.Windows(a).Count != 1) fails.Add("time " + round + ": own windows: " + WebApps.Windows(a).Count);
                 }
                 openMain(); wait(1); openMain();
                 if (!wait(2)) fails.Add("two originals didn't open");
