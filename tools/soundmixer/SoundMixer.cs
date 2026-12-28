@@ -8296,6 +8296,9 @@ namespace SoundMixer
                         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), @"Microsoft\Edge\Application\msedge.exe") })
                     {
                         if (!File.Exists(browser)) continue;
+                        string orig = LinkCatcher.OriginalCheck(browser);
+                        report.AppendLine("a split web app opened from its old button gets its own window (" + Path.GetFileName(browser) + "): " + orig);
+                        if (orig.StartsWith("FAILED")) rc = 1;
                         string inst = InstallCheck(browser);
                         report.AppendLine("web app installed inside its own copy (" + Path.GetFileName(browser) + "): " + inst);
                         if (inst.StartsWith("FAILED")) rc = 1;
@@ -10256,7 +10259,16 @@ namespace SoundMixer
                         i.ProfileDir = Path.Combine(data, prof.Length > 0 ? prof : "Default");
                         found.Add(i);
                     }
-                    foreach (var i in Packaged()) if (seen.Add(i.AppId)) found.Add(i);
+                    var theirs = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                    foreach (var i in Packaged())
+                    {
+                        // Edge makes a package for the app installed inside its own copy too. That one is the copy, not
+                        // an app of the browser's: counted as one, it hid the real app (same app id) from Sound Mixer.
+                        if (i.ProfileDir.StartsWith(Root + "\\", StringComparison.OrdinalIgnoreCase)) continue;
+                        theirs[i.Aumid] = i.AppId;
+                        if (seen.Add(i.AppId)) found.Add(i);
+                    }
+                    originals = theirs;
                     var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
                     foreach (var i in found) if (i.Aumid.Length > 0) map[i.Aumid] = Path.GetFileName(i.Browser).ToLowerInvariant();
                     packaged = map;
@@ -10272,6 +10284,28 @@ namespace SoundMixer
         // Web apps installed like Store apps: a package whose manifest starts a browser with --app-id. Windows
         // lists packages for this account in the registry, with the folder each is in.
         static Dictionary<string, string> packaged = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+        // Each Store-style web app of the browsers' own (not the ones in a copy): its taskbar id, and its app id.
+        static volatile Dictionary<string, string> originals = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+        // The web app with its own slider whose original, still installed in the browser, goes by this taskbar id.
+        // look: read the installed web apps again if it isn't known (reads files, so never on the mixer's own thread).
+        public static App ForOriginal(string aumid, bool look = false)
+        {
+            if (string.IsNullOrEmpty(aumid)) return null;
+            var all = All();
+            if (all.Count == 0) return null;
+            string appId;
+            if (!originals.TryGetValue(aumid, out appId) && look && aumid.IndexOf('!') > 0) { InstalledIn(""); originals.TryGetValue(aumid, out appId); }
+            foreach (var a in all)
+            {
+                if (a.Aumid.Equals(aumid, StringComparison.OrdinalIgnoreCase)) continue;
+                if (!string.IsNullOrEmpty(appId) && a.AppId.Equals(appId, StringComparison.OrdinalIgnoreCase)) return a;
+                // One with shortcuts: the id they had before they were pointed at the copy.
+                foreach (var x in a.Links) { var p = x.Split('>'); if (p.Length > 3 && p[3].Equals(aumid, StringComparison.OrdinalIgnoreCase)) return a; }
+            }
+            return null;
+        }
 
         static List<Installed> Packaged()
         {
@@ -11122,6 +11156,7 @@ namespace SoundMixer
         // The settings folder of the separate copy a player runs in ("" when it isn't one).
         public static string ProfileFor(MediaItem i)
         {
+            if (ForOriginal(i.Id) != null) return "";
             foreach (var a in All())
                 if ((a.Aumid.Length > 0 && a.Aumid.Equals(i.Id, StringComparison.OrdinalIgnoreCase)) || (!IsWebAppPlayer(i) && i.AppName.Equals(a.Name, StringComparison.OrdinalIgnoreCase)))
                     return a.Profile;
@@ -11130,6 +11165,7 @@ namespace SoundMixer
 
         public static bool IsSeparate(MediaItem i)
         {
+            if (ForOriginal(i.Id) != null) return false;   // the original, open in the browser: it plays through the browser's slider
             foreach (var a in All())
             {
                 if (a.Aumid.Length > 0 && a.Aumid.Equals(i.Id, StringComparison.OrdinalIgnoreCase)) return true;
@@ -13418,6 +13454,7 @@ namespace SoundMixer
             proc = OnForeground;
             hook = SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, IntPtr.Zero, proc, 0, 0, WINEVENT_OUTOFCONTEXT);
             foreach (var w in MainBrowserWindows()) known.Add(w);
+            foreach (var w in BrowserWindows()) seen.Add(w);
         }
 
         public static void Stop()
@@ -13478,6 +13515,11 @@ namespace SoundMixer
                 GetWindowThreadProcessId(hwnd, out pid);
                 lastFront = hwnd;
                 lastWasBrowser = isBrowser;
+                if (pid != selfPid && IsChromium(hwnd))
+                {
+                    seen.RemoveWhere(w => !IsWindow(w));   // Windows hands a closed window's number out again
+                    if (seen.Add(hwnd) && WebApps.All().Count > 0) { var opened = hwnd; Queue(delegate { Original(opened); }); }
+                }
                 if (!Enabled || WebApps.All().Count == 0) return;   // switched off, or no web app has a slider of its own
                 // A browser window went to the back: remember what it was showing.
                 if (wasBrowser && was != hwnd) { var w0 = was; Queue(delegate { string a = TabJump.AddressOf(w0); lock (left) left[w0] = a; }); }
@@ -13491,6 +13533,138 @@ namespace SoundMixer
                 Queue(delegate { Check(target, exe, fresh); });
             }
             catch { }
+        }
+
+        // ---- the original of a web app that has its own slider
+        //
+        // Max (2026-12-28): his YouTube Music had a copy of its own but no slider, because he opened it from its
+        // taskbar button. Edge installs web apps like Store apps, and Windows owns their Start menu entry and pin, so
+        // those can't be pointed at the copy: they open the original, in the browser, on the browser's slider. (The
+        // browser's own "open in app" does the same for every web app.) So when the original's window opens, the
+        // copy's window takes its place. Only a window that has just opened counts: one that was open already may be
+        // playing, and is left alone, and so are the further windows it opens.
+        static readonly HashSet<IntPtr> seen = new HashSet<IntPtr>();
+        [DllImport("user32.dll")] static extern bool IsWindow(IntPtr h);
+
+        // Every browser window on screen that isn't in a web app's own copy.
+        static List<IntPtr> BrowserWindows()
+        {
+            var list = new List<IntPtr>();
+            try
+            {
+                EnumWindows(delegate(IntPtr h, IntPtr p)
+                {
+                    if (IsWindowVisible(h) && IsChromium(h) && !InCopy(h)) list.Add(h);
+                    return true;
+                }, IntPtr.Zero);
+            }
+            catch { }
+            return list;
+        }
+
+        // In a web app's own copy, or not a browser's window at all.
+        static bool InCopy(IntPtr h)
+        {
+            uint pid;
+            GetWindowThreadProcessId(h, out pid);
+            return !WebApps.IsBrowser(Procs.ImagePath(pid)) || Procs.CommandLine(pid).IndexOf(WebApps.Root, StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
+        // On the worker: a window that just opened. True when the web app's own window took its place.
+        internal static bool Original(IntPtr window)
+        {
+            if (InCopy(window)) return false;
+            string id = "";
+            for (int i = 0; i < 20 && id.Length == 0; i++)   // the browser names a window as it opens, or a moment later
+            {
+                if (i > 0) Thread.Sleep(50);
+                id = Shortcut.WindowAumid(window);
+            }
+            var app = WebApps.ForOriginal(id, true);
+            if (app == null) return false;
+            if (BrowserWindows().Any(w => w != window && Shortcut.WindowAumid(w).Equals(id, StringComparison.OrdinalIgnoreCase))) return false;
+            var open = WebApps.Windows(app);
+            bool started = open.Count == 0;
+            if (started) WebApps.Launch(app);
+            var t = Stopwatch.StartNew();
+            while (open.Count == 0 && t.ElapsedMilliseconds < 15000) { Thread.Sleep(100); open = WebApps.Windows(app); }
+            if (open.Count == 0) { Program.Log(app.Name + ": its own window didn't open, so the one in " + app.BrowserName + " stays."); return false; }
+            PostMessage(window, 0x10, IntPtr.Zero, IntPtr.Zero);   // WM_CLOSE
+            TabJump.BringToFront(open[0]);
+            Program.Log(app.Name + " was opened in " + app.BrowserName + "; its own window " + (started ? "opened" : "came forward") + " instead, so it has its own slider.");
+            return true;
+        }
+
+        // Self-test, with a real browser: a "main" copy opens the original's window; the web app's own window must take
+        // its place, the same one must come forward the next time, and a second window of an open original stays.
+        internal static string OriginalCheck(string exe)
+        {
+            var fails = new List<string>();
+            var a = new WebApps.App { Id = "selftest-original", Name = "Original Test", Browser = exe, AppId = "x" };
+            // The "main" browser runs outside the web apps' folder, as a real one does.
+            string main = Path.Combine(Path.GetTempPath(), "oyster-original-" + Guid.NewGuid().ToString("N").Substring(0, 8));
+            Func<List<IntPtr>> mains = delegate
+            {
+                var l = new List<IntPtr>();
+                foreach (var w in BrowserWindows())
+                {
+                    uint pid; GetWindowThreadProcessId(w, out pid);
+                    if (Procs.CommandLine(pid).IndexOf(main, StringComparison.OrdinalIgnoreCase) >= 0 && Shortcut.WindowAumid(w).Length > 0) l.Add(w);
+                }
+                return l;
+            };
+            Func<int, bool> wait = delegate(int n)
+            {
+                for (int i = 0; i < 150; i++) { if (mains().Count == n) return true; Thread.Sleep(100); }
+                return false;
+            };
+            Action openMain = delegate
+            {
+                Process.Start(new ProcessStartInfo(exe, "--user-data-dir=\"" + main + "\" --app=\"" + a.Url + "\" --no-first-run --no-default-browser-check") { UseShellExecute = false });
+            };
+            try
+            {
+                Directory.CreateDirectory(a.Profile);
+                string page = Path.Combine(a.Folder, "page.html");
+                File.WriteAllText(page, "<!doctype html><title>Original Test</title><p>Sound Mixer self-test");
+                a.Url = new Uri(page).AbsoluteUri;
+                openMain();
+                if (!wait(1)) return "FAILED: the original's window didn't open";
+                var first = mains()[0];
+                string id = Shortcut.WindowAumid(first);
+                string ini = "Name=" + a.Name + "\r\nUrl=" + a.Url + "\r\nBrowser=" + exe + "\r\nAppId=x\r\nLink0=C:\\none.lnk>C:\\none.exe>>";
+                File.WriteAllText(Path.Combine(a.Folder, "app.ini"), ini + "Some.Other.App>\r\n");
+                WebApps.Reset();
+                if (Original(first)) fails.Add("another app's window was replaced");
+                File.WriteAllText(Path.Combine(a.Folder, "app.ini"), ini + id + ">\r\n");
+                WebApps.Reset();
+                if (!Original(first)) fails.Add("its own window didn't take the original's place");
+                if (!wait(0)) fails.Add("the original stayed open");
+                if (WebApps.Windows(a).Count != 1) fails.Add("own windows: " + WebApps.Windows(a).Count);
+                openMain();
+                if (!wait(1)) fails.Add("the original didn't open again");
+                else
+                {
+                    if (!Original(mains()[0])) fails.Add("second time: not replaced");
+                    if (!wait(0)) fails.Add("second time: the original stayed open");
+                    if (WebApps.Windows(a).Count != 1) fails.Add("second time: own windows: " + WebApps.Windows(a).Count);
+                }
+                openMain(); wait(1); openMain();
+                if (!wait(2)) fails.Add("two originals didn't open");
+                else if (Original(mains()[0]) || mains().Count != 2) fails.Add("an original that was already open lost a window");
+            }
+            catch (Exception ex) { fails.Add("error: " + ex.Message); }
+            finally
+            {
+                WebApps.Stop(a, 10000);
+                foreach (var p in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(exe)))
+                    try { if (Procs.CommandLine((uint)p.Id).IndexOf(main, StringComparison.OrdinalIgnoreCase) >= 0) p.Kill(); } catch { }
+                Thread.Sleep(1500);
+                try { Directory.Delete(a.Folder, true); } catch { }
+                try { Directory.Delete(main, true); } catch { }
+                WebApps.Reset();
+            }
+            return fails.Count == 0 ? "ok" : "FAILED: " + string.Join("; ", fails.ToArray());
         }
 
         static void Queue(Action a)
@@ -16088,7 +16262,7 @@ namespace SoundMixer
         }
 
         // Brings the window to the front the way clicking its taskbar button would. Null if Windows refused.
-        static string BringToFront(IntPtr window)
+        internal static string BringToFront(IntPtr window)
         {
             if (GetForegroundWindow() == window) return "was already in front";
             bool minimized = IsIconic(window);

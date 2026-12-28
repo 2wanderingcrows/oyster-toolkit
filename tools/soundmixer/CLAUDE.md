@@ -71,5 +71,8 @@ that enforce a rule are named in brackets (self-tests that CI runs).
 - Splitting web apps into their own sliders is opt-in (off by default), and a
   split copy never shows "Install this app" banners. [SplitAllCheck,
   InstallCheck]
+- A web app with its own window and taskbar button that has been split has its
+  own slider however it's opened, its old taskbar pin and Start entry
+  included. A window that was already open is never closed. [OriginalCheck]
 - Sound Mixer never goes online, not even for artwork.
 - Leanback owns switching sound to the TV; Sound Mixer doesn't duplicate it.
