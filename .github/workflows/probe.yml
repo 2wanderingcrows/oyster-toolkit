@@ -1,4 +1,5 @@
 name: Probe (throwaway)
+run-name: Probe big loop
 on:
   push:
     branches: [claude/project-thread-pne49o]
@@ -7,14 +8,16 @@ permissions:
 jobs:
   loop:
     runs-on: windows-latest
-    timeout-minutes: 20
+    timeout-minutes: 22
     strategy:
       fail-fast: false
       matrix:
         browser: [chrome, edge]
+        shard: [1, 2, 3]
         code:
           - { tag: v1.83, sha: 68a9c44f41119ceed36f55644b3e875dfd9d20b6 }
-          - { tag: fixed, sha: efdaf9e }
+          - { tag: waits, sha: 0b369d0 }
+          - { tag: fixed, sha: HEAD }
     steps:
       - uses: actions/checkout@v4
         with: { path: probe }
