@@ -27,6 +27,9 @@ that enforce a rule are named in brackets (self-tests that CI runs).
   always shows its own app, small and big. So the previews are real, cloaked
   stand-in windows (never pictures handed over when Windows asks), and the
   screen is never copied while the pointer is on the taskbar. [PeekTest]
+- Closing a tab from its taskbar preview never shows extra or empty previews, in
+  any app. Windows can't take a tab out of previews that are already open, so
+  they're put away at the click. [PreviewCloseTest]
 - The group's taskbar menu has a titled section per app with that app's own
   jump list, sharing Windows' 10 slots.
 - If Window Tabs stops unexpectedly, the toolkit starts it again.
