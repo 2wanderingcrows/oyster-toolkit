@@ -8542,6 +8542,23 @@ namespace SoundMixer
                 if (!a.InCopy) fails.Add("not marked as installed");
                 var d = Ini.Read(Path.Combine(a.Folder, "app.ini"));
                 if (!Ini.Bool(d, "InCopy", false)) fails.Add("app.ini doesn't say it's installed");
+                // The settings text itself: nothing there yet, a look-alike elsewhere, other sites already on the list.
+                foreach (var c in new[]
+                {
+                    new[] { "{}", "{\"profile\":{\"content_settings\":{\"exceptions\":{\"sleeping_tabs\":{*}}}}}" },
+                    new[] { "{\"a\":{\"profile\":1,\"t\":\"}\\\"{\"},\"profile\":{\"content_settings\":{\"exceptions\":{\"sleeping_tabs\":{\"x,*\":{}}}},\"n\":[1]}}",
+                            "{\"a\":{\"profile\":1,\"t\":\"}\\\"{\"},\"profile\":{\"content_settings\":{\"exceptions\":{\"sleeping_tabs\":{*,\"x,*\":{}}}},\"n\":[1]}}" },
+                    new[] { "", null }, new[] { "{\"profile\":{", null }, new[] { "{\"profile\":3}", null }
+                })
+                {
+                    var at = new DateTime(2026, 12, 28, 0, 0, 0, DateTimeKind.Utc);
+                    string got = WebApps.WithAwake(c[0], "https://music.youtube.com/?source=pwa", at);
+                    string entry = "\"https://music.youtube.com,*\":{\"last_modified\":\"" + at.ToFileTimeUtc() / 10 + "\",\"setting\":2}";
+                    int star = c[1] == null ? -1 : c[1].IndexOf('*');
+                    string want = c[1] == null ? null : c[1].Substring(0, star) + entry + c[1].Substring(star + 1);
+                    if (got != want) fails.Add("keep-awake entry in " + c[0] + " came out as " + (got ?? "nothing"));
+                    else if (got != null && WebApps.WithAwake(got, "https://music.youtube.com/", at) != got) fails.Add("keep-awake entry added twice");
+                }
                 bool edge = Path.GetFileName(exe).Equals("msedge.exe", StringComparison.OrdinalIgnoreCase);
                 if (edge && (!a.Awake || !Ini.Bool(d, "Awake", false))) fails.Add("not marked as kept awake");
                 if (edge && !WebApps.OnAwakeList(a)) fails.Add("not on its copy's list of sites that never sleep");
@@ -10789,19 +10806,69 @@ namespace SoundMixer
 
         public static string AwakeKey(string url) { return "\"" + new Uri(url).GetLeftPart(UriPartial.Authority) + ",*\""; }
 
-        // The settings text with the site added, the same text if it's there already, or null if the list wasn't found.
+        // The settings text with the site added, or the same text if it's there already. A new copy's settings may not
+        // have the list yet, so whatever is missing on the way to it is added too. Null if the text isn't as expected.
         public static string WithAwake(string prefs, string url, DateTime utcNow)
         {
-            const string list = "\"sleeping_tabs\":{";
-            int from = prefs.IndexOf("\"content_settings\":{", StringComparison.Ordinal);
-            int at = from < 0 ? -1 : prefs.IndexOf(list, from, StringComparison.Ordinal);
-            if (at < 0) return null;
-            at += list.Length;
+            int at = 0;
+            while (at < prefs.Length && char.IsWhiteSpace(prefs[at])) at++;
+            if (at >= prefs.Length || prefs[at] != '{') return null;
+            foreach (var name in new[] { "profile", "content_settings", "exceptions", "sleeping_tabs" })
+            {
+                int v = ValueOf(prefs, at, "\"" + name + "\"");
+                if (v == -1)
+                {
+                    prefs = Insert(prefs, at, "\"" + name + "\":{}");
+                    v = ValueOf(prefs, at, "\"" + name + "\"");
+                }
+                if (v < 0 || prefs[v] != '{') return null;
+                at = v;
+            }
             string key = AwakeKey(url);
-            int had = prefs.IndexOf(key, at, StringComparison.Ordinal), end = prefs.IndexOf("}}", at, StringComparison.Ordinal);
-            if (had >= 0 && had < end) return prefs;
-            string entry = key + ":{\"last_modified\":\"" + (utcNow.ToFileTimeUtc() / 10).ToString(CultureInfo.InvariantCulture) + "\",\"setting\":2}";
-            return prefs.Substring(0, at) + entry + (at < prefs.Length && prefs[at] == '}' ? "" : ",") + prefs.Substring(at);
+            int had = ValueOf(prefs, at, key);
+            if (had >= 0) return prefs;
+            if (had < -1) return null;
+            return Insert(prefs, at, key + ":{\"last_modified\":\"" + (utcNow.ToFileTimeUtc() / 10).ToString(CultureInfo.InvariantCulture) + "\",\"setting\":2}");
+        }
+
+        // Puts an entry first in the JSON object that opens at open.
+        static string Insert(string json, int open, string entry)
+        {
+            int next = open + 1;
+            while (next < json.Length && char.IsWhiteSpace(json[next])) next++;
+            return json.Substring(0, open + 1) + entry + (next < json.Length && json[next] == '}' ? "" : ",") + json.Substring(open + 1);
+        }
+
+        // Where the value of a key (with its quotes) starts in the JSON object that opens at open, looking only at that
+        // object's own keys. -1: no such key. -2: the object never closes.
+        static int ValueOf(string json, int open, string key)
+        {
+            int depth = 0;
+            for (int i = open; i < json.Length; i++)
+            {
+                char c = json[i];
+                if (c == '{' || c == '[') depth++;
+                else if (c == '}' || c == ']') { if (--depth == 0) return -1; }
+                else if (c == '"')
+                {
+                    int end = i + 1;
+                    while (end < json.Length && json[end] != '"') end += json[end] == '\\' ? 2 : 1;
+                    if (end >= json.Length) return -2;
+                    if (depth == 1 && end - i + 1 == key.Length && string.CompareOrdinal(json, i, key, 0, key.Length) == 0)
+                    {
+                        int v = end + 1;
+                        while (v < json.Length && char.IsWhiteSpace(json[v])) v++;
+                        if (v < json.Length && json[v] == ':')
+                        {
+                            v++;
+                            while (v < json.Length && char.IsWhiteSpace(json[v])) v++;
+                            return v < json.Length ? v : -2;
+                        }
+                    }
+                    i = end;
+                }
+            }
+            return -2;
         }
 
         static void KeepAwake(App a)
@@ -10810,7 +10877,7 @@ namespace SoundMixer
             try
             {
                 string was = File.ReadAllText(f, Encoding.UTF8), now = WithAwake(was, a.Url, DateTime.UtcNow);
-                if (now == null) return;   // not written yet; the next pass looks again
+                if (now == null) { Program.Log(a.Name + ": its copy's settings couldn't be read, so it may still go to sleep."); return; }
                 if (now != was)
                 {
                     File.WriteAllText(tmp, now, new UTF8Encoding(false));
