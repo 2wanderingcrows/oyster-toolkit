@@ -2,6 +2,7 @@
 
 ## 1.84
 - With the App colors sliders, the moving shade that shows the live sound level now ends in a crisp edge instead of a soft fade.
+- Closing a web app that has its own slider and opening it again right away now always brings back its own window. Its browser copy could still be shutting down and miss the request, which left the app open inside the browser.
 
 ## 1.83
 - A web app you gave its own slider now gets it however you open it. Edge puts web apps like YouTube Music on the taskbar and in Start in a way Sound Mixer can't change, so its old button still opened it inside Edge, on Edge's slider. Now its own window opens instead, in Edge, Chrome and Brave, also for apps that open when you sign in to Windows. A window that's already open is left alone until you close it.

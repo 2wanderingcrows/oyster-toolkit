@@ -14044,6 +14044,19 @@ namespace SoundMixer
                     if (!wait(0)) fails.Add("time " + round + ": the original stayed open" + state());
                     if (WebApps.Windows(a).Count != 1) fails.Add("time " + round + ": own windows: " + WebApps.Windows(a).Count);
                 }
+                // Its own window closed, and the app opened again at once: the copy may still be shutting down and lose the
+                // request. Its own window must come all the same.
+                for (int round = 1; round <= 3 && fails.Count == 0; round++)
+                {
+                    openMain();
+                    if (!wait(1)) { fails.Add("after closing " + round + ": the original didn't open" + state()); break; }
+                    var original = mains()[0];
+                    foreach (var w in WebApps.Windows(a)) PostMessage(w, 0x10, IntPtr.Zero, IntPtr.Zero);
+                    for (int i = 0; i < 500 && WebApps.Windows(a).Count > 0; i++) Thread.Sleep(10);
+                    bool quitting = WebApps.Running(a);
+                    if (!Original(original)) fails.Add("after closing " + round + ": its own window didn't come back (the copy was " + (quitting ? "still shutting down" : "gone") + ")");
+                    if (!wait(0)) fails.Add("after closing " + round + ": the original stayed open" + state());
+                }
                 openMain(); wait(1); openMain();
                 if (!wait(2)) fails.Add("two originals didn't open");
                 else if (Original(mains()[0]) || mains().Count != 2) fails.Add("an original that was already open lost a window");
