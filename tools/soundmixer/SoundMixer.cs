@@ -10303,8 +10303,26 @@ namespace SoundMixer
                 if (!string.IsNullOrEmpty(appId) && a.AppId.Equals(appId, StringComparison.OrdinalIgnoreCase)) return a;
                 // One with shortcuts: the id they had before they were pointed at the copy.
                 foreach (var x in a.Links) { var p = x.Split('>'); if (p.Length > 3 && p[3].Equals(aumid, StringComparison.OrdinalIgnoreCase)) return a; }
+                // Any other way in (the browser's own "open in app", a shortcut Sound Mixer can't change): the id itself.
+                if (IsCrx(aumid, a.AppId)) return a;
             }
             return null;
+        }
+
+        // Does this taskbar id ("Chrome._crx_<app id>", with ".<profile>" after it in some) name this app? Browsers
+        // take a piece out of the middle of the app id to keep it short.
+        internal static bool IsCrx(string aumid, string appId)
+        {
+            int at = aumid.IndexOf("_crx_", StringComparison.OrdinalIgnoreCase);
+            if (at < 0 || appId.Length != 32) return false;
+            string id = aumid.Substring(at + 5).TrimStart('_').ToLowerInvariant();
+            int dot = id.IndexOf('.');
+            if (dot >= 0) id = id.Substring(0, dot);
+            if (id.Length < 16 || id.Length > appId.Length) return false;
+            int head = 0, tail = 0;
+            while (head < id.Length && id[head] == appId[head]) head++;
+            while (tail < id.Length && id[id.Length - 1 - tail] == appId[appId.Length - 1 - tail]) tail++;
+            return head + tail >= id.Length;
         }
 
         static List<Installed> Packaged()
@@ -13454,7 +13472,50 @@ namespace SoundMixer
             proc = OnForeground;
             hook = SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, IntPtr.Zero, proc, 0, 0, WINEVENT_OUTOFCONTEXT);
             foreach (var w in MainBrowserWindows()) known.Add(w);
-            foreach (var w in BrowserWindows()) seen.Add(w);
+            bool signIn = JustSignedIn();
+            if (!signIn) foreach (var w in BrowserWindows()) seen.Add(w);
+            else
+            {
+                // Web apps set to open at sign-in can be up before Sound Mixer is, or open behind other windows.
+                var t = new Thread(delegate()
+                {
+                    for (int i = 0; i < 30; i++)
+                    {
+                        foreach (var w in BrowserWindows())
+                        {
+                            var opened = w;
+                            lock (seen) if (!seen.Add(w)) continue;
+                            Queue(delegate { Original(opened); });
+                        }
+                        Thread.Sleep(2000);
+                    }
+                }) { IsBackground = true, Name = "Sound Mixer sign-in" };
+                t.Start();
+            }
+        }
+
+        // Is this Sound Mixer's first start since you signed in to Windows, within 5 minutes of it? Only the first:
+        // after a restart (an update, say) an open window may be one you're listening to.
+        static bool JustSignedIn()
+        {
+            try
+            {
+                if (WebApps.All().Count == 0) return false;
+                int session = Process.GetCurrentProcess().SessionId;
+                foreach (var p in Process.GetProcessesByName("sihost"))   // Windows starts it at sign-in
+                    using (p)
+                    {
+                        if (p.SessionId != session) continue;
+                        long born = Procs.Started((uint)p.Id);
+                        if (born == 0) return false;
+                        string mark = Path.Combine(WebApps.Root, "signin.txt"), now = p.Id + " " + born;
+                        if (File.Exists(mark) && File.ReadAllText(mark) == now) return false;
+                        File.WriteAllText(mark, now);
+                        return DateTime.UtcNow - DateTime.FromFileTimeUtc(born) < TimeSpan.FromMinutes(5);
+                    }
+            }
+            catch (Exception ex) { Program.Log("Web apps: " + ex.Message); }
+            return false;
         }
 
         public static void Stop()
@@ -13517,8 +13578,13 @@ namespace SoundMixer
                 lastWasBrowser = isBrowser;
                 if (pid != selfPid && IsChromium(hwnd))
                 {
-                    seen.RemoveWhere(w => !IsWindow(w));   // Windows hands a closed window's number out again
-                    if (seen.Add(hwnd) && WebApps.All().Count > 0) { var opened = hwnd; Queue(delegate { Original(opened); }); }
+                    bool first;
+                    lock (seen)
+                    {
+                        seen.RemoveWhere(w => !IsWindow(w));   // Windows hands a closed window's number out again
+                        first = seen.Add(hwnd);
+                    }
+                    if (first && WebApps.All().Count > 0) { var opened = hwnd; Queue(delegate { Original(opened); }); }
                 }
                 if (!Enabled || WebApps.All().Count == 0) return;   // switched off, or no web app has a slider of its own
                 // A browser window went to the back: remember what it was showing.
@@ -13600,6 +13666,9 @@ namespace SoundMixer
         internal static string OriginalCheck(string exe)
         {
             var fails = new List<string>();
+            const string yt = "cinhimbnkkaeohfgghhklpknlkffjgod";
+            if (!WebApps.IsCrx("Chrome._crx_cinhimbnkkghhklpknlkffjgod", yt) || !WebApps.IsCrx("MSEdge._crx_" + yt + ".Profile1", yt)
+                || WebApps.IsCrx("Chrome._crx_pjibgclleladliembfgfagdaldikeohf", yt) || WebApps.IsCrx("Chrome", yt)) fails.Add("app ids read wrong");
             var a = new WebApps.App { Id = "selftest-original", Name = "Original Test", Browser = exe, AppId = "x" };
             // The "main" browser runs outside the web apps' folder, as a real one does.
             string main = Path.Combine(Path.GetTempPath(), "oyster-original-" + Guid.NewGuid().ToString("N").Substring(0, 8));
@@ -13672,7 +13741,7 @@ namespace SoundMixer
             lock (work)
             {
                 work.Enqueue(a);
-                if (work.Count > 20) work.Dequeue();
+                if (work.Count > 100) work.Dequeue();
                 if (worker == null)
                 {
                     worker = new Thread(delegate()

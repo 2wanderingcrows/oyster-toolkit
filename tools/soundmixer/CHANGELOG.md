@@ -1,7 +1,7 @@
 # Sound Mixer changelog
 
 ## 1.83
-- A web app you gave its own slider now gets it however you open it. Edge puts web apps like YouTube Music on the taskbar and in Start in a way Sound Mixer can't change, so its old button still opened it inside Edge, on Edge's slider. Now its own window opens instead. A window that's already open is left alone until you close it.
+- A web app you gave its own slider now gets it however you open it. Edge puts web apps like YouTube Music on the taskbar and in Start in a way Sound Mixer can't change, so its old button still opened it inside Edge, on Edge's slider. Now its own window opens instead, in Edge, Chrome and Brave, also for apps that open when you sign in to Windows. A window that's already open is left alone until you close it.
 - While such an app does play inside the browser, Sound Mixer no longer mistakes it for the one with its own slider.
 
 ## 1.80
