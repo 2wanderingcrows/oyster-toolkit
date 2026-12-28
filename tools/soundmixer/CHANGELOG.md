@@ -1,5 +1,9 @@
 # Sound Mixer changelog
 
+## 1.83
+- A web app you gave its own slider now gets it however you open it. Edge puts web apps like YouTube Music on the taskbar and in Start in a way Sound Mixer can't change, so its old button still opened it inside Edge, on Edge's slider. Now its own window opens instead, in Edge, Chrome and Brave, also for apps that open when you sign in to Windows. A window that's already open is left alone until you close it.
+- While such an app does play inside the browser, Sound Mixer no longer mistakes it for the one with its own slider.
+
 ## 1.82
 - When a browser has put a page to sleep and play can't start it, its media card now shows a small info icon. Point at it to see what to do: open the page once, and add its site to the browser's list of sites to keep active.
 - Web apps with their own slider that run in Edge no longer go to sleep after a long pause, so play works right away. Sound Mixer sets this only in the app's own copy of Edge, never in the Edge you browse with.

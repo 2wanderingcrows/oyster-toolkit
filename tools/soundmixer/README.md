@@ -161,6 +161,11 @@ memory while it's open. Web apps you install later are split within a minute.
 Turning the switch off moves them back into their browser (and signs them out
 of the separate copies); ones you split yourself stay split.
 
+You can keep opening a split web app the way you always did. If its old taskbar
+button or Start menu entry opens it inside the browser (Edge installs some web
+apps so that Windows owns those), Sound Mixer opens the app's own window and
+closes that one. A window that was already open stays until you close it.
+
 Hide an app you never adjust: right-click it in the mixer and choose Hide
 from mixer. It keeps playing at the volume it has; it just isn't listed. To
 bring it back, right-click any app and choose Show with its name, or press
