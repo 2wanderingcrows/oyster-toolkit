@@ -13260,7 +13260,8 @@ namespace SoundMixer
                     return null;
                 };
                 Process.Start(exe, common + one);
-                if (until(plays, true, 45000) == null) return "the browser didn't tell Windows about its sound here, skipped";
+                if (until(plays, true, 45000) == null) return "the browser didn't tell Windows about its sound here, skipped (players: " +
+                    string.Join(", ", m.GetSessions().Select(x => x.SourceAppUserModelId + (IsPlaying(x) ? " playing" : " paused")).ToArray()) + "; tabs: " + TabJump.TabNames(process) + ")";
                 Process.Start(exe, common + "--new-window " + two);
                 var told = until(pauses, false, 30000);
                 if (told == null) return "FAILED: the second page's pause wasn't seen";
@@ -14938,17 +14939,28 @@ namespace SoundMixer
             if (automation == null) automation = CreateAutomation();
             if (automation == null) return "";
             string other = "";
-            foreach (var w in BrowserWindows((process ?? "").ToLowerInvariant()))
-                foreach (var tab in Tabs(w))
+            var wait = Stopwatch.StartNew();
+            while (true)
+            {
+                bool unread = false;
+                foreach (var w in BrowserWindows((process ?? "").ToLowerInvariant()))
                 {
-                    int at = AudioPart(tab.Name);
-                    if (at < 0 || tab.Name.IndexOf("muted", at, StringComparison.OrdinalIgnoreCase) >= 0) continue;
-                    if (TitleMatch(tab.Name, mediaTitle) >= 2) return "";
-                    if (other.Length == 0) other = PageTitle(tab.Name);
+                    var tabs = Tabs(w);
+                    if (tabs.Count == 0) unread = true;
+                    foreach (var tab in tabs)
+                    {
+                        int at = AudioPart(tab.Name);
+                        if (at < 0 || tab.Name.IndexOf("muted", at, StringComparison.OrdinalIgnoreCase) >= 0) continue;
+                        if (TitleMatch(tab.Name, mediaTitle) >= 2) return "";
+                        if (other.Length == 0) other = PageTitle(tab.Name);
+                    }
                 }
-            return other;
+                // A browser never asked for its tabs before can say it has none for a moment: look again a little later.
+                if (other.Length > 0 || !unread || wait.ElapsedMilliseconds > 2000) return other;
+                Thread.Sleep(150);
+            }
         }
-        internal static string TabNames(string process) { return string.Join(" / ", BrowserWindows(process).SelectMany(w => Tabs(w)).Select(t => t.Name).ToArray()); }
+        internal static string TabNames(string process) { return string.Join(" / ", BrowserWindows(process).SelectMany(w => Tabs(w).Select(t => t.Name).DefaultIfEmpty("[" + Title(w) + "]")).ToArray()); }
         internal static bool IsBrowser(string process) { return Browsers.Contains((process ?? "").ToLowerInvariant()); }
 
         // How well a tab's name (or a window's title) carries the media's title: 4 it's the title and at most the
