@@ -13197,7 +13197,7 @@ namespace SoundMixer
             toldTried[key] = now;
             var t = new Thread(delegate()
             {
-                try { string said = TellPlaying(s, i.Process, i.Title); if (said.Length > 0) Program.Log("Media card: " + i.Id + " " + said); }
+                try { string said = TellPlaying(s, i.Process, i.Title, null); if (said.Length > 0) Program.Log("Media card: " + i.Id + " " + said); }
                 catch (Exception ex) { try { Program.Log("Media card: couldn't look for the playing tab (" + ex.Message + ")."); } catch { } }
                 finally { Interlocked.Exchange(ref telling, 0); wake.Set(); }
             });
@@ -13207,12 +13207,16 @@ namespace SoundMixer
             t.Start();
         }
 
-        static string TellPlaying(WMC.GlobalSystemMediaTransportControlsSession s, string process, string title)
+        static string TellPlaying(WMC.GlobalSystemMediaTransportControlsSession s, string process, string title, StringBuilder saw)
         {
-            if (TabJump.OtherTabWithSound(process, title).Length == 0) return "";
+            if (TabJump.OtherTabWithSound(process, title, saw).Length == 0) return "";
             // Looking takes a moment. Only the same media, still paused, may be asked to stop.
             var props = Wait(s.TryGetMediaPropertiesAsync(), 1500);
-            if (props == null || (props.Title ?? "").Trim() != title || IsPlaying(s)) return "";
+            if (props == null || (props.Title ?? "").Trim() != title || IsPlaying(s))
+            {
+                if (saw != null) saw.Append("then Windows said: " + (props == null ? "nothing" : props.Title) + (IsPlaying(s) ? ", playing" : ", paused") + "; ");
+                return "";
+            }
             bool took = Wait(s.TryStopAsync(), 1500);
             return "told Windows about a paused tab while another one plays; asked it for the playing one (" + (took ? "accepted" : "refused") + ").";
         }
@@ -13267,9 +13271,10 @@ namespace SoundMixer
                 if (told == null) return "FAILED: the second page's pause wasn't seen";
                 Thread.Sleep(1500);
                 if (find(plays) != null) return "ok (this browser tells Windows about the playing tab by itself)";
-                string said = TellPlaying(told, process, pauses);
+                var saw = new StringBuilder();
+                string said = TellPlaying(told, process, pauses, saw);
                 bool ok = until(plays, true, 6000) != null;
-                return (ok ? "ok" : "FAILED") + " (" + (said.Length > 0 ? said : "no other tab with sound found") + " Tabs: " + TabJump.TabNames(process) + ")";
+                return (ok ? "ok" : "FAILED") + " (" + (said.Length > 0 ? said : "didn't ask") + " Saw: " + saw + "after: " + string.Join(", ", m.GetSessions().Select(x => x.SourceAppUserModelId + (IsPlaying(x) ? " playing" : " paused")).ToArray()) + ")";
             }
             catch (Exception ex) { return "FAILED: " + ex.Message; }
             finally
@@ -14934,19 +14939,23 @@ namespace SoundMixer
 
         // The browser's tab making sound right now, by its name, when that isn't the media Windows was told about ("" if
         // it is, or if no tab says it makes sound).
-        internal static string OtherTabWithSound(string process, string mediaTitle)
+        // saw: what was read, for the self-test.
+        internal static string OtherTabWithSound(string process, string mediaTitle, StringBuilder saw)
         {
             if (automation == null) automation = CreateAutomation();
             if (automation == null) return "";
             string other = "";
             var wait = Stopwatch.StartNew();
+            var read = new HashSet<IntPtr>();
             while (true)
             {
                 bool unread = false;
                 foreach (var w in BrowserWindows((process ?? "").ToLowerInvariant()))
                 {
+                    if (read.Contains(w)) continue;
                     var tabs = Tabs(w);
-                    if (tabs.Count == 0) unread = true;
+                    if (tabs.Count == 0) unread = true; else read.Add(w);
+                    if (saw != null) saw.Append(wait.ElapsedMilliseconds + " ms: " + (tabs.Count == 0 ? "no tabs" : string.Join(" / ", tabs.Select(t => t.Name).ToArray())) + "; ");
                     foreach (var tab in tabs)
                     {
                         int at = AudioPart(tab.Name);
@@ -14956,8 +14965,8 @@ namespace SoundMixer
                     }
                 }
                 // A browser never asked for its tabs before can say it has none for a moment: look again a little later.
-                if (other.Length > 0 || !unread || wait.ElapsedMilliseconds > 2000) return other;
-                Thread.Sleep(150);
+                if (other.Length > 0 || !unread || wait.ElapsedMilliseconds > 8000) return other;
+                Thread.Sleep(250);
             }
         }
         internal static string TabNames(string process) { return string.Join(" / ", BrowserWindows(process).SelectMany(w => Tabs(w).Select(t => t.Name).DefaultIfEmpty("[" + Title(w) + "]")).ToArray()); }
