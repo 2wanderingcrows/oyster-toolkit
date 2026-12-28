@@ -13990,6 +13990,22 @@ namespace SoundMixer
             {
                 Process.Start(new ProcessStartInfo(exe, "--user-data-dir=\"" + main + "\" --app=\"" + a.Url + "\" --no-first-run --no-default-browser-check") { UseShellExecute = false });
             };
+            // Closing its last window makes the "main" browser quit, a moment after the window is gone. Opened again within
+            // that moment, the new start is handed to the browser that is quitting and no window ever comes, so let it
+            // finish first. A browser that stays running without a window opens the next one itself.
+            Func<string> mainGone = delegate
+            {
+                var t = Stopwatch.StartNew();
+                while (t.ElapsedMilliseconds < 10000)
+                {
+                    bool any = false;
+                    foreach (var p in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(exe)))
+                        if (Procs.CommandLine((uint)p.Id).IndexOf(main, StringComparison.OrdinalIgnoreCase) >= 0) any = true;
+                    if (!any) return "it had quit after " + t.ElapsedMilliseconds + " ms";
+                    Thread.Sleep(100);
+                }
+                return "it was still running after 10 s";
+            };
             try
             {
                 Directory.CreateDirectory(a.Profile);
@@ -14009,16 +14025,18 @@ namespace SoundMixer
                 if (!Original(first)) fails.Add("its own window didn't take the original's place");
                 if (!wait(0)) fails.Add("the original stayed open");
                 if (WebApps.Windows(a).Count != 1) fails.Add("own windows: " + WebApps.Windows(a).Count);
+                string quit = mainGone();
                 openMain();
-                if (!wait(1)) fails.Add("the original didn't open again");
+                if (!wait(1)) fails.Add("the original didn't open again (" + quit + ")");
                 else
                 {
                     if (!Original(mains()[0])) fails.Add("second time: not replaced");
                     if (!wait(0)) fails.Add("second time: the original stayed open");
                     if (WebApps.Windows(a).Count != 1) fails.Add("second time: own windows: " + WebApps.Windows(a).Count);
                 }
+                quit = mainGone();
                 openMain(); wait(1); openMain();
-                if (!wait(2)) fails.Add("two originals didn't open");
+                if (!wait(2)) fails.Add("two originals didn't open (" + quit + ")");
                 else if (Original(mains()[0]) || mains().Count != 2) fails.Add("an original that was already open lost a window");
             }
             catch (Exception ex) { fails.Add("error: " + ex.Message); }
