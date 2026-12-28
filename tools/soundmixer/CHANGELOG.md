@@ -1,5 +1,9 @@
 # Sound Mixer changelog
 
+## 1.80
+- Clicking a media card opens the exact video or episode it shows. With two episodes of the same show open in different windows, it could open the other one, because the show's name was enough. Now every window's tabs are checked and the title decides.
+- The card shows the tab that's playing. When a second tab in the same browser was paused last, the browser kept telling Windows about that one, so the card showed a paused video while another played. Sound Mixer now notices and asks the browser for the playing one.
+
 ## 1.79
 - With the App colors sliders, the color now runs right up to the knob. A thin sliver of the darker bar showed above and below the knob's left side.
 

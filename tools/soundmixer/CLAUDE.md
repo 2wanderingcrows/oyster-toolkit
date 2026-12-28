@@ -29,7 +29,11 @@ that enforce a rule are named in brackets (self-tests that CI runs).
 - "Remove from lineup" holds until that player really starts playing again.
 - Soft white is the default card glow.
 - Clicking the card jumps to the player's own window or tab, the right one
-  even for paused browser tabs and web apps. [TabJumpCheck]
+  even for paused browser tabs and web apps. The media's own title decides: the
+  same show, channel or artist in another tab is never enough. [TabJumpCheck,
+  PickCheck]
+- The card shows what is actually playing. A paused tab never hides one that's
+  playing in the same browser. [ToldSelfCheck]
 - Tab jumping happens only from Sound Mixer's card. Windows' own quick
   settings media card behaves like stock Windows.
 
