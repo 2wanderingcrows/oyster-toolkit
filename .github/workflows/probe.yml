@@ -1,0 +1,30 @@
+name: Probe (throwaway)
+on:
+  push:
+    branches: [claude/project-thread-pne49o]
+permissions:
+  contents: read
+jobs:
+  loop:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chrome, edge]
+        code:
+          - { tag: v1.83, sha: 68a9c44f41119ceed36f55644b3e875dfd9d20b6 }
+          - { tag: fixed, sha: efdaf9e }
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: probe }
+      - uses: actions/checkout@v4
+        with: { path: code, fetch-depth: 0 }
+      - shell: powershell
+        run: |
+          git -C code checkout -q ${{ matrix.code.sha }}
+          if ('${{ matrix.code.tag }}' -eq 'v1.83') { python probe/.github/probe/patch.py code/tools/soundmixer/SoundMixer.cs; if ($LASTEXITCODE) { exit 1 } }
+          $exe = Join-Path $env:RUNNER_TEMP 'SoundMixer.exe'
+          & code/tools/soundmixer/Build.ps1 -Out $exe
+          if (-not (Test-Path $exe)) { exit 1 }
+          probe/.github/probe/loop.ps1 -Exe $exe -Browser ${{ matrix.browser }} -Tag ${{ matrix.code.tag }}
