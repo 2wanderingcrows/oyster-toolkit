@@ -14949,7 +14949,7 @@ namespace SoundMixer
             var read = new HashSet<IntPtr>();
             while (true)
             {
-                bool unread = false;
+                bool unread = false, itself = false;
                 foreach (var w in BrowserWindows((process ?? "").ToLowerInvariant()))
                 {
                     if (read.Contains(w)) continue;
@@ -14960,9 +14960,20 @@ namespace SoundMixer
                     {
                         int at = AudioPart(tab.Name);
                         if (at < 0 || tab.Name.IndexOf("muted", at, StringComparison.OrdinalIgnoreCase) >= 0) continue;
-                        if (TitleMatch(tab.Name, mediaTitle) >= 2) return "";
+                        if (TitleMatch(tab.Name, mediaTitle) >= 2) { itself = true; break; }
                         if (other.Length == 0) other = PageTitle(tab.Name);
                     }
+                    if (itself) break;
+                }
+                if (itself)
+                {
+                    // The mark stays on a tab for a few seconds after it's paused, so look again once it's had time to go.
+                    // A tab that keeps it plays something else besides (a second player on its page): left alone.
+                    if (wait.ElapsedMilliseconds > 8000) return "";
+                    other = "";
+                    read.Clear();
+                    Thread.Sleep(1000);
+                    continue;
                 }
                 // A browser never asked for its tabs before can say it has none for a moment: look again a little later.
                 if (other.Length > 0 || !unread || wait.ElapsedMilliseconds > 8000) return other;
