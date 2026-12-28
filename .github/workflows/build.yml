@@ -486,10 +486,15 @@ jobs:
           if-no-files-found: ignore
 
   previews:
-    # Points at a group's taskbar previews and watches the screen for a blank window or the wrong app's picture. It's a
+    # Points at a group's taskbar previews and watches the screen for a blank window or the wrong app's picture (peek),
+    # and closes tabs from their previews and watches for extra ones (close). It's a
     # job of its own because the big view needs peeking turned on in Windows, which means restarting Explorer.
     runs-on: windows-latest
     timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        test: [peek, close]
     steps:
       - uses: actions/checkout@v4
 
@@ -510,14 +515,14 @@ jobs:
           Stop-Process -Name explorer -Force; Start-Sleep 6
           if (-not (Get-Process explorer -ErrorAction SilentlyContinue)) { Start-Process explorer; Start-Sleep 6 }
           $dir = Join-Path $env:RUNNER_TEMP 'peek'
-          $p = Start-Process -FilePath $exe -ArgumentList '--selftest', "`"$dir`"", 'peek' -PassThru
+          $p = Start-Process -FilePath $exe -ArgumentList '--selftest', "`"$dir`"", '${{ matrix.test }}' -PassThru
           $null = $p.Handle
           $hung = -not $p.WaitForExit(240000)
           if ($hung) { $p.Kill(); $p.WaitForExit() }
           Get-Content (Join-Path $dir 'selftest.txt') -ErrorAction SilentlyContinue
           Write-Host '--- log ---'
           Get-Content (Join-Path $dir 'log.txt') -ErrorAction SilentlyContinue
-          Get-ChildItem $dir -Filter peek-*.png | ForEach-Object { Write-Host "PNG-BEGIN $($_.Name)"; [Convert]::ToBase64String([IO.File]::ReadAllBytes($_.FullName)) -split '(.{4000})' | Where-Object { $_ } | ForEach-Object { Write-Host "PNG: $_" }; Write-Host "PNG-END $($_.Name)" }
+          Get-ChildItem $dir -Filter '${{ matrix.test }}-*.png' | ForEach-Object { Write-Host "PNG-BEGIN $($_.Name)"; [Convert]::ToBase64String([IO.File]::ReadAllBytes($_.FullName)) -split '(.{4000})' | Where-Object { $_ } | ForEach-Object { Write-Host "PNG: $_" }; Write-Host "PNG-END $($_.Name)" }
           if ($hung) { Write-Host '::error::The preview test never finished'; exit 1 }
           if ($p.ExitCode -ne 0) { Write-Host "::error::The preview test failed (exit $($p.ExitCode))"; exit 1 }
 

@@ -1,4 +1,4 @@
-// Window Tabs  (part of Oyster Toolkit)
+﻿// Window Tabs  (part of Oyster Toolkit)
 // ---------------------------------------------------------------------------
 // Drag one window onto the top of another and they become tabs, like tabs in a browser: one window
 // on screen, one button on the taskbar, a row of tabs floating just above it. Click a tab (or scroll
@@ -2446,6 +2446,21 @@ namespace WindowTabs
             return c != "Progman" && c != "WorkerW" && c != "CabinetWClass" && c != "ExploreWClass"; // the desktop and folders
         }
         [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(N.POINT p);
+        // Puts away the taskbar's open previews (the pop-up under the pointer). Windows never takes a tab out of previews
+        // that are already open: the closed one stays as an empty spot, and the real windows that come and go behind
+        // the scenes show up as extra previews. Hidden, the pop-up is built afresh the next time you point at the button.
+        public static bool HidePreviews()
+        {
+            N.POINT p;
+            if (!N.GetCursorPos(out p)) return false;
+            IntPtr h = WindowFromPoint(p);
+            if (h == IntPtr.Zero) return false;
+            h = N.GetAncestor(h, N.GA_ROOT);
+            IntPtr bar = N.FindWindow("Shell_TrayWnd", null);
+            if (bar == IntPtr.Zero || W.Pid(h) != W.Pid(bar) || W.ClassOf(h) != "XamlExplorerHostIslandWindow") return false;
+            return N.ShowWindowAsync(h, N.SW_HIDE);
+        }
+
         // Called on every tick, so the moment after is counted from when the pointer left.
         public static bool Peeking()
         {
@@ -6624,7 +6639,9 @@ namespace WindowTabs
             var g = GroupOf(t.H);
             if (g == null) return;
             int i = g.IndexOf(t.H);
-            if (i >= 0) CloseTab(g, i);
+            if (i < 0) return;
+            if (!Shots.HidePreviews()) Program.Log("A preview's x was clicked, but the open previews weren't found under the pointer.");
+            CloseTab(g, i);
         }
 
         // Every window gets its own taskbar button back, and the group menus go away.
@@ -8753,7 +8770,7 @@ namespace WindowTabs
             return n;
         }
 
-        public static string Only = ""; // "peek": just the taskbar peek test
+        public static string Only = ""; // "peek": just the taskbar peek test; "close": just closing tabs from their previews
 
         public static int Run(string dir)
         {
@@ -8767,9 +8784,9 @@ namespace WindowTabs
             // The test windows run from a copy with another name: Window Tabs never tabs its own program.
             string exe = Path.Combine(dir, "WTTestApp.exe");
             try { File.Copy(Application.ExecutablePath, exe, true); } catch { exe = Application.ExecutablePath; }
-            if (Only == "peek")
+            if (Only == "peek" || Only == "close")
             {
-                try { m = new Manager(dir); m.Quiet = true; m.Start(false); Pump(300); PeekTest(dir, m, exe); m.ShowAll(false); m.Dispose(); m = null; }
+                try { m = new Manager(dir); m.Quiet = true; m.Start(false); Pump(300); if (Only == "peek") PeekTest(dir, m, exe); else PreviewCloseTest(dir, m, exe); m.ShowAll(false); m.Dispose(); m = null; }
                 catch (Exception ex) { Check(false, "unexpected error: " + ex); }
                 return Finish(dir, procs, m);
             }
@@ -10184,6 +10201,146 @@ namespace WindowTabs
                 foreach (var p in started) try { if (!p.HasExited) p.Kill(); } catch { }
                 Pump(300);
             }
+        }
+
+        // Closing a tab from its taskbar preview: the previews go away at once, with no extra or empty one showing, not
+        // even for a moment, and the next time they open there's one for each tab left. A thread watches how many
+        // previews wide the pop-up is. Runs on its own ("--selftest <folder> close").
+        static void PreviewCloseTest(string dir, Manager m, string exe)
+        {
+            const int Wide = 201; // one preview, at 100%
+            Point last = Point.Empty;
+            foreach (int tabs in new[] { 2, 3 })
+                foreach (bool front in new[] { true, false })
+                {
+                    string what = "preview close test (" + tabs + " tabs, the one " + (front ? "in front" : "behind") + ")";
+                    var started = new List<Process>();
+                    bool stop = false;
+                    Thread th = null;
+                    try
+                    {
+                        foreach (var g0 in m.Groups.ToArray()) m.Ungroup(g0);
+                        string[] names = { "WT Test Tint Dark One", "WT Test Tint Two", "WT Test Three" };
+                        var hs = new List<IntPtr>();
+                        for (int i = 0; i < tabs; i++) started.Add(Process.Start(exe, "--testwindow \"" + names[i] + "\" 100 60"));
+                        for (int i = 0; i < tabs; i++) { hs.Add(WaitWindow(names[i])); N.SetWindowPos(hs[i], IntPtr.Zero, 100, 60, 640, 380, N.SWP_NOZORDER | N.SWP_NOACTIVATE); }
+                        Pump(600);
+                        Group g = null;
+                        for (int i = 1; i < tabs; i++) { g = m.Join(hs[i], hs[0]); Pump(900); }
+                        for (int i = tabs - 1; i >= 0; i--) { m.Activate(g, i, true); Pump(900); } // each one has shown, so each has a picture
+                        Pump(1800);
+                        var work = Screen.PrimaryScreen.WorkingArea;
+                        var strip = new Rectangle(work.Left, work.Bottom - 190, work.Width, 190);
+                        const int row = 26; // through the previews' titles, above the pictures
+                        var clear = new Bitmap(strip.Width, strip.Height);
+                        MoveTo(new Point(500, 480)); Pump(1500);
+                        using (var gr = Graphics.FromImage(clear)) gr.CopyFromScreen(strip.Location, Point.Empty, strip.Size);
+                        // the first and last spot along that row that isn't the bare desktop
+                        Func<Bitmap, int[]> extent = delegate(Bitmap bm)
+                        {
+                            int a = -1, z = -1;
+                            for (int x = 0; x < bm.Width; x += 2)
+                            {
+                                Color c = bm.GetPixel(x, row), d = clear.GetPixel(x, row);
+                                if (Math.Abs(c.R - d.R) + Math.Abs(c.G - d.G) + Math.Abs(c.B - d.B) < 40) continue;
+                                if (a < 0) a = x; z = x;
+                            }
+                            return new[] { a, z };
+                        };
+                        bool open = false;
+                        if (last != Point.Empty) { MoveTo(new Point(last.X - 6, last.Y)); Pump(200); MoveTo(last); Pump(1200); open = PreviewsOpen(g); }
+                        if (!open) open = SweepTaskbar(dir, "close-find.png", delegate { return PreviewsOpen(g); }, true);
+                        Check(open, what + ": the previews open");
+                        if (!open) continue;
+                        last = Cursor.Position;
+                        Pump(900);
+                        int[] at;
+                        using (var bm = new Bitmap(strip.Width, strip.Height)) { using (var gr = Graphics.FromImage(bm)) gr.CopyFromScreen(strip.Location, Point.Empty, strip.Size); at = extent(bm); }
+                        int seen = (int)Math.Round((at[1] - at[0]) / (double)Wide);
+                        Check(seen == tabs, what + ": one preview for each tab to begin with (" + seen + ")");
+                        int pick = front ? g.Active : tabs - 1;
+                        IntPtr closing = g.Tabs[pick].H;
+                        var x0 = new Point(strip.Left + at[0] + Wide * pick + 181, strip.Top + 39); // its x
+                        MoveTo(new Point(x0.X - 60, x0.Y + 60)); Pump(200); MoveTo(new Point(x0.X - 4, x0.Y + 2)); Pump(200); MoveTo(x0); Pump(1200);
+                        var log = new StringBuilder();
+                        var frames = new List<Bitmap>(); var times = new List<string>();
+                        var clock = Stopwatch.StartNew();
+                        int most = 0, looks = 0; long gone = -1, clicked = -1;
+                        th = new Thread(delegate()
+                        {
+                            int lastN = -1; long sum = -1;
+                            var bm = new Bitmap(strip.Width, strip.Height);
+                            while (!stop)
+                            {
+                                long t = clock.ElapsedMilliseconds;
+                                try { using (var gr = Graphics.FromImage(bm)) gr.CopyFromScreen(strip.Location, Point.Empty, strip.Size); } catch { Thread.Sleep(5); continue; }
+                                looks++;
+                                var e = extent(bm);
+                                int wide = e[0] < 0 ? 0 : e[1] - e[0];
+                                int n = (int)Math.Round(wide / (double)Wide);
+                                most = Math.Max(most, wide);
+                                if (n == 0 && gone < 0) gone = t; else if (n > 0) gone = -1;
+                                long now = 0;
+                                for (int x = 0; x < bm.Width; x += 16) for (int y = row; y < bm.Height; y += 24) { var c = bm.GetPixel(x, y); now = now * 31 + (c.R >> 4) + (c.G >> 4) + (c.B >> 4); }
+                                if (n != lastN || now != sum)
+                                {
+                                    log.Append(t).Append(':').Append(wide).Append(' ');
+                                    if (frames.Count < 40) { frames.Add(new Bitmap(bm)); times.Add(t + " ms, " + wide); }
+                                }
+                                lastN = n; sum = now;
+                                Thread.Sleep(2);
+                            }
+                        });
+                        th.IsBackground = true; th.Start();
+                        Pump(100);
+                        N.mouse_event(0x2, 0, 0, 0, IntPtr.Zero); Pump(60); N.mouse_event(0x4, 0, 0, 0, IntPtr.Zero); clicked = clock.ElapsedMilliseconds;
+                        Pump(2500);
+                        stop = true; th.Join(1000);
+                        Program.Log("test: " + what + ": " + looks + " looks; width by time (ms): " + log);
+                        if (frames.Count > 0)
+                            using (var sheet = new Bitmap(strip.Width / 2 * 2, 100 * ((frames.Count + 1) / 2)))
+                            {
+                                using (var gs = Graphics.FromImage(sheet))
+                                    for (int i = 0; i < frames.Count; i++)
+                                    {
+                                        int sx = i % 2 * (strip.Width / 2), sy = i / 2 * 100;
+                                        gs.DrawImage(frames[i], sx, sy, strip.Width / 2, 95);
+                                        gs.DrawString(times[i], SystemFonts.DefaultFont, Brushes.Red, sx + 4, sy + 4);
+                                        frames[i].Dispose();
+                                    }
+                                sheet.Save(Path.Combine(dir, "close-" + tabs + (front ? "-front" : "-behind") + ".png"), ImageFormat.Png);
+                            }
+                        Check(!N.IsWindow(closing), what + ": the x closes that window");
+                        Check(most <= tabs * Wide + 24, what + ": no extra preview shows (" + most + " px wide at most)");
+                        Check(gone >= 0 && gone - clicked < 400, what + ": the previews go away at once and stay away (" + (gone < 0 ? "still there" : (gone - clicked) + " ms") + ")");
+                        IntPtr next = IntPtr.Zero;
+                        foreach (var h in hs) if (h != closing && N.IsWindowVisible(h)) next = h;
+                        var fr = W.Frame(next);
+                        using (var spot = new Bitmap(1, 1))
+                        {
+                            using (var gr = Graphics.FromImage(spot)) gr.CopyFromScreen(new Point(fr.Left + fr.Width / 2, fr.Top + fr.Height * 2 / 3), Point.Empty, spot.Size);
+                            var c = spot.GetPixel(0, 0);
+                            Check(next != IntPtr.Zero && Near(c, next == hs[0] ? Color.FromArgb(34, 48, 30) : next == hs[1] ? Color.FromArgb(226, 236, 214) : Color.FromArgb(245, 246, 248)), what + ": the tab left in front shows, not a leftover big view (" + c + ")");
+                        }
+                        if (tabs == 3)
+                        {
+                            MoveTo(new Point(x0.X + 5, x0.Y + 3)); Pump(900); // (Windows counts them as open until the pointer has moved off them for half a second)
+                            MoveTo(new Point(last.X - 6, last.Y)); Pump(200); MoveTo(last); Pump(1500);
+                            int left;
+                            using (var bm = new Bitmap(strip.Width, strip.Height)) { using (var gr = Graphics.FromImage(bm)) gr.CopyFromScreen(strip.Location, Point.Empty, strip.Size); at = extent(bm); left = (int)Math.Round((at[1] - at[0]) / (double)Wide); }
+                            Shot(dir, "close-again" + (front ? "-front" : "-behind") + ".png", Screen.PrimaryScreen.Bounds);
+                            Check(PreviewsOpen(g) && left == 2, what + ": pointing again shows one preview for each tab left (" + left + ")");
+                        }
+                        clear.Dispose();
+                    }
+                    finally
+                    {
+                        stop = true; if (th != null) th.Join(1000);
+                        MoveTo(new Point(500, 480));
+                        foreach (var p in started) try { if (!p.HasExited) p.Kill(); } catch { }
+                        Pump(1200);
+                    }
+                }
         }
 
         // No flash or flicker when switching tabs, in any setup: watches the screen as fast as it can during each

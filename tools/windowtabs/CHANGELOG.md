@@ -1,5 +1,8 @@
 # Window Tabs changelog
 
+## 1.40
+- Closing a tab with the x on its taskbar preview no longer shows extra previews of the other tabs for a moment (seen with Teams when closing Aloha). The previews close as soon as you click the x, and the next time you point at the button there's one for each tab left.
+
 ## 1.39
 - Pointing at a tab's taskbar preview no longer flashes a blank window before its big view shows, the first time included.
 - A tab's preview always shows its own app. Going back and forth between previews could turn one tab's picture into another's (seen with Teams and Aloha in one group).
