@@ -6,9 +6,9 @@ a='''                openMain();
 b='''                Func<string> diag = delegate {
                     var l = new List<string>();
                     foreach (var p in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(exe)))
-                        try { string cl = Procs.CommandLine((uint)p.Id); if (cl.IndexOf(main, StringComparison.OrdinalIgnoreCase) >= 0) { int k = cl.IndexOf("--type="); l.Add(p.Id + ":" + (k < 0 ? "MAIN started " + p.StartTime.ToString("mm:ss.fff") : cl.Substring(k + 7, 8))); } } catch { }
+                        try { string cl = Procs.CommandLine((uint)p.Id); if (cl.Length == 0) l.Add(p.Id + ":EMPTY COMMAND LINE"); if (cl.IndexOf(main, StringComparison.OrdinalIgnoreCase) >= 0) { int k = cl.IndexOf("--type="); l.Add(p.Id + ":" + (k < 0 ? "MAIN started " + p.StartTime.ToString("mm:ss.fff") : cl.Substring(k + 7, 8))); } } catch { }
                     var ws = new List<string>();
-                    foreach (var w in BrowserWindows()) { uint pid; GetWindowThreadProcessId(w, out pid); ws.Add(w + "/pid " + pid + "/id '" + Shortcut.WindowAumid(w) + "'/" + (Procs.CommandLine(pid).IndexOf(main, StringComparison.OrdinalIgnoreCase) >= 0 ? "main" : "other")); }
+                    foreach (var w in BrowserWindows()) { uint pid; GetWindowThreadProcessId(w, out pid); ws.Add(w + "/pid " + pid + "/title '" + Tt(w) + "'/commandline " + Procs.CommandLine(pid).Length + "/id '" + Shortcut.WindowAumid(w) + "'/" + (Procs.CommandLine(pid).IndexOf(main, StringComparison.OrdinalIgnoreCase) >= 0 ? "main" : "other")); }
                     return DateTime.Now.ToString("mm:ss.fff") + " procs[" + string.Join(", ", l.ToArray()) + "] windows[" + string.Join(", ", ws.ToArray()) + "] first window exists " + IsWindow(first);
                 };
                 string d0 = diag();
@@ -20,4 +20,9 @@ b='''                Func<string> diag = delegate {
                 if (!came) { }
 '''
 assert s.count(a)==1
+k='        internal static string OriginalCheck(string exe)\n'
+assert s.count(k)==1
+s=s.replace(k,'''        [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder sb, int max);
+        static string Tt(IntPtr h) { var sb = new StringBuilder(256); GetWindowText(h, sb, 256); return sb.ToString(); }
+'''+k)
 open(p,'w',encoding='utf-8-sig',newline='').write(s.replace(a,b).replace('\n','\r\n'))
