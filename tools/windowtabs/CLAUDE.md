@@ -29,7 +29,10 @@ that enforce a rule are named in brackets (self-tests that CI runs).
   screen is never copied while the pointer is on the taskbar. [PeekTest]
 - Closing a tab from its taskbar preview never shows extra or empty previews, in
   any app. Windows can't take a tab out of previews that are already open, so
-  they're put away at the click. [PreviewCloseTest]
+  they're put away at the click. The next tab then comes to the front, whatever
+  app was there. [PreviewCloseTest] Known gap: after an app that takes over 0.1 s
+  to close, the next tab can be there twice the first time they open again. Taking
+  either window off the taskbar cures it but makes the button blink.
 - The group's taskbar menu has a titled section per app with that app's own
   jump list, sharing Windows' 10 slots.
 - If Window Tabs stops unexpectedly, the toolkit starts it again.

@@ -1,5 +1,8 @@
 # Window Tabs changelog
 
+## 1.41
+- After you close a tab with the x on its taskbar preview, the next tab always comes to the front. If you'd been using another app, that app could end up on top of it, when the closed app took a moment to quit.
+
 ## 1.40
 - Closing a tab with the x on its taskbar preview no longer shows extra previews of the other tabs for a moment (seen with Teams when closing Aloha). The previews close as soon as you click the x, and the next time you point at the button there's one for each tab left.
 
