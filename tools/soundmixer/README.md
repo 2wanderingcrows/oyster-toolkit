@@ -268,8 +268,10 @@ WHAT IT DOES (AND DOESN'T DO)
 - Play never brings a player's window forward, switches tabs or takes the
   focus. It only uses Windows' media controls: if a player says yes but stays
   paused (Edge does this with a tab it has put to sleep), the card asks again
-  and tries the play/pause toggle, then leaves it. Click the card itself to go
-  to the player.
+  and tries the play/pause toggle, then goes back to paused. Click the card
+  itself to go to the player. To stop Edge from putting a site to sleep, open
+  Edge's Settings > System and performance and add the site (such as
+  `music.youtube.com`) under "Never put these sites to sleep".
 - For a song or video playing in Chrome or Edge, the browser only gives
   Windows a small picture. Sound Mixer looks in the files that browser saved in
   the last few minutes (its cache, on your PC) for the same picture in full

@@ -8,7 +8,8 @@ that enforce a rule are named in brackets (self-tests that CI runs).
 - Play/resume only resumes the audio, in place, for every app and source. It
   never brings a window, tab or app forward, switches tabs or takes the focus,
   not even briefly and not as a fallback. If the player ignores it, leave it
-  paused and log it. Only a click on the card body jumps to the player.
+  paused and log it, and the card goes back to paused too: it never says
+  "playing" over a player that didn't start. Only a click on the card body jumps to the player.
   [ResumeSelfCheck, from Sound Mixer 1.73]
 - Like, dislike and shuffle press the app's own buttons in place. The mixer
   stays open and whatever was in front stays in front. [LikeCheck]

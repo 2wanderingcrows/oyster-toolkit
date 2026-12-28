@@ -7938,7 +7938,30 @@ namespace SoundMixer
                         foreach (bool phIs in new[] { true, true, false, true }) phMvm.Load(new List<MediaItem> { phRep(phIs) });
                         if (phShown.Count != 1 || phShown[0]) phPf.Add("pause: card icon changed " + phShown.Count + " times, wanted once to paused");
                     }
-                    report.AppendLine(phPf.Count == 0 ? "play/pause holds: icon changes once with late and out-of-order reports, OK"
+
+                    // A player that ignores the press (a page the browser put to sleep): Windows says the same "paused"
+                    // all along, and the card must still go back to paused, both when the play check gives up and when
+                    // the hold just runs out (Max, 1.79: the card kept saying playing with no sound).
+                    foreach (bool phGives in new[] { true, false })
+                    {
+                        const string phPid = "selftest.asleep", phSig = "asleep, paused";
+                        Func<MediaItem> phAsleep = () => new MediaItem { Id = phPid, AppName = "Player", Title = "Song", Playing = false, CanToggle = true };
+                        var phAvm = new MediaVm();
+                        phAvm.Send = (phMi, phW) => NowPlaying.Command(phMi.Id, phW, phMi.Playing);
+                        phAvm.Load(new List<MediaItem> { phAsleep() });
+                        NowPlaying.Tell(phSig, DateTime.UtcNow);
+                        var phCard = phAvm.Cards[0];
+                        phCard.Toggle.Execute(null);
+                        if (!phCard.Playing) phPf.Add("a press on a sleeping player didn't show at once");
+                        if (NowPlaying.Tell(phSig, DateTime.UtcNow)) phPf.Add("an unchanged report was sent before the play check was done");
+                        if (phGives) NowPlaying.GiveUp(phPid, NowPlaying.Presses(phPid));
+                        else Thread.Sleep(CardVm.PlayHoldFor + TimeSpan.FromMilliseconds(400));
+                        if (NowPlaying.Tell(phSig, DateTime.UtcNow)) phAvm.Load(new List<MediaItem> { phAsleep() });
+                        if (phCard.Playing) phPf.Add("the card kept saying playing for a player that never started (" + (phGives ? "play check gave up" : "hold ran out") + ")");
+                        phCard.Toggle.Execute(null);
+                        if (NowPlaying.GaveUp(phPid)) phPf.Add("a new press was still taken for the one given up on");
+                    }
+                    report.AppendLine(phPf.Count == 0 ? "play/pause holds: icon changes once with late and out-of-order reports, and goes back to paused if the player never starts, OK"
                                                     : "FAILED: play/pause holds: " + string.Join("; ", phPf.ToArray()));
                     if (phPf.Count > 0) rc = 1;
                 }
@@ -11412,6 +11435,8 @@ namespace SoundMixer
             // While a seek is held, a timeline from before it doesn't move the bar back.
             if (DateTime.UtcNow < heldUntil && now.Updated < heldUntil.AddSeconds(-4)) { now.Position = heldAt; now.Updated = item.Updated; }
             // While a play or pause press is held, a report of the old state keeps the button (and the bar) as pressed.
+            // A play that was given up on isn't held any longer: the card says paused, as the player does.
+            if (playHold != null && playHold.Want && NowPlaying.GaveUp(now.Id)) playHold = null;
             if (Settle(playHold, now.Playing, DateTime.UtcNow) != now.Playing)
             {
                 now.Playing = playHold.Want;
@@ -12803,7 +12828,11 @@ namespace SoundMixer
         public static void Command(string id, string what, bool play = false)
         {
             // The press's number goes with it, for its play check, and so does what the press asks for: play or pause.
-            if (what == "toggle") what = "toggle:" + Pressed(id) + ":" + (play ? "play" : "pause");
+            if (what == "toggle")
+            {
+                what = "toggle:" + Pressed(id) + ":" + (play ? "play" : "pause");
+                TellAgain(DateTime.UtcNow + CardVm.PlayHoldFor + TimeSpan.FromMilliseconds(200));
+            }
             lock (commands) { commands.Enqueue(new KeyValuePair<string, string>(id, what)); if (commands.Count > 8) commands.Dequeue(); }
             wake.Set();
         }
@@ -12816,11 +12845,49 @@ namespace SoundMixer
 
         static void Beat() { Interlocked.Exchange(ref beat, DateTime.UtcNow.Ticks); }
 
+        // The card shows a press at once, before Windows confirms it. A player that ignores the press never changes what
+        // Windows says, and only changes are sent to the card, so up to 1.80 the card went on saying "playing" over a
+        // paused player (a page Edge had put to sleep). Now what Windows says is sent once more when the press's hold
+        // ends, or as soon as the play check gives up.
+        static readonly object tellGate = new object();
         static string lastSig = null;
+        static DateTime tellAgain = DateTime.MaxValue;
+        static readonly Dictionary<string, int> gaveUp = new Dictionary<string, int>();
+        static void TellAgain(DateTime at) { lock (tellGate) tellAgain = at; }
+
+        // True when the card has to hear this: it's news, or a press may have left the card showing something else.
+        internal static bool Tell(string sig, DateTime now)
+        {
+            lock (tellGate)
+            {
+                if (sig == lastSig && now < tellAgain) return false;
+                if (now >= tellAgain) tellAgain = DateTime.MaxValue;
+                lastSig = sig;
+                return true;
+            }
+        }
+
+        // The player didn't start for this press. A later press of the same player makes this out of date.
+        internal static void GiveUp(string id, int gen)
+        {
+            lock (presses)
+            {
+                int n;
+                if (!presses.TryGetValue(id, out n) || n != gen) return;
+                gaveUp[id] = gen;
+            }
+            TellAgain(DateTime.MinValue);
+            wake.Set();
+        }
+        internal static bool GaveUp(string id)
+        {
+            int n, g;
+            lock (presses) return presses.TryGetValue(id, out n) && gaveUp.TryGetValue(id, out g) && n == g;
+        }
+
         static void Post(List<MediaItem> list, string sig)
         {
-            if (sig == lastSig) return;
-            lastSig = sig;
+            if (!Tell(sig, DateTime.UtcNow)) return;
             var p = post;
             if (p != null) try { p(list); } catch { }
         }
@@ -12920,6 +12987,7 @@ namespace SoundMixer
                         string said = ResumeQuietly(delegate { return PlayingNow(s, id); }, delegate { return StillWanted(id, gen); },
                             delegate { return Wait(s.TryPlayAsync(), 1500); }, delegate { return Wait(s.TryTogglePlayPauseAsync(), 1500); }, 700);
                         Program.Log("Media card: play: " + id + " " + said);
+                        if (!PlayingNow(s, id)) GiveUp(id, gen);
                     }
                     catch (Exception ex) { try { Program.Log("Media card: play check failed (" + ex.Message + ")."); } catch { } }
                 });
@@ -12978,7 +13046,11 @@ namespace SoundMixer
                         if (asked == "play") playing = false; else if (asked == "pause") playing = true;
                         bool done = playing ? (canPause && Wait(s.TryPauseAsync(), 1500)) : (canPlay && Wait(s.TryPlayAsync(), 1500));
                         if (!done) done = Wait(s.TryTogglePlayPauseAsync(), 1500);
-                        if (!done) Program.Log("A player didn't take " + (playing ? "pause" : "play") + ": " + c.Key);
+                        if (!done)
+                        {
+                            Program.Log("A player didn't take " + (playing ? "pause" : "play") + ": " + c.Key);
+                            if (!playing) GiveUp(c.Key, tgen);
+                        }
                         else if (!playing) CheckPlayed(s, c.Key, tgen);
                         break;
                     }
