@@ -10111,6 +10111,9 @@ namespace SoundMixer
                 catch { }
                 finally { if (buf != IntPtr.Zero) Marshal.FreeHGlobal(buf); CloseHandle(h); }
             }
+            // A process just starting or just ending can have none yet: that answer isn't kept, or a browser copy asked
+            // about too early would go unseen for half a minute.
+            if (text.Length == 0) return text;
             lock (lines)
             {
                 if (lines.Count > 400) lines.Clear();
