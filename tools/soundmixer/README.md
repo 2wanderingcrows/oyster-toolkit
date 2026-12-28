@@ -269,9 +269,12 @@ WHAT IT DOES (AND DOESN'T DO)
   focus. It only uses Windows' media controls: if a player says yes but stays
   paused (Edge does this with a tab it has put to sleep), the card asks again
   and tries the play/pause toggle, then goes back to paused. Click the card
-  itself to go to the player. To stop Edge from putting a site to sleep, open
-  Edge's Settings > System and performance and add the site (such as
-  `music.youtube.com`) under "Never put these sites to sleep".
+  itself to go to the player. An info icon on the card then says so. To stop
+  Edge from putting a site to sleep, open Edge's Settings > System and
+  performance > Performance and add the site (such as `music.youtube.com`)
+  under "Always keep these sites active" (older versions call it "Never put
+  these sites to sleep"). Web apps with their own slider in Edge are kept
+  awake for you, in their own copy only.
 - For a song or video playing in Chrome or Edge, the browser only gives
   Windows a small picture. Sound Mixer looks in the files that browser saved in
   the last few minutes (its cache, on your PC) for the same picture in full

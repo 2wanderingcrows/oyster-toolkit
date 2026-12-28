@@ -7945,7 +7945,7 @@ namespace SoundMixer
                     foreach (bool phGives in new[] { true, false })
                     {
                         const string phPid = "selftest.asleep", phSig = "asleep, paused";
-                        Func<MediaItem> phAsleep = () => new MediaItem { Id = phPid, AppName = "Player", Title = "Song", Playing = false, CanToggle = true };
+                        Func<MediaItem> phAsleep = () => new MediaItem { Id = phPid, Process = "msedge", AppName = "Player", Title = "Song", Playing = false, CanToggle = true };
                         var phAvm = new MediaVm();
                         phAvm.Send = (phMi, phW) => NowPlaying.Command(phMi.Id, phW, phMi.Playing);
                         phAvm.Load(new List<MediaItem> { phAsleep() });
@@ -7957,8 +7957,11 @@ namespace SoundMixer
                         if (phGives) NowPlaying.GiveUp(phPid, NowPlaying.Presses(phPid));
                         else Thread.Sleep(CardVm.PlayHoldFor + TimeSpan.FromMilliseconds(400));
                         if (NowPlaying.Tell(phSig, DateTime.UtcNow)) phAvm.Load(new List<MediaItem> { phAsleep() });
+                        if (phGives && CardVm.AsleepText("msedge").Length == 0 || CardVm.AsleepText("Spotify").Length > 0) phPf.Add("the asleep note is for browsers only");
+                        if (phCard.Asleep != phGives) phPf.Add("the asleep note " + (phGives ? "didn't show" : "showed without a play that was given up on"));
                         if (phCard.Playing) phPf.Add("the card kept saying playing for a player that never started (" + (phGives ? "play check gave up" : "hold ran out") + ")");
                         phCard.Toggle.Execute(null);
+                        if (phCard.Asleep) phPf.Add("the asleep note stayed after a new press");
                         if (NowPlaying.GaveUp(phPid)) phPf.Add("a new press was still taken for the one given up on");
                     }
                     report.AppendLine(phPf.Count == 0 ? "play/pause holds: icon changes once with late and out-of-order reports, and goes back to paused if the player never starts, OK"
@@ -8539,6 +8542,10 @@ namespace SoundMixer
                 if (!a.InCopy) fails.Add("not marked as installed");
                 var d = Ini.Read(Path.Combine(a.Folder, "app.ini"));
                 if (!Ini.Bool(d, "InCopy", false)) fails.Add("app.ini doesn't say it's installed");
+                bool edge = Path.GetFileName(exe).Equals("msedge.exe", StringComparison.OrdinalIgnoreCase);
+                if (edge && (!a.Awake || !Ini.Bool(d, "Awake", false))) fails.Add("not marked as kept awake");
+                if (edge && !WebApps.OnAwakeList(a)) fails.Add("not on its copy's list of sites that never sleep");
+                DateTime saved = WebApps.SettingsSaved(a);
                 foreach (var left in WebApps.Leftovers(a)) fails.Add("left behind: " + left);
                 if (WebApps.Running(a)) fails.Add("the hidden copy is still running");
 
@@ -8562,6 +8569,15 @@ namespace SoundMixer
                 else if (before == 0) notes.Add("(no offer before either, so this can't tell)");
                 close();
                 if (WebApps.NeedsInstall(a)) fails.Add("would install again");
+                if (edge)
+                {
+                    // Edge has read its settings and saved them itself: it kept the entry.
+                    WebApps.Launch(a);
+                    for (int i = 0; i < 80 && WebApps.SettingsSaved(a) == saved; i++) Thread.Sleep(250);
+                    notes.Add(WebApps.SettingsSaved(a) == saved ? "Edge didn't save its settings, so keeping awake can't be told" : "Edge saved its settings");
+                    close();
+                    if (!WebApps.OnAwakeList(a)) fails.Add("Edge dropped the site from its list of sites that never sleep");
+                }
             }
             catch (Exception ex) { fails.Add("error: " + ex.Message); }
             finally
@@ -8813,6 +8829,13 @@ namespace SoundMixer
             if (w0.Length != 3 || w0[0] < 250 || Math.Abs(w0[1] - Carousel.Pill) > 0.5 || Math.Abs(w0[2] - Carousel.Pill) > 0.5)
             { report.AppendLine("media carousel first: FAILED: expected the full card then two pills"); ok = false; }
 
+            // A play the browser couldn't do because the page is asleep: the note on its card, light and dark.
+            vm.Media.SampleAsleep();
+            if (vm.Media.ActiveCard == null || !vm.Media.ActiveCard.Asleep) { report.AppendLine("media card asleep note: FAILED: it doesn't show"); ok = false; }
+            car.Snap();
+            Save(root, W, Path.Combine(outDir, "mixer-media-asleep.png"), report);
+            vm.Media.ClearSamples();
+
             // Dark, with pictures.
             Look.Apply(true, Color.FromRgb(0x7C, 0x5C, 0xFF));
             vm.Media.Sample();
@@ -8821,6 +8844,9 @@ namespace SoundMixer
             Save(dark, W, Path.Combine(outDir, "mixer-media-dark.png"), report);
             vm.Media.SampleNoArt();
             Save(dark, W, Path.Combine(outDir, "mixer-media-noart-dark.png"), report);
+            vm.Media.SampleAsleep();
+            Save(dark, W, Path.Combine(outDir, "mixer-media-asleep-dark.png"), report);
+            vm.Media.ClearSamples();
             Look.Apply(false, Color.FromRgb(0x3B, 0x6C, 0xF6));
             vm.Media.Sample();
             mixer.LabelOutputs();
@@ -10104,6 +10130,7 @@ namespace SoundMixer
         {
             public string Id = "", Name = "", Url = "", Browser = "", Icon = "", AppId = "", Aumid = "";
             public bool Auto;   // split by "Split all installed web apps": moved back when that's turned off
+            public bool Awake;  // its copy was told to never put the app's site to sleep (once: taking it off the list there sticks)
             public bool InCopy; // installed as a web app inside its own copy too, so sites don't offer to install it
             public List<string> Links = new List<string>();   // path>target>args>aumid>icon, as each shortcut was
             public string Folder { get { return Path.Combine(Root, Id); } }
@@ -10151,7 +10178,7 @@ namespace SoundMixer
                             {
                                 Id = Path.GetFileName(dir), Name = Ini.Get(d, "Name", ""), Url = Ini.Get(d, "Url", ""), Browser = Ini.Get(d, "Browser", ""),
                                 Icon = Ini.Get(d, "Icon", ""), AppId = Ini.Get(d, "AppId", ""), Aumid = Ini.Get(d, "Aumid", ""),
-                                Auto = Ini.Bool(d, "Auto", false), InCopy = Ini.Bool(d, "InCopy", false)
+                                Auto = Ini.Bool(d, "Auto", false), InCopy = Ini.Bool(d, "InCopy", false), Awake = Ini.Bool(d, "Awake", false)
                             };
                             for (int i = 0; i < 16; i++) { string l = Ini.Get(d, "Link" + i, ""); if (l.Length > 0) a.Links.Add(l); }
                             if (a.Name.Length > 0 && a.Url.Length > 0) list.Add(a);
@@ -10173,6 +10200,7 @@ namespace SoundMixer
             };
             if (a.Auto) lines.Add("Auto=true");
             if (a.InCopy) lines.Add("InCopy=true");
+            if (a.Awake) lines.Add("Awake=true");
             for (int i = 0; i < a.Links.Count; i++) lines.Add("Link" + i + "=" + a.Links[i]);
             Directory.CreateDirectory(a.Folder);
             File.WriteAllLines(Path.Combine(a.Folder, "app.ini"), lines.ToArray());
@@ -10733,13 +10761,75 @@ namespace SoundMixer
             int waiting = 0;
             foreach (var a in All().ToList())
             {
-                if (!NeedsInstall(a)) continue;
+                bool install = NeedsInstall(a), sleepy = NeedsAwake(a);
+                if (!install && !sleepy) continue;
                 if (Running(a)) { waiting++; continue; }
+                if (sleepy) KeepAwake(a);
+                if (!install) continue;
                 InstallInCopy(a);
                 if (NeedsInstall(a)) waiting++;
             }
             return waiting;
         }
+
+        // ---- never put to sleep
+        //
+        // Edge puts a page it hasn't used for a while to sleep, and a sleeping page can't play until its window is
+        // shown, so pressing play did nothing. The separate copy is Sound Mixer's own, made for this one app, so the
+        // app's site goes on that copy's "Always keep these sites active" list, the same entry Edge's settings page
+        // writes. Only ever in the copy's own folder and only while it's closed; the browser you use yourself is never touched.
+
+        static string SettingsFile(App a) { return Path.Combine(Path.Combine(a.Profile, "Default"), "Preferences"); }
+
+        public static bool NeedsAwake(App a)
+        {
+            return !a.Awake && string.Equals(Path.GetFileName(a.Browser), "msedge.exe", StringComparison.OrdinalIgnoreCase) &&
+                   a.Url.StartsWith("http", StringComparison.OrdinalIgnoreCase) && File.Exists(SettingsFile(a));
+        }
+
+        public static string AwakeKey(string url) { return "\"" + new Uri(url).GetLeftPart(UriPartial.Authority) + ",*\""; }
+
+        // The settings text with the site added, the same text if it's there already, or null if the list wasn't found.
+        public static string WithAwake(string prefs, string url, DateTime utcNow)
+        {
+            const string list = "\"sleeping_tabs\":{";
+            int from = prefs.IndexOf("\"content_settings\":{", StringComparison.Ordinal);
+            int at = from < 0 ? -1 : prefs.IndexOf(list, from, StringComparison.Ordinal);
+            if (at < 0) return null;
+            at += list.Length;
+            string key = AwakeKey(url);
+            int had = prefs.IndexOf(key, at, StringComparison.Ordinal), end = prefs.IndexOf("}}", at, StringComparison.Ordinal);
+            if (had >= 0 && had < end) return prefs;
+            string entry = key + ":{\"last_modified\":\"" + (utcNow.ToFileTimeUtc() / 10).ToString(CultureInfo.InvariantCulture) + "\",\"setting\":2}";
+            return prefs.Substring(0, at) + entry + (at < prefs.Length && prefs[at] == '}' ? "" : ",") + prefs.Substring(at);
+        }
+
+        static void KeepAwake(App a)
+        {
+            string f = SettingsFile(a), tmp = f + ".oyster";
+            try
+            {
+                string was = File.ReadAllText(f, Encoding.UTF8), now = WithAwake(was, a.Url, DateTime.UtcNow);
+                if (now == null) return;   // not written yet; the next pass looks again
+                if (now != was)
+                {
+                    File.WriteAllText(tmp, now, new UTF8Encoding(false));
+                    if (Running(a)) { File.Delete(tmp); return; }
+                    File.Replace(tmp, f, null);
+                }
+                a.Awake = true;
+                Save(a);
+                Program.Log(a.Name + " is on its own copy's list of sites that never go to sleep.");
+            }
+            catch (Exception ex) { try { File.Delete(tmp); } catch { } Program.Log(a.Name + ": couldn't keep it from going to sleep: " + ex.Message); }
+        }
+
+        // For the self-test: is the site on the copy's list, as the browser last saved it?
+        public static bool OnAwakeList(App a)
+        {
+            try { string t = File.ReadAllText(SettingsFile(a), Encoding.UTF8); return WithAwake(t, a.Url, DateTime.UtcNow) == t; } catch { return false; }
+        }
+        public static DateTime SettingsSaved(App a) { try { return File.GetLastWriteTimeUtc(SettingsFile(a)); } catch { return DateTime.MinValue; } }
 
         // Is the separate copy running (its window open, or still closing)?
         public static bool Running(App a)
@@ -10791,6 +10881,7 @@ namespace SoundMixer
                 Program.Log(a.Name + ": installing it in its own copy" + (pass == 0 ? " (hidden)" : "") + " didn't work: " + problem);
             }
             TidyAfterInstall(a, links, entries);
+            if (NeedsAwake(a)) KeepAwake(a);   // the hidden copy is closed now, and has made its settings
             if (problem != null) return problem;
             a.InCopy = true;
             try { Save(a); } catch { }
@@ -11370,6 +11461,7 @@ namespace SoundMixer
                 owner.Touch();
                 Raise("Playing"); Raise("PlayGlyph"); Raise("PlayTip");
                 owner.Do(this, "toggle");
+                Raise("Asleep"); Raise("AsleepTip");
             });
             Pick = new Cmd(delegate { owner.PickCard(this); });
             Outputs = new Cmd(delegate { var h = owner.OpenOutputs; if (h != null) h(this); });
@@ -11426,6 +11518,23 @@ namespace SoundMixer
             }
         }
         public string DislikeTip { get { return item.Disliked ? "Disliked. Click to undo" : "Dislike"; } }
+
+        // Shown after a play that a browser said yes to and didn't do: its page is asleep, and only its own window
+        // being shown wakes it. Says how to play it now, and how to keep it awake.
+        public bool Asleep { get { return AsleepTip.Length > 0; } }
+        public string AsleepTip
+        {
+            get { return !item.Playing && NowPlaying.GaveUp(item.Id) ? AsleepText(item.Process) : ""; }
+        }
+        public static string AsleepText(string process)
+        {
+            if (!TabJump.IsBrowser(process)) return "";
+            string p = process.ToLowerInvariant();
+            string name = p == "msedge" ? "Edge" : p == "chrome" ? "Chrome" : p == "brave" ? "Brave" : "The browser";
+            string how = p == "msedge" ? " To keep it awake, add the site under \"Always keep these sites active\" in Edge's Settings > System and performance > Performance."
+                       : p == "chrome" || p == "brave" ? " To keep it awake, add the site under \"Always keep these sites active\" in " + name + "'s Settings > Performance." : "";
+            return name + " put this page to sleep, so it can't play until you open it. Click the card to open it." + how;
+        }
 
         public MediaItem Item { get { return item; } }
         public string Id { get { return item.Id; } }
@@ -11962,6 +12071,24 @@ namespace SoundMixer
             pickedId = ""; loaded = false; touched = DateTime.MinValue;
             Load(new List<MediaItem> { a, b, c });
             pickedId = b.Id;
+            Mark();
+        }
+
+        // A player that's gone keeps its card for a moment; samples start clean.
+        public void ClearSamples() { Cards.Clear(); missing.Clear(); slots.Clear(); }
+
+        // A web app whose page the browser put to sleep, in the middle, after a play that didn't take.
+        public void SampleAsleep()
+        {
+            var art = SampleArt(Color.FromRgb(0xB9, 0x1C, 0x1C), Color.FromRgb(0x1E, 0x1B, 0x4B), false);
+            const string id = "selftest.asleep-sample";
+            NowPlaying.GiveUp(id, NowPlaying.Pressed(id));
+            ClearSamples();
+            pickedId = ""; loaded = false; touched = DateTime.MinValue;
+            Load(new List<MediaItem> { new MediaItem { Id = id, Process = "msedge", AppName = "YouTube Music", Title = "Midnight City", Artist = "M83", CanToggle = true, CanPrev = true, CanNext = true,
+                CanSeek = true, Duration = TimeSpan.FromSeconds(243), Position = TimeSpan.FromSeconds(84), Updated = DateTime.UtcNow,
+                LikeKind = "thumbs", CanLike = true, CanDislike = true, CanShuffle = true, Thumb = art } });
+            pickedId = id;
             Mark();
         }
 

@@ -980,6 +980,11 @@
               <DockPanel>
                 <!-- Dislike, like and shuffle, right to left from the corner; whichever is last sits flush with the corner. -->
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="0,-5,-3,-5">
+                  <!-- After a play the browser couldn't do because it put the page to sleep: what to do about it. -->
+                  <Border Width="30" Height="30" Background="Transparent" Visibility="{Binding Asleep, Converter={StaticResource Vis}}"
+                          ToolTip="{Binding AsleepTip}" ToolTipService.ShowDuration="20000" AutomationProperties.Name="{Binding AsleepTip}">
+                    <TextBlock Style="{StaticResource CardIcon}" FontSize="15" Text="&#xE946;"/>
+                  </Border>
                   <Button Style="{StaticResource ChipBtn}" Command="{Binding Dislike}" Margin="6,0,0,0"
                           AutomationProperties.Name="{Binding DislikeTip}" Visibility="{Binding HasDislike, Converter={StaticResource Vis}}">
                     <Path Width="15" Height="15" Stretch="Uniform" StrokeThickness="1.6" StrokeLineJoin="Round" Data="{Binding DislikeGlyph}"

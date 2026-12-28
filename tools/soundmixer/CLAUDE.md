@@ -11,6 +11,9 @@ that enforce a rule are named in brackets (self-tests that CI runs).
   paused and log it, and the card goes back to paused too: it never says
   "playing" over a player that didn't start. Only a click on the card body jumps to the player.
   [ResumeSelfCheck, from Sound Mixer 1.73]
+- A card whose page is asleep shows an info icon that says to open it and how
+  to keep it awake. Web apps with their own slider are kept awake in their own
+  copy of Edge; the browser the user has is never changed. [InstallCheck]
 - Like, dislike and shuffle press the app's own buttons in place. The mixer
   stays open and whatever was in front stays in front. [LikeCheck]
 - A play or pause press shows at once and never blinks back to the old state.
