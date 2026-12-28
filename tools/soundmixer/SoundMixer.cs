@@ -3701,7 +3701,11 @@ namespace SoundMixer
         void Meters()
         {
             if (!panel.IsVisible) { fast.Stop(); return; }
-            foreach (var a in Vm.Apps) a.SetPeakFromSessions();
+            foreach (var a in Vm.Apps)
+            {
+                a.SetPeakFromSessions();
+                if (a.Peak > 0.0005 && a.Path.Length > 0) NowPlaying.Heard(a.Path);
+            }
             Vm.Output.Peak = Audio.Peak(Vm.Output.Meter);
             Vm.Mic.Peak = Audio.Peak(Vm.Mic.Meter);
         }
@@ -8248,6 +8252,20 @@ namespace SoundMixer
                     string jump = TabJumpCheck();
                     report.AppendLine("card opens the paused tab behind a newer one: " + jump);
                     if (jump.StartsWith("FAILED")) rc = 1;
+                    foreach (var browser in new[] {
+                        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), @"Google\Chrome\Application\chrome.exe"),
+                        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), @"Microsoft\Edge\Application\msedge.exe") })
+                    {
+                        if (!File.Exists(browser)) continue;
+                        string told = "FAILED: no answer in 2 minutes", which = browser;
+                        var tt = new Thread(delegate() { told = NowPlaying.ToldSelfCheck(which); });
+                        tt.IsBackground = true;
+                        tt.SetApartmentState(ApartmentState.MTA);
+                        tt.Start();
+                        tt.Join(120000);
+                        report.AppendLine("card shows the playing tab, not a paused one (" + Path.GetFileName(browser) + "): " + told);
+                        if (told.StartsWith("FAILED")) rc = 1;
+                    }
                     string playIn = PlayCheck();
                     report.AppendLine("play that didn't take: only media controls used, window in front never changes: " + playIn);
                     if (playIn.StartsWith("FAILED")) rc = 1;
@@ -8506,7 +8524,18 @@ namespace SoundMixer
                 WebApps.Launch(a);
                 Thread.Sleep(8000);
                 notes.Add("after: window app id " + WebApps.WindowAumid(a) + ", windows " + WebApps.Describe(a));
-                if (offers > 0) fails.Add("its page still hears the browser's install offer");
+                if (offers > 0)
+                {
+                    // Still a failure. Seen once with Edge (2026-12-28), so say what tells the causes apart: an install
+                    // that was lost when the hidden copy closed is offered again on the next start too; an offer made
+                    // before the browser had read its list of installed apps isn't.
+                    int first = offers;
+                    close();
+                    Interlocked.Exchange(ref offers, 0);
+                    WebApps.Launch(a);
+                    Thread.Sleep(8000);
+                    fails.Add("its page still hears the browser's install offer (" + first + "x; started once more: " + (offers > 0 ? "offered again, so the install was lost" : "not offered, so the browser asked before it knew its apps") + ")");
+                }
                 else if (before == 0) notes.Add("(no offer before either, so this can't tell)");
                 close();
                 if (WebApps.NeedsInstall(a)) fails.Add("would install again");
@@ -12719,6 +12748,20 @@ namespace SoundMixer
             return playing();
         }
 
+        // Programs heard making sound lately, by process name (from the mixer's level meters, so only while it's open).
+        static readonly Dictionary<string, DateTime> heard = new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
+        public static void Heard(string path)
+        {
+            string name;
+            try { name = System.IO.Path.GetFileNameWithoutExtension(path); } catch { return; }
+            lock (heard) heard[name] = DateTime.UtcNow;
+        }
+        static bool HeardNow(string process)
+        {
+            DateTime at;
+            lock (heard) return heard.TryGetValue(process ?? "", out at) && (DateTime.UtcNow - at).TotalMilliseconds < 700;
+        }
+
         // False when Sound Mixer was built without Windows' media controls (very old Windows).
 #if MEDIACARD
         public static readonly bool Built = true;
@@ -13128,6 +13171,7 @@ namespace SoundMixer
                 if (id == current) list.Insert(0, item); else list.Add(item);
             }
             ArtTrack.Keep(seen);
+            if (open) foreach (var i in list) CheckTold(i, pick[i.Id], list);
             foreach (var i in list)
                 sig.Append(i.Id).Append('\u0001').Append(i.Title).Append('\u0001').Append(i.Artist).Append('\u0001')
                    .Append(i.Playing).Append(i.CanPrev).Append(i.CanNext).Append(i.CanToggle).Append(i.CanSeek).Append(i.Thumb != null ? i.Thumb.GetHashCode() : 0)
@@ -13138,6 +13182,120 @@ namespace SoundMixer
             Post(list, sig.ToString());
         }
         static volatile List<MediaItem> lastList;
+
+        // A browser tells Windows about one tab only: the last one that started playing. When that one is paused while
+        // an earlier one still plays, Windows (and so the card) keeps showing the paused one, with buttons that only
+        // reach the paused one. Asking the paused one to stop makes the browser tell Windows about the tab that's
+        // playing instead. It's paused already, so nothing changes in it: it stays where it is and can be played again.
+        // Only done when the browser is heard, and one of its tabs says it's making sound and is another one.
+        static readonly Dictionary<string, DateTime> toldPaused = new Dictionary<string, DateTime>();
+        static readonly Dictionary<string, DateTime> toldTried = new Dictionary<string, DateTime>();
+        static int telling;
+
+        static void CheckTold(MediaItem i, WMC.GlobalSystemMediaTransportControlsSession s, List<MediaItem> list)
+        {
+            if (!TabJump.IsBrowser(i.Process)) return;
+            var now = DateTime.UtcNow;
+            string key = i.Id + "|" + i.Title;
+            // A web app's window belongs to the same browser: the sound can be its own.
+            if (i.Playing || !HeardNow(i.Process) || list.Any(x => x.Playing && string.Equals(x.Process, i.Process, StringComparison.OrdinalIgnoreCase))) { toldPaused.Remove(key); return; }
+            DateTime since, tried;
+            if (!toldPaused.TryGetValue(key, out since)) { if (toldPaused.Count > 50) toldPaused.Clear(); toldPaused[key] = now; return; }
+            if ((now - since).TotalMilliseconds < 1000) return;   // sound fades out a moment after a pause
+            if (toldTried.TryGetValue(key, out tried) && (now - tried).TotalSeconds < 30) return;
+            if (Interlocked.Exchange(ref telling, 1) == 1) return;
+            if (toldTried.Count > 50) toldTried.Clear();
+            toldTried[key] = now;
+            var t = new Thread(delegate()
+            {
+                try { string said = TellPlaying(s, i.Process, i.Title, null); if (said.Length > 0) Program.Log("Media card: " + i.Id + " " + said); }
+                catch (Exception ex) { try { Program.Log("Media card: couldn't look for the playing tab (" + ex.Message + ")."); } catch { } }
+                finally { Interlocked.Exchange(ref telling, 0); wake.Set(); }
+            });
+            t.IsBackground = true;
+            t.Name = "Sound Mixer find the playing tab";
+            t.SetApartmentState(ApartmentState.MTA);
+            t.Start();
+        }
+
+        static string TellPlaying(WMC.GlobalSystemMediaTransportControlsSession s, string process, string title, StringBuilder saw)
+        {
+            if (TabJump.OtherTabWithSound(process, title, saw).Length == 0) return "";
+            // Looking takes a moment. Only the same media, still paused, may be asked to stop.
+            var props = Wait(s.TryGetMediaPropertiesAsync(), 1500);
+            if (props == null || (props.Title ?? "").Trim() != title || IsPlaying(s))
+            {
+                if (saw != null) saw.Append("then Windows said: " + (props == null ? "nothing" : props.Title) + (IsPlaying(s) ? ", playing" : ", paused") + "; ");
+                return "";
+            }
+            bool took = Wait(s.TryStopAsync(), 1500);
+            return "told Windows about a paused tab while another one plays; asked it for the playing one (" + (took ? "accepted" : "refused") + ").";
+        }
+
+        // Two real tabs with sound: the first plays on, the second starts later and pauses itself.
+        internal static string ToldSelfCheck(string exe)
+        {
+            string dir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "oyster-told-test");
+            string process = System.IO.Path.GetFileNameWithoutExtension(exe).ToLowerInvariant();
+            const string plays = "Sample Show #213 - Second Guest", pauses = "Sample Show #158 - First Guest";
+            try
+            {
+                Directory.CreateDirectory(dir);
+                // 60 s of a quiet tone, 8 kHz mono 16-bit.
+                const int rate = 8000, secs = 60;
+                using (var f = new BinaryWriter(File.Create(System.IO.Path.Combine(dir, "tone.wav"))))
+                {
+                    int bytes = rate * secs * 2;
+                    f.Write(Encoding.ASCII.GetBytes("RIFF")); f.Write(36 + bytes); f.Write(Encoding.ASCII.GetBytes("WAVEfmt ")); f.Write(16); f.Write((short)1); f.Write((short)1);
+                    f.Write(rate); f.Write(rate * 2); f.Write((short)2); f.Write((short)16); f.Write(Encoding.ASCII.GetBytes("data")); f.Write(bytes);
+                    for (int n = 0; n < rate * secs; n++) f.Write((short)(3000 * Math.Sin(n * 2 * Math.PI * 440 / rate)));
+                }
+                Func<string, string, string, string> page = (file, title, more) =>
+                {
+                    string path = System.IO.Path.Combine(dir, file);
+                    File.WriteAllText(path, "<!doctype html><title>" + title + " - YouTube</title><audio id=a loop autoplay src=tone.wav></audio><script>navigator.mediaSession.metadata=new MediaMetadata({title:'" + title + "',artist:'Sample Show'});" + more + "</script>");
+                    return "\"" + new Uri(path).AbsoluteUri + "\"";
+                };
+                string one = page("plays.html", plays, ""), two = page("pauses.html", pauses, "setTimeout(function(){a.pause()},4000);");
+                string common = "--user-data-dir=\"" + System.IO.Path.Combine(dir, "profile") + "\" --no-first-run --no-default-browser-check --autoplay-policy=no-user-gesture-required --disable-gpu --disable-extensions --disable-background-networking ";
+                var m = Wait(WMC.GlobalSystemMediaTransportControlsSessionManager.RequestAsync(), 5000);
+                if (m == null) return "Windows' media controls didn't answer, skipped";
+                Func<string, WMC.GlobalSystemMediaTransportControlsSession> find = title =>
+                {
+                    foreach (var x in m.GetSessions())
+                    {
+                        try { var pr = Wait(x.TryGetMediaPropertiesAsync(), 1500); if (pr != null && (pr.Title ?? "").Trim() == title) return x; } catch { }
+                    }
+                    return null;
+                };
+                Func<string, bool, int, WMC.GlobalSystemMediaTransportControlsSession> until = (title, playing, ms) =>
+                {
+                    var w = Stopwatch.StartNew();
+                    while (w.ElapsedMilliseconds < ms) { var x = find(title); if (x != null && IsPlaying(x) == playing) return x; Thread.Sleep(250); }
+                    return null;
+                };
+                Process.Start(exe, common + one);
+                if (until(plays, true, 45000) == null) return "the browser didn't tell Windows about its sound here, skipped (players: " +
+                    string.Join(", ", m.GetSessions().Select(x => x.SourceAppUserModelId + (IsPlaying(x) ? " playing" : " paused")).ToArray()) + "; tabs: " + TabJump.TabNames(process) + ")";
+                Process.Start(exe, common + "--new-window " + two);
+                var told = until(pauses, false, 30000);
+                if (told == null) return "FAILED: the second page's pause wasn't seen";
+                Thread.Sleep(1500);
+                if (find(plays) != null) return "ok (this browser tells Windows about the playing tab by itself)";
+                var saw = new StringBuilder();
+                string said = TellPlaying(told, process, pauses, saw);
+                bool ok = until(plays, true, 6000) != null;
+                return (ok ? "ok" : "FAILED") + " (" + (said.Length > 0 ? said : "didn't ask") + " Saw: " + saw + "after: " + string.Join(", ", m.GetSessions().Select(x => x.SourceAppUserModelId + (IsPlaying(x) ? " playing" : " paused")).ToArray()) + ")";
+            }
+            catch (Exception ex) { return "FAILED: " + ex.Message; }
+            finally
+            {
+                foreach (var p in Process.GetProcessesByName(process))
+                    try { if (Procs.CommandLine((uint)p.Id).IndexOf(dir, StringComparison.OrdinalIgnoreCase) >= 0) p.Kill(); } catch { }
+                Thread.Sleep(1500);
+                try { Directory.Delete(dir, true); } catch { }
+            }
+        }
         static string WebProfileOf(MediaItem i) { try { return WebApps.ProfileFor(i); } catch { return ""; } }
 
         static bool IsPlaying(WMC.GlobalSystemMediaTransportControlsSession s)
@@ -13212,6 +13370,7 @@ namespace SoundMixer
         }
 #else
         static void Run() { }
+        internal static string ToldSelfCheck(string exe) { return "built without Windows' media controls, skipped"; }
         public static string Probe() { return "built without Windows' media controls"; }
 #endif
     }
@@ -14632,11 +14791,14 @@ namespace SoundMixer
         static IntPtr FrontWindow(MediaItem item)
         {
             if (item == null || string.IsNullOrEmpty(item.Process) || !Browsers.Contains(item.Process.ToLowerInvariant())) return IntPtr.Zero;
-            string title = Normalize(item.Title);
-            if (title.Length < 3) return IntPtr.Zero;
-            if (title.Length > 40) title = title.Substring(0, 40);
+            IntPtr best = IntPtr.Zero;
+            int bestMatch = 1;   // the title just somewhere in the window's title (a search for it) isn't enough
             foreach (var w in BrowserWindows(item.Process.ToLowerInvariant()))
-                if (Normalize(Title(w)).Contains(title)) return w;
+            {
+                int match = TitleMatch(Title(w), item.Title);
+                if (match > bestMatch) { best = w; bestMatch = match; }
+            }
+            if (best != IntPtr.Zero) return best;
             return IntPtr.Zero;
         }
 
@@ -14732,27 +14894,178 @@ namespace SoundMixer
             return plain;
         }
 
-        static Tab FindTab(MediaItem item, List<IntPtr> windows, out int seen)
+        // The tab the card's media plays in, out of every tab in these windows. Every window is looked at before one is
+        // picked: two tabs of the same show or channel (two episodes of a podcast, say) look alike, so the first
+        // good-looking one can be the wrong one. unread: some window gave no tabs.
+        static Tab FindTab(MediaItem item, List<IntPtr> windows, List<IntPtr> own, out int seen, out bool unread)
         {
-            var candidates = new List<string>();
-            foreach (var s in new[] { item.Title, item.Artist })
+            var tabs = new List<Tab>();
+            unread = false;
+            // Reading a window with a few hundred tabs takes most of a second, so the ones already showing the title go
+            // first, and a tab that fits in every way (its title, and sound when the media plays) ends the search.
+            foreach (var w in windows.OrderByDescending(x => TitleMatch(Title(x), item.Title) >= 2))
             {
-                string n = Normalize(s);
-                if (n.Length >= 3 && !candidates.Contains(n)) candidates.Add(n);
-            }
-            seen = 0;
-            Tab best = null;
-            foreach (var w in windows)
-            {
-                foreach (var tab in Tabs(w))
+                var here = Tabs(w);
+                if (here.Count == 0) unread = true;
+                string title = Title(w);
+                foreach (var tab in here)
                 {
-                    seen++;
-                    tab.Score = Score(tab.Name, candidates);
-                    if (tab.Score > 0 && (best == null || tab.Score > best.Score)) best = tab;
+                    tab.Own = own.Contains(w);
+                    tab.Front = Normalize(title).StartsWith(Normalize(PageTitle(tab.Name)), StringComparison.Ordinal);
                 }
-                if (best != null && best.Score >= 1050) break;
+                tabs.AddRange(here);
+                if (here.Any(t => TitleMatch(t.Name, item.Title) >= 3 && AudioPart(t.Name) >= 0 == item.Playing)) break;
             }
-            return best;
+            seen = tabs.Count;
+            return Pick(item, tabs);
+        }
+
+        // The media's own title decides. Among tabs that carry it equally well: the one making sound if the media is
+        // playing (or a silent one if it's paused), then the player's own profile, the artist, and the tab in front in
+        // its window. With no such title anywhere (some sites name their tab another way), sound and the artist can
+        // point to a tab, but only if they point to just one. Null rather than a guess.
+        static Tab Pick(MediaItem item, List<Tab> tabs)
+        {
+            string artist = Normalize(item.Artist);
+            Tab best = null;
+            bool tie = false;
+            foreach (var tab in tabs)
+            {
+                int match = TitleMatch(tab.Name, item.Title);
+                bool sound = AudioPart(tab.Name) >= 0;
+                bool byArtist = artist.Length >= 3 && FindWhole(Normalize(tab.Name), artist) >= 0;
+                if (match == 0)
+                {
+                    bool playingHere = item.Playing && sound;
+                    // YouTube always puts the video's title in the tab, so a silent YouTube tab without it is another video.
+                    bool youTube = Normalize(PageTitle(tab.Name)).EndsWith("- youtube", StringComparison.Ordinal);
+                    if (!playingHere && (youTube || !(byArtist || SameWords(item.Title, tab.Name)))) continue;
+                }
+                tab.Score = match * 100 + (sound == item.Playing ? 40 : 0) + (tab.Own ? 20 : 0) + (byArtist ? 10 : 0) + (tab.Front ? 5 : 0);
+                if (best == null || tab.Score > best.Score) { best = tab; tie = false; }
+                else if (tab.Score == best.Score) tie = true;
+            }
+            return best != null && best.Score < 100 && tie ? null : best;
+        }
+
+        // The browser's tab making sound right now, by its name, when that isn't the media Windows was told about ("" if
+        // it is, or if no tab says it makes sound).
+        // saw: what was read, for the self-test.
+        internal static string OtherTabWithSound(string process, string mediaTitle, StringBuilder saw)
+        {
+            if (automation == null) automation = CreateAutomation();
+            if (automation == null) return "";
+            string other = "";
+            var wait = Stopwatch.StartNew();
+            var read = new HashSet<IntPtr>();
+            while (true)
+            {
+                bool unread = false, itself = false;
+                foreach (var w in BrowserWindows((process ?? "").ToLowerInvariant()))
+                {
+                    if (read.Contains(w)) continue;
+                    var tabs = Tabs(w);
+                    if (tabs.Count == 0) unread = true; else read.Add(w);
+                    if (saw != null) saw.Append(wait.ElapsedMilliseconds + " ms: " + (tabs.Count == 0 ? "no tabs" : string.Join(" / ", tabs.Select(t => t.Name).ToArray())) + "; ");
+                    foreach (var tab in tabs)
+                    {
+                        int at = AudioPart(tab.Name);
+                        if (at < 0 || tab.Name.IndexOf("muted", at, StringComparison.OrdinalIgnoreCase) >= 0) continue;
+                        if (TitleMatch(tab.Name, mediaTitle) >= 2) { itself = true; break; }
+                        if (other.Length == 0) other = PageTitle(tab.Name);
+                    }
+                    if (itself) break;
+                }
+                if (itself)
+                {
+                    // The mark stays on a tab for a few seconds after it's paused, so look again once it's had time to go.
+                    // A tab that keeps it plays something else besides (a second player on its page): left alone.
+                    if (wait.ElapsedMilliseconds > 8000) return "";
+                    other = "";
+                    read.Clear();
+                    Thread.Sleep(1000);
+                    continue;
+                }
+                // A browser never asked for its tabs before can say it has none for a moment: look again a little later.
+                if (other.Length > 0 || !unread || wait.ElapsedMilliseconds > 8000) return other;
+                Thread.Sleep(250);
+            }
+        }
+        internal static string TabNames(string process) { return string.Join(" / ", BrowserWindows(process).SelectMany(w => Tabs(w).Select(t => t.Name).DefaultIfEmpty("[" + Title(w) + "]")).ToArray()); }
+        internal static bool IsBrowser(string process) { return Browsers.Contains((process ?? "").ToLowerInvariant()); }
+
+        // How well a tab's name (or a window's title) carries the media's title: 4 it's the title and at most the
+        // site's name, 3 the title and then more, 2 the title running on, or its start cut short with "...", 1 the title is
+        // somewhere inside (a search for it, say), 0 not there.
+        static int TitleMatch(string name, string mediaTitle)
+        {
+            string title = Normalize(mediaTitle);
+            string page = Normalize(PageTitle(name));
+            if (title.Length < 2 || page.Length == 0) return 0;
+            int at = FindWhole(page, title);
+            if (at >= 0 && !page.Substring(0, at).Any(char.IsLetterOrDigit))   // a play mark or the like may come before it
+            {
+                string after = page.Substring(at + title.Length).Trim();
+                if (after.Length == 0) return 4;
+                if ("-|\u2013\u2014\u2022\u00b7".IndexOf(after[0]) < 0) return 2;
+                return after.IndexOf(" - ", 1, StringComparison.Ordinal) < 0 && after.IndexOf(" | ", 1, StringComparison.Ordinal) < 0 ? 4 : 3;
+            }
+            if (at > 0) return title.Length >= 4 ? 1 : 0;
+            string whole = PageTitle(name);
+            int dots = whole.IndexOf('\u2026');
+            if (dots < 0) dots = whole.IndexOf("...", StringComparison.Ordinal);
+            if (dots < 0) return 0;
+            string start = Normalize(whole.Substring(0, dots));
+            return start.Length >= 20 && title.StartsWith(start, StringComparison.Ordinal) ? 2 : 0;
+        }
+
+        // Where a text stands in another as whole words ("Episode 1" isn't in "Episode 12"); -1 if nowhere.
+        static int FindWhole(string text, string part)
+        {
+            if (part.Length == 0) return -1;
+            for (int at = text.IndexOf(part, StringComparison.Ordinal); at >= 0; at = text.IndexOf(part, at + 1, StringComparison.Ordinal))
+            {
+                int end = at + part.Length;
+                if (at > 0 && char.IsLetterOrDigit(text[at - 1]) && char.IsLetterOrDigit(part[0])) continue;
+                if (end < text.Length && char.IsLetterOrDigit(text[end]) && char.IsLetterOrDigit(part[part.Length - 1])) continue;
+                return at;
+            }
+            return -1;
+        }
+
+        // Most of the title's words are in the tab's name, and every number in it (episode 158 isn't episode 213).
+        static bool SameWords(string title, string tab)
+        {
+            string t = Normalize(title), n = Normalize(tab);
+            foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(t, "[0-9]+"))
+                if (FindWhole(n, m.Value) < 0) return false;
+            return Overlap(t, n) >= 60;
+        }
+
+        // Browsers add " - Audio playing" (or similar) to the name of a tab making sound. Where that starts; -1 if it isn't there.
+        static int AudioPart(string name)
+        {
+            for (int at = name.LastIndexOf(" - ", StringComparison.Ordinal); at > 0; at = name.LastIndexOf(" - ", at - 1, StringComparison.Ordinal))
+            {
+                int end = name.IndexOf(" - ", at + 3, StringComparison.Ordinal);
+                string part = (end < 0 ? name.Substring(at + 3) : name.Substring(at + 3, end - at - 3)).Trim();
+                if (part.Length > 6 && part.Length <= 30 && part.StartsWith("audio", StringComparison.OrdinalIgnoreCase) && !char.IsLetterOrDigit(part[5])) return at;
+            }
+            return -1;
+        }
+
+        // A tab's name without what the browser adds (sound, memory use, asleep) and without "(3) ", a count of new messages.
+        static string PageTitle(string name)
+        {
+            name = name ?? "";
+            int cut = AudioPart(name);
+            if (cut >= 0) name = name.Substring(0, cut);
+            foreach (var extra in new[] { " - Memory usage", " - High memory usage", " - Discarded", " - Sleeping" })
+            {
+                int at = name.LastIndexOf(extra, StringComparison.OrdinalIgnoreCase);
+                if (at > 0) name = name.Substring(0, at);
+            }
+            return System.Text.RegularExpressions.Regex.Replace(name, "^\\s*\\([0-9]+\\+?\\)\\s*", "");
         }
 
         static IUIAutomation automation;
@@ -14811,36 +15124,34 @@ namespace SoundMixer
             var rest = windows.Where(w => !first.Contains(w)).ToList();
             if (first.Count + rest.Count == 0) return "no open " + process + " windows.";
             IntPtr fallback = first.Count > 0 ? first[0] : rest[0];
-            string title = Normalize(item.Title);
-            if (title.Length >= 6)
-                foreach (var w in first.Concat(rest))
-                    if (Normalize(Title(w)).Contains(title))
-                        return "the tab was already in front in its window; " + (BringToFront(w) ?? "Windows refused to bring it forward") + ".";
-
             if (automation == null) automation = CreateAutomation();
             if (automation == null) { BringToFront(fallback); return "UI Automation isn't available; brought the browser forward."; }
-            int seen = 0, more;
-            Tab best = first.Count > 0 ? FindTab(item, first, out seen) : null;
-            // The player's own windows have no tabs at all: a web app in its own window. That's the place. A browser that
-            // was never asked for its tabs before can also say it has none for a moment, though (seen with Chrome), and
-            // then the window came forward on the wrong tab. So unless it's surely a web app, keep looking a little.
-            if (best == null && first.Count > 0 && seen == 0)
+            // A web app, installed or with its own slider, has a window of its own, without tabs.
+            if (first.Count > 0 && (WebApps.IsWebAppPlayer(item) || WebApps.IsSeparate(item)))
             {
-                string front = BringToFront(first[0]);
-                var wait = Stopwatch.StartNew();
-                while (best == null && seen == 0 && !WebApps.IsWebAppPlayer(item) && wait.ElapsedMilliseconds < 2000)
-                {
-                    Thread.Sleep(100);
-                    best = FindTab(item, first, out seen);
-                }
-                if (best == null && seen == 0)
-                    return "brought the player's own window forward: " + (front ?? "Windows refused") + ".";
+                IntPtr mine = first.FirstOrDefault(w => TitleMatch(Title(w), item.Title) > 0);
+                return "brought the player's own window forward: " + (BringToFront(mine != IntPtr.Zero ? mine : first[0]) ?? "Windows refused") + ".";
             }
-            if (best == null && rest.Count > 0) { best = FindTab(item, rest, out more); seen += more; }
+            // A browser that was never asked for its tabs before can say it has none for a moment (seen with Chrome).
+            // So while the title isn't found and some window gave no tabs, keep looking a little.
+            var all = first.Concat(rest).ToList();
+            int seen;
+            bool unread;
+            var wait = Stopwatch.StartNew();
+            Tab best = FindTab(item, all, own, out seen, out unread);
+            while (unread && (best == null || best.Score < 300) && wait.ElapsedMilliseconds < 2000)
+            {
+                // A window without tabs that shows the media itself: a web app's.
+                foreach (var w in all)
+                    if (TitleMatch(Title(w), item.Title) >= 3 && wait.ElapsedMilliseconds >= 600 && Tabs(w).Count == 0)
+                        return "the player's window has no tabs; " + (BringToFront(w) ?? "Windows refused to bring it forward") + ".";
+                Thread.Sleep(100);
+                best = FindTab(item, all, own, out seen, out unread);
+            }
             if (best == null)
             {
                 BringToFront(fallback);
-                return "none of " + seen + " tabs matched, so the browser was brought forward.";
+                return "none of " + seen + " tabs was surely the player's, so the browser was brought forward.";
             }
             string raised = BringToFront(best.Window);
             string how = Select(best);
@@ -14885,7 +15196,7 @@ namespace SoundMixer
             return sb.ToString();
         }
 
-        class Tab { public IUIAutomationElement Element; public string Name = ""; public IntPtr Window; public int Score; }
+        class Tab { public IUIAutomationElement Element; public string Name = ""; public IntPtr Window; public int Score; public bool Own, Front; }
 
         // ---- like and dislike, with the player's own buttons
         // Windows' media controls carry no like or dislike, so the card reads the app's own buttons with UI
@@ -15332,6 +15643,35 @@ namespace SoundMixer
         // Self-test: a real browser window with a paused "video" tab behind a newer tab, minimized. Clicking the
         // card must bring the window back on the video's tab, not on the newer one (the window carries the same
         // app id Windows' media controls report for the browser, so it used to count as "the player's own window").
+        // Which tab is picked, from made-up tab names. "" when all is well.
+        static string PickCheck()
+        {
+            var bad = new List<string>();
+            Action<string, MediaItem, int, string[]> check = delegate(string what, MediaItem item, int want, string[] names)
+            {
+                var tabs = names.Select(n => new Tab { Name = n }).ToList();
+                var got = Pick(item, tabs);
+                int at = got == null ? -1 : tabs.IndexOf(got);
+                if (at != want) bad.Add(what + ": picked " + at + " instead of " + want);
+            };
+            const string show = "Stavvy's World", ep = "Stavvy's World #158 - Beck Bennett | Full Episode", other = "Stavvy's World #213 - Someone Else | Full Episode - YouTube";
+            var paused = new MediaItem { Title = ep, Artist = show };
+            var playing = new MediaItem { Title = ep, Artist = show, Playing = true };
+            check("two episodes", paused, 1, new[] { other, ep + " - YouTube" });
+            check("two episodes, the other one making sound", paused, 1, new[] { other + " - Audio playing", ep + " - YouTube" });
+            check("two episodes, playing", playing, 1, new[] { other + " - Audio playing", "(3) " + ep + " - YouTube - Audio playing - Memory usage - 312 MB" });
+            check("a search for the episode", paused, 1, new[] { ep + " episode notes - Search", ep + " - YouTube" });
+            check("the same video twice, playing", playing, 1, new[] { ep + " - YouTube", ep + " - YouTube - Audio playing" });
+            check("the same video twice, paused", paused, 1, new[] { ep + " - YouTube - Audio playing", ep + " - YouTube" });
+            check("only the other episode is open", paused, -1, new[] { other, "New Tab" });
+            check("episode 1 and 12", new MediaItem { Title = "Sample Show Episode 1", Artist = "Sample Show" }, 1, new[] { "Sample Show Episode 12 - YouTube", "Sample Show Episode 1 - YouTube" });
+            check("a site that names its tab by the channel", new MediaItem { Title = "Ranked all night", Artist = "SomeStreamer" }, 1, new[] { "New Tab", "SomeStreamer - Twitch" });
+            check("a site with its own title, playing", new MediaItem { Title = "Track", Artist = "Band", Playing = true }, 1, new[] { "News", "My radio - Audio playing" });
+            check("two that could be it", new MediaItem { Title = "Track", Artist = "Band", Playing = true }, -1, new[] { "My radio - Audio playing", "Other radio - Audio playing" });
+            check("an audiobook page", new MediaItem { Title = "Track", Artist = "Band", Playing = true }, -1, new[] { "Shop - Audiobooks", "News" });
+            return string.Join("; ", bad.ToArray());
+        }
+
         internal static string SelfCheck(string exe)
         {
             string dir = Path.Combine(Path.GetTempPath(), "oyster-tabjump-test");
@@ -15340,8 +15680,11 @@ namespace SoundMixer
             try
             {
                 Directory.CreateDirectory(dir);
-                string a = Path.Combine(dir, "video.html"), b = Path.Combine(dir, "other.html");
-                File.WriteAllText(a, "<!doctype html><title>Owner Video Sample Title - YouTube</title><p>video");
+                string picks = PickCheck();
+                if (picks.Length > 0) return "FAILED: " + picks;
+                string a = Path.Combine(dir, "video.html"), b = Path.Combine(dir, "other.html"), c = Path.Combine(dir, "episode.html");
+                File.WriteAllText(a, "<!doctype html><title>Sample Show #158 - First Guest | Full Episode - YouTube</title><p>video");
+                File.WriteAllText(c, "<!doctype html><title>Sample Show #213 - Second Guest | Full Episode - YouTube</title><p>other episode");
                 File.WriteAllText(b, "<!doctype html><title>Some Other Page</title><p>other");
                 string common = "--user-data-dir=\"" + Path.Combine(dir, "profile") + "\" --no-first-run --no-default-browser-check --disable-features=msEdgeTabPreview --enable-logging --v=1 --disable-gpu --disable-extensions --disable-background-networking ";
                 // One window, two tabs: the browser shows the first address it's given, the video waits behind it.
@@ -15363,10 +15706,20 @@ namespace SoundMixer
                 }
                 if (win == IntPtr.Zero) return "FAILED: test window not found; " + process + " windows: " + titles + StartupClues(process, dir);
                 Thread.Sleep(1500); // let the second tab finish loading
+                // A second window, in front, with another episode of the same show: it must not be taken for the card's one.
+                Process.Start(exe, common + "--new-window \"" + new Uri(c).AbsoluteUri + "\"");
+                IntPtr second = IntPtr.Zero;
+                wait.Restart();
+                while (second == IntPtr.Zero && wait.ElapsedMilliseconds < 30000)
+                {
+                    Thread.Sleep(300);
+                    second = BrowserWindows(process).FirstOrDefault(w => Title(w).IndexOf("Sample Show #213", StringComparison.Ordinal) >= 0);
+                }
+                if (second == IntPtr.Zero) return "FAILED: the second test window wasn't found";
                 ShowWindow(win, 6); // minimize
                 Thread.Sleep(800);
                 string id = Shortcut.WindowAumid(win);
-                var item = new MediaItem { Process = process, Id = id, Title = "Owner Video Sample Title", AppName = "Browser" };
+                var item = new MediaItem { Process = process, Id = id, Title = "Sample Show #158 - First Guest | Full Episode", Artist = "Sample Show", AppName = "Browser" };
                 string said = "";
                 var t = new Thread(delegate() { try { said = Go(item); } catch (Exception ex) { said = "error " + ex.Message; } });
                 t.SetApartmentState(ApartmentState.MTA);
@@ -15374,7 +15727,7 @@ namespace SoundMixer
                 t.Join(15000);
                 Thread.Sleep(1000);
                 string now = Title(win);
-                bool ok = now.IndexOf("Owner Video Sample Title", StringComparison.OrdinalIgnoreCase) >= 0 && !IsIconic(win);
+                bool ok = now.IndexOf("Sample Show #158", StringComparison.OrdinalIgnoreCase) >= 0 && !IsIconic(win) && GetForegroundWindow() != second;
                 sb.Append((ok ? "ok" : "FAILED") + " (window app id \"" + id + "\", " + said + " window now: " + now + (IsIconic(win) ? ", still minimized" : "") + ")");
             }
             catch (Exception ex) { sb.Append("FAILED: " + ex.Message); }
@@ -15561,26 +15914,6 @@ namespace SoundMixer
                    t != TComboBox && t != TTabItem;
         }
 
-        static int Score(string tabName, List<string> candidates)
-        {
-            string tab = Normalize(tabName);
-            if (tab.Length == 0) return 0;
-            int score = 0;
-            foreach (string c in candidates)
-            {
-                if (c.Length >= 4 && tab.Contains(c)) score = Math.Max(score, 1000 + c.Length * 10);
-                else if (tab.Length >= 8 && c.Contains(tab)) score = Math.Max(score, 800 + tab.Length * 5);
-                else
-                {
-                    int overlap = Overlap(c, tab);
-                    if (overlap >= 60) score = Math.Max(score, 400 + overlap);
-                }
-            }
-            // Browsers add "Audio playing" (or similar) to the name of a tab making sound.
-            if (tab.Contains("audio")) score = score > 0 ? score + 50 : 100;
-            return score;
-        }
-
         static int Overlap(string candidate, string tab)
         {
             var words = Words(candidate);
@@ -15610,6 +15943,8 @@ namespace SoundMixer
             bool space = false;
             foreach (char raw in s)
             {
+                // Invisible marks (Edge puts one in its own name) aren't part of a title.
+                if (char.GetUnicodeCategory(raw) == System.Globalization.UnicodeCategory.Format) continue;
                 char ch = char.ToLowerInvariant(raw);
                 if (char.IsWhiteSpace(ch)) { space = true; continue; }
                 if (space && sb.Length > 0) sb.Append(' ');
