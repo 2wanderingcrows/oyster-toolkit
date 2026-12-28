@@ -8524,7 +8524,18 @@ namespace SoundMixer
                 WebApps.Launch(a);
                 Thread.Sleep(8000);
                 notes.Add("after: window app id " + WebApps.WindowAumid(a) + ", windows " + WebApps.Describe(a));
-                if (offers > 0) fails.Add("its page still hears the browser's install offer");
+                if (offers > 0)
+                {
+                    // Still a failure. Seen once with Edge (2026-12-28), so say what tells the causes apart: an install
+                    // that was lost when the hidden copy closed is offered again on the next start too; an offer made
+                    // before the browser had read its list of installed apps isn't.
+                    int first = offers;
+                    close();
+                    Interlocked.Exchange(ref offers, 0);
+                    WebApps.Launch(a);
+                    Thread.Sleep(8000);
+                    fails.Add("its page still hears the browser's install offer (" + first + "x; started once more: " + (offers > 0 ? "offered again, so the install was lost" : "not offered, so the browser asked before it knew its apps") + ")");
+                }
                 else if (before == 0) notes.Add("(no offer before either, so this can't tell)");
                 close();
                 if (WebApps.NeedsInstall(a)) fails.Add("would install again");
