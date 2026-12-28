@@ -51,6 +51,8 @@ that enforce a rule are named in brackets (self-tests that CI runs).
 - Mic, master and System sounds use neutral graphite pills. App pills take the
   app icon's color, spread so neighbors are at least 30 degrees of hue apart.
   Pills is the default slider style.
+- The live level shade inside a pill ends in a crisp edge, never a soft fade.
+  [LevelEdge]
 - Keep the glass look and its text as they are. Max has seen firmer cards,
   shadows, scrims and a calmer glow and declined them; don't propose them again.
 - No tooltips on the mute, play/pause, like/dislike, card output, Ko-fi or

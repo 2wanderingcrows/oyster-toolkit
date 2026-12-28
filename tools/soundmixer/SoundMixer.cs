@@ -1298,14 +1298,15 @@ namespace SoundMixer
         }
 
         // The standard slider squeezes its level bar narrower. The App colors pill uncovers a pill-shaped shade instead
-        // (PeakMask): it starts at the pill's left edge and follows its rounded start, with a short soft edge on the right,
-        // and fades in over the first few percent, so a very low level is never a hard thin sliver. (1.65 started the
+        // (PeakMask): it starts at the pill's left edge and follows its rounded start, with a crisp edge on the right
+        // (about a pixel, just enough to move smoothly), and fades in over the first few percent, so a very low level is never a hard thin sliver. (1.65 started the
         // shade 13 px in to avoid that sliver, which left it looking detached from the start of the pill.)
+        public const double PeakEdge = 0.004;   // share of the tint's width: about 1 px on a full slider
         void ShowPeak()
         {
             PeakScale.ScaleX = peak;
             if (peakMask == null) return;
-            double soft = 0.03, at = Math.Max(0, Math.Min(1, peak));
+            double soft = PeakEdge, at = Math.Max(0, Math.Min(1, peak));
             byte a = (byte)Math.Round(255 * Math.Max(0, Math.Min(1, (at - 0.015) / 0.045)));
             var c = Color.FromArgb(a, 0, 0, 0);
             maskOn.Color = c; maskEdge.Color = c;
@@ -8045,6 +8046,7 @@ namespace SoundMixer
                 Look.Shape(null, true, false);
                 Save(Detach(mixer.BuildPanel()), W, Path.Combine(outDir, "mixer-pills.png"), report);
                 if (!KnobSeam(mixer, outDir, report)) rc = 1;
+                if (!LevelEdge(mixer, report)) rc = 1;
                 Look.Shape(null, false, false);
                 Look.Apply(true, Color.FromRgb(0x7C, 0x5C, 0xFF));
 
@@ -8879,6 +8881,37 @@ namespace SoundMixer
             public Brush PeakMask { get { return null; } }
             public bool Muted { get { return false; } }
             public string VolumeText { get { return ""; } }
+        }
+        // The live level's right edge must be crisp (Max's rule): drawn white on black at half level, going from white to
+        // black may take 2 px at most, at 100% and 175% scaling.
+        class EdgeProbe : LevelVm
+        {
+            protected override Brush[] Pills { get { return new Brush[] { Brushes.Black, Brushes.Black, Brushes.Black, Brushes.Black, Brushes.White }; } }
+            protected override void ApplyVolume(double v01) { }
+            protected override void ApplyMute(bool on) { }
+        }
+        static bool LevelEdge(Mixer mixer, StringBuilder report)
+        {
+            bool ok = true;
+            var style = mixer.BuildPanel().Resources["VolPill"] as Style;
+            if (style == null) { report.AppendLine("FAIL level edge: no VolPill style"); return false; }
+            foreach (double dpi in new[] { 96.0, 168.0 })
+            {
+                var host = new Grid { Background = Brushes.Black, Width = 300, Height = 40, DataContext = new EdgeProbe { Peak = 0.5 } };
+                host.Children.Add(new Slider { Style = style, Width = 300, Value = 100 });
+                host.Measure(new Size(300, 40)); host.Arrange(new Rect(0, 0, 300, 40)); host.UpdateLayout();
+                int pw = (int)Math.Ceiling(300 * dpi / 96), ph = (int)Math.Ceiling(40 * dpi / 96);
+                var rtb = new RenderTargetBitmap(pw, ph, dpi, dpi, PixelFormats.Pbgra32);
+                rtb.Render(host);
+                var px = new byte[pw * 4];
+                rtb.CopyPixels(new Int32Rect(0, ph / 2, pw, 1), px, pw * 4, 0);
+                int lit = 0, between = 0;
+                for (int x = pw / 4; x < pw * 9 / 10; x++) { int g = px[x * 4 + 1]; if (g > 240) lit++; else if (g > 15) between++; }
+                string what = "level edge " + (int)(dpi / 96 * 100) + "%: " + between + " px soft";
+                if (lit == 0 || between > 2) { report.AppendLine("FAIL " + what + ", " + lit + " px lit"); ok = false; }
+                else report.AppendLine(what);
+            }
+            return ok;
         }
         static bool KnobSeam(Mixer mixer, string outDir, StringBuilder report)
         {
