@@ -1,5 +1,37 @@
 # Sound Mixer changelog
 
+## 1.85
+- The media card keeps its size whatever the title. Some web pages (a post with a video, say) send their whole text as the title, which made the card more than twice as tall. A long title now gets slightly smaller type so it fits, and a whole post shows its first paragraph. Point at the words to read all of it.
+
+## 1.84
+- With the App colors sliders, the moving shade that shows the live sound level now ends in a crisp edge instead of a soft fade.
+- Closing a web app that has its own slider and opening it again right away now always brings back its own window. Its browser copy could still be shutting down and miss the request, which left the app open inside the browser.
+
+## 1.83
+- A web app you gave its own slider now gets it however you open it. Edge puts web apps like YouTube Music on the taskbar and in Start in a way Sound Mixer can't change, so its old button still opened it inside Edge, on Edge's slider. Now its own window opens instead, in Edge, Chrome and Brave, also for apps that open when you sign in to Windows. A window that's already open is left alone until you close it.
+- While such an app does play inside the browser, Sound Mixer no longer mistakes it for the one with its own slider.
+
+## 1.82
+- When a browser has put a page to sleep and play can't start it, its media card now shows a small info icon. Point at it to see what to do: open the page once, and add its site to the browser's list of sites to keep active.
+- Web apps with their own slider that run in Edge no longer go to sleep after a long pause, so play works right away. Sound Mixer sets this only in the app's own copy of Edge, never in the Edge you browse with.
+
+## 1.81
+- The media card no longer keeps saying "playing" when a player didn't start. Edge puts a page it hasn't used for a while to sleep, and a sleeping page can't play until its window is shown. The card stayed on "playing" with no sound; now it goes back to paused after a few seconds. The README says how to keep a site awake in Edge.
+
+## 1.80
+- Clicking a media card opens the exact video or episode it shows. With two episodes of the same show open in different windows, it could open the other one, because the show's name was enough. Now every window's tabs are checked and the title decides.
+- The card shows the tab that's playing. When a second tab in the same browser was paused last, the browser kept telling Windows about that one, so the card showed a paused video while another played. Sound Mixer now notices and asks the browser for the playing one.
+
+## 1.79
+- With the App colors sliders, the color now runs right up to the knob. A thin sliver of the darker bar showed above and below the knob's left side.
+
+## 1.78
+- Clicking a media card always opens the right tab, also when the browser needs a moment to list its tabs. Before, its window could come forward on another tab.
+
+## 1.77
+- The media card's picture now always belongs to the song or video it names. A browser (Edge or Chrome playing YouTube, say) tells Windows the new video's title before it has the new picture, and Sound Mixer could keep showing the last video's picture for the whole video. Now it keeps checking, and swaps in the right picture as soon as the player has it. Until then the card shows no picture rather than the wrong one.
+- This works even if the mixer was closed when the video changed.
+
 ## 1.76
 - Installs and updates now bring the app ready-built from its public source on GitHub, the same file for everyone, instead of building it on your PC. Updates are quicker, and Microsoft Defender sees one known file instead of a new one on every PC, which makes false alarms rarer.
 

@@ -1,5 +1,27 @@
 # Window Tabs changelog
 
+## 1.41
+- After you close a tab with the x on its taskbar preview, the next tab always comes to the front. If you'd been using another app, that app could end up on top of it, when the closed app took a moment to quit.
+
+## 1.40
+- Closing a tab with the x on its taskbar preview no longer shows extra previews of the other tabs for a moment (seen with Teams when closing Aloha). The previews close as soon as you click the x, and the next time you point at the button there's one for each tab left.
+
+## 1.39
+- Pointing at a tab's taskbar preview no longer flashes a blank window before its big view shows, the first time included.
+- A tab's preview always shows its own app. Going back and forth between previews could turn one tab's picture into another's (seen with Teams and Aloha in one group).
+- The big view sits exactly where the window is, instead of a little down and to the right. A minimized group's big views show where its window was.
+
+## 1.38
+- Right-clicking a group's taskbar button now shows each app's own menu too. Every app in the group gets a section named after it, with what its own taskbar button would show: its tasks (like New window or New Private window), pinned and recent items, and its own extras (like Teams' status, or a browser's recently closed tabs). Ungroup and Save group come last. The group's own tabs are no longer listed there, which leaves more room for the apps' items (switch tabs from the previews or the tab row).
+- Store apps' items show their real names and their own icons (like Teams' status dots), not an internal app name.
+- Items run the app exactly as its own menu would. Store apps like the new Teams are started the same way Windows starts them.
+- The sections update when an app changes its own menu, like a new recently closed tab.
+- Windows only shows so many items above the tasks. When the apps have more than fit, each app keeps its tasks first, so no app's section disappears.
+- Turn it off with "Apps' own menu items" on the Window Tabs page in the toolkit (or AppMenus=false in settings.ini).
+- Taskbar previews of a group's tabs are now all the same size and shape, matching the group's window, every time you point at the button. A tab's picture is kept fresh while it's in front, so a tab you switch away from shows a real preview instead of its app icon.
+- Previews no longer flash white when they appear (seen with Aloha and other browsers): the last picture shows at once and a fresh one follows, and a blank picture never replaces a real one.
+- Pointing at the taskbar button no longer makes a browser-based app in front (like Aloha, or the new Teams and Outlook) flash white: Window Tabs copies what's on screen instead of asking the app to redraw itself, and leaves a covered browser window alone. The full-size view you get while pointing at a preview uses the saved picture too, so the window itself no longer flashes the first time you point at it.
+
 ## 1.37
 - Installs and updates now bring the app ready-built from its public source on GitHub, the same file for everyone, instead of building it on your PC. Updates are quicker, and Microsoft Defender sees one known file instead of a new one on every PC, which makes false alarms rarer.
 

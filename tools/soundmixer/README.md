@@ -161,6 +161,11 @@ memory while it's open. Web apps you install later are split within a minute.
 Turning the switch off moves them back into their browser (and signs them out
 of the separate copies); ones you split yourself stay split.
 
+You can keep opening a split web app the way you always did. If its old taskbar
+button or Start menu entry opens it inside the browser (Edge installs some web
+apps so that Windows owns those), Sound Mixer opens the app's own window and
+closes that one. A window that was already open stays until you close it.
+
 Hide an app you never adjust: right-click it in the mixer and choose Hide
 from mixer. It keeps playing at the volume it has; it just isn't listed. To
 bring it back, right-click any app and choose Show with its name, or press
@@ -268,8 +273,13 @@ WHAT IT DOES (AND DOESN'T DO)
 - Play never brings a player's window forward, switches tabs or takes the
   focus. It only uses Windows' media controls: if a player says yes but stays
   paused (Edge does this with a tab it has put to sleep), the card asks again
-  and tries the play/pause toggle, then leaves it. Click the card itself to go
-  to the player.
+  and tries the play/pause toggle, then goes back to paused. Click the card
+  itself to go to the player. An info icon on the card then says so. To stop
+  Edge from putting a site to sleep, open Edge's Settings > System and
+  performance > Performance and add the site (such as `music.youtube.com`)
+  under "Always keep these sites active" (older versions call it "Never put
+  these sites to sleep"). Web apps with their own slider in Edge are kept
+  awake for you, in their own copy only.
 - For a song or video playing in Chrome or Edge, the browser only gives
   Windows a small picture. Sound Mixer looks in the files that browser saved in
   the last few minutes (its cache, on your PC) for the same picture in full

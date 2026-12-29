@@ -1298,14 +1298,15 @@ namespace SoundMixer
         }
 
         // The standard slider squeezes its level bar narrower. The App colors pill uncovers a pill-shaped shade instead
-        // (PeakMask): it starts at the pill's left edge and follows its rounded start, with a short soft edge on the right,
-        // and fades in over the first few percent, so a very low level is never a hard thin sliver. (1.65 started the
+        // (PeakMask): it starts at the pill's left edge and follows its rounded start, with a crisp edge on the right
+        // (about a pixel, just enough to move smoothly), and fades in over the first few percent, so a very low level is never a hard thin sliver. (1.65 started the
         // shade 13 px in to avoid that sliver, which left it looking detached from the start of the pill.)
+        public const double PeakEdge = 0.004;   // share of the tint's width: about 1 px on a full slider
         void ShowPeak()
         {
             PeakScale.ScaleX = peak;
             if (peakMask == null) return;
-            double soft = 0.03, at = Math.Max(0, Math.Min(1, peak));
+            double soft = PeakEdge, at = Math.Max(0, Math.Min(1, peak));
             byte a = (byte)Math.Round(255 * Math.Max(0, Math.Min(1, (at - 0.015) / 0.045)));
             var c = Color.FromArgb(a, 0, 0, 0);
             maskOn.Color = c; maskEdge.Color = c;
@@ -3701,7 +3702,11 @@ namespace SoundMixer
         void Meters()
         {
             if (!panel.IsVisible) { fast.Stop(); return; }
-            foreach (var a in Vm.Apps) a.SetPeakFromSessions();
+            foreach (var a in Vm.Apps)
+            {
+                a.SetPeakFromSessions();
+                if (a.Peak > 0.0005 && a.Path.Length > 0) NowPlaying.Heard(a.Path);
+            }
             Vm.Output.Peak = Audio.Peak(Vm.Output.Meter);
             Vm.Mic.Peak = Audio.Peak(Vm.Mic.Meter);
         }
@@ -7934,7 +7939,33 @@ namespace SoundMixer
                         foreach (bool phIs in new[] { true, true, false, true }) phMvm.Load(new List<MediaItem> { phRep(phIs) });
                         if (phShown.Count != 1 || phShown[0]) phPf.Add("pause: card icon changed " + phShown.Count + " times, wanted once to paused");
                     }
-                    report.AppendLine(phPf.Count == 0 ? "play/pause holds: icon changes once with late and out-of-order reports, OK"
+
+                    // A player that ignores the press (a page the browser put to sleep): Windows says the same "paused"
+                    // all along, and the card must still go back to paused, both when the play check gives up and when
+                    // the hold just runs out (Max, 1.79: the card kept saying playing with no sound).
+                    foreach (bool phGives in new[] { true, false })
+                    {
+                        const string phPid = "selftest.asleep", phSig = "asleep, paused";
+                        Func<MediaItem> phAsleep = () => new MediaItem { Id = phPid, Process = "msedge", AppName = "Player", Title = "Song", Playing = false, CanToggle = true };
+                        var phAvm = new MediaVm();
+                        phAvm.Send = (phMi, phW) => NowPlaying.Command(phMi.Id, phW, phMi.Playing);
+                        phAvm.Load(new List<MediaItem> { phAsleep() });
+                        NowPlaying.Tell(phSig, DateTime.UtcNow);
+                        var phCard = phAvm.Cards[0];
+                        phCard.Toggle.Execute(null);
+                        if (!phCard.Playing) phPf.Add("a press on a sleeping player didn't show at once");
+                        if (NowPlaying.Tell(phSig, DateTime.UtcNow)) phPf.Add("an unchanged report was sent before the play check was done");
+                        if (phGives) NowPlaying.GiveUp(phPid, NowPlaying.Presses(phPid));
+                        else Thread.Sleep(CardVm.PlayHoldFor + TimeSpan.FromMilliseconds(400));
+                        if (NowPlaying.Tell(phSig, DateTime.UtcNow)) phAvm.Load(new List<MediaItem> { phAsleep() });
+                        if (phGives && CardVm.AsleepText("msedge").Length == 0 || CardVm.AsleepText("Spotify").Length > 0) phPf.Add("the asleep note is for browsers only");
+                        if (phCard.Asleep != phGives) phPf.Add("the asleep note " + (phGives ? "didn't show" : "showed without a play that was given up on"));
+                        if (phCard.Playing) phPf.Add("the card kept saying playing for a player that never started (" + (phGives ? "play check gave up" : "hold ran out") + ")");
+                        phCard.Toggle.Execute(null);
+                        if (phCard.Asleep) phPf.Add("the asleep note stayed after a new press");
+                        if (NowPlaying.GaveUp(phPid)) phPf.Add("a new press was still taken for the one given up on");
+                    }
+                    report.AppendLine(phPf.Count == 0 ? "play/pause holds: icon changes once with late and out-of-order reports, and goes back to paused if the player never starts, OK"
                                                     : "FAILED: play/pause holds: " + string.Join("; ", phPf.ToArray()));
                     if (phPf.Count > 0) rc = 1;
                 }
@@ -8040,6 +8071,8 @@ namespace SoundMixer
                 Save(Detach(mixer.BuildPanel()), W, Path.Combine(outDir, "mixer-glass.png"), report);
                 Look.Shape(null, true, false);
                 Save(Detach(mixer.BuildPanel()), W, Path.Combine(outDir, "mixer-pills.png"), report);
+                if (!KnobSeam(mixer, outDir, report)) rc = 1;
+                if (!LevelEdge(mixer, report)) rc = 1;
                 Look.Shape(null, false, false);
                 Look.Apply(true, Color.FromRgb(0x7C, 0x5C, 0xFF));
 
@@ -8247,12 +8280,29 @@ namespace SoundMixer
                     string jump = TabJumpCheck();
                     report.AppendLine("card opens the paused tab behind a newer one: " + jump);
                     if (jump.StartsWith("FAILED")) rc = 1;
+                    foreach (var browser in new[] {
+                        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), @"Google\Chrome\Application\chrome.exe"),
+                        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), @"Microsoft\Edge\Application\msedge.exe") })
+                    {
+                        if (!File.Exists(browser)) continue;
+                        string told = "FAILED: no answer in 2 minutes", which = browser;
+                        var tt = new Thread(delegate() { told = NowPlaying.ToldSelfCheck(which); });
+                        tt.IsBackground = true;
+                        tt.SetApartmentState(ApartmentState.MTA);
+                        tt.Start();
+                        tt.Join(120000);
+                        report.AppendLine("card shows the playing tab, not a paused one (" + Path.GetFileName(browser) + "): " + told);
+                        if (told.StartsWith("FAILED")) rc = 1;
+                    }
                     string playIn = PlayCheck();
                     report.AppendLine("play that didn't take: only media controls used, window in front never changes: " + playIn);
                     if (playIn.StartsWith("FAILED")) rc = 1;
                     string likes = LikeCheck();
                     report.AppendLine("like buttons read and pressed in a minimized page: " + likes);
                     if (likes.StartsWith("FAILED")) rc = 1;
+                    string late = ArtTrack.SelfCheck();
+                    report.AppendLine("media card picture follows the video, never the last one's: " + late);
+                    if (late.StartsWith("FAILED")) rc = 1;
                     string art = BrowserArt.SelfCheck();
                     report.AppendLine("full-size picture from the browser's saved files: " + art);
                     if (art.StartsWith("FAILED")) rc = 1;
@@ -8274,6 +8324,9 @@ namespace SoundMixer
                         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), @"Microsoft\Edge\Application\msedge.exe") })
                     {
                         if (!File.Exists(browser)) continue;
+                        string orig = LinkCatcher.OriginalCheck(browser);
+                        report.AppendLine("a split web app opened from its old button gets its own window (" + Path.GetFileName(browser) + "): " + orig);
+                        if (orig.StartsWith("FAILED")) rc = 1;
                         string inst = InstallCheck(browser);
                         report.AppendLine("web app installed inside its own copy (" + Path.GetFileName(browser) + "): " + inst);
                         if (inst.StartsWith("FAILED")) rc = 1;
@@ -8494,6 +8547,27 @@ namespace SoundMixer
                 if (!a.InCopy) fails.Add("not marked as installed");
                 var d = Ini.Read(Path.Combine(a.Folder, "app.ini"));
                 if (!Ini.Bool(d, "InCopy", false)) fails.Add("app.ini doesn't say it's installed");
+                // The settings text itself: nothing there yet, a look-alike elsewhere, other sites already on the list.
+                foreach (var c in new[]
+                {
+                    new[] { "{}", "{\"profile\":{\"content_settings\":{\"exceptions\":{\"sleeping_tabs\":{*}}}}}" },
+                    new[] { "{\"a\":{\"profile\":1,\"t\":\"}\\\"{\"},\"profile\":{\"content_settings\":{\"exceptions\":{\"sleeping_tabs\":{\"x,*\":{}}}},\"n\":[1]}}",
+                            "{\"a\":{\"profile\":1,\"t\":\"}\\\"{\"},\"profile\":{\"content_settings\":{\"exceptions\":{\"sleeping_tabs\":{*,\"x,*\":{}}}},\"n\":[1]}}" },
+                    new[] { "", null }, new[] { "{\"profile\":{", null }, new[] { "{\"profile\":3}", null }
+                })
+                {
+                    var at = new DateTime(2026, 12, 28, 0, 0, 0, DateTimeKind.Utc);
+                    string got = WebApps.WithAwake(c[0], "https://music.youtube.com/?source=pwa", at);
+                    string entry = "\"https://music.youtube.com,*\":{\"last_modified\":\"" + at.ToFileTimeUtc() / 10 + "\",\"setting\":2}";
+                    int star = c[1] == null ? -1 : c[1].IndexOf('*');
+                    string want = c[1] == null ? null : c[1].Substring(0, star) + entry + c[1].Substring(star + 1);
+                    if (got != want) fails.Add("keep-awake entry in " + c[0] + " came out as " + (got ?? "nothing"));
+                    else if (got != null && WebApps.WithAwake(got, "https://music.youtube.com/", at) != got) fails.Add("keep-awake entry added twice");
+                }
+                bool edge = Path.GetFileName(exe).Equals("msedge.exe", StringComparison.OrdinalIgnoreCase);
+                if (edge && (!a.Awake || !Ini.Bool(d, "Awake", false))) fails.Add("not marked as kept awake");
+                if (edge && !WebApps.OnAwakeList(a)) fails.Add("not on its copy's list of sites that never sleep");
+                DateTime saved = WebApps.SettingsSaved(a);
                 foreach (var left in WebApps.Leftovers(a)) fails.Add("left behind: " + left);
                 if (WebApps.Running(a)) fails.Add("the hidden copy is still running");
 
@@ -8502,10 +8576,30 @@ namespace SoundMixer
                 WebApps.Launch(a);
                 Thread.Sleep(8000);
                 notes.Add("after: window app id " + WebApps.WindowAumid(a) + ", windows " + WebApps.Describe(a));
-                if (offers > 0) fails.Add("its page still hears the browser's install offer");
+                if (offers > 0)
+                {
+                    // Still a failure. Seen once with Edge (2026-12-28), so say what tells the causes apart: an install
+                    // that was lost when the hidden copy closed is offered again on the next start too; an offer made
+                    // before the browser had read its list of installed apps isn't.
+                    int first = offers;
+                    close();
+                    Interlocked.Exchange(ref offers, 0);
+                    WebApps.Launch(a);
+                    Thread.Sleep(8000);
+                    fails.Add("its page still hears the browser's install offer (" + first + "x; started once more: " + (offers > 0 ? "offered again, so the install was lost" : "not offered, so the browser asked before it knew its apps") + ")");
+                }
                 else if (before == 0) notes.Add("(no offer before either, so this can't tell)");
                 close();
                 if (WebApps.NeedsInstall(a)) fails.Add("would install again");
+                if (edge)
+                {
+                    // Edge has read its settings and saved them itself: it kept the entry.
+                    WebApps.Launch(a);
+                    for (int i = 0; i < 80 && WebApps.SettingsSaved(a) == saved; i++) Thread.Sleep(250);
+                    notes.Add(WebApps.SettingsSaved(a) == saved ? "Edge didn't save its settings, so keeping awake can't be told" : "Edge saved its settings");
+                    close();
+                    if (!WebApps.OnAwakeList(a)) fails.Add("Edge dropped the site from its list of sites that never sleep");
+                }
             }
             catch (Exception ex) { fails.Add("error: " + ex.Message); }
             finally
@@ -8660,7 +8754,8 @@ namespace SoundMixer
         }
 
         // The carousel is as tall as the card in the middle, whatever the other players' titles are (up to 1.74 a long
-        // title on a side card stretched every card to its height). A long title in the middle still wraps in full.
+        // title on a side card stretched every card to its height), and a long title or a whole post in the middle doesn't
+        // make it any taller than Windows' own media card (up to 1.84 it did).
         static bool CardHeightCheck(MixerVm vm, Carousel car, FrameworkElement root, string outDir, StringBuilder report)
         {
             bool ok = true;
@@ -8697,13 +8792,26 @@ namespace SoundMixer
                 { report.AppendLine("media card height: FAILED: a card is " + cp.ActualHeight.ToString("0.#", CultureInfo.InvariantCulture) + " px, not the carousel's height"); ok = false; break; }
             Save(root, W, Path.Combine(outDir, "mixer-media-long-side.png"), report);
 
-            // That player in the middle: its card grows to fit the whole title.
+            // That player in the middle: still no taller than Windows' own media card, with every word shown in sight.
             vm.Media.ActiveIndex = side;
             car.Snap();
             layout();
-            double grown = car.ActualHeight;
-            report.AppendLine("media card height: the long title in the middle " + grown.ToString("0.#", CultureInfo.InvariantCulture) + " px");
-            if (grown < with + 60) { report.AppendLine("media card height: FAILED: the long title in the middle should make the card taller"); ok = false; }
+            string post = MediaVm.Post;
+            string video = "How we built a tiny cabin in the woods with only hand tools in thirty days, start to finish, no cuts";
+            double most = Math.Max(178, vm.Media.CardMin);
+            foreach (var t in new[] { longTitle, "https://example.com/" + new string('a', 400), video, post })
+            {
+                sideCard.Update(retitle(sideCard, t));
+                layout();
+                var words = FindAll<CardWords>(car).FirstOrDefault(x => x.Title == t);
+                string shown = words == null ? "" : ((TextBlock)words.Children[0]).Text;
+                report.AppendLine("media card height: a " + t.Length + " character title in the middle " + car.ActualHeight.ToString("0.#", CultureInfo.InvariantCulture) + " px, shows \"" + shown + "\"");
+                if (car.ActualHeight > most + 0.5) { report.AppendLine("media card height: FAILED: a long title made the card taller than " + most + " px"); ok = false; }
+                if (shown.Length == 0) { report.AppendLine("media card height: FAILED: the title isn't shown"); ok = false; }
+                else if (t == video && (shown != video || words.ToolTip != null)) { report.AppendLine("media card height: FAILED: a video's title should be shown whole"); ok = false; }
+                else if (t != video && !Equals(words.ToolTip, t)) { report.AppendLine("media card height: FAILED: a shortened title should show in full on hover"); ok = false; }
+                if (t == post && !post.StartsWith(shown + "\n")) { report.AppendLine("media card height: FAILED: a post should show its first paragraph"); ok = false; }
+            }
             Save(root, W, Path.Combine(outDir, "mixer-media-long-middle.png"), report);
 
             sideCard.Update(retitle(sideCard, oldTitle));
@@ -8757,14 +8865,29 @@ namespace SoundMixer
             if (w0.Length != 3 || w0[0] < 250 || Math.Abs(w0[1] - Carousel.Pill) > 0.5 || Math.Abs(w0[2] - Carousel.Pill) > 0.5)
             { report.AppendLine("media carousel first: FAILED: expected the full card then two pills"); ok = false; }
 
+            // A play the browser couldn't do because the page is asleep: the note on its card, light and dark.
+            vm.Media.SampleAsleep();
+            if (vm.Media.ActiveCard == null || !vm.Media.ActiveCard.Asleep) { report.AppendLine("media card asleep note: FAILED: it doesn't show"); ok = false; }
+            car.Snap();
+            Save(root, W, Path.Combine(outDir, "mixer-media-asleep.png"), report);
+            vm.Media.ClearSamples();
+
             // Dark, with pictures.
             Look.Apply(true, Color.FromRgb(0x7C, 0x5C, 0xFF));
             vm.Media.Sample();
             mixer.LabelOutputs();
             var dark = Detach(mixer.BuildPanel());
             Save(dark, W, Path.Combine(outDir, "mixer-media-dark.png"), report);
+            // A page that sends a whole post as its title.
+            var had = vm.Media.ActiveCard.Item;
+            vm.Media.SamplePost();
+            Save(dark, W, Path.Combine(outDir, "mixer-media-long-middle-dark.png"), report);
+            vm.Media.ActiveCard.Update(had);
             vm.Media.SampleNoArt();
             Save(dark, W, Path.Combine(outDir, "mixer-media-noart-dark.png"), report);
+            vm.Media.SampleAsleep();
+            Save(dark, W, Path.Combine(outDir, "mixer-media-asleep-dark.png"), report);
+            vm.Media.ClearSamples();
             Look.Apply(false, Color.FromRgb(0x3B, 0x6C, 0xF6));
             vm.Media.Sample();
             mixer.LabelOutputs();
@@ -8834,6 +8957,105 @@ namespace SoundMixer
 
         // The panel on screens the height of a 1440p and a 1080p screen at 175%, less the taskbar (in 96-dpi units,
         // as the app sees them), with the lists closed and with the output list or the microphone's options open.
+        // The pill slider's tint must meet its round knob with no sliver of the darker track between them, at any
+        // position and at 100% and 175% scaling. Drawn with the tint and knob both white on a black track, the bar left
+        // of the knob's middle must be as white, row for row, as a plain stretch of tint further left.
+        public class PillProbe
+        {
+            public Brush PillFill { get { return Brushes.White; } }
+            public Brush PillLevel { get { return Brushes.White; } }
+            public Brush PillKnob { get { return Brushes.White; } }
+            public Brush PillTrack { get { return Brushes.Black; } }
+            public Brush PeakMask { get { return null; } }
+            public bool Muted { get { return false; } }
+            public string VolumeText { get { return ""; } }
+        }
+        // The live level's right edge must be crisp (Max's rule): drawn white on black at half level, going from white to
+        // black may take 2 px at most, at 100% and 175% scaling.
+        class EdgeProbe : LevelVm
+        {
+            protected override Brush[] Pills { get { return new Brush[] { Brushes.Black, Brushes.Black, Brushes.Black, Brushes.Black, Brushes.White }; } }
+            protected override void ApplyVolume(double v01) { }
+            protected override void ApplyMute(bool on) { }
+        }
+        static bool LevelEdge(Mixer mixer, StringBuilder report)
+        {
+            bool ok = true;
+            var style = mixer.BuildPanel().Resources["VolPill"] as Style;
+            if (style == null) { report.AppendLine("FAIL level edge: no VolPill style"); return false; }
+            foreach (double dpi in new[] { 96.0, 168.0 })
+            {
+                var host = new Grid { Background = Brushes.Black, Width = 300, Height = 40, DataContext = new EdgeProbe { Peak = 0.5 } };
+                host.Children.Add(new Slider { Style = style, Width = 300, Value = 100 });
+                host.Measure(new Size(300, 40)); host.Arrange(new Rect(0, 0, 300, 40)); host.UpdateLayout();
+                int pw = (int)Math.Ceiling(300 * dpi / 96), ph = (int)Math.Ceiling(40 * dpi / 96);
+                var rtb = new RenderTargetBitmap(pw, ph, dpi, dpi, PixelFormats.Pbgra32);
+                rtb.Render(host);
+                var px = new byte[pw * 4];
+                rtb.CopyPixels(new Int32Rect(0, ph / 2, pw, 1), px, pw * 4, 0);
+                int lit = 0, between = 0;
+                for (int x = pw / 4; x < pw * 9 / 10; x++) { int g = px[x * 4 + 1]; if (g > 240) lit++; else if (g > 15) between++; }
+                string what = "level edge " + (int)(dpi / 96 * 100) + "%: " + between + " px soft";
+                if (lit == 0 || between > 2) { report.AppendLine("FAIL " + what + ", " + lit + " px lit"); ok = false; }
+                else report.AppendLine(what);
+            }
+            return ok;
+        }
+        static bool KnobSeam(Mixer mixer, string outDir, StringBuilder report)
+        {
+            Stall.Step = "checking the pill knob seam";
+            bool ok = true;
+            var style = mixer.BuildPanel().Resources["VolPill"] as Style;
+            if (style == null) { report.AppendLine("FAIL knob seam: no VolPill style"); return false; }
+            var strips = new List<BitmapSource>();
+            foreach (double dpi in new[] { 96.0, 168.0 })
+                foreach (double v in new[] { 10.0, 37.0, 63.0, 90.0, 100.0 })
+                {
+                    var host = new Grid { Background = new SolidColorBrush(Color.FromRgb(0x80, 0x80, 0x80)), Width = 300, Height = 40, DataContext = new PillProbe() };
+                    var sl = new Slider { Style = style, Width = 300, Value = v };
+                    host.Children.Add(sl);
+                    host.Measure(new Size(300, 40)); host.Arrange(new Rect(0, 0, 300, 40)); host.UpdateLayout();
+                    var track = sl.Template.FindName("PART_Track", sl) as Track;
+                    if (track == null || track.Thumb == null) { report.AppendLine("FAIL knob seam: no track"); return false; }
+                    double k = dpi / 96;
+                    Point c = track.Thumb.TranslatePoint(new Point(track.Thumb.ActualWidth / 2, track.Thumb.ActualHeight / 2), host);
+                    int pw = (int)Math.Ceiling(300 * k), ph = (int)Math.Ceiling(40 * k);
+                    var rtb = new RenderTargetBitmap(pw, ph, dpi, dpi, PixelFormats.Pbgra32);
+                    rtb.Render(host); rtb.Freeze();
+                    strips.Add(rtb);
+                    var px = new byte[pw * ph * 4];
+                    rtb.CopyPixels(px, pw * 4, 0);
+                    Func<int, int, int> lum = (x, y) => { int i = (y * pw + x) * 4; return (px[i] + px[i + 1] + px[i + 2]) / 3; };
+                    int refX = (int)Math.Round((c.X - 20) * k), top = (int)Math.Floor((c.Y - 14) * k), bottom = (int)Math.Ceiling((c.Y + 14) * k);
+                    int worst = 0, wx = 0, wy = 0;
+                    for (int x = (int)Math.Round((c.X - 13) * k); x <= (int)Math.Floor(c.X * k); x++)
+                        for (int y = Math.Max(0, top); y < Math.Min(ph, bottom); y++)
+                        {
+                            int d = lum(refX, y) - lum(x, y);
+                            if (d > worst) { worst = d; wx = x; wy = y; }
+                        }
+                    string what = "knob seam " + (int)(k * 100) + "% at " + v + ": darkest drop " + worst;
+                    if (worst > 24) { report.AppendLine("FAIL " + what + " at " + wx + "," + wy + " px (the track shows between tint and knob)"); ok = false; }
+                    else report.AppendLine(what);
+                }
+            // One picture of every case, enlarged 4 times, for a look in the CI log.
+            int sw = 0, sh = 0;
+            foreach (var b in strips) { sw = Math.Max(sw, b.PixelWidth); sh += b.PixelHeight; }
+            var dv = new DrawingVisual();
+            using (var dc = dv.RenderOpen())
+            {
+                RenderOptions.SetBitmapScalingMode(dv, BitmapScalingMode.NearestNeighbor);
+                double y = 0;
+                foreach (var b in strips) { dc.DrawImage(b, new Rect(0, y, b.PixelWidth * 4, b.PixelHeight * 4)); y += b.PixelHeight * 4; }
+            }
+            var all = new RenderTargetBitmap(sw * 4, sh * 4, 96, 96, PixelFormats.Pbgra32);
+            all.Render(dv);
+            var enc = new PngBitmapEncoder();
+            enc.Frames.Add(BitmapFrame.Create(all));
+            using (var f = File.Create(Path.Combine(outDir, "pill-knobs.png"))) enc.Save(f);
+            return ok;
+        }
+
         static bool FitsShort(Mixer mixer, string outDir, StringBuilder report, string theme)
         {
             bool ok = true;
@@ -9908,6 +10130,9 @@ namespace SoundMixer
                 catch { }
                 finally { if (buf != IntPtr.Zero) Marshal.FreeHGlobal(buf); CloseHandle(h); }
             }
+            // A process just starting or just ending can have none yet: that answer isn't kept, or a browser copy asked
+            // about too early would go unseen for half a minute.
+            if (text.Length == 0) return text;
             lock (lines)
             {
                 if (lines.Count > 400) lines.Clear();
@@ -9980,6 +10205,7 @@ namespace SoundMixer
         {
             public string Id = "", Name = "", Url = "", Browser = "", Icon = "", AppId = "", Aumid = "";
             public bool Auto;   // split by "Split all installed web apps": moved back when that's turned off
+            public bool Awake;  // its copy was told to never put the app's site to sleep (once: taking it off the list there sticks)
             public bool InCopy; // installed as a web app inside its own copy too, so sites don't offer to install it
             public List<string> Links = new List<string>();   // path>target>args>aumid>icon, as each shortcut was
             public string Folder { get { return Path.Combine(Root, Id); } }
@@ -10027,7 +10253,7 @@ namespace SoundMixer
                             {
                                 Id = Path.GetFileName(dir), Name = Ini.Get(d, "Name", ""), Url = Ini.Get(d, "Url", ""), Browser = Ini.Get(d, "Browser", ""),
                                 Icon = Ini.Get(d, "Icon", ""), AppId = Ini.Get(d, "AppId", ""), Aumid = Ini.Get(d, "Aumid", ""),
-                                Auto = Ini.Bool(d, "Auto", false), InCopy = Ini.Bool(d, "InCopy", false)
+                                Auto = Ini.Bool(d, "Auto", false), InCopy = Ini.Bool(d, "InCopy", false), Awake = Ini.Bool(d, "Awake", false)
                             };
                             for (int i = 0; i < 16; i++) { string l = Ini.Get(d, "Link" + i, ""); if (l.Length > 0) a.Links.Add(l); }
                             if (a.Name.Length > 0 && a.Url.Length > 0) list.Add(a);
@@ -10049,6 +10275,7 @@ namespace SoundMixer
             };
             if (a.Auto) lines.Add("Auto=true");
             if (a.InCopy) lines.Add("InCopy=true");
+            if (a.Awake) lines.Add("Awake=true");
             for (int i = 0; i < a.Links.Count; i++) lines.Add("Link" + i + "=" + a.Links[i]);
             Directory.CreateDirectory(a.Folder);
             File.WriteAllLines(Path.Combine(a.Folder, "app.ini"), lines.ToArray());
@@ -10155,7 +10382,16 @@ namespace SoundMixer
                         i.ProfileDir = Path.Combine(data, prof.Length > 0 ? prof : "Default");
                         found.Add(i);
                     }
-                    foreach (var i in Packaged()) if (seen.Add(i.AppId)) found.Add(i);
+                    var theirs = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                    foreach (var i in Packaged())
+                    {
+                        // Edge makes a package for the app installed inside its own copy too. That one is the copy, not
+                        // an app of the browser's: counted as one, it hid the real app (same app id) from Sound Mixer.
+                        if (i.ProfileDir.StartsWith(Root + "\\", StringComparison.OrdinalIgnoreCase)) continue;
+                        theirs[i.Aumid] = i.AppId;
+                        if (seen.Add(i.AppId)) found.Add(i);
+                    }
+                    originals = theirs;
                     var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
                     foreach (var i in found) if (i.Aumid.Length > 0) map[i.Aumid] = Path.GetFileName(i.Browser).ToLowerInvariant();
                     packaged = map;
@@ -10171,6 +10407,46 @@ namespace SoundMixer
         // Web apps installed like Store apps: a package whose manifest starts a browser with --app-id. Windows
         // lists packages for this account in the registry, with the folder each is in.
         static Dictionary<string, string> packaged = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+        // Each Store-style web app of the browsers' own (not the ones in a copy): its taskbar id, and its app id.
+        static volatile Dictionary<string, string> originals = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+        // The web app with its own slider whose original, still installed in the browser, goes by this taskbar id.
+        // look: read the installed web apps again if it isn't known (reads files, so never on the mixer's own thread).
+        public static App ForOriginal(string aumid, bool look = false)
+        {
+            if (string.IsNullOrEmpty(aumid)) return null;
+            var all = All();
+            if (all.Count == 0) return null;
+            string appId;
+            if (!originals.TryGetValue(aumid, out appId) && look && aumid.IndexOf('!') > 0) { InstalledIn(""); originals.TryGetValue(aumid, out appId); }
+            foreach (var a in all)
+            {
+                if (a.Aumid.Equals(aumid, StringComparison.OrdinalIgnoreCase)) continue;
+                if (!string.IsNullOrEmpty(appId) && a.AppId.Equals(appId, StringComparison.OrdinalIgnoreCase)) return a;
+                // One with shortcuts: the id they had before they were pointed at the copy.
+                foreach (var x in a.Links) { var p = x.Split('>'); if (p.Length > 3 && p[3].Equals(aumid, StringComparison.OrdinalIgnoreCase)) return a; }
+                // Any other way in (the browser's own "open in app", a shortcut Sound Mixer can't change): the id itself.
+                if (IsCrx(aumid, a.AppId)) return a;
+            }
+            return null;
+        }
+
+        // Does this taskbar id ("Chrome._crx_<app id>", with ".<profile>" after it in some) name this app? Browsers
+        // take a piece out of the middle of the app id to keep it short.
+        internal static bool IsCrx(string aumid, string appId)
+        {
+            int at = aumid.IndexOf("_crx_", StringComparison.OrdinalIgnoreCase);
+            if (at < 0 || appId.Length != 32) return false;
+            string id = aumid.Substring(at + 5).TrimStart('_').ToLowerInvariant();
+            int dot = id.IndexOf('.');
+            if (dot >= 0) id = id.Substring(0, dot);
+            if (id.Length < 16 || id.Length > appId.Length) return false;
+            int head = 0, tail = 0;
+            while (head < id.Length && id[head] == appId[head]) head++;
+            while (tail < id.Length && id[id.Length - 1 - tail] == appId[appId.Length - 1 - tail]) tail++;
+            return head + tail >= id.Length;
+        }
 
         static List<Installed> Packaged()
         {
@@ -10609,13 +10885,125 @@ namespace SoundMixer
             int waiting = 0;
             foreach (var a in All().ToList())
             {
-                if (!NeedsInstall(a)) continue;
+                bool install = NeedsInstall(a), sleepy = NeedsAwake(a);
+                if (!install && !sleepy) continue;
                 if (Running(a)) { waiting++; continue; }
+                if (sleepy) KeepAwake(a);
+                if (!install) continue;
                 InstallInCopy(a);
                 if (NeedsInstall(a)) waiting++;
             }
             return waiting;
         }
+
+        // ---- never put to sleep
+        //
+        // Edge puts a page it hasn't used for a while to sleep, and a sleeping page can't play until its window is
+        // shown, so pressing play did nothing. The separate copy is Sound Mixer's own, made for this one app, so the
+        // app's site goes on that copy's "Always keep these sites active" list, the same entry Edge's settings page
+        // writes. Only ever in the copy's own folder and only while it's closed; the browser you use yourself is never touched.
+
+        static string SettingsFile(App a) { return Path.Combine(Path.Combine(a.Profile, "Default"), "Preferences"); }
+
+        public static bool NeedsAwake(App a)
+        {
+            return !a.Awake && string.Equals(Path.GetFileName(a.Browser), "msedge.exe", StringComparison.OrdinalIgnoreCase) &&
+                   a.Url.StartsWith("http", StringComparison.OrdinalIgnoreCase) && File.Exists(SettingsFile(a));
+        }
+
+        public static string AwakeKey(string url) { return "\"" + new Uri(url).GetLeftPart(UriPartial.Authority) + ",*\""; }
+
+        // The settings text with the site added, or the same text if it's there already. A new copy's settings may not
+        // have the list yet, so whatever is missing on the way to it is added too. Null if the text isn't as expected.
+        public static string WithAwake(string prefs, string url, DateTime utcNow)
+        {
+            int at = 0;
+            while (at < prefs.Length && char.IsWhiteSpace(prefs[at])) at++;
+            if (at >= prefs.Length || prefs[at] != '{') return null;
+            foreach (var name in new[] { "profile", "content_settings", "exceptions", "sleeping_tabs" })
+            {
+                int v = ValueOf(prefs, at, "\"" + name + "\"");
+                if (v == -1)
+                {
+                    prefs = Insert(prefs, at, "\"" + name + "\":{}");
+                    v = ValueOf(prefs, at, "\"" + name + "\"");
+                }
+                if (v < 0 || prefs[v] != '{') return null;
+                at = v;
+            }
+            string key = AwakeKey(url);
+            int had = ValueOf(prefs, at, key);
+            if (had >= 0) return prefs;
+            if (had < -1) return null;
+            return Insert(prefs, at, key + ":{\"last_modified\":\"" + (utcNow.ToFileTimeUtc() / 10).ToString(CultureInfo.InvariantCulture) + "\",\"setting\":2}");
+        }
+
+        // Puts an entry first in the JSON object that opens at open.
+        static string Insert(string json, int open, string entry)
+        {
+            int next = open + 1;
+            while (next < json.Length && char.IsWhiteSpace(json[next])) next++;
+            return json.Substring(0, open + 1) + entry + (next < json.Length && json[next] == '}' ? "" : ",") + json.Substring(open + 1);
+        }
+
+        // Where the value of a key (with its quotes) starts in the JSON object that opens at open, looking only at that
+        // object's own keys. -1: no such key. -2: the object never closes.
+        static int ValueOf(string json, int open, string key)
+        {
+            int depth = 0;
+            for (int i = open; i < json.Length; i++)
+            {
+                char c = json[i];
+                if (c == '{' || c == '[') depth++;
+                else if (c == '}' || c == ']') { if (--depth == 0) return -1; }
+                else if (c == '"')
+                {
+                    int end = i + 1;
+                    while (end < json.Length && json[end] != '"') end += json[end] == '\\' ? 2 : 1;
+                    if (end >= json.Length) return -2;
+                    if (depth == 1 && end - i + 1 == key.Length && string.CompareOrdinal(json, i, key, 0, key.Length) == 0)
+                    {
+                        int v = end + 1;
+                        while (v < json.Length && char.IsWhiteSpace(json[v])) v++;
+                        if (v < json.Length && json[v] == ':')
+                        {
+                            v++;
+                            while (v < json.Length && char.IsWhiteSpace(json[v])) v++;
+                            return v < json.Length ? v : -2;
+                        }
+                    }
+                    i = end;
+                }
+            }
+            return -2;
+        }
+
+        static void KeepAwake(App a)
+        {
+            string f = SettingsFile(a), tmp = f + ".oyster";
+            try
+            {
+                string was = File.ReadAllText(f, Encoding.UTF8), now = WithAwake(was, a.Url, DateTime.UtcNow);
+                if (now == null) { Program.Log(a.Name + ": its copy's settings couldn't be read, so it may still go to sleep."); return; }
+                if (now != was)
+                {
+                    File.WriteAllText(tmp, now, new UTF8Encoding(false));
+                    if (Running(a)) { File.Delete(tmp); return; }
+                    File.Replace(tmp, f, null);
+                }
+                a.Awake = true;
+                Save(a);
+                Program.Log(a.Name + " is on its own copy's list of sites that never go to sleep.");
+            }
+            catch (Exception ex) { try { File.Delete(tmp); } catch { } Program.Log(a.Name + ": couldn't keep it from going to sleep: " + ex.Message); }
+        }
+
+        // For the self-test: is the site on the copy's list, as the browser last saved it?
+        public static bool OnAwakeList(App a)
+        {
+            try { string t = File.ReadAllText(SettingsFile(a), Encoding.UTF8); return WithAwake(t, a.Url, DateTime.UtcNow) == t; } catch { return false; }
+        }
+        public static DateTime SettingsSaved(App a) { try { return File.GetLastWriteTimeUtc(SettingsFile(a)); } catch { return DateTime.MinValue; } }
 
         // Is the separate copy running (its window open, or still closing)?
         public static bool Running(App a)
@@ -10667,6 +11055,7 @@ namespace SoundMixer
                 Program.Log(a.Name + ": installing it in its own copy" + (pass == 0 ? " (hidden)" : "") + " didn't work: " + problem);
             }
             TidyAfterInstall(a, links, entries);
+            if (NeedsAwake(a)) KeepAwake(a);   // the hidden copy is closed now, and has made its settings
             if (problem != null) return problem;
             a.InCopy = true;
             try { Save(a); } catch { }
@@ -11021,6 +11410,7 @@ namespace SoundMixer
         // The settings folder of the separate copy a player runs in ("" when it isn't one).
         public static string ProfileFor(MediaItem i)
         {
+            if (ForOriginal(i.Id) != null) return "";
             foreach (var a in All())
                 if ((a.Aumid.Length > 0 && a.Aumid.Equals(i.Id, StringComparison.OrdinalIgnoreCase)) || (!IsWebAppPlayer(i) && i.AppName.Equals(a.Name, StringComparison.OrdinalIgnoreCase)))
                     return a.Profile;
@@ -11029,6 +11419,7 @@ namespace SoundMixer
 
         public static bool IsSeparate(MediaItem i)
         {
+            if (ForOriginal(i.Id) != null) return false;   // the original, open in the browser: it plays through the browser's slider
             foreach (var a in All())
             {
                 if (a.Aumid.Length > 0 && a.Aumid.Equals(i.Id, StringComparison.OrdinalIgnoreCase)) return true;
@@ -11246,6 +11637,7 @@ namespace SoundMixer
                 owner.Touch();
                 Raise("Playing"); Raise("PlayGlyph"); Raise("PlayTip");
                 owner.Do(this, "toggle");
+                Raise("Asleep"); Raise("AsleepTip");
             });
             Pick = new Cmd(delegate { owner.PickCard(this); });
             Outputs = new Cmd(delegate { var h = owner.OpenOutputs; if (h != null) h(this); });
@@ -11303,6 +11695,23 @@ namespace SoundMixer
         }
         public string DislikeTip { get { return item.Disliked ? "Disliked. Click to undo" : "Dislike"; } }
 
+        // Shown after a play that a browser said yes to and didn't do: its page is asleep, and only its own window
+        // being shown wakes it. Says how to play it now, and how to keep it awake.
+        public bool Asleep { get { return AsleepTip.Length > 0; } }
+        public string AsleepTip
+        {
+            get { return !item.Playing && NowPlaying.GaveUp(item.Id) ? AsleepText(item.Process) : ""; }
+        }
+        public static string AsleepText(string process)
+        {
+            if (!TabJump.IsBrowser(process)) return "";
+            string p = process.ToLowerInvariant();
+            string name = p == "msedge" ? "Edge" : p == "chrome" ? "Chrome" : p == "brave" ? "Brave" : "The browser";
+            string how = p == "msedge" ? " To keep it awake, add the site under \"Always keep these sites active\" in Edge's Settings > System and performance > Performance."
+                       : p == "chrome" || p == "brave" ? " To keep it awake, add the site under \"Always keep these sites active\" in " + name + "'s Settings > Performance." : "";
+            return name + " put this page to sleep, so it can't play until you open it. Click the card to open it." + how;
+        }
+
         public MediaItem Item { get { return item; } }
         public string Id { get { return item.Id; } }
 
@@ -11311,6 +11720,8 @@ namespace SoundMixer
             // While a seek is held, a timeline from before it doesn't move the bar back.
             if (DateTime.UtcNow < heldUntil && now.Updated < heldUntil.AddSeconds(-4)) { now.Position = heldAt; now.Updated = item.Updated; }
             // While a play or pause press is held, a report of the old state keeps the button (and the bar) as pressed.
+            // A play that was given up on isn't held any longer: the card says paused, as the player does.
+            if (playHold != null && playHold.Want && NowPlaying.GaveUp(now.Id)) playHold = null;
             if (Settle(playHold, now.Playing, DateTime.UtcNow) != now.Playing)
             {
                 now.Playing = playHold.Want;
@@ -11839,7 +12250,33 @@ namespace SoundMixer
             Mark();
         }
 
+        // A player that's gone keeps its card for a moment; samples start clean.
+        public void ClearSamples() { Cards.Clear(); missing.Clear(); slots.Clear(); }
+
+        // A web app whose page the browser put to sleep, in the middle, after a play that didn't take.
+        public void SampleAsleep()
+        {
+            var art = SampleArt(Color.FromRgb(0xB9, 0x1C, 0x1C), Color.FromRgb(0x1E, 0x1B, 0x4B), false);
+            const string id = "selftest.asleep-sample";
+            NowPlaying.GiveUp(id, NowPlaying.Pressed(id));
+            ClearSamples();
+            pickedId = ""; loaded = false; touched = DateTime.MinValue;
+            Load(new List<MediaItem> { new MediaItem { Id = id, Process = "msedge", AppName = "YouTube Music", Title = "Midnight City", Artist = "M83", CanToggle = true, CanPrev = true, CanNext = true,
+                CanSeek = true, Duration = TimeSpan.FromSeconds(243), Position = TimeSpan.FromSeconds(84), Updated = DateTime.UtcNow,
+                LikeKind = "thumbs", CanLike = true, CanDislike = true, CanShuffle = true, Thumb = art } });
+            pickedId = id;
+            Mark();
+        }
+
         // The middle card without its picture (a player that sends none).
+        public const string Post = "A new multiplayer card game has been announced where you cheat by painting your cards to look like a different card\n\n" +
+                                   "- Every card is played face up\n- Fool your friends and catch their lies too\n- For 2 to 6 players\n\nIt's called Draw a Lie and it's planned for January 14.";
+        public void SamplePost()
+        {
+            var i = ActiveCard.Item;
+            ActiveCard.Update(new MediaItem { Id = i.Id, AppName = i.AppName, Title = Post, Artist = i.Artist, Playing = i.Playing, CanPrev = i.CanPrev, CanNext = i.CanNext,
+                                              CanToggle = i.CanToggle, CanSeek = i.CanSeek, Position = i.Position, Duration = i.Duration, Updated = i.Updated, Icon = i.Icon, Thumb = i.Thumb });
+        }
         public void SampleNoArt()
         {
             var c = ActiveCard;
@@ -11924,6 +12361,89 @@ namespace SoundMixer
                 d = up;
             }
             return null;
+        }
+    }
+
+    // A card's title over its artist, in no more room than Windows' own media card has for them, so a card never grows
+    // with its title (up to 1.84 a web page that sent a whole post as its title made a card 440 px tall). The title is
+    // drawn whole, in smaller type if it needs it. One that still doesn't fit is a post rather than a title: its first
+    // paragraph is shown, or as many of its sentences as fit, and pointing at the words shows all of it.
+    public class CardWords : Panel
+    {
+        public static readonly DependencyProperty TitleProperty = DependencyProperty.Register("Title", typeof(string), typeof(CardWords),
+            new FrameworkPropertyMetadata("", FrameworkPropertyMetadataOptions.AffectsMeasure));
+        public static readonly DependencyProperty RoomProperty = DependencyProperty.Register("Room", typeof(double), typeof(CardWords),
+            new FrameworkPropertyMetadata(90.0, FrameworkPropertyMetadataOptions.AffectsMeasure));
+        public string Title { get { return (string)GetValue(TitleProperty); } set { SetValue(TitleProperty, value); } }
+        public double Room { get { return (double)GetValue(RoomProperty); } set { SetValue(RoomProperty, value); } }
+
+        static readonly double[] Sizes = { 16, 14, 13 }, Lines = { 21, 18, 17 };
+        string fitted; double fittedWidth = -1, fittedRoom = -1;
+
+        protected override Size MeasureOverride(Size avail)
+        {
+            if (InternalChildren.Count < 2) return new Size();
+            var title = (TextBlock)InternalChildren[0];
+            var artist = InternalChildren[1];
+            artist.Measure(new Size(avail.Width, double.PositiveInfinity));
+            double room = Room - artist.DesiredSize.Height;
+            string text = Title ?? "";
+            // The card is measured on every frame while the cards move: fit again only when something changed.
+            if (text != fitted || Math.Abs(avail.Width - fittedWidth) > 0.5 || Math.Abs(room - fittedRoom) > 0.5)
+            {
+                string shown = Fit(title, text, avail.Width, room);
+                string all = shown == OneLine(text) ? null : text;
+                if (!Equals(ToolTip, all)) ToolTip = all;
+                fitted = text; fittedWidth = avail.Width; fittedRoom = room;
+            }
+            title.Measure(new Size(avail.Width, double.PositiveInfinity));
+            return new Size(Math.Max(title.DesiredSize.Width, artist.DesiredSize.Width), title.DesiredSize.Height + artist.DesiredSize.Height);
+        }
+
+        protected override Size ArrangeOverride(Size size)
+        {
+            double y = 0;
+            foreach (UIElement c in InternalChildren) { c.Arrange(new Rect(0, y, size.Width, c.DesiredSize.Height)); y += c.DesiredSize.Height; }
+            return size;
+        }
+
+        static string OneLine(string s) { return System.Text.RegularExpressions.Regex.Replace(s, @"\s+", " ").Trim(); }
+
+        static bool Try(TextBlock tb, string s, int size, double width, double room)
+        {
+            tb.FontSize = Sizes[size]; tb.LineHeight = Lines[size]; tb.Text = s;
+            tb.Measure(new Size(width, double.PositiveInfinity));
+            return tb.DesiredSize.Height <= room + 0.5;
+        }
+
+        // Leaves the title's text and size set, and returns the text.
+        static string Fit(TextBlock tb, string text, double width, double room)
+        {
+            string all = OneLine(text), first = "";
+            foreach (var line in text.Split('\n')) { first = OneLine(first + " " + line); if (first.Length >= 20) break; }
+            foreach (var s in new[] { all, first })
+                for (int i = 0; i < Sizes.Length; i++) if (Try(tb, s, i, width, room)) return s;
+            // Whole sentences, else whole phrases, else whole words, else (one endless word) letters.
+            int small = Sizes.Length - 1;
+            foreach (var part in new[] { @"(?<=[.!?\u3002\uFF01\uFF1F])\s*(?=\s|$|[\u3000-\u9FFF])", @"(?<=[,;:])\s|\s(?=[-|\u2013\u2014]\s)", @"\s", "" })
+            {
+                int least = part.Length > 2 ? 20 : 1;
+                var ends = part.Length == 0 ? Enumerable.Range(1, first.Length).ToList()
+                                            : System.Text.RegularExpressions.Regex.Matches(first, part).Cast<System.Text.RegularExpressions.Match>().Select(m => m.Index).ToList();
+                int lo = 0, hi = ends.Count;   // the first lo ends fit
+                while (lo < hi)
+                {
+                    int mid = (lo + hi + 1) / 2;
+                    if (Try(tb, first.Substring(0, ends[mid - 1]), small, width, room)) lo = mid; else hi = mid - 1;
+                }
+                if (lo == 0 || ends[lo - 1] < least) continue;
+                int end = ends[lo - 1];
+                if (part.Length == 0 && char.IsHighSurrogate(first[end - 1]) && end > 1) end--;
+                string cut = first.Substring(0, end).TrimEnd(' ', ',', ';', ':');
+                Try(tb, cut, small, width, room);
+                return cut;
+            }
+            return tb.Text;
         }
     }
 
@@ -12647,6 +13167,20 @@ namespace SoundMixer
             return playing();
         }
 
+        // Programs heard making sound lately, by process name (from the mixer's level meters, so only while it's open).
+        static readonly Dictionary<string, DateTime> heard = new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
+        public static void Heard(string path)
+        {
+            string name;
+            try { name = System.IO.Path.GetFileNameWithoutExtension(path); } catch { return; }
+            lock (heard) heard[name] = DateTime.UtcNow;
+        }
+        static bool HeardNow(string process)
+        {
+            DateTime at;
+            lock (heard) return heard.TryGetValue(process ?? "", out at) && (DateTime.UtcNow - at).TotalMilliseconds < 700;
+        }
+
         // False when Sound Mixer was built without Windows' media controls (very old Windows).
 #if MEDIACARD
         public static readonly bool Built = true;
@@ -12688,7 +13222,11 @@ namespace SoundMixer
         public static void Command(string id, string what, bool play = false)
         {
             // The press's number goes with it, for its play check, and so does what the press asks for: play or pause.
-            if (what == "toggle") what = "toggle:" + Pressed(id) + ":" + (play ? "play" : "pause");
+            if (what == "toggle")
+            {
+                what = "toggle:" + Pressed(id) + ":" + (play ? "play" : "pause");
+                TellAgain(DateTime.UtcNow + CardVm.PlayHoldFor + TimeSpan.FromMilliseconds(200));
+            }
             lock (commands) { commands.Enqueue(new KeyValuePair<string, string>(id, what)); if (commands.Count > 8) commands.Dequeue(); }
             wake.Set();
         }
@@ -12701,18 +13239,55 @@ namespace SoundMixer
 
         static void Beat() { Interlocked.Exchange(ref beat, DateTime.UtcNow.Ticks); }
 
+        // The card shows a press at once, before Windows confirms it. A player that ignores the press never changes what
+        // Windows says, and only changes are sent to the card, so up to 1.80 the card went on saying "playing" over a
+        // paused player (a page Edge had put to sleep). Now what Windows says is sent once more when the press's hold
+        // ends, or as soon as the play check gives up.
+        static readonly object tellGate = new object();
         static string lastSig = null;
+        static DateTime tellAgain = DateTime.MaxValue;
+        static readonly Dictionary<string, int> gaveUp = new Dictionary<string, int>();
+        static void TellAgain(DateTime at) { lock (tellGate) tellAgain = at; }
+
+        // True when the card has to hear this: it's news, or a press may have left the card showing something else.
+        internal static bool Tell(string sig, DateTime now)
+        {
+            lock (tellGate)
+            {
+                if (sig == lastSig && now < tellAgain) return false;
+                if (now >= tellAgain) tellAgain = DateTime.MaxValue;
+                lastSig = sig;
+                return true;
+            }
+        }
+
+        // The player didn't start for this press. A later press of the same player makes this out of date.
+        internal static void GiveUp(string id, int gen)
+        {
+            lock (presses)
+            {
+                int n;
+                if (!presses.TryGetValue(id, out n) || n != gen) return;
+                gaveUp[id] = gen;
+            }
+            TellAgain(DateTime.MinValue);
+            wake.Set();
+        }
+        internal static bool GaveUp(string id)
+        {
+            int n, g;
+            lock (presses) return presses.TryGetValue(id, out n) && gaveUp.TryGetValue(id, out g) && n == g;
+        }
+
         static void Post(List<MediaItem> list, string sig)
         {
-            if (sig == lastSig) return;
-            lastSig = sig;
+            if (!Tell(sig, DateTime.UtcNow)) return;
             var p = post;
             if (p != null) try { p(list); } catch { }
         }
 
 #if MEDIACARD
         static WMC.GlobalSystemMediaTransportControlsSessionManager manager;
-        static readonly Dictionary<string, KeyValuePair<string, ImageSource>> thumbs = new Dictionary<string, KeyValuePair<string, ImageSource>>();
 
         static void Run()
         {
@@ -12806,6 +13381,7 @@ namespace SoundMixer
                         string said = ResumeQuietly(delegate { return PlayingNow(s, id); }, delegate { return StillWanted(id, gen); },
                             delegate { return Wait(s.TryPlayAsync(), 1500); }, delegate { return Wait(s.TryTogglePlayPauseAsync(), 1500); }, 700);
                         Program.Log("Media card: play: " + id + " " + said);
+                        if (!PlayingNow(s, id)) GiveUp(id, gen);
                     }
                     catch (Exception ex) { try { Program.Log("Media card: play check failed (" + ex.Message + ")."); } catch { } }
                 });
@@ -12864,7 +13440,11 @@ namespace SoundMixer
                         if (asked == "play") playing = false; else if (asked == "pause") playing = true;
                         bool done = playing ? (canPause && Wait(s.TryPauseAsync(), 1500)) : (canPlay && Wait(s.TryPlayAsync(), 1500));
                         if (!done) done = Wait(s.TryTogglePlayPauseAsync(), 1500);
-                        if (!done) Program.Log("A player didn't take " + (playing ? "pause" : "play") + ": " + c.Key);
+                        if (!done)
+                        {
+                            Program.Log("A player didn't take " + (playing ? "pause" : "play") + ": " + c.Key);
+                            if (!playing) GiveUp(c.Key, tgen);
+                        }
                         else if (!playing) CheckPlayed(s, c.Key, tgen);
                         break;
                     }
@@ -13030,59 +13610,34 @@ namespace SoundMixer
                 if (open && item.CanToggle && (!item.CanPrev || !item.CanNext) && TabJump.ShowingInFront(item))
                     item.CanPrev = item.CanNext = true;
 
-                // The album art: read again only when the song changes, and only while the mixer is open.
+                // The picture: see ArtTrack. Read for the whole song, so one that arrives late replaces the old one, and
+                // noted on each song change even while the mixer is closed.
                 string key = item.Title + "|" + item.Artist;
-                KeyValuePair<string, ImageSource> t;
-                if (thumbs.TryGetValue(id, out t) && t.Key == key) item.Thumb = t.Value;
-                else if (open && props != null)
+                var thumbRef = props != null ? props.Thumbnail : null;
+                string artId = id;
+                var art = ArtTrack.Update(id, key, DateTime.UtcNow, open, delegate(out bool failed)
                 {
                     int srcW, srcH;
-                    item.Thumb = ReadThumb(props.Thumbnail, out srcW, out srcH);
-                    // A page often names the song a moment before its picture arrives: no picture yet is asked again,
-                    // a few times.
-                    int tries;
-                    string tryKey = id + "|" + key;
-                    thumbTries.TryGetValue(tryKey, out tries);
-                    thumbTries[tryKey] = ++tries;
-                    if (thumbTries.Count > 200) thumbTries.Clear();
-                    // A browser names the new video before it has fetched its picture, and until then Windows still
-                    // hands over the last video's. So a picture the same as the last song's isn't shown or kept for
-                    // the first 4 s of a song: it's read again until the new one arrives. After that it's taken as the
-                    // real one (songs from one album share a picture).
-                    bool stale = false;
-                    if (item.Thumb != null)
+                    var pic = ReadThumb(thumbRef, out srcW, out srcH);
+                    failed = pic == null && thumbRef != null;
+                    if (pic != null)
                     {
-                        var bs = item.Thumb as BitmapSource;
-                        var print = bs != null ? BrowserArt.Print(bs) : null;
-                        Tuple<string, BrowserArt.Prints> last;
-                        if (print != null && lastArt.TryGetValue(id, out last) && last.Item1 != key && BrowserArt.Differ(last.Item2, print) < 3)
-                        {
-                            DateTime first;
-                            if (!staleSince.TryGetValue(tryKey, out first)) staleSince[tryKey] = first = DateTime.UtcNow;
-                            if (staleSince.Count > 200) staleSince.Clear();
-                            stale = DateTime.UtcNow - first < TimeSpan.FromSeconds(4);
-                            if (stale && tries == 1) Program.Log("Media card: " + id + " still sends the last song's picture; waiting for the new one.");
-                        }
-                        if (stale) item.Thumb = null;
-                        else if (print != null) lastArt[id] = Tuple.Create(key, print);
+                        string sizeKey = artId + " " + srcW + "x" + srcH;
+                        if (!loggedArt.Contains(sizeKey)) { if (loggedArt.Count > 300) loggedArt.Clear(); loggedArt.Add(sizeKey); Program.Log("Media card: " + artId + " sends its picture at " + srcW + " x " + srcH + " px."); }
                     }
-                    if (item.Thumb != null || (tries >= 4 && !stale)) thumbs[id] = new KeyValuePair<string, ImageSource>(key, item.Thumb);
-                    if (item.Thumb != null)
-                    {
-                        string sizeKey = id + " " + srcW + "x" + srcH;
-                        if (!loggedArt.Contains(sizeKey)) { if (loggedArt.Count > 300) loggedArt.Clear(); loggedArt.Add(sizeKey); Program.Log("Media card: " + id + " sends its picture at " + srcW + " x " + srcH + " px."); }
-                    }
-                }
+                    return pic;
+                });
                 // A browser's small picture: the full-size one from the browser's own saved files, once found.
-                if (open && item.Thumb != null)
+                if (open && art.Small != null && art.Shown == art.Small && art.Print != null)
                 {
-                    var big = BrowserArt.Bigger(id, key, item.Process, WebProfileOf(item), item.Thumb);
-                    if (big != null) { item.Thumb = big; thumbs[id] = new KeyValuePair<string, ImageSource>(key, big); }
+                    var big = BrowserArt.Bigger(id, key, item.Process, WebProfileOf(item), art.Small, art.Print, ArtTrack.Earlier(id, key));
+                    if (big != null) art.Shown = big;
                 }
+                item.Thumb = art.Shown;
                 if (id == current) list.Insert(0, item); else list.Add(item);
             }
-            foreach (var old in thumbs.Keys.ToList()) if (!seen.Contains(old)) thumbs.Remove(old);
-            foreach (var old in lastArt.Keys.ToList()) if (!seen.Contains(old)) lastArt.Remove(old);
+            ArtTrack.Keep(seen);
+            if (open) foreach (var i in list) CheckTold(i, pick[i.Id], list);
             foreach (var i in list)
                 sig.Append(i.Id).Append('\u0001').Append(i.Title).Append('\u0001').Append(i.Artist).Append('\u0001')
                    .Append(i.Playing).Append(i.CanPrev).Append(i.CanNext).Append(i.CanToggle).Append(i.CanSeek).Append(i.Thumb != null ? i.Thumb.GetHashCode() : 0)
@@ -13093,6 +13648,120 @@ namespace SoundMixer
             Post(list, sig.ToString());
         }
         static volatile List<MediaItem> lastList;
+
+        // A browser tells Windows about one tab only: the last one that started playing. When that one is paused while
+        // an earlier one still plays, Windows (and so the card) keeps showing the paused one, with buttons that only
+        // reach the paused one. Asking the paused one to stop makes the browser tell Windows about the tab that's
+        // playing instead. It's paused already, so nothing changes in it: it stays where it is and can be played again.
+        // Only done when the browser is heard, and one of its tabs says it's making sound and is another one.
+        static readonly Dictionary<string, DateTime> toldPaused = new Dictionary<string, DateTime>();
+        static readonly Dictionary<string, DateTime> toldTried = new Dictionary<string, DateTime>();
+        static int telling;
+
+        static void CheckTold(MediaItem i, WMC.GlobalSystemMediaTransportControlsSession s, List<MediaItem> list)
+        {
+            if (!TabJump.IsBrowser(i.Process)) return;
+            var now = DateTime.UtcNow;
+            string key = i.Id + "|" + i.Title;
+            // A web app's window belongs to the same browser: the sound can be its own.
+            if (i.Playing || !HeardNow(i.Process) || list.Any(x => x.Playing && string.Equals(x.Process, i.Process, StringComparison.OrdinalIgnoreCase))) { toldPaused.Remove(key); return; }
+            DateTime since, tried;
+            if (!toldPaused.TryGetValue(key, out since)) { if (toldPaused.Count > 50) toldPaused.Clear(); toldPaused[key] = now; return; }
+            if ((now - since).TotalMilliseconds < 1000) return;   // sound fades out a moment after a pause
+            if (toldTried.TryGetValue(key, out tried) && (now - tried).TotalSeconds < 30) return;
+            if (Interlocked.Exchange(ref telling, 1) == 1) return;
+            if (toldTried.Count > 50) toldTried.Clear();
+            toldTried[key] = now;
+            var t = new Thread(delegate()
+            {
+                try { string said = TellPlaying(s, i.Process, i.Title, null); if (said.Length > 0) Program.Log("Media card: " + i.Id + " " + said); }
+                catch (Exception ex) { try { Program.Log("Media card: couldn't look for the playing tab (" + ex.Message + ")."); } catch { } }
+                finally { Interlocked.Exchange(ref telling, 0); wake.Set(); }
+            });
+            t.IsBackground = true;
+            t.Name = "Sound Mixer find the playing tab";
+            t.SetApartmentState(ApartmentState.MTA);
+            t.Start();
+        }
+
+        static string TellPlaying(WMC.GlobalSystemMediaTransportControlsSession s, string process, string title, StringBuilder saw)
+        {
+            if (TabJump.OtherTabWithSound(process, title, saw).Length == 0) return "";
+            // Looking takes a moment. Only the same media, still paused, may be asked to stop.
+            var props = Wait(s.TryGetMediaPropertiesAsync(), 1500);
+            if (props == null || (props.Title ?? "").Trim() != title || IsPlaying(s))
+            {
+                if (saw != null) saw.Append("then Windows said: " + (props == null ? "nothing" : props.Title) + (IsPlaying(s) ? ", playing" : ", paused") + "; ");
+                return "";
+            }
+            bool took = Wait(s.TryStopAsync(), 1500);
+            return "told Windows about a paused tab while another one plays; asked it for the playing one (" + (took ? "accepted" : "refused") + ").";
+        }
+
+        // Two real tabs with sound: the first plays on, the second starts later and pauses itself.
+        internal static string ToldSelfCheck(string exe)
+        {
+            string dir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "oyster-told-test");
+            string process = System.IO.Path.GetFileNameWithoutExtension(exe).ToLowerInvariant();
+            const string plays = "Sample Show #213 - Second Guest", pauses = "Sample Show #158 - First Guest";
+            try
+            {
+                Directory.CreateDirectory(dir);
+                // 60 s of a quiet tone, 8 kHz mono 16-bit.
+                const int rate = 8000, secs = 60;
+                using (var f = new BinaryWriter(File.Create(System.IO.Path.Combine(dir, "tone.wav"))))
+                {
+                    int bytes = rate * secs * 2;
+                    f.Write(Encoding.ASCII.GetBytes("RIFF")); f.Write(36 + bytes); f.Write(Encoding.ASCII.GetBytes("WAVEfmt ")); f.Write(16); f.Write((short)1); f.Write((short)1);
+                    f.Write(rate); f.Write(rate * 2); f.Write((short)2); f.Write((short)16); f.Write(Encoding.ASCII.GetBytes("data")); f.Write(bytes);
+                    for (int n = 0; n < rate * secs; n++) f.Write((short)(3000 * Math.Sin(n * 2 * Math.PI * 440 / rate)));
+                }
+                Func<string, string, string, string> page = (file, title, more) =>
+                {
+                    string path = System.IO.Path.Combine(dir, file);
+                    File.WriteAllText(path, "<!doctype html><title>" + title + " - YouTube</title><audio id=a loop autoplay src=tone.wav></audio><script>navigator.mediaSession.metadata=new MediaMetadata({title:'" + title + "',artist:'Sample Show'});" + more + "</script>");
+                    return "\"" + new Uri(path).AbsoluteUri + "\"";
+                };
+                string one = page("plays.html", plays, ""), two = page("pauses.html", pauses, "setTimeout(function(){a.pause()},4000);");
+                string common = "--user-data-dir=\"" + System.IO.Path.Combine(dir, "profile") + "\" --no-first-run --no-default-browser-check --autoplay-policy=no-user-gesture-required --disable-gpu --disable-extensions --disable-background-networking ";
+                var m = Wait(WMC.GlobalSystemMediaTransportControlsSessionManager.RequestAsync(), 5000);
+                if (m == null) return "Windows' media controls didn't answer, skipped";
+                Func<string, WMC.GlobalSystemMediaTransportControlsSession> find = title =>
+                {
+                    foreach (var x in m.GetSessions())
+                    {
+                        try { var pr = Wait(x.TryGetMediaPropertiesAsync(), 1500); if (pr != null && (pr.Title ?? "").Trim() == title) return x; } catch { }
+                    }
+                    return null;
+                };
+                Func<string, bool, int, WMC.GlobalSystemMediaTransportControlsSession> until = (title, playing, ms) =>
+                {
+                    var w = Stopwatch.StartNew();
+                    while (w.ElapsedMilliseconds < ms) { var x = find(title); if (x != null && IsPlaying(x) == playing) return x; Thread.Sleep(250); }
+                    return null;
+                };
+                Process.Start(exe, common + one);
+                if (until(plays, true, 45000) == null) return "the browser didn't tell Windows about its sound here, skipped (players: " +
+                    string.Join(", ", m.GetSessions().Select(x => x.SourceAppUserModelId + (IsPlaying(x) ? " playing" : " paused")).ToArray()) + "; tabs: " + TabJump.TabNames(process) + ")";
+                Process.Start(exe, common + "--new-window " + two);
+                var told = until(pauses, false, 30000);
+                if (told == null) return "FAILED: the second page's pause wasn't seen";
+                Thread.Sleep(1500);
+                if (find(plays) != null) return "ok (this browser tells Windows about the playing tab by itself)";
+                var saw = new StringBuilder();
+                string said = TellPlaying(told, process, pauses, saw);
+                bool ok = until(plays, true, 6000) != null;
+                return (ok ? "ok" : "FAILED") + " (" + (said.Length > 0 ? said : "didn't ask") + " Saw: " + saw + "after: " + string.Join(", ", m.GetSessions().Select(x => x.SourceAppUserModelId + (IsPlaying(x) ? " playing" : " paused")).ToArray()) + ")";
+            }
+            catch (Exception ex) { return "FAILED: " + ex.Message; }
+            finally
+            {
+                foreach (var p in Process.GetProcessesByName(process))
+                    try { if (Procs.CommandLine((uint)p.Id).IndexOf(dir, StringComparison.OrdinalIgnoreCase) >= 0) p.Kill(); } catch { }
+                Thread.Sleep(1500);
+                try { Directory.Delete(dir, true); } catch { }
+            }
+        }
         static string WebProfileOf(MediaItem i) { try { return WebApps.ProfileFor(i); } catch { return ""; } }
 
         static bool IsPlaying(WMC.GlobalSystemMediaTransportControlsSession s)
@@ -13102,10 +13771,6 @@ namespace SoundMixer
         }
 
         static readonly HashSet<string> loggedArt = new HashSet<string>();
-        static readonly Dictionary<string, int> thumbTries = new Dictionary<string, int>();
-        // Each player's last song and a fingerprint of its picture, and when a new song first came with that same picture.
-        static readonly Dictionary<string, Tuple<string, BrowserArt.Prints>> lastArt = new Dictionary<string, Tuple<string, BrowserArt.Prints>>();
-        static readonly Dictionary<string, DateTime> staleSince = new Dictionary<string, DateTime>();
 
         static ImageSource ReadThumb(global::Windows.Storage.Streams.IRandomAccessStreamReference reference, out int srcW, out int srcH)
         {
@@ -13171,6 +13836,7 @@ namespace SoundMixer
         }
 #else
         static void Run() { }
+        internal static string ToldSelfCheck(string exe) { return "built without Windows' media controls, skipped"; }
         public static string Probe() { return "built without Windows' media controls"; }
 #endif
     }
@@ -13218,6 +13884,50 @@ namespace SoundMixer
             proc = OnForeground;
             hook = SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, IntPtr.Zero, proc, 0, 0, WINEVENT_OUTOFCONTEXT);
             foreach (var w in MainBrowserWindows()) known.Add(w);
+            bool signIn = JustSignedIn();
+            if (!signIn) foreach (var w in BrowserWindows()) seen.Add(w);
+            else
+            {
+                // Web apps set to open at sign-in can be up before Sound Mixer is, or open behind other windows.
+                var t = new Thread(delegate()
+                {
+                    for (int i = 0; i < 30; i++)
+                    {
+                        foreach (var w in BrowserWindows())
+                        {
+                            var opened = w;
+                            lock (seen) if (!seen.Add(w)) continue;
+                            Queue(delegate { Original(opened); });
+                        }
+                        Thread.Sleep(2000);
+                    }
+                }) { IsBackground = true, Name = "Sound Mixer sign-in" };
+                t.Start();
+            }
+        }
+
+        // Is this Sound Mixer's first start since you signed in to Windows, within 5 minutes of it? Only the first:
+        // after a restart (an update, say) an open window may be one you're listening to.
+        static bool JustSignedIn()
+        {
+            try
+            {
+                if (WebApps.All().Count == 0) return false;
+                int session = Process.GetCurrentProcess().SessionId;
+                foreach (var p in Process.GetProcessesByName("sihost"))   // Windows starts it at sign-in
+                    using (p)
+                    {
+                        if (p.SessionId != session) continue;
+                        long born = Procs.Started((uint)p.Id);
+                        if (born == 0) return false;
+                        string mark = Path.Combine(WebApps.Root, "signin.txt"), now = p.Id + " " + born;
+                        if (File.Exists(mark) && File.ReadAllText(mark) == now) return false;
+                        File.WriteAllText(mark, now);
+                        return DateTime.UtcNow - DateTime.FromFileTimeUtc(born) < TimeSpan.FromMinutes(5);
+                    }
+            }
+            catch (Exception ex) { Program.Log("Web apps: " + ex.Message); }
+            return false;
         }
 
         public static void Stop()
@@ -13278,6 +13988,16 @@ namespace SoundMixer
                 GetWindowThreadProcessId(hwnd, out pid);
                 lastFront = hwnd;
                 lastWasBrowser = isBrowser;
+                if (pid != selfPid && IsChromium(hwnd))
+                {
+                    bool first;
+                    lock (seen)
+                    {
+                        seen.RemoveWhere(w => !IsWindow(w));   // Windows hands a closed window's number out again
+                        first = seen.Add(hwnd);
+                    }
+                    if (first && WebApps.All().Count > 0) { var opened = hwnd; Queue(delegate { Original(opened); }); }
+                }
                 if (!Enabled || WebApps.All().Count == 0) return;   // switched off, or no web app has a slider of its own
                 // A browser window went to the back: remember what it was showing.
                 if (wasBrowser && was != hwnd) { var w0 = was; Queue(delegate { string a = TabJump.AddressOf(w0); lock (left) left[w0] = a; }); }
@@ -13293,12 +14013,197 @@ namespace SoundMixer
             catch { }
         }
 
+        // ---- the original of a web app that has its own slider
+        //
+        // Max (2026-12-28): his YouTube Music had a copy of its own but no slider, because he opened it from its
+        // taskbar button. Edge installs web apps like Store apps, and Windows owns their Start menu entry and pin, so
+        // those can't be pointed at the copy: they open the original, in the browser, on the browser's slider. (The
+        // browser's own "open in app" does the same for every web app.) So when the original's window opens, the
+        // copy's window takes its place. Only a window that has just opened counts: one that was open already may be
+        // playing, and is left alone, and so are the further windows it opens.
+        static readonly HashSet<IntPtr> seen = new HashSet<IntPtr>();
+        [DllImport("user32.dll")] static extern bool IsWindow(IntPtr h);
+
+        // Every browser window on screen that isn't in a web app's own copy.
+        static List<IntPtr> BrowserWindows()
+        {
+            var list = new List<IntPtr>();
+            try
+            {
+                EnumWindows(delegate(IntPtr h, IntPtr p)
+                {
+                    if (IsWindowVisible(h) && IsChromium(h) && !InCopy(h)) list.Add(h);
+                    return true;
+                }, IntPtr.Zero);
+            }
+            catch { }
+            return list;
+        }
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder sb, int max);
+        static string Title(IntPtr h) { var sb = new StringBuilder(256); GetWindowText(h, sb, sb.Capacity); return sb.ToString(); }
+
+        // In a web app's own copy, or not a browser's window at all.
+        static bool InCopy(IntPtr h)
+        {
+            uint pid;
+            GetWindowThreadProcessId(h, out pid);
+            return !WebApps.IsBrowser(Procs.ImagePath(pid)) || Procs.CommandLine(pid).IndexOf(WebApps.Root, StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
+        // On the worker: a window that just opened. True when the web app's own window took its place.
+        internal static bool Original(IntPtr window)
+        {
+            if (InCopy(window)) return false;
+            string id = "";
+            for (int i = 0; i < 20 && id.Length == 0; i++)   // the browser names a window as it opens, or a moment later
+            {
+                if (i > 0) Thread.Sleep(50);
+                id = Shortcut.WindowAumid(window);
+            }
+            var app = WebApps.ForOriginal(id, true);
+            if (app == null) return false;
+            if (BrowserWindows().Any(w => w != window && Shortcut.WindowAumid(w).Equals(id, StringComparison.OrdinalIgnoreCase))) return false;
+            var open = WebApps.Windows(app);
+            bool started = open.Count == 0;
+            if (started)
+            {
+                // Closed a moment ago, the copy can still be shutting down (it takes about a quarter of a second). A start
+                // made then is handed to it and lost, or now and then hangs with it, so let it finish first. Measured in
+                // CI on 2026-12-28: 12 of 480 starts lost without waiting, none of 480 with it.
+                var quit = Stopwatch.StartNew();
+                while (WebApps.Running(app) && WebApps.Windows(app).Count == 0 && quit.ElapsedMilliseconds < 5000) Thread.Sleep(50);
+                open = WebApps.Windows(app);
+                started = open.Count == 0;
+                if (started) WebApps.Launch(app);
+            }
+            var t = Stopwatch.StartNew();
+            bool again = false;
+            while (open.Count == 0 && t.ElapsedMilliseconds < 15000)
+            {
+                Thread.Sleep(100);
+                open = WebApps.Windows(app);
+                // Gone again without a window: the start was lost after all, so once more.
+                if (open.Count == 0 && !again && t.ElapsedMilliseconds > 2000 && !WebApps.Running(app)) { again = true; WebApps.Launch(app); }
+            }
+            if (open.Count == 0) { Program.Log(app.Name + ": its own window didn't open, so the one in " + app.BrowserName + " stays."); return false; }
+            PostMessage(window, 0x10, IntPtr.Zero, IntPtr.Zero);   // WM_CLOSE
+            TabJump.BringToFront(open[0]);
+            Program.Log(app.Name + " was opened in " + app.BrowserName + "; its own window " + (started ? "opened" : "came forward") + " instead, so it has its own slider.");
+            return true;
+        }
+
+        // Self-test, with a real browser: a "main" copy opens the original's window; the web app's own window must take
+        // its place, the same one must come forward the next time, and a second window of an open original stays.
+        internal static string OriginalCheck(string exe)
+        {
+            var fails = new List<string>();
+            const string yt = "cinhimbnkkaeohfgghhklpknlkffjgod";
+            if (!WebApps.IsCrx("Chrome._crx_cinhimbnkkghhklpknlkffjgod", yt) || !WebApps.IsCrx("MSEdge._crx_" + yt + ".Profile1", yt)
+                || WebApps.IsCrx("Chrome._crx_pjibgclleladliembfgfagdaldikeohf", yt) || WebApps.IsCrx("Chrome", yt)) fails.Add("app ids read wrong");
+            var a = new WebApps.App { Id = "selftest-original", Name = "Original Test", Browser = exe, AppId = "x" };
+            // The "main" browser runs outside the web apps' folder, as a real one does.
+            string main = Path.Combine(Path.GetTempPath(), "oyster-original-" + Guid.NewGuid().ToString("N").Substring(0, 8));
+            Func<List<IntPtr>> mains = delegate
+            {
+                var l = new List<IntPtr>();
+                foreach (var w in BrowserWindows())
+                {
+                    uint pid; GetWindowThreadProcessId(w, out pid);
+                    if (Procs.CommandLine(pid).IndexOf(main, StringComparison.OrdinalIgnoreCase) >= 0 && Title(w).StartsWith("Original Test") && Shortcut.WindowAumid(w).Length > 0) l.Add(w);
+                }
+                return l;
+            };
+            Func<int, bool> wait = delegate(int n)
+            {
+                for (int i = 0; i < 150; i++) { if (mains().Count == n) return true; Thread.Sleep(100); }
+                return false;
+            };
+            Func<string> state = delegate
+            {
+                int n = 0;
+                foreach (var p in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(exe)))
+                    try { string cl = Procs.CommandLine((uint)p.Id); if (cl.IndexOf(main, StringComparison.OrdinalIgnoreCase) >= 0 && cl.IndexOf("--type=", StringComparison.OrdinalIgnoreCase) < 0) n++; } catch { }
+                return " (main browser " + (n > 0 ? "running" : "not running") + ", " + mains().Count + " of its windows)";
+            };
+            Action openMain = delegate
+            {
+                Process.Start(new ProcessStartInfo(exe, "--user-data-dir=\"" + main + "\" --app=\"" + a.Url + "\" --no-first-run --no-default-browser-check") { UseShellExecute = false });
+            };
+            try
+            {
+                Directory.CreateDirectory(a.Profile);
+                string page = Path.Combine(a.Folder, "page.html");
+                File.WriteAllText(page, "<!doctype html><title>Original Test</title><p>Sound Mixer self-test");
+                a.Url = new Uri(page).AbsoluteUri;
+                // The main browser has a window of its own throughout, as it does on a real PC. Without one it shuts down
+                // each time the original closes, and a request to open it again in that moment is lost (CI, 2026-12-28).
+                Process.Start(new ProcessStartInfo(exe, "--user-data-dir=\"" + main + "\" --no-first-run --no-default-browser-check about:blank") { UseShellExecute = false });
+                bool up = false;
+                for (int i = 0; i < 150 && !up; i++)
+                {
+                    Thread.Sleep(100);
+                    up = BrowserWindows().Any(delegate(IntPtr w) { uint pid; GetWindowThreadProcessId(w, out pid); return Title(w).Length > 0 && Procs.CommandLine(pid).IndexOf(main, StringComparison.OrdinalIgnoreCase) >= 0; });
+                }
+                if (!up) return "FAILED: the main browser didn't open";
+                openMain();
+                if (!wait(1)) return "FAILED: the original's window didn't open" + state();
+                var first = mains()[0];
+                string id = Shortcut.WindowAumid(first);
+                string ini = "Name=" + a.Name + "\r\nUrl=" + a.Url + "\r\nBrowser=" + exe + "\r\nAppId=x\r\nLink0=C:\\none.lnk>C:\\none.exe>>";
+                File.WriteAllText(Path.Combine(a.Folder, "app.ini"), ini + "Some.Other.App>\r\n");
+                WebApps.Reset();
+                if (Original(first)) fails.Add("another app's window was replaced");
+                File.WriteAllText(Path.Combine(a.Folder, "app.ini"), ini + id + ">\r\n");
+                WebApps.Reset();
+                if (!Original(first)) fails.Add("its own window didn't take the original's place");
+                if (!wait(0)) fails.Add("the original stayed open");
+                if (WebApps.Windows(a).Count != 1) fails.Add("own windows: " + WebApps.Windows(a).Count);
+                for (int round = 2; round <= 5 && fails.Count == 0; round++)
+                {
+                    openMain();
+                    if (!wait(1)) { fails.Add("time " + round + ": the original didn't open again" + state()); break; }
+                    if (!Original(mains()[0])) fails.Add("time " + round + ": not replaced");
+                    if (!wait(0)) fails.Add("time " + round + ": the original stayed open" + state());
+                    if (WebApps.Windows(a).Count != 1) fails.Add("time " + round + ": own windows: " + WebApps.Windows(a).Count);
+                }
+                // Its own window closed, and the app opened again at once: the copy may still be shutting down and lose the
+                // request. Its own window must come all the same.
+                for (int round = 1; round <= 3 && fails.Count == 0; round++)
+                {
+                    openMain();
+                    if (!wait(1)) { fails.Add("after closing " + round + ": the original didn't open" + state()); break; }
+                    var original = mains()[0];
+                    foreach (var w in WebApps.Windows(a)) PostMessage(w, 0x10, IntPtr.Zero, IntPtr.Zero);
+                    for (int i = 0; i < 500 && WebApps.Windows(a).Count > 0; i++) Thread.Sleep(10);
+                    bool quitting = WebApps.Running(a);
+                    if (!Original(original)) fails.Add("after closing " + round + ": its own window didn't come back (the copy was " + (quitting ? "still shutting down" : "gone") + ")");
+                    if (!wait(0)) fails.Add("after closing " + round + ": the original stayed open" + state());
+                }
+                openMain(); wait(1); openMain();
+                if (!wait(2)) fails.Add("two originals didn't open");
+                else if (Original(mains()[0]) || mains().Count != 2) fails.Add("an original that was already open lost a window");
+            }
+            catch (Exception ex) { fails.Add("error: " + ex.Message); }
+            finally
+            {
+                WebApps.Stop(a, 10000);
+                foreach (var p in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(exe)))
+                    try { if (Procs.CommandLine((uint)p.Id).IndexOf(main, StringComparison.OrdinalIgnoreCase) >= 0) p.Kill(); } catch { }
+                Thread.Sleep(1500);
+                try { Directory.Delete(a.Folder, true); } catch { }
+                try { Directory.Delete(main, true); } catch { }
+                WebApps.Reset();
+            }
+            return fails.Count == 0 ? "ok" : "FAILED: " + string.Join("; ", fails.ToArray());
+        }
+
         static void Queue(Action a)
         {
             lock (work)
             {
                 work.Enqueue(a);
-                if (work.Count > 20) work.Dequeue();
+                if (work.Count > 100) work.Dequeue();
                 if (worker == null)
                 {
                     worker = new Thread(delegate()
@@ -13403,6 +14308,183 @@ namespace SoundMixer
         }
     }
 
+    // ---- which picture the media card shows for the song or video playing now
+    //
+    // Max (2026-12-23): the card showed an Edge YouTube video's title over the last video's picture. A browser names
+    // the new video before it has fetched its picture, and Windows keeps handing over the old one until then. Up to
+    // 1.76 Sound Mixer held back a picture that matched the last song's for 4 s, then took it as the real one and
+    // never read it again for that song, so a new picture that came later never showed. And it read pictures only
+    // while the mixer was open, so a video played while it was closed wasn't known as "the last one" at all.
+    // Now:
+    //  - the picture is read again for the whole song (every second at first, then every few seconds), so the card
+    //    always follows what the player hands Windows, and a late picture replaces the old one;
+    //  - a picture seen with any of the player's last few songs isn't shown for the first 4 s of another song (songs
+    //    from one album really do share a picture, so after that it's shown, and still replaced if a new one comes);
+    //  - each song's picture is noted even while the mixer is closed (a small read per song, then now and then).
+    // An unchanged picture keeps the same image, so the card doesn't redraw.
+    static class ArtTrack
+    {
+        internal class Art
+        {
+            public string Key = "";
+            public DateTime First, NextRead;
+            public ImageSource Small, Shown;      // the picture Windows hands over, and what the card shows (maybe a bigger copy)
+            public BrowserArt.Prints Print;       // the fingerprint of Small
+            public bool Logged;
+        }
+
+        internal delegate ImageSource Reader(out bool failed);
+
+        public static readonly TimeSpan Hold = TimeSpan.FromSeconds(4);
+        static readonly object gate = new object();
+        static readonly Dictionary<string, Art> arts = new Dictionary<string, Art>();
+        static readonly Dictionary<string, List<Tuple<string, BrowserArt.Prints>>> earlier = new Dictionary<string, List<Tuple<string, BrowserArt.Prints>>>();
+
+        // The player's picture for this song, read again when it's due. read gives the picture now (null when the
+        // player has none) and says when it couldn't be read this time (then the last one stays).
+        internal static Art Update(string id, string key, DateTime now, bool open, Reader read)
+        {
+            Art a;
+            lock (gate)
+            {
+                if (!arts.TryGetValue(id, out a) || a.Key != key)
+                {
+                    // A song that lasted only a moment is usually the page filling in its title and artist one by one.
+                    if (a != null && a.Print != null && now - a.First >= TimeSpan.FromSeconds(1.5)) Remember(id, a.Key, a.Print);
+                    a = new Art { Key = key, First = now, NextRead = now };
+                    arts[id] = a;
+                }
+                if (now < a.NextRead) return a;
+            }
+            bool failed;
+            var pic = read(out failed);
+            lock (gate)
+            {
+                var age = now - a.First;
+                a.NextRead = now + (age < TimeSpan.FromSeconds(20) ? TimeSpan.FromSeconds(open ? 1 : 3) : TimeSpan.FromSeconds(open ? 5 : 30));
+                if (failed) return a;
+                if (pic == null) { a.Small = a.Shown = null; a.Print = null; return a; }
+                var bs = pic as BitmapSource;
+                var print = bs != null ? BrowserArt.Print(bs) : null;
+                if (print == null) { if (a.Small == null) a.Small = a.Shown = pic; return a; }
+                if (age < Hold && SeenBefore(id, key, print))
+                {
+                    if (!a.Logged) Program.Log("Media card: " + id + " still sends an earlier song's picture; waiting for the new one.");
+                    a.Logged = true;
+                    a.Small = a.Shown = null; a.Print = null;
+                    return a;
+                }
+                if (a.Print != null && BrowserArt.Differ(a.Print, print) < 3) return a;
+                if (a.Print != null || a.Logged) Program.Log("Media card: " + id + " sent " + (a.Logged ? "its" : "a new") + " picture " + (int)age.TotalSeconds + " s into the song; showing it.");
+                a.Small = a.Shown = pic; a.Print = print;
+                return a;
+            }
+        }
+
+        static void Remember(string id, string key, BrowserArt.Prints print)
+        {
+            List<Tuple<string, BrowserArt.Prints>> list;
+            if (!earlier.TryGetValue(id, out list)) earlier[id] = list = new List<Tuple<string, BrowserArt.Prints>>();
+            list.RemoveAll(e => e.Item1 == key);
+            list.Insert(0, Tuple.Create(key, print));
+            if (list.Count > 6) list.RemoveAt(list.Count - 1);
+        }
+
+        static bool SeenBefore(string id, string key, BrowserArt.Prints print)
+        {
+            List<Tuple<string, BrowserArt.Prints>> list;
+            if (!earlier.TryGetValue(id, out list)) return false;
+            foreach (var e in list) if (e.Item1 != key && BrowserArt.Differ(e.Item2, print) < 3) return true;
+            return false;
+        }
+
+        // The pictures of the player's earlier songs, so a bigger copy of one of them is never taken for this song's.
+        public static List<BrowserArt.Prints> Earlier(string id, string key)
+        {
+            lock (gate)
+            {
+                List<Tuple<string, BrowserArt.Prints>> list;
+                if (!earlier.TryGetValue(id, out list)) return new List<BrowserArt.Prints>();
+                return list.Where(e => e.Item1 != key).Select(e => e.Item2).ToList();
+            }
+        }
+
+        // Forgets players that are gone.
+        public static void Keep(ICollection<string> ids)
+        {
+            lock (gate)
+            {
+                foreach (var old in arts.Keys.ToList()) if (!ids.Contains(old) && !old.StartsWith("selftest:")) arts.Remove(old);
+                foreach (var old in earlier.Keys.ToList()) if (!ids.Contains(old) && !old.StartsWith("selftest:")) earlier.Remove(old);
+            }
+        }
+
+        // Self-test: a browser that names a new video while still sending the last video's picture, then sends the
+        // new one late, after the 4 s hold (as Edge did on Max's PC). The card must never show the old picture for
+        // the new video while it's held, must show the new picture as soon as it comes, and must keep the same image
+        // while the picture doesn't change.
+        internal static string SelfCheck()
+        {
+            string id = "selftest:" + Guid.NewGuid().ToString("N");
+            try
+            {
+                Func<Color, Color, BitmapSource> art = delegate(Color c1, Color c2)
+                {
+                    var wb = new WriteableBitmap(160, 90, 96, 96, PixelFormats.Bgra32, null);
+                    var px = new byte[160 * 90 * 4];
+                    for (int y = 0; y < 90; y++)
+                        for (int x = 0; x < 160; x++)
+                        {
+                            var c = (x / 20 + y / 15) % 2 == 0 ? c1 : c2;
+                            int i = (y * 160 + x) * 4;
+                            px[i] = c.B; px[i + 1] = c.G; px[i + 2] = c.R; px[i + 3] = 255;
+                        }
+                    wb.WritePixels(new Int32Rect(0, 0, 160, 90), px, 160 * 4, 0);
+                    wb.Freeze();
+                    return wb;
+                };
+                var picA = art(Colors.OrangeRed, Colors.Navy);
+                var picB = art(Colors.LimeGreen, Colors.White);
+                ImageSource sending = picA;
+                Reader read = delegate(out bool failed)
+                {
+                    failed = false;
+                    if (sending == null) return null;
+                    // A fresh copy each time, as Windows hands over.
+                    var copy = new WriteableBitmap((BitmapSource)sending); copy.Freeze(); return copy;
+                };
+                var t0 = new DateTime(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc);
+                Func<double, string, ImageSource> at = (sec, key) => Update(id, key, t0.AddSeconds(sec), true, read).Shown;
+                Func<ImageSource, BitmapSource, bool> looks = (shown, want) =>
+                    shown is BitmapSource && BrowserArt.Differ(BrowserArt.Print((BitmapSource)shown), BrowserArt.Print(want)) < 3;
+
+                // Video A plays for a while, with its picture.
+                var first = at(0, "A|ch");
+                if (!looks(first, picA)) return "FAILED: the first video's picture didn't show";
+                if (at(1, "A|ch") != first || at(30, "A|ch") != first) return "FAILED: an unchanged picture was swapped for a new image (the card would redraw)";
+                // Video B starts; the browser still sends A's picture for 6 s.
+                for (double sec = 40; sec < 44; sec += 0.5)
+                    if (at(sec, "B|ch") != null) return "FAILED: the last video's picture showed for the new one " + (sec - 40) + " s in";
+                // Past the hold the same picture is taken as real (one album's songs share a picture)...
+                var held = at(44.5, "B|ch");
+                if (!looks(held, picA)) return "FAILED: after the hold, the shared picture didn't show";
+                // ...and the new picture, when it comes, replaces it within a read or two.
+                sending = picB;
+                var late = at(46, "B|ch");
+                if (!looks(late, picB)) return "FAILED: the new picture that came late didn't replace the old one";
+                // Video C, much later, with A's picture again: A is still known as an earlier one.
+                sending = picA;
+                if (at(200, "C|ch") != null) return "FAILED: a picture from two videos back showed for the new one";
+                // The player hands over no picture: none shows.
+                sending = null;
+                if (at(206, "C|ch") != null) return "FAILED: a picture showed while the player had none";
+                return "ok";
+            }
+            catch (Exception ex) { return "FAILED: " + ex.Message; }
+            finally { lock (gate) { arts.Remove(id); earlier.Remove(id); } }
+        }
+    }
+
     // ---- the full-size picture, from the browser's own saved copy
     //
     // Max (2026-12-12): "why is this background art still so low resolution? is there a workaround?" Chrome and Edge
@@ -13421,11 +14503,12 @@ namespace SoundMixer
         static Thread worker;
         public static Action Ready;   // a bigger picture was found: look at the players again
 
-        class Job { public string Key = "", Process = "", WebProfile = ""; public BitmapSource Small; }
+        class Job { public string Key = "", Process = "", WebProfile = ""; public BitmapSource Small; public List<Prints> Others = new List<Prints>(); }
+        static readonly Dictionary<string, Prints> askedFor = new Dictionary<string, Prints>();
 
         // On the media thread, with the small picture: a bigger one if it's been found, else null (and a look is
         // asked for, at most three times per song: now, and twice more as the page may load its picture later).
-        public static ImageSource Bigger(string id, string songKey, string process, string webProfile, ImageSource small)
+        public static ImageSource Bigger(string id, string songKey, string process, string webProfile, ImageSource small, Prints smallPrint, List<Prints> others)
         {
             var bs = small as BitmapSource;
             if (bs == null || Math.Min(bs.PixelWidth, bs.PixelHeight) >= 300) return null;
@@ -13437,18 +14520,21 @@ namespace SoundMixer
                 Tuple<ImageSource, Prints> hit;
                 if (found.TryGetValue(key, out hit))
                 {
-                    var now = Print(bs);
-                    if (now != null && Differ(now, hit.Item2) < 10) return hit.Item1;
+                    if (Differ(smallPrint, hit.Item2) < 10) return hit.Item1;
                     found.Remove(key); tries.Remove(key); due.Remove(key);
                     Program.Log("Media card: the small picture changed after the full one was found; looking again.");
                 }
+                // A new small picture for the same song (the page sent its own late) gets looks of its own.
+                Prints was;
+                if (askedFor.TryGetValue(key, out was) && Differ(was, smallPrint) >= 3) { tries.Remove(key); due.Remove(key); }
                 int n; tries.TryGetValue(key, out n);
                 DateTime when; due.TryGetValue(key, out when);
                 if (n >= 3 || DateTime.UtcNow < when) return null;
                 tries[key] = n + 1;
+                askedFor[key] = smallPrint;
                 due[key] = DateTime.UtcNow.AddSeconds(n == 0 ? 4 : 10);
-                if (tries.Count > 300) { tries.Clear(); due.Clear(); }
-                jobs.Enqueue(new Job { Key = key, Process = process.ToLowerInvariant(), WebProfile = webProfile ?? "", Small = bs });
+                if (tries.Count > 300) { tries.Clear(); due.Clear(); askedFor.Clear(); }
+                jobs.Enqueue(new Job { Key = key, Process = process.ToLowerInvariant(), WebProfile = webProfile ?? "", Small = bs, Others = others ?? new List<Prints>() });
                 if (worker == null)
                 {
                     worker = new Thread(Work) { IsBackground = true, Name = "Sound Mixer art", Priority = ThreadPriority.BelowNormal };
@@ -13549,6 +14635,9 @@ namespace SoundMixer
                 if (print == null || Math.Min(w, h) < Math.Min(job.Small.PixelWidth, job.Small.PixelHeight) * 1.5) continue;
                 if (Math.Abs(print.Aspect - aspect) / aspect > 0.07) continue;
                 double score = Differ(small, print);
+                // Closer to an earlier song's picture than to this one's: that's the earlier song's, still in the cache.
+                // (An earlier song with this very picture, from the same album, doesn't count.)
+                if (job.Others.Any(o => Differ(o, small) >= 3 && Differ(o, print) <= score)) continue;
                 if (score < 16 && (score < bestScore - 2 || (score < bestScore + 2 && w * h > bestW * bestH))) { best = img; bestScore = score; bestW = w; bestH = h; }
             }
             if (best == null) { Program.Log("Media card: no bigger copy of the picture in the browser's saved files (" + looked + " pictures of " + files.Count + " recent files, " + t.ElapsedMilliseconds + " ms)."); return null; }
@@ -14407,11 +15496,14 @@ namespace SoundMixer
         static IntPtr FrontWindow(MediaItem item)
         {
             if (item == null || string.IsNullOrEmpty(item.Process) || !Browsers.Contains(item.Process.ToLowerInvariant())) return IntPtr.Zero;
-            string title = Normalize(item.Title);
-            if (title.Length < 3) return IntPtr.Zero;
-            if (title.Length > 40) title = title.Substring(0, 40);
+            IntPtr best = IntPtr.Zero;
+            int bestMatch = 1;   // the title just somewhere in the window's title (a search for it) isn't enough
             foreach (var w in BrowserWindows(item.Process.ToLowerInvariant()))
-                if (Normalize(Title(w)).Contains(title)) return w;
+            {
+                int match = TitleMatch(Title(w), item.Title);
+                if (match > bestMatch) { best = w; bestMatch = match; }
+            }
+            if (best != IntPtr.Zero) return best;
             return IntPtr.Zero;
         }
 
@@ -14507,27 +15599,178 @@ namespace SoundMixer
             return plain;
         }
 
-        static Tab FindTab(MediaItem item, List<IntPtr> windows, out int seen)
+        // The tab the card's media plays in, out of every tab in these windows. Every window is looked at before one is
+        // picked: two tabs of the same show or channel (two episodes of a podcast, say) look alike, so the first
+        // good-looking one can be the wrong one. unread: some window gave no tabs.
+        static Tab FindTab(MediaItem item, List<IntPtr> windows, List<IntPtr> own, out int seen, out bool unread)
         {
-            var candidates = new List<string>();
-            foreach (var s in new[] { item.Title, item.Artist })
+            var tabs = new List<Tab>();
+            unread = false;
+            // Reading a window with a few hundred tabs takes most of a second, so the ones already showing the title go
+            // first, and a tab that fits in every way (its title, and sound when the media plays) ends the search.
+            foreach (var w in windows.OrderByDescending(x => TitleMatch(Title(x), item.Title) >= 2))
             {
-                string n = Normalize(s);
-                if (n.Length >= 3 && !candidates.Contains(n)) candidates.Add(n);
-            }
-            seen = 0;
-            Tab best = null;
-            foreach (var w in windows)
-            {
-                foreach (var tab in Tabs(w))
+                var here = Tabs(w);
+                if (here.Count == 0) unread = true;
+                string title = Title(w);
+                foreach (var tab in here)
                 {
-                    seen++;
-                    tab.Score = Score(tab.Name, candidates);
-                    if (tab.Score > 0 && (best == null || tab.Score > best.Score)) best = tab;
+                    tab.Own = own.Contains(w);
+                    tab.Front = Normalize(title).StartsWith(Normalize(PageTitle(tab.Name)), StringComparison.Ordinal);
                 }
-                if (best != null && best.Score >= 1050) break;
+                tabs.AddRange(here);
+                if (here.Any(t => TitleMatch(t.Name, item.Title) >= 3 && AudioPart(t.Name) >= 0 == item.Playing)) break;
             }
-            return best;
+            seen = tabs.Count;
+            return Pick(item, tabs);
+        }
+
+        // The media's own title decides. Among tabs that carry it equally well: the one making sound if the media is
+        // playing (or a silent one if it's paused), then the player's own profile, the artist, and the tab in front in
+        // its window. With no such title anywhere (some sites name their tab another way), sound and the artist can
+        // point to a tab, but only if they point to just one. Null rather than a guess.
+        static Tab Pick(MediaItem item, List<Tab> tabs)
+        {
+            string artist = Normalize(item.Artist);
+            Tab best = null;
+            bool tie = false;
+            foreach (var tab in tabs)
+            {
+                int match = TitleMatch(tab.Name, item.Title);
+                bool sound = AudioPart(tab.Name) >= 0;
+                bool byArtist = artist.Length >= 3 && FindWhole(Normalize(tab.Name), artist) >= 0;
+                if (match == 0)
+                {
+                    bool playingHere = item.Playing && sound;
+                    // YouTube always puts the video's title in the tab, so a silent YouTube tab without it is another video.
+                    bool youTube = Normalize(PageTitle(tab.Name)).EndsWith("- youtube", StringComparison.Ordinal);
+                    if (!playingHere && (youTube || !(byArtist || SameWords(item.Title, tab.Name)))) continue;
+                }
+                tab.Score = match * 100 + (sound == item.Playing ? 40 : 0) + (tab.Own ? 20 : 0) + (byArtist ? 10 : 0) + (tab.Front ? 5 : 0);
+                if (best == null || tab.Score > best.Score) { best = tab; tie = false; }
+                else if (tab.Score == best.Score) tie = true;
+            }
+            return best != null && best.Score < 100 && tie ? null : best;
+        }
+
+        // The browser's tab making sound right now, by its name, when that isn't the media Windows was told about ("" if
+        // it is, or if no tab says it makes sound).
+        // saw: what was read, for the self-test.
+        internal static string OtherTabWithSound(string process, string mediaTitle, StringBuilder saw)
+        {
+            if (automation == null) automation = CreateAutomation();
+            if (automation == null) return "";
+            string other = "";
+            var wait = Stopwatch.StartNew();
+            var read = new HashSet<IntPtr>();
+            while (true)
+            {
+                bool unread = false, itself = false;
+                foreach (var w in BrowserWindows((process ?? "").ToLowerInvariant()))
+                {
+                    if (read.Contains(w)) continue;
+                    var tabs = Tabs(w);
+                    if (tabs.Count == 0) unread = true; else read.Add(w);
+                    if (saw != null) saw.Append(wait.ElapsedMilliseconds + " ms: " + (tabs.Count == 0 ? "no tabs" : string.Join(" / ", tabs.Select(t => t.Name).ToArray())) + "; ");
+                    foreach (var tab in tabs)
+                    {
+                        int at = AudioPart(tab.Name);
+                        if (at < 0 || tab.Name.IndexOf("muted", at, StringComparison.OrdinalIgnoreCase) >= 0) continue;
+                        if (TitleMatch(tab.Name, mediaTitle) >= 2) { itself = true; break; }
+                        if (other.Length == 0) other = PageTitle(tab.Name);
+                    }
+                    if (itself) break;
+                }
+                if (itself)
+                {
+                    // The mark stays on a tab for a few seconds after it's paused, so look again once it's had time to go.
+                    // A tab that keeps it plays something else besides (a second player on its page): left alone.
+                    if (wait.ElapsedMilliseconds > 8000) return "";
+                    other = "";
+                    read.Clear();
+                    Thread.Sleep(1000);
+                    continue;
+                }
+                // A browser never asked for its tabs before can say it has none for a moment: look again a little later.
+                if (other.Length > 0 || !unread || wait.ElapsedMilliseconds > 8000) return other;
+                Thread.Sleep(250);
+            }
+        }
+        internal static string TabNames(string process) { return string.Join(" / ", BrowserWindows(process).SelectMany(w => Tabs(w).Select(t => t.Name).DefaultIfEmpty("[" + Title(w) + "]")).ToArray()); }
+        internal static bool IsBrowser(string process) { return Browsers.Contains((process ?? "").ToLowerInvariant()); }
+
+        // How well a tab's name (or a window's title) carries the media's title: 4 it's the title and at most the
+        // site's name, 3 the title and then more, 2 the title running on, or its start cut short with "...", 1 the title is
+        // somewhere inside (a search for it, say), 0 not there.
+        static int TitleMatch(string name, string mediaTitle)
+        {
+            string title = Normalize(mediaTitle);
+            string page = Normalize(PageTitle(name));
+            if (title.Length < 2 || page.Length == 0) return 0;
+            int at = FindWhole(page, title);
+            if (at >= 0 && !page.Substring(0, at).Any(char.IsLetterOrDigit))   // a play mark or the like may come before it
+            {
+                string after = page.Substring(at + title.Length).Trim();
+                if (after.Length == 0) return 4;
+                if ("-|\u2013\u2014\u2022\u00b7".IndexOf(after[0]) < 0) return 2;
+                return after.IndexOf(" - ", 1, StringComparison.Ordinal) < 0 && after.IndexOf(" | ", 1, StringComparison.Ordinal) < 0 ? 4 : 3;
+            }
+            if (at > 0) return title.Length >= 4 ? 1 : 0;
+            string whole = PageTitle(name);
+            int dots = whole.IndexOf('\u2026');
+            if (dots < 0) dots = whole.IndexOf("...", StringComparison.Ordinal);
+            if (dots < 0) return 0;
+            string start = Normalize(whole.Substring(0, dots));
+            return start.Length >= 20 && title.StartsWith(start, StringComparison.Ordinal) ? 2 : 0;
+        }
+
+        // Where a text stands in another as whole words ("Episode 1" isn't in "Episode 12"); -1 if nowhere.
+        static int FindWhole(string text, string part)
+        {
+            if (part.Length == 0) return -1;
+            for (int at = text.IndexOf(part, StringComparison.Ordinal); at >= 0; at = text.IndexOf(part, at + 1, StringComparison.Ordinal))
+            {
+                int end = at + part.Length;
+                if (at > 0 && char.IsLetterOrDigit(text[at - 1]) && char.IsLetterOrDigit(part[0])) continue;
+                if (end < text.Length && char.IsLetterOrDigit(text[end]) && char.IsLetterOrDigit(part[part.Length - 1])) continue;
+                return at;
+            }
+            return -1;
+        }
+
+        // Most of the title's words are in the tab's name, and every number in it (episode 158 isn't episode 213).
+        static bool SameWords(string title, string tab)
+        {
+            string t = Normalize(title), n = Normalize(tab);
+            foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(t, "[0-9]+"))
+                if (FindWhole(n, m.Value) < 0) return false;
+            return Overlap(t, n) >= 60;
+        }
+
+        // Browsers add " - Audio playing" (or similar) to the name of a tab making sound. Where that starts; -1 if it isn't there.
+        static int AudioPart(string name)
+        {
+            for (int at = name.LastIndexOf(" - ", StringComparison.Ordinal); at > 0; at = name.LastIndexOf(" - ", at - 1, StringComparison.Ordinal))
+            {
+                int end = name.IndexOf(" - ", at + 3, StringComparison.Ordinal);
+                string part = (end < 0 ? name.Substring(at + 3) : name.Substring(at + 3, end - at - 3)).Trim();
+                if (part.Length > 6 && part.Length <= 30 && part.StartsWith("audio", StringComparison.OrdinalIgnoreCase) && !char.IsLetterOrDigit(part[5])) return at;
+            }
+            return -1;
+        }
+
+        // A tab's name without what the browser adds (sound, memory use, asleep) and without "(3) ", a count of new messages.
+        static string PageTitle(string name)
+        {
+            name = name ?? "";
+            int cut = AudioPart(name);
+            if (cut >= 0) name = name.Substring(0, cut);
+            foreach (var extra in new[] { " - Memory usage", " - High memory usage", " - Discarded", " - Sleeping" })
+            {
+                int at = name.LastIndexOf(extra, StringComparison.OrdinalIgnoreCase);
+                if (at > 0) name = name.Substring(0, at);
+            }
+            return System.Text.RegularExpressions.Regex.Replace(name, "^\\s*\\([0-9]+\\+?\\)\\s*", "");
         }
 
         static IUIAutomation automation;
@@ -14586,24 +15829,34 @@ namespace SoundMixer
             var rest = windows.Where(w => !first.Contains(w)).ToList();
             if (first.Count + rest.Count == 0) return "no open " + process + " windows.";
             IntPtr fallback = first.Count > 0 ? first[0] : rest[0];
-            string title = Normalize(item.Title);
-            if (title.Length >= 6)
-                foreach (var w in first.Concat(rest))
-                    if (Normalize(Title(w)).Contains(title))
-                        return "the tab was already in front in its window; " + (BringToFront(w) ?? "Windows refused to bring it forward") + ".";
-
             if (automation == null) automation = CreateAutomation();
             if (automation == null) { BringToFront(fallback); return "UI Automation isn't available; brought the browser forward."; }
-            int seen = 0, more;
-            Tab best = first.Count > 0 ? FindTab(item, first, out seen) : null;
-            // The player's own windows have no tabs at all: a web app in its own window. That's the place.
-            if (best == null && first.Count > 0 && seen == 0)
-                return "brought the player's own window forward: " + (BringToFront(first[0]) ?? "Windows refused") + ".";
-            if (best == null && rest.Count > 0) { best = FindTab(item, rest, out more); seen += more; }
+            // A web app, installed or with its own slider, has a window of its own, without tabs.
+            if (first.Count > 0 && (WebApps.IsWebAppPlayer(item) || WebApps.IsSeparate(item)))
+            {
+                IntPtr mine = first.FirstOrDefault(w => TitleMatch(Title(w), item.Title) > 0);
+                return "brought the player's own window forward: " + (BringToFront(mine != IntPtr.Zero ? mine : first[0]) ?? "Windows refused") + ".";
+            }
+            // A browser that was never asked for its tabs before can say it has none for a moment (seen with Chrome).
+            // So while the title isn't found and some window gave no tabs, keep looking a little.
+            var all = first.Concat(rest).ToList();
+            int seen;
+            bool unread;
+            var wait = Stopwatch.StartNew();
+            Tab best = FindTab(item, all, own, out seen, out unread);
+            while (unread && (best == null || best.Score < 300) && wait.ElapsedMilliseconds < 2000)
+            {
+                // A window without tabs that shows the media itself: a web app's.
+                foreach (var w in all)
+                    if (TitleMatch(Title(w), item.Title) >= 3 && wait.ElapsedMilliseconds >= 600 && Tabs(w).Count == 0)
+                        return "the player's window has no tabs; " + (BringToFront(w) ?? "Windows refused to bring it forward") + ".";
+                Thread.Sleep(100);
+                best = FindTab(item, all, own, out seen, out unread);
+            }
             if (best == null)
             {
                 BringToFront(fallback);
-                return "none of " + seen + " tabs matched, so the browser was brought forward.";
+                return "none of " + seen + " tabs was surely the player's, so the browser was brought forward.";
             }
             string raised = BringToFront(best.Window);
             string how = Select(best);
@@ -14648,7 +15901,7 @@ namespace SoundMixer
             return sb.ToString();
         }
 
-        class Tab { public IUIAutomationElement Element; public string Name = ""; public IntPtr Window; public int Score; }
+        class Tab { public IUIAutomationElement Element; public string Name = ""; public IntPtr Window; public int Score; public bool Own, Front; }
 
         // ---- like and dislike, with the player's own buttons
         // Windows' media controls carry no like or dislike, so the card reads the app's own buttons with UI
@@ -15095,6 +16348,35 @@ namespace SoundMixer
         // Self-test: a real browser window with a paused "video" tab behind a newer tab, minimized. Clicking the
         // card must bring the window back on the video's tab, not on the newer one (the window carries the same
         // app id Windows' media controls report for the browser, so it used to count as "the player's own window").
+        // Which tab is picked, from made-up tab names. "" when all is well.
+        static string PickCheck()
+        {
+            var bad = new List<string>();
+            Action<string, MediaItem, int, string[]> check = delegate(string what, MediaItem item, int want, string[] names)
+            {
+                var tabs = names.Select(n => new Tab { Name = n }).ToList();
+                var got = Pick(item, tabs);
+                int at = got == null ? -1 : tabs.IndexOf(got);
+                if (at != want) bad.Add(what + ": picked " + at + " instead of " + want);
+            };
+            const string show = "Stavvy's World", ep = "Stavvy's World #158 - Beck Bennett | Full Episode", other = "Stavvy's World #213 - Someone Else | Full Episode - YouTube";
+            var paused = new MediaItem { Title = ep, Artist = show };
+            var playing = new MediaItem { Title = ep, Artist = show, Playing = true };
+            check("two episodes", paused, 1, new[] { other, ep + " - YouTube" });
+            check("two episodes, the other one making sound", paused, 1, new[] { other + " - Audio playing", ep + " - YouTube" });
+            check("two episodes, playing", playing, 1, new[] { other + " - Audio playing", "(3) " + ep + " - YouTube - Audio playing - Memory usage - 312 MB" });
+            check("a search for the episode", paused, 1, new[] { ep + " episode notes - Search", ep + " - YouTube" });
+            check("the same video twice, playing", playing, 1, new[] { ep + " - YouTube", ep + " - YouTube - Audio playing" });
+            check("the same video twice, paused", paused, 1, new[] { ep + " - YouTube - Audio playing", ep + " - YouTube" });
+            check("only the other episode is open", paused, -1, new[] { other, "New Tab" });
+            check("episode 1 and 12", new MediaItem { Title = "Sample Show Episode 1", Artist = "Sample Show" }, 1, new[] { "Sample Show Episode 12 - YouTube", "Sample Show Episode 1 - YouTube" });
+            check("a site that names its tab by the channel", new MediaItem { Title = "Ranked all night", Artist = "SomeStreamer" }, 1, new[] { "New Tab", "SomeStreamer - Twitch" });
+            check("a site with its own title, playing", new MediaItem { Title = "Track", Artist = "Band", Playing = true }, 1, new[] { "News", "My radio - Audio playing" });
+            check("two that could be it", new MediaItem { Title = "Track", Artist = "Band", Playing = true }, -1, new[] { "My radio - Audio playing", "Other radio - Audio playing" });
+            check("an audiobook page", new MediaItem { Title = "Track", Artist = "Band", Playing = true }, -1, new[] { "Shop - Audiobooks", "News" });
+            return string.Join("; ", bad.ToArray());
+        }
+
         internal static string SelfCheck(string exe)
         {
             string dir = Path.Combine(Path.GetTempPath(), "oyster-tabjump-test");
@@ -15103,8 +16385,11 @@ namespace SoundMixer
             try
             {
                 Directory.CreateDirectory(dir);
-                string a = Path.Combine(dir, "video.html"), b = Path.Combine(dir, "other.html");
-                File.WriteAllText(a, "<!doctype html><title>Owner Video Sample Title - YouTube</title><p>video");
+                string picks = PickCheck();
+                if (picks.Length > 0) return "FAILED: " + picks;
+                string a = Path.Combine(dir, "video.html"), b = Path.Combine(dir, "other.html"), c = Path.Combine(dir, "episode.html");
+                File.WriteAllText(a, "<!doctype html><title>Sample Show #158 - First Guest | Full Episode - YouTube</title><p>video");
+                File.WriteAllText(c, "<!doctype html><title>Sample Show #213 - Second Guest | Full Episode - YouTube</title><p>other episode");
                 File.WriteAllText(b, "<!doctype html><title>Some Other Page</title><p>other");
                 string common = "--user-data-dir=\"" + Path.Combine(dir, "profile") + "\" --no-first-run --no-default-browser-check --disable-features=msEdgeTabPreview --enable-logging --v=1 --disable-gpu --disable-extensions --disable-background-networking ";
                 // One window, two tabs: the browser shows the first address it's given, the video waits behind it.
@@ -15126,10 +16411,20 @@ namespace SoundMixer
                 }
                 if (win == IntPtr.Zero) return "FAILED: test window not found; " + process + " windows: " + titles + StartupClues(process, dir);
                 Thread.Sleep(1500); // let the second tab finish loading
+                // A second window, in front, with another episode of the same show: it must not be taken for the card's one.
+                Process.Start(exe, common + "--new-window \"" + new Uri(c).AbsoluteUri + "\"");
+                IntPtr second = IntPtr.Zero;
+                wait.Restart();
+                while (second == IntPtr.Zero && wait.ElapsedMilliseconds < 30000)
+                {
+                    Thread.Sleep(300);
+                    second = BrowserWindows(process).FirstOrDefault(w => Title(w).IndexOf("Sample Show #213", StringComparison.Ordinal) >= 0);
+                }
+                if (second == IntPtr.Zero) return "FAILED: the second test window wasn't found";
                 ShowWindow(win, 6); // minimize
                 Thread.Sleep(800);
                 string id = Shortcut.WindowAumid(win);
-                var item = new MediaItem { Process = process, Id = id, Title = "Owner Video Sample Title", AppName = "Browser" };
+                var item = new MediaItem { Process = process, Id = id, Title = "Sample Show #158 - First Guest | Full Episode", Artist = "Sample Show", AppName = "Browser" };
                 string said = "";
                 var t = new Thread(delegate() { try { said = Go(item); } catch (Exception ex) { said = "error " + ex.Message; } });
                 t.SetApartmentState(ApartmentState.MTA);
@@ -15137,7 +16432,7 @@ namespace SoundMixer
                 t.Join(15000);
                 Thread.Sleep(1000);
                 string now = Title(win);
-                bool ok = now.IndexOf("Owner Video Sample Title", StringComparison.OrdinalIgnoreCase) >= 0 && !IsIconic(win);
+                bool ok = now.IndexOf("Sample Show #158", StringComparison.OrdinalIgnoreCase) >= 0 && !IsIconic(win) && GetForegroundWindow() != second;
                 sb.Append((ok ? "ok" : "FAILED") + " (window app id \"" + id + "\", " + said + " window now: " + now + (IsIconic(win) ? ", still minimized" : "") + ")");
             }
             catch (Exception ex) { sb.Append("FAILED: " + ex.Message); }
@@ -15324,26 +16619,6 @@ namespace SoundMixer
                    t != TComboBox && t != TTabItem;
         }
 
-        static int Score(string tabName, List<string> candidates)
-        {
-            string tab = Normalize(tabName);
-            if (tab.Length == 0) return 0;
-            int score = 0;
-            foreach (string c in candidates)
-            {
-                if (c.Length >= 4 && tab.Contains(c)) score = Math.Max(score, 1000 + c.Length * 10);
-                else if (tab.Length >= 8 && c.Contains(tab)) score = Math.Max(score, 800 + tab.Length * 5);
-                else
-                {
-                    int overlap = Overlap(c, tab);
-                    if (overlap >= 60) score = Math.Max(score, 400 + overlap);
-                }
-            }
-            // Browsers add "Audio playing" (or similar) to the name of a tab making sound.
-            if (tab.Contains("audio")) score = score > 0 ? score + 50 : 100;
-            return score;
-        }
-
         static int Overlap(string candidate, string tab)
         {
             var words = Words(candidate);
@@ -15373,6 +16648,8 @@ namespace SoundMixer
             bool space = false;
             foreach (char raw in s)
             {
+                // Invisible marks (Edge puts one in its own name) aren't part of a title.
+                if (char.GetUnicodeCategory(raw) == System.Globalization.UnicodeCategory.Format) continue;
                 char ch = char.ToLowerInvariant(raw);
                 if (char.IsWhiteSpace(ch)) { space = true; continue; }
                 if (space && sb.Length > 0) sb.Append(' ');
@@ -15516,7 +16793,7 @@ namespace SoundMixer
         }
 
         // Brings the window to the front the way clicking its taskbar button would. Null if Windows refused.
-        static string BringToFront(IntPtr window)
+        internal static string BringToFront(IntPtr window)
         {
             if (GetForegroundWindow() == window) return "was already in front";
             bool minimized = IsIconic(window);
