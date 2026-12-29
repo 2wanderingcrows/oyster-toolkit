@@ -1048,18 +1048,24 @@
                 </Grid>
               </DockPanel>
 
-              <!-- Title and artist (long titles wrap), and play or pause. -->
+              <!-- Title and artist (a long title wraps and gets smaller, see CardWords), and play or pause. -->
               <Grid Grid.Row="1" Margin="0,6,0,4" MinHeight="56">
                 <Grid.ColumnDefinitions>
                   <ColumnDefinition Width="*"/>
                   <ColumnDefinition Width="Auto"/>
                 </Grid.ColumnDefinitions>
-                <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
-                  <TextBlock Text="{Binding Title}" FontSize="16" FontWeight="SemiBold" FontFamily="Segoe UI Variable Display, Segoe UI" TextWrapping="Wrap"
+                <sm:CardWords Title="{Binding Title}" VerticalAlignment="Center" Margin="0,0,12,0">
+                  <sm:CardWords.Style>
+                    <Style TargetType="sm:CardWords">
+                      <!-- Without the bar's row there's that much more room. -->
+                      <Style.Triggers><DataTrigger Binding="{Binding HasTimeline}" Value="False"><Setter Property="Room" Value="126"/></DataTrigger></Style.Triggers>
+                    </Style>
+                  </sm:CardWords.Style>
+                  <TextBlock FontSize="16" FontWeight="SemiBold" FontFamily="Segoe UI Variable Display, Segoe UI" TextWrapping="Wrap"
                              LineHeight="21" LineStackingStrategy="BlockLineHeight"/>
                   <TextBlock Style="{StaticResource CardSub}" Text="{Binding Artist}" FontSize="13" TextWrapping="Wrap" LineHeight="18" LineStackingStrategy="BlockLineHeight"
                              MaxHeight="36" Margin="0,2,0,0" Visibility="{Binding HasArtist, Converter={StaticResource Vis}}"/>
-                </StackPanel>
+                </sm:CardWords>
                 <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
                   <!-- With no bar (the player doesn't say how long it is), previous and next sit beside play. -->
                   <StackPanel Orientation="Horizontal" Margin="0,0,6,0" Visibility="{Binding NoTimeline, Converter={StaticResource Vis}}">

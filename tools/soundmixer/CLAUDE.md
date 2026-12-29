@@ -20,9 +20,11 @@ that enforce a rule are named in brackets (self-tests that CI runs).
 - The carousel follows Android's Pixel media carousel as closely as possible,
   animations included: a full card plus up to two pills, the app icon top
   left, a draggable scrub bar whose row never shifts the layout. Titles wrap
-  in full.
+  in full, in smaller type when long.
 - On the desktop the card is as tall as Windows 11's quick settings media
-  card.
+  card, and never grows with its title. A page that sends a whole post as its
+  title shows the first paragraph (or the sentences that fit), and all of it
+  on hover. [CardHeightCheck]
 - Artwork, buttons and text arrive together with the card. The last song's
   artwork never shows for the new song.
 - The picture always belongs to the title shown, for every app and browser.
