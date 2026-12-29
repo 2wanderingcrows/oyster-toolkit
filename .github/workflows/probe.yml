@@ -12,12 +12,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        browser: [chrome, edge]
-        shard: [1, 2, 3]
-        code:
-          - { tag: v1.83, sha: 68a9c44f41119ceed36f55644b3e875dfd9d20b6 }
-          - { tag: waits, sha: 0b369d0 }
-          - { tag: fixed, sha: HEAD }
+        browser: [edge]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+        code: [{ tag: fixed, sha: HEAD }]
+        include:
+          - { browser: chrome, shard: 1, code: { tag: fixed, sha: HEAD } }
+          - { browser: chrome, shard: 2, code: { tag: fixed, sha: HEAD } }
     steps:
       - uses: actions/checkout@v4
         with: { path: probe }
