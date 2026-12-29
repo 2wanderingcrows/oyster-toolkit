@@ -1,5 +1,8 @@
 # Focus Guard changelog
 
+## 2.9
+- When blocking ends, the block page now waits longer for a slow site to open. It used to ask again every 5 seconds, which started the load over each time, so a site that needed longer than that could stay on the block page.
+
 ## 2.8
 - Installs and updates now bring the app ready-built from its public source on GitHub, the same file for everyone, instead of building it on your PC. Updates are quicker, and Microsoft Defender sees one known file instead of a new one on every PC, which makes false alarms rarer.
 
