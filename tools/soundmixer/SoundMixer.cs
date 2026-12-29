@@ -1298,14 +1298,15 @@ namespace SoundMixer
         }
 
         // The standard slider squeezes its level bar narrower. The App colors pill uncovers a pill-shaped shade instead
-        // (PeakMask): it starts at the pill's left edge and follows its rounded start, with a short soft edge on the right,
-        // and fades in over the first few percent, so a very low level is never a hard thin sliver. (1.65 started the
+        // (PeakMask): it starts at the pill's left edge and follows its rounded start, with a crisp edge on the right
+        // (about a pixel, just enough to move smoothly), and fades in over the first few percent, so a very low level is never a hard thin sliver. (1.65 started the
         // shade 13 px in to avoid that sliver, which left it looking detached from the start of the pill.)
+        public const double PeakEdge = 0.004;   // share of the tint's width: about 1 px on a full slider
         void ShowPeak()
         {
             PeakScale.ScaleX = peak;
             if (peakMask == null) return;
-            double soft = 0.03, at = Math.Max(0, Math.Min(1, peak));
+            double soft = PeakEdge, at = Math.Max(0, Math.Min(1, peak));
             byte a = (byte)Math.Round(255 * Math.Max(0, Math.Min(1, (at - 0.015) / 0.045)));
             var c = Color.FromArgb(a, 0, 0, 0);
             maskOn.Color = c; maskEdge.Color = c;
@@ -8071,6 +8072,7 @@ namespace SoundMixer
                 Look.Shape(null, true, false);
                 Save(Detach(mixer.BuildPanel()), W, Path.Combine(outDir, "mixer-pills.png"), report);
                 if (!KnobSeam(mixer, outDir, report)) rc = 1;
+                if (!LevelEdge(mixer, report)) rc = 1;
                 Look.Shape(null, false, false);
                 Look.Apply(true, Color.FromRgb(0x7C, 0x5C, 0xFF));
 
@@ -8948,6 +8950,37 @@ namespace SoundMixer
             public Brush PeakMask { get { return null; } }
             public bool Muted { get { return false; } }
             public string VolumeText { get { return ""; } }
+        }
+        // The live level's right edge must be crisp (Max's rule): drawn white on black at half level, going from white to
+        // black may take 2 px at most, at 100% and 175% scaling.
+        class EdgeProbe : LevelVm
+        {
+            protected override Brush[] Pills { get { return new Brush[] { Brushes.Black, Brushes.Black, Brushes.Black, Brushes.Black, Brushes.White }; } }
+            protected override void ApplyVolume(double v01) { }
+            protected override void ApplyMute(bool on) { }
+        }
+        static bool LevelEdge(Mixer mixer, StringBuilder report)
+        {
+            bool ok = true;
+            var style = mixer.BuildPanel().Resources["VolPill"] as Style;
+            if (style == null) { report.AppendLine("FAIL level edge: no VolPill style"); return false; }
+            foreach (double dpi in new[] { 96.0, 168.0 })
+            {
+                var host = new Grid { Background = Brushes.Black, Width = 300, Height = 40, DataContext = new EdgeProbe { Peak = 0.5 } };
+                host.Children.Add(new Slider { Style = style, Width = 300, Value = 100 });
+                host.Measure(new Size(300, 40)); host.Arrange(new Rect(0, 0, 300, 40)); host.UpdateLayout();
+                int pw = (int)Math.Ceiling(300 * dpi / 96), ph = (int)Math.Ceiling(40 * dpi / 96);
+                var rtb = new RenderTargetBitmap(pw, ph, dpi, dpi, PixelFormats.Pbgra32);
+                rtb.Render(host);
+                var px = new byte[pw * 4];
+                rtb.CopyPixels(new Int32Rect(0, ph / 2, pw, 1), px, pw * 4, 0);
+                int lit = 0, between = 0;
+                for (int x = pw / 4; x < pw * 9 / 10; x++) { int g = px[x * 4 + 1]; if (g > 240) lit++; else if (g > 15) between++; }
+                string what = "level edge " + (int)(dpi / 96 * 100) + "%: " + between + " px soft";
+                if (lit == 0 || between > 2) { report.AppendLine("FAIL " + what + ", " + lit + " px lit"); ok = false; }
+                else report.AppendLine(what);
+            }
+            return ok;
         }
         static bool KnobSeam(Mixer mixer, string outDir, StringBuilder report)
         {
@@ -10078,6 +10111,9 @@ namespace SoundMixer
                 catch { }
                 finally { if (buf != IntPtr.Zero) Marshal.FreeHGlobal(buf); CloseHandle(h); }
             }
+            // A process just starting or just ending can have none yet: that answer isn't kept, or a browser copy asked
+            // about too early would go unseen for half a minute.
+            if (text.Length == 0) return text;
             lock (lines)
             {
                 if (lines.Count > 400) lines.Clear();
@@ -13894,6 +13930,9 @@ namespace SoundMixer
             return list;
         }
 
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder sb, int max);
+        static string Title(IntPtr h) { var sb = new StringBuilder(256); GetWindowText(h, sb, sb.Capacity); return sb.ToString(); }
+
         // In a web app's own copy, or not a browser's window at all.
         static bool InCopy(IntPtr h)
         {
@@ -13917,9 +13956,26 @@ namespace SoundMixer
             if (BrowserWindows().Any(w => w != window && Shortcut.WindowAumid(w).Equals(id, StringComparison.OrdinalIgnoreCase))) return false;
             var open = WebApps.Windows(app);
             bool started = open.Count == 0;
-            if (started) WebApps.Launch(app);
+            if (started)
+            {
+                // Closed a moment ago, the copy can still be shutting down (it takes about a quarter of a second). A start
+                // made then is handed to it and lost, or now and then hangs with it, so let it finish first. Measured in
+                // CI on 2026-12-28: 12 of 480 starts lost without waiting, none of 480 with it.
+                var quit = Stopwatch.StartNew();
+                while (WebApps.Running(app) && WebApps.Windows(app).Count == 0 && quit.ElapsedMilliseconds < 5000) Thread.Sleep(50);
+                open = WebApps.Windows(app);
+                started = open.Count == 0;
+                if (started) WebApps.Launch(app);
+            }
             var t = Stopwatch.StartNew();
-            while (open.Count == 0 && t.ElapsedMilliseconds < 15000) { Thread.Sleep(100); open = WebApps.Windows(app); }
+            bool again = false;
+            while (open.Count == 0 && t.ElapsedMilliseconds < 15000)
+            {
+                Thread.Sleep(100);
+                open = WebApps.Windows(app);
+                // Gone again without a window: the start was lost after all, so once more.
+                if (open.Count == 0 && !again && t.ElapsedMilliseconds > 2000 && !WebApps.Running(app)) { again = true; WebApps.Launch(app); }
+            }
             if (open.Count == 0) { Program.Log(app.Name + ": its own window didn't open, so the one in " + app.BrowserName + " stays."); return false; }
             PostMessage(window, 0x10, IntPtr.Zero, IntPtr.Zero);   // WM_CLOSE
             TabJump.BringToFront(open[0]);
@@ -13944,7 +14000,7 @@ namespace SoundMixer
                 foreach (var w in BrowserWindows())
                 {
                     uint pid; GetWindowThreadProcessId(w, out pid);
-                    if (Procs.CommandLine(pid).IndexOf(main, StringComparison.OrdinalIgnoreCase) >= 0 && Shortcut.WindowAumid(w).Length > 0) l.Add(w);
+                    if (Procs.CommandLine(pid).IndexOf(main, StringComparison.OrdinalIgnoreCase) >= 0 && Title(w).StartsWith("Original Test") && Shortcut.WindowAumid(w).Length > 0) l.Add(w);
                 }
                 return l;
             };
@@ -13952,6 +14008,13 @@ namespace SoundMixer
             {
                 for (int i = 0; i < 150; i++) { if (mains().Count == n) return true; Thread.Sleep(100); }
                 return false;
+            };
+            Func<string> state = delegate
+            {
+                int n = 0;
+                foreach (var p in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(exe)))
+                    try { string cl = Procs.CommandLine((uint)p.Id); if (cl.IndexOf(main, StringComparison.OrdinalIgnoreCase) >= 0 && cl.IndexOf("--type=", StringComparison.OrdinalIgnoreCase) < 0) n++; } catch { }
+                return " (main browser " + (n > 0 ? "running" : "not running") + ", " + mains().Count + " of its windows)";
             };
             Action openMain = delegate
             {
@@ -13963,8 +14026,18 @@ namespace SoundMixer
                 string page = Path.Combine(a.Folder, "page.html");
                 File.WriteAllText(page, "<!doctype html><title>Original Test</title><p>Sound Mixer self-test");
                 a.Url = new Uri(page).AbsoluteUri;
+                // The main browser has a window of its own throughout, as it does on a real PC. Without one it shuts down
+                // each time the original closes, and a request to open it again in that moment is lost (CI, 2026-12-28).
+                Process.Start(new ProcessStartInfo(exe, "--user-data-dir=\"" + main + "\" --no-first-run --no-default-browser-check about:blank") { UseShellExecute = false });
+                bool up = false;
+                for (int i = 0; i < 150 && !up; i++)
+                {
+                    Thread.Sleep(100);
+                    up = BrowserWindows().Any(delegate(IntPtr w) { uint pid; GetWindowThreadProcessId(w, out pid); return Title(w).Length > 0 && Procs.CommandLine(pid).IndexOf(main, StringComparison.OrdinalIgnoreCase) >= 0; });
+                }
+                if (!up) return "FAILED: the main browser didn't open";
                 openMain();
-                if (!wait(1)) return "FAILED: the original's window didn't open";
+                if (!wait(1)) return "FAILED: the original's window didn't open" + state();
                 var first = mains()[0];
                 string id = Shortcut.WindowAumid(first);
                 string ini = "Name=" + a.Name + "\r\nUrl=" + a.Url + "\r\nBrowser=" + exe + "\r\nAppId=x\r\nLink0=C:\\none.lnk>C:\\none.exe>>";
@@ -13976,13 +14049,26 @@ namespace SoundMixer
                 if (!Original(first)) fails.Add("its own window didn't take the original's place");
                 if (!wait(0)) fails.Add("the original stayed open");
                 if (WebApps.Windows(a).Count != 1) fails.Add("own windows: " + WebApps.Windows(a).Count);
-                openMain();
-                if (!wait(1)) fails.Add("the original didn't open again");
-                else
+                for (int round = 2; round <= 5 && fails.Count == 0; round++)
                 {
-                    if (!Original(mains()[0])) fails.Add("second time: not replaced");
-                    if (!wait(0)) fails.Add("second time: the original stayed open");
-                    if (WebApps.Windows(a).Count != 1) fails.Add("second time: own windows: " + WebApps.Windows(a).Count);
+                    openMain();
+                    if (!wait(1)) { fails.Add("time " + round + ": the original didn't open again" + state()); break; }
+                    if (!Original(mains()[0])) fails.Add("time " + round + ": not replaced");
+                    if (!wait(0)) fails.Add("time " + round + ": the original stayed open" + state());
+                    if (WebApps.Windows(a).Count != 1) fails.Add("time " + round + ": own windows: " + WebApps.Windows(a).Count);
+                }
+                // Its own window closed, and the app opened again at once: the copy may still be shutting down and lose the
+                // request. Its own window must come all the same.
+                for (int round = 1; round <= 3 && fails.Count == 0; round++)
+                {
+                    openMain();
+                    if (!wait(1)) { fails.Add("after closing " + round + ": the original didn't open" + state()); break; }
+                    var original = mains()[0];
+                    foreach (var w in WebApps.Windows(a)) PostMessage(w, 0x10, IntPtr.Zero, IntPtr.Zero);
+                    for (int i = 0; i < 500 && WebApps.Windows(a).Count > 0; i++) Thread.Sleep(10);
+                    bool quitting = WebApps.Running(a);
+                    if (!Original(original)) fails.Add("after closing " + round + ": its own window didn't come back (the copy was " + (quitting ? "still shutting down" : "gone") + ")");
+                    if (!wait(0)) fails.Add("after closing " + round + ": the original stayed open" + state());
                 }
                 openMain(); wait(1); openMain();
                 if (!wait(2)) fails.Add("two originals didn't open");
