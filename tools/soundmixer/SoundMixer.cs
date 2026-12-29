@@ -8754,7 +8754,8 @@ namespace SoundMixer
         }
 
         // The carousel is as tall as the card in the middle, whatever the other players' titles are (up to 1.74 a long
-        // title on a side card stretched every card to its height). A long title in the middle still wraps in full.
+        // title on a side card stretched every card to its height), and a long title or a whole post in the middle doesn't
+        // make it any taller than Windows' own media card (up to 1.84 it did).
         static bool CardHeightCheck(MixerVm vm, Carousel car, FrameworkElement root, string outDir, StringBuilder report)
         {
             bool ok = true;
@@ -8791,13 +8792,26 @@ namespace SoundMixer
                 { report.AppendLine("media card height: FAILED: a card is " + cp.ActualHeight.ToString("0.#", CultureInfo.InvariantCulture) + " px, not the carousel's height"); ok = false; break; }
             Save(root, W, Path.Combine(outDir, "mixer-media-long-side.png"), report);
 
-            // That player in the middle: its card grows to fit the whole title.
+            // That player in the middle: still no taller than Windows' own media card, with every word shown in sight.
             vm.Media.ActiveIndex = side;
             car.Snap();
             layout();
-            double grown = car.ActualHeight;
-            report.AppendLine("media card height: the long title in the middle " + grown.ToString("0.#", CultureInfo.InvariantCulture) + " px");
-            if (grown < with + 60) { report.AppendLine("media card height: FAILED: the long title in the middle should make the card taller"); ok = false; }
+            string post = MediaVm.Post;
+            string video = "How we built a tiny cabin in the woods with only hand tools in thirty days, start to finish, no cuts";
+            double most = Math.Max(178, vm.Media.CardMin);
+            foreach (var t in new[] { longTitle, "https://example.com/" + new string('a', 400), video, post })
+            {
+                sideCard.Update(retitle(sideCard, t));
+                layout();
+                var words = FindAll<CardWords>(car).FirstOrDefault(x => x.Title == t);
+                string shown = words == null ? "" : ((TextBlock)words.Children[0]).Text;
+                report.AppendLine("media card height: a " + t.Length + " character title in the middle " + car.ActualHeight.ToString("0.#", CultureInfo.InvariantCulture) + " px, shows \"" + shown + "\"");
+                if (car.ActualHeight > most + 0.5) { report.AppendLine("media card height: FAILED: a long title made the card taller than " + most + " px"); ok = false; }
+                if (shown.Length == 0) { report.AppendLine("media card height: FAILED: the title isn't shown"); ok = false; }
+                else if (t == video && (shown != video || words.ToolTip != null)) { report.AppendLine("media card height: FAILED: a video's title should be shown whole"); ok = false; }
+                else if (t != video && !Equals(words.ToolTip, t)) { report.AppendLine("media card height: FAILED: a shortened title should show in full on hover"); ok = false; }
+                if (t == post && !post.StartsWith(shown + "\n")) { report.AppendLine("media card height: FAILED: a post should show its first paragraph"); ok = false; }
+            }
             Save(root, W, Path.Combine(outDir, "mixer-media-long-middle.png"), report);
 
             sideCard.Update(retitle(sideCard, oldTitle));
@@ -8864,6 +8878,11 @@ namespace SoundMixer
             mixer.LabelOutputs();
             var dark = Detach(mixer.BuildPanel());
             Save(dark, W, Path.Combine(outDir, "mixer-media-dark.png"), report);
+            // A page that sends a whole post as its title.
+            var had = vm.Media.ActiveCard.Item;
+            vm.Media.SamplePost();
+            Save(dark, W, Path.Combine(outDir, "mixer-media-long-middle-dark.png"), report);
+            vm.Media.ActiveCard.Update(had);
             vm.Media.SampleNoArt();
             Save(dark, W, Path.Combine(outDir, "mixer-media-noart-dark.png"), report);
             vm.Media.SampleAsleep();
@@ -12250,6 +12269,14 @@ namespace SoundMixer
         }
 
         // The middle card without its picture (a player that sends none).
+        public const string Post = "A new multiplayer card game has been announced where you cheat by painting your cards to look like a different card\n\n" +
+                                   "- Every card is played face up\n- Fool your friends and catch their lies too\n- For 2 to 6 players\n\nIt's called Draw a Lie and it's planned for January 14.";
+        public void SamplePost()
+        {
+            var i = ActiveCard.Item;
+            ActiveCard.Update(new MediaItem { Id = i.Id, AppName = i.AppName, Title = Post, Artist = i.Artist, Playing = i.Playing, CanPrev = i.CanPrev, CanNext = i.CanNext,
+                                              CanToggle = i.CanToggle, CanSeek = i.CanSeek, Position = i.Position, Duration = i.Duration, Updated = i.Updated, Icon = i.Icon, Thumb = i.Thumb });
+        }
         public void SampleNoArt()
         {
             var c = ActiveCard;
@@ -12334,6 +12361,89 @@ namespace SoundMixer
                 d = up;
             }
             return null;
+        }
+    }
+
+    // A card's title over its artist, in no more room than Windows' own media card has for them, so a card never grows
+    // with its title (up to 1.84 a web page that sent a whole post as its title made a card 440 px tall). The title is
+    // drawn whole, in smaller type if it needs it. One that still doesn't fit is a post rather than a title: its first
+    // paragraph is shown, or as many of its sentences as fit, and pointing at the words shows all of it.
+    public class CardWords : Panel
+    {
+        public static readonly DependencyProperty TitleProperty = DependencyProperty.Register("Title", typeof(string), typeof(CardWords),
+            new FrameworkPropertyMetadata("", FrameworkPropertyMetadataOptions.AffectsMeasure));
+        public static readonly DependencyProperty RoomProperty = DependencyProperty.Register("Room", typeof(double), typeof(CardWords),
+            new FrameworkPropertyMetadata(90.0, FrameworkPropertyMetadataOptions.AffectsMeasure));
+        public string Title { get { return (string)GetValue(TitleProperty); } set { SetValue(TitleProperty, value); } }
+        public double Room { get { return (double)GetValue(RoomProperty); } set { SetValue(RoomProperty, value); } }
+
+        static readonly double[] Sizes = { 16, 14, 13 }, Lines = { 21, 18, 17 };
+        string fitted; double fittedWidth = -1, fittedRoom = -1;
+
+        protected override Size MeasureOverride(Size avail)
+        {
+            if (InternalChildren.Count < 2) return new Size();
+            var title = (TextBlock)InternalChildren[0];
+            var artist = InternalChildren[1];
+            artist.Measure(new Size(avail.Width, double.PositiveInfinity));
+            double room = Room - artist.DesiredSize.Height;
+            string text = Title ?? "";
+            // The card is measured on every frame while the cards move: fit again only when something changed.
+            if (text != fitted || Math.Abs(avail.Width - fittedWidth) > 0.5 || Math.Abs(room - fittedRoom) > 0.5)
+            {
+                string shown = Fit(title, text, avail.Width, room);
+                string all = shown == OneLine(text) ? null : text;
+                if (!Equals(ToolTip, all)) ToolTip = all;
+                fitted = text; fittedWidth = avail.Width; fittedRoom = room;
+            }
+            title.Measure(new Size(avail.Width, double.PositiveInfinity));
+            return new Size(Math.Max(title.DesiredSize.Width, artist.DesiredSize.Width), title.DesiredSize.Height + artist.DesiredSize.Height);
+        }
+
+        protected override Size ArrangeOverride(Size size)
+        {
+            double y = 0;
+            foreach (UIElement c in InternalChildren) { c.Arrange(new Rect(0, y, size.Width, c.DesiredSize.Height)); y += c.DesiredSize.Height; }
+            return size;
+        }
+
+        static string OneLine(string s) { return System.Text.RegularExpressions.Regex.Replace(s, @"\s+", " ").Trim(); }
+
+        static bool Try(TextBlock tb, string s, int size, double width, double room)
+        {
+            tb.FontSize = Sizes[size]; tb.LineHeight = Lines[size]; tb.Text = s;
+            tb.Measure(new Size(width, double.PositiveInfinity));
+            return tb.DesiredSize.Height <= room + 0.5;
+        }
+
+        // Leaves the title's text and size set, and returns the text.
+        static string Fit(TextBlock tb, string text, double width, double room)
+        {
+            string all = OneLine(text), first = "";
+            foreach (var line in text.Split('\n')) { first = OneLine(first + " " + line); if (first.Length >= 20) break; }
+            foreach (var s in new[] { all, first })
+                for (int i = 0; i < Sizes.Length; i++) if (Try(tb, s, i, width, room)) return s;
+            // Whole sentences, else whole phrases, else whole words, else (one endless word) letters.
+            int small = Sizes.Length - 1;
+            foreach (var part in new[] { @"(?<=[.!?\u3002\uFF01\uFF1F])\s*(?=\s|$|[\u3000-\u9FFF])", @"(?<=[,;:])\s|\s(?=[-|\u2013\u2014]\s)", @"\s", "" })
+            {
+                int least = part.Length > 2 ? 20 : 1;
+                var ends = part.Length == 0 ? Enumerable.Range(1, first.Length).ToList()
+                                            : System.Text.RegularExpressions.Regex.Matches(first, part).Cast<System.Text.RegularExpressions.Match>().Select(m => m.Index).ToList();
+                int lo = 0, hi = ends.Count;   // the first lo ends fit
+                while (lo < hi)
+                {
+                    int mid = (lo + hi + 1) / 2;
+                    if (Try(tb, first.Substring(0, ends[mid - 1]), small, width, room)) lo = mid; else hi = mid - 1;
+                }
+                if (lo == 0 || ends[lo - 1] < least) continue;
+                int end = ends[lo - 1];
+                if (part.Length == 0 && char.IsHighSurrogate(first[end - 1]) && end > 1) end--;
+                string cut = first.Substring(0, end).TrimEnd(' ', ',', ';', ':');
+                Try(tb, cut, small, width, room);
+                return cut;
+            }
+            return tb.Text;
         }
     }
 

@@ -1,5 +1,8 @@
 # Sound Mixer changelog
 
+## 1.85
+- The media card keeps its size whatever the title. Some web pages (a post with a video, say) send their whole text as the title, which made the card more than twice as tall. A long title now gets slightly smaller type so it fits, and a whole post shows its first paragraph. Point at the words to read all of it.
+
 ## 1.84
 - With the App colors sliders, the moving shade that shows the live sound level now ends in a crisp edge instead of a soft fade.
 - Closing a web app that has its own slider and opening it again right away now always brings back its own window. Its browser copy could still be shutting down and miss the request, which left the app open inside the browser.
