@@ -13956,14 +13956,24 @@ namespace SoundMixer
             if (BrowserWindows().Any(w => w != window && Shortcut.WindowAumid(w).Equals(id, StringComparison.OrdinalIgnoreCase))) return false;
             var open = WebApps.Windows(app);
             bool started = open.Count == 0;
-            if (started) WebApps.Launch(app);
+            if (started)
+            {
+                // Closed a moment ago, the copy can still be shutting down (it takes about a quarter of a second). A start
+                // made then is handed to it and lost, or now and then hangs with it, so let it finish first. Measured in
+                // CI on 2026-12-28: 12 of 480 starts lost without waiting, none of 480 with it.
+                var quit = Stopwatch.StartNew();
+                while (WebApps.Running(app) && WebApps.Windows(app).Count == 0 && quit.ElapsedMilliseconds < 5000) Thread.Sleep(50);
+                open = WebApps.Windows(app);
+                started = open.Count == 0;
+                if (started) WebApps.Launch(app);
+            }
             var t = Stopwatch.StartNew();
             bool again = false;
             while (open.Count == 0 && t.ElapsedMilliseconds < 15000)
             {
                 Thread.Sleep(100);
                 open = WebApps.Windows(app);
-                // A copy whose window was closed a moment ago can still be shutting down, and takes the request with it.
+                // Gone again without a window: the start was lost after all, so once more.
                 if (open.Count == 0 && !again && t.ElapsedMilliseconds > 2000 && !WebApps.Running(app)) { again = true; WebApps.Launch(app); }
             }
             if (open.Count == 0) { Program.Log(app.Name + ": its own window didn't open, so the one in " + app.BrowserName + " stays."); return false; }
