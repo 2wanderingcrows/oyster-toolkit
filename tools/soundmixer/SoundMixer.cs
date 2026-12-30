@@ -1269,7 +1269,29 @@ namespace SoundMixer
             return PickName(sound, own, path);
         }
 
-        internal static string PickName(string sound, string own, string path)
+        internal static string PickName(string sound, string own, string path) { return CommonName(LongName(sound, own, path)); }
+
+        // What people call the app, by one rule for every app: no maker in front ("Google Chrome" is Chrome), and no
+        // brackets, version or kind of program behind ("VLC media player (LibVLC 3.0.24)" is VLC).
+        public static string CommonName(string name)
+        {
+            const System.Text.RegularExpressions.RegexOptions any = System.Text.RegularExpressions.RegexOptions.IgnoreCase;
+            string n = System.Text.RegularExpressions.Regex.Replace(name ?? "", "[\u00AE\u2122\u00A9]|\\((?:R|TM|C)\\)", "", any).Trim();
+            foreach (var cut in new[] {
+                @"\s*[\(\[][^\)\]]*[\)\]]$",                                    // (64-bit), (LibVLC 3.0.24)
+                @"\s+v?\d+(?:\.\d+)+$",                                          // 3.0.24; a year or a sequel's number stays
+                @"\s+(?:for Windows|desktop app|desktop client|media player)$",
+                @"^(?:Microsoft|Google|Mozilla)\s+" })
+            {
+                string s = System.Text.RegularExpressions.Regex.Replace(n, cut, "", any).Trim();
+                // Never down to nothing, a bare number, or a word that names no app ("Windows Media Player").
+                if (s.Length > 1 && s.Any(char.IsLetter) && !Makers.Contains(s, StringComparer.OrdinalIgnoreCase)) n = s;
+            }
+            return n.Length > 0 ? n : (name ?? "");
+        }
+        static readonly string[] Makers = { "Microsoft", "Google", "Mozilla", "Windows" };
+
+        static string LongName(string sound, string own, string path)
         {
             string file = Path.GetFileNameWithoutExtension(path ?? "");
             bool host = Hosts.Contains(file, StringComparer.OrdinalIgnoreCase);
@@ -1292,11 +1314,16 @@ namespace SoundMixer
                 new[] { "file.mkv?X-Plex-Token=MADE-UP - mpv", "plezy", "plezy", @"C:\a\plezy.exe", "Plezy" },
                 new[] { "Some Movie - mpv", "", "Plezy", @"C:\a\plezy.exe", "Plezy" },
                 new[] { "file.mkv?X-Plex-Token=MADE-UP - mpv", "", "", @"C:\a\plezy.exe", "Plezy" },
-                new[] { "VLC media player (LibVLC 3.0.24)", "VLC media player", "VLC media player", @"C:\a\vlc.exe", "VLC media player" },
+                new[] { "VLC media player (LibVLC 3.0.24)", "VLC media player", "VLC media player", @"C:\a\vlc.exe", "VLC" },
                 new[] { "My Game", "", "", @"C:\a\game-win64.exe", "My Game" },
                 new[] { "My Phone", "Microsoft Edge WebView2", "Microsoft Edge WebView2", @"C:\a\msedgewebview2.exe", "My Phone" },
-                new[] { "https://x.example/a", "Microsoft Edge WebView2", "", @"C:\a\msedgewebview2.exe", "Microsoft Edge WebView2" },
-                new[] { "", "Google Chrome", "Google Chrome", @"C:\a\chrome.exe", "Google Chrome" } };
+                new[] { "https://x.example/a", "Microsoft Edge WebView2", "", @"C:\a\msedgewebview2.exe", "Edge WebView2" },
+                new[] { "", "Google Chrome", "Google Chrome", @"C:\a\chrome.exe", "Chrome" },
+                new[] { "", "Microsoft Edge", "", @"C:\a\msedge.exe", "Edge" },
+                new[] { "", "Windows Media Player", "", @"C:\a\wmplayer.exe", "Windows Media Player" },
+                new[] { "", "Zoom Player 17.1 (64-bit)", "", @"C:\a\zplayer.exe", "Zoom Player" },
+                new[] { "", "Portal 2", "", @"C:\a\portal2.exe", "Portal 2" },
+                new[] { "", "Steam", "Steam", @"C:\a\steam.exe", "Steam" } };
             foreach (var r in rows)
             {
                 string got = PickName(r[0], OwnName(r[1], r[2], r[3]), r[3]);
@@ -3712,7 +3739,7 @@ namespace SoundMixer
                 {
                     var packaged = first.Aumid.Length > 0 ? MediaApps.Get(first.Aumid) : null;
                     string name = first.System ? "System sounds" : first.Name.Length > 0 ? first.Name
-                        : packaged != null && packaged.Name.Length > 0 ? packaged.Name : Glyphs.RowName(first.Sound, first.Path);
+                        : packaged != null && packaged.Name.Length > 0 ? Glyphs.CommonName(packaged.Name) : Glyphs.RowName(first.Sound, first.Path);
                     app = new AppVm(this, kv.Key, first.Path, name);
                     if (packaged != null && packaged.Icon != null) app.Icon = packaged.Icon;
                     if (first.Web != null) { var ic = WebApps.IconOf(first.Web); if (ic != null) app.Icon = ic; }
@@ -8802,8 +8829,8 @@ namespace SoundMixer
             object[][] apps =
             {
                 new object[] { "discord.exe", "", "Discord", 0.35, true, false, "" },
-                new object[] { "chrome.exe", chrome, "Google Chrome", 0.72, false, true, "" },
-                new object[] { "msedge.exe", edge, "Microsoft Edge", 0.5, false, true, "", 0.02 },   // a very low level: the pill's level shade must not show as a bar
+                new object[] { "chrome.exe", chrome, "Chrome", 0.72, false, true, "" },
+                new object[] { "msedge.exe", edge, "Edge", 0.5, false, true, "", 0.02 },   // a very low level: the pill's level shade must not show as a bar
                 new object[] { "spotify.exe", "", "Spotify", 0.4, false, true, "out-2", 0.0 },   // playing at level zero
             };
             foreach (var a in apps)

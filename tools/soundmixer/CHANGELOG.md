@@ -1,7 +1,8 @@
 # Sound Mixer changelog
 
 ## 1.86
-- Every app's row now goes by the app's own name. Some players name their sound after what they're playing, so Plezy's row showed a file name with a Plex sign-in token in it, and VLC's could end in "(LibVLC 3.0.24)". They now say Plezy and VLC media player.
+- Every app's row now goes by the app's common name: Chrome, Edge and VLC instead of Google Chrome, Microsoft Edge and VLC media player.
+- What an app is playing never becomes its name. Some players name their sound after what they're playing, so Plezy's row showed a file name with a Plex sign-in token in it, and VLC's could end in "(LibVLC 3.0.24)".
 - Sign-in tokens in web addresses are kept out of Sound Mixer's log, and any already in it are removed.
 
 ## 1.85
