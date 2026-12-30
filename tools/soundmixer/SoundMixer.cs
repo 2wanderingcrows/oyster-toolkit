@@ -7957,7 +7957,7 @@ namespace SoundMixer
         {
             var fails = new List<string>();
             var mic = mixer.Vm.Mic;
-            bool wasOpen = mic.ShowOptions, dark = Look.Dark;
+            bool wasOpen = mic.ShowOptions, dark = Look.Dark, had = mixer.Vm.ShowMic;
             var accent = Look.Accent;
             try
             {
@@ -7983,11 +7983,15 @@ namespace SoundMixer
                     if (real.Result == MicVerdict.None) fails.Add("a real test never ended");
                 }
 
+                mixer.Vm.SetMic(true, true);    // the PC running this may have no microphone, which hides the row
                 foreach (bool d in new[] { false, true })
                 {
                     Look.Apply(d, accent);
+                    mic.ShowOptions = false;
                     var root = Detach(mixer.BuildPanel());
-                    root.Width = W - 40;
+                    Settle();
+                    root.Measure(new Size(W, double.PositiveInfinity));
+                    double closed = root.DesiredSize.Height;
                     mic.ShowOptions = true;
                     double idle = 0;
                     foreach (MicVerdict v in Enum.GetValues(typeof(MicVerdict)))
@@ -7999,7 +8003,7 @@ namespace SoundMixer
                             root.Measure(new Size(W, double.PositiveInfinity));
                             root.Arrange(new Rect(0, 0, W, root.DesiredSize.Height));
                             root.UpdateLayout();
-                            if (idle == 0) idle = root.DesiredSize.Height;
+                            if (idle == 0) { idle = root.DesiredSize.Height; if (idle < closed + 100) fails.Add("the options box wasn't drawn"); }
                             else if (Math.Abs(root.DesiredSize.Height - idle) > 0.5) fails.Add((on == 1 ? "listening" : v.ToString()) + ": the box changed height by " + (root.DesiredSize.Height - idle).ToString("0.0"));
                             string shot = on == 1 ? "listening" : v == MicVerdict.Works ? "works" : v == MicVerdict.Silent ? "silent" : v == MicVerdict.None ? "idle" : null;
                             if (shot != null) Save(root, W, Path.Combine(outDir, "mic-test-" + shot + (d ? "-dark" : "") + ".png"), report);
@@ -8009,7 +8013,7 @@ namespace SoundMixer
                 }
             }
             catch (Exception ex) { fails.Add(ex.GetType().Name + ": " + ex.Message); }
-            finally { mic.StopTest(); mic.ShowOptions = wasOpen; Look.Apply(dark, accent); }
+            finally { mic.StopTest(); mic.ShowOptions = wasOpen; mixer.Vm.SetMic(true, had); Look.Apply(dark, accent); }
             report.AppendLine("microphone test: " + (fails.Count == 0 ? "ok" : "FAILED: " + string.Join("; ", fails.ToArray())));
             return fails.Count == 0;
         }
