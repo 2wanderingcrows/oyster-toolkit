@@ -1344,6 +1344,35 @@
           <Border Margin="12,0,12,8" CornerRadius="11" Background="{DynamicResource Card}" BorderBrush="{DynamicResource Line}" BorderThickness="1" Padding="12,8,12,6"
                   Visibility="Collapsed" ClipToBounds="True" sm:Reveal.Open="{Binding ShowOptions}">
             <StackPanel>
+              <!-- Does it pick anything up? Listens for a few seconds; the result takes the place of the words, so nothing moves. -->
+              <DockPanel Margin="0,2,0,8">
+                <Button DockPanel.Dock="Right" Style="{StaticResource RouteBtn}" Width="Auto" MinWidth="58" Height="28" Margin="12,0,0,0" VerticalAlignment="Center" Command="{Binding ToggleTest}" AutomationProperties.Name="{Binding TestButton}">
+                  <TextBlock Text="{Binding TestButton}" FontSize="12.5" Margin="12,0"/>
+                </Button>
+                <StackPanel VerticalAlignment="Center">
+                  <StackPanel Orientation="Horizontal">
+                    <TextBlock Text="{Binding TestTitle}" FontSize="12.5" AutomationProperties.LiveSetting="Polite"/>
+                    <Path Margin="7,1,0,0" Width="11" Height="9" Stretch="Uniform" Stroke="{DynamicResource Live}" StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                          Data="M 5,12.5 L 10,17 L 19,7" VerticalAlignment="Center" Visibility="{Binding TestGood, Converter={StaticResource Vis}}"/>
+                    <Path Margin="7,1,0,0" Width="9" Height="9" Stretch="Uniform" Stroke="{DynamicResource Danger}" StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                          Data="M 0,0 L 8,8 M 8,0 L 0,8" VerticalAlignment="Center" Visibility="{Binding TestBad, Converter={StaticResource Vis}}"/>
+                  </StackPanel>
+                  <Grid Margin="0,1,0,0">
+                    <TextBlock Text="{Binding TestDetail}" FontSize="11.5" TextWrapping="Wrap">
+                      <TextBlock.Style>
+                        <Style TargetType="TextBlock">
+                          <Setter Property="Foreground" Value="{DynamicResource Mut}"/>
+                          <Style.Triggers><DataTrigger Binding="{Binding Testing}" Value="True"><Setter Property="Visibility" Value="Hidden"/></DataTrigger></Style.Triggers>
+                        </Style>
+                      </TextBlock.Style>
+                    </TextBlock>
+                    <Border Height="6" CornerRadius="3" Background="{DynamicResource Rail}" VerticalAlignment="Center" Visibility="{Binding Testing, Converter={StaticResource Vis}}">
+                      <Border CornerRadius="3" Background="{DynamicResource Live}" RenderTransformOrigin="0,0.5" RenderTransform="{Binding TestScale}"/>
+                    </Border>
+                  </Grid>
+                </StackPanel>
+              </DockPanel>
+              <Border Height="1" Background="{DynamicResource Line}" Margin="0,0,0,8"/>
               <DockPanel Margin="0,2,0,7">
                 <TextBlock DockPanel.Dock="Right" Text="{Binding ShortcutText}" FontSize="12.5" FontWeight="SemiBold" VerticalAlignment="Center"/>
                 <TextBlock Text="Mutes every app" FontSize="12.5" Foreground="{DynamicResource Ink2}" VerticalAlignment="Center"/>

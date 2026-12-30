@@ -1642,6 +1642,7 @@ namespace SoundMixer
                 if (owner != null && ShowOptions) owner.CollapseOthers(null);
             });
             MoreSettings = new Cmd(delegate { if (owner != null) owner.OpenToolkit(); });
+            ToggleTest = new Cmd(delegate { if (testing) StopTest(); else StartTest(); });
             ClearChanges = new Cmd(delegate { if (owner != null && owner.Guard != null) owner.Guard.ClearNow(); });
             Inputs = new ObservableCollection<RouteVm>();
             ToggleInputs = new Cmd(delegate
@@ -1698,10 +1699,12 @@ namespace SoundMixer
             if (muted == on) return;
             muted = on;
             RaiseLevel();
+            if (!testing && verdict == MicVerdict.Muted) ShowTest(false, MicVerdict.None);
         }
 
         protected override void ApplyVolume(double v01)
         {
+            if (!testing && verdict == MicVerdict.LevelZero) ShowTest(false, MicVerdict.None);
             if (Endpoint == null) return;
             if (owner != null && owner.Guard != null && owner.Guard.Id == Id) owner.Guard.Own(v01);
             LevelWriter.Set(Id, v01);
@@ -1759,7 +1762,78 @@ namespace SoundMixer
         public ICommand ToggleOptions { get; private set; }
         public ICommand MoreSettings { get; private set; }
 
-        public bool ShowOptions { get { return showOptions; } set { if (showOptions == value) return; showOptions = value; Raise("ShowOptions"); Raise("OptionsChevron"); } }
+        public bool ShowOptions { get { return showOptions; } set { if (showOptions == value) return; showOptions = value; if (!value) StopTest(); Raise("ShowOptions"); Raise("OptionsChevron"); } }
+        // ---- the microphone test at the top of the options: listens for a few seconds and says whether sound came through
+
+        MicTest test;
+        DispatcherTimer testTick;
+        MicVerdict verdict = MicVerdict.None;
+        bool testing;
+        double testLevel;
+        readonly ScaleTransform testScale = new ScaleTransform(0, 1);
+        public ICommand ToggleTest { get; private set; }
+        public bool Testing { get { return testing; } }
+        public ScaleTransform TestScale { get { return testScale; } }
+        public string TestButton { get { return testing ? "Stop" : "Test"; } }
+        public string TestTitle { get { return testing ? (muted && cfg.MicHold ? "Hold the shortcut and speak" : "Say something now") : MicTest.Title(verdict); } }
+        public string TestDetail { get { return MicTest.Detail(verdict, cfg.MicHold); } }
+        public bool TestGood { get { return !testing && verdict == MicVerdict.Works; } }
+        public bool TestBad { get { return !testing && verdict != MicVerdict.Works && verdict != MicVerdict.None; } }
+
+        // Also what the self-test uses to draw each state.
+        public void ShowTest(bool on, MicVerdict v)
+        {
+            testing = on; verdict = v;
+            if (!on) { testLevel = 0; testScale.ScaleX = 0; }
+            Raise("Testing"); Raise("TestButton"); Raise("TestTitle"); Raise("TestDetail"); Raise("TestGood"); Raise("TestBad");
+        }
+
+        void StartTest()
+        {
+            EndTest();
+            // Hold to talk is muted until the shortcut is held, so there it listens and waits for that.
+            if (muted && !cfg.MicHold) { ShowTest(false, MicVerdict.Muted); return; }
+            if (volume <= 0) { ShowTest(false, MicVerdict.LevelZero); return; }
+            test = new MicTest(Id);
+            ShowTest(true, MicVerdict.None);
+            if (testTick == null)
+            {
+                testTick = new DispatcherTimer(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(33) };
+                testTick.Tick += delegate { TestTick(); };
+            }
+            testTick.Start();
+        }
+
+        void TestTick()
+        {
+            if (test == null) { testTick.Stop(); return; }
+            // Up at once, down gently, like Windows' own level bars.
+            double now = MicTest.Bar(test.TakePeak());
+            testLevel = Math.Max(now, testLevel * 0.86);
+            testScale.ScaleX = testLevel;
+            Raise("TestTitle");
+            MicVerdict v = muted && !cfg.MicHold || test.Id != Id ? (muted ? MicVerdict.Muted : MicVerdict.Gone) : test.Result;
+            if (v == MicVerdict.None) return;
+            if (muted && v == MicVerdict.Silent) v = MicVerdict.Muted;
+            EndTest();
+            Program.Log("Microphone test: " + MicTest.Title(v) + ".");
+            ShowTest(false, v);
+        }
+
+        void EndTest()
+        {
+            if (testTick != null) testTick.Stop();
+            if (test != null) test.Stop();
+            test = null;
+        }
+
+        // The options or the mixer closed: stop listening at once, and start afresh next time.
+        public void StopTest()
+        {
+            EndTest();
+            if (testing || verdict != MicVerdict.None) ShowTest(false, MicVerdict.None);
+        }
+
         public Geometry OptionsChevron { get { return showOptions ? Glyphs.Up : Glyphs.Down; } }
 
         public void LoadSettings(Settings s)
@@ -3380,6 +3454,7 @@ namespace SoundMixer
             if (!panel.IsVisible || closing) return;
             hiddenAt = DateTime.UtcNow;
             fast.Stop();
+            Vm.Mic.StopTest();
             var slide = panel.FindName("Slide") as TranslateTransform;
             if (!Look.Motion || slide == null || warming) { FinishHide(); return; }
             closing = true;
@@ -7876,6 +7951,69 @@ namespace SoundMixer
             return fails.Count == 0;
         }
 
+        // The microphone test: what it hears is judged right, a microphone that isn't there gets an answer, and no
+        // result changes the height of the options box or loses part of its text.
+        static bool MicTestCheck(Mixer mixer, string outDir, StringBuilder report)
+        {
+            var fails = new List<string>();
+            var mic = mixer.Vm.Mic;
+            bool wasOpen = mic.ShowOptions, dark = Look.Dark;
+            var accent = Look.Accent;
+            try
+            {
+                if (MicTest.Judge(0, 0) != MicVerdict.Silent) fails.Add("zeros weren't called silent");
+                if (MicTest.Judge(0.9, 1) != MicVerdict.Faint) fails.Add("one click counted as a voice");
+                if (MicTest.Judge(0.004, 0) != MicVerdict.Faint) fails.Add("a faint sound wasn't called quiet");
+                if (MicTest.Judge(0.2, 5) != MicVerdict.Works) fails.Add("a voice wasn't heard");
+                if (Math.Abs(MicTest.Loudest(BitConverter.GetBytes(-0.5f), 4, 32, true) - 0.5) > 0.001) fails.Add("float sound read wrong");
+                if (Math.Abs(MicTest.Loudest(BitConverter.GetBytes((short)-16384), 2, 16, false) - 0.5) > 0.001) fails.Add("16-bit sound read wrong");
+                if (Math.Abs(MicTest.Loudest(new byte[] { 0, 0, 0xC0 }, 3, 24, false) - 0.5) > 0.001) fails.Add("24-bit sound read wrong");
+
+                var gone = new MicTest("{0.0.1.00000000}.{00000000-0000-0000-0000-000000000000}");
+                Pump(() => gone.Result != MicVerdict.None, 7000);
+                if (gone.Result != MicVerdict.Gone) fails.Add("a missing microphone gave " + gone.Result);
+
+                string id = Audio.DefaultId(Audio.Capture);
+                if (id.Length == 0) report.AppendLine("microphone test: no microphone on this PC, listening skipped");
+                else
+                {
+                    var real = new MicTest(id);
+                    Pump(() => real.Result != MicVerdict.None, 9000);
+                    report.AppendLine("microphone test on this PC's microphone: " + real.Result);
+                    if (real.Result == MicVerdict.None) fails.Add("a real test never ended");
+                }
+
+                foreach (bool d in new[] { false, true })
+                {
+                    Look.Apply(d, accent);
+                    var root = Detach(mixer.BuildPanel());
+                    root.Width = W - 40;
+                    mic.ShowOptions = true;
+                    double idle = 0;
+                    foreach (MicVerdict v in Enum.GetValues(typeof(MicVerdict)))
+                        for (int on = 0; on < (v == MicVerdict.None ? 2 : 1); on++)
+                        {
+                            mic.ShowTest(on == 1, v);
+                            if (on == 1) mic.TestScale.ScaleX = 0.6;
+                            Settle();
+                            root.Measure(new Size(W, double.PositiveInfinity));
+                            root.Arrange(new Rect(0, 0, W, root.DesiredSize.Height));
+                            root.UpdateLayout();
+                            if (idle == 0) idle = root.DesiredSize.Height;
+                            else if (Math.Abs(root.DesiredSize.Height - idle) > 0.5) fails.Add((on == 1 ? "listening" : v.ToString()) + ": the box changed height by " + (root.DesiredSize.Height - idle).ToString("0.0"));
+                            string shot = on == 1 ? "listening" : v == MicVerdict.Works ? "works" : v == MicVerdict.Silent ? "silent" : v == MicVerdict.None ? "idle" : null;
+                            if (shot != null) Save(root, W, Path.Combine(outDir, "mic-test-" + shot + (d ? "-dark" : "") + ".png"), report);
+                        }
+                    mic.ShowOptions = false;
+                    if (mic.Testing || mic.TestGood || mic.TestBad) fails.Add("closing the options didn't clear the test");
+                }
+            }
+            catch (Exception ex) { fails.Add(ex.GetType().Name + ": " + ex.Message); }
+            finally { mic.StopTest(); mic.ShowOptions = wasOpen; Look.Apply(dark, accent); }
+            report.AppendLine("microphone test: " + (fails.Count == 0 ? "ok" : "FAILED: " + string.Join("; ", fails.ToArray())));
+            return fails.Count == 0;
+        }
+
         static bool ListenerCheck(Mixer mixer, string outDir, StringBuilder report)
         {
             var fails = new List<string>();
@@ -8456,6 +8594,8 @@ namespace SoundMixer
 
                 // Windows can tell Sound Mixer about level changes the moment they happen, and the mic lock answers them.
                 if (!ListenerCheck(mixer, outDir, report)) rc = 1;
+                Stall.Step = "microphone test check";
+                if (!MicTestCheck(mixer, outDir, report)) rc = 1;
 
                 // The real thing, on whatever this PC has (build machines often have no sound devices).
                 try
@@ -9539,6 +9679,233 @@ namespace SoundMixer
         [PreserveSig] int GetChannelVolumeLevelScalar(int channel, out float level);
         [PreserveSig] int SetMute([MarshalAs(UnmanagedType.Bool)] bool mute, ref Guid context);
         [PreserveSig] int GetMute([MarshalAs(UnmanagedType.Bool)] out bool mute);
+    }
+
+    [ComImport, Guid("1CB9AD4C-DBFA-4C32-B178-C2F568A703B2"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IAudioClient
+    {
+        [PreserveSig] int Initialize(int shareMode, int flags, long bufferDuration, long periodicity, IntPtr format, IntPtr sessionGuid);
+        [PreserveSig] int GetBufferSize(out uint frames);
+        [PreserveSig] int GetStreamLatency(out long latency);
+        [PreserveSig] int GetCurrentPadding(out uint frames);
+        [PreserveSig] int IsFormatSupported(int shareMode, IntPtr format, out IntPtr closest);
+        [PreserveSig] int GetMixFormat(out IntPtr format);
+        [PreserveSig] int GetDevicePeriod(out long normal, out long minimum);
+        [PreserveSig] int Start();
+        [PreserveSig] int Stop();
+        [PreserveSig] int Reset();
+        [PreserveSig] int SetEventHandle(IntPtr handle);
+        [PreserveSig] int GetService(ref Guid iid, [MarshalAs(UnmanagedType.IUnknown)] out object service);
+    }
+
+    [ComImport, Guid("C8ADBD64-E71E-48A0-A4DE-185C395CD317"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IAudioCaptureClient
+    {
+        [PreserveSig] int GetBuffer(out IntPtr data, out uint frames, out uint flags, out ulong devicePosition, out ulong qpcPosition);
+        [PreserveSig] int ReleaseBuffer(uint frames);
+        [PreserveSig] int GetNextPacketSize(out uint frames);
+    }
+
+    // How a microphone test ended (None: not run yet, or still listening).
+    enum MicVerdict { None, Works, Faint, Silent, Muted, LevelZero, Gone, Busy, Denied, NoAnswer }
+
+    // The microphone test: opens the microphone for a few seconds, only when Test is clicked, and looks at how loud
+    // it is. The sound itself is never kept or played: each packet is measured and handed straight back to Windows.
+    // It runs on a thread of its own, since a wireless dongle that's stuck can take seconds to answer (or never does).
+    class MicTest
+    {
+        public const double LoudPeak = 0.015;     // about -36 dB: quiet speech into a headset is above it
+        public const double SilentPeak = 0.0005;  // about -66 dB: a stuck dongle sends plain zeros
+        const int ListenMs = 6000, AtLeastMs = 2500, BlockMs = 100, LoudBlocks = 3, AnswerMs = 8000;
+
+        public readonly string Id;
+        readonly object gate = new object();
+        readonly Stopwatch age = Stopwatch.StartNew();
+        volatile bool stop, opened;
+        double peak;
+        MicVerdict result = MicVerdict.None;
+
+        public MicTest(string id)
+        {
+            Id = id ?? "";
+            var t = new Thread(Run) { IsBackground = true, Name = "Microphone test" };
+            t.SetApartmentState(ApartmentState.MTA);
+            t.Start();
+        }
+
+        public void Stop() { stop = true; }
+
+        // The loudest since the last look, for the bar.
+        public double TakePeak() { lock (gate) { double p = peak; peak = 0; return p; } }
+
+        public MicVerdict Result
+        {
+            get
+            {
+                lock (gate) if (result != MicVerdict.None) return result;
+                return !opened && age.ElapsedMilliseconds > AnswerMs ? MicVerdict.NoAnswer : MicVerdict.None;
+            }
+        }
+
+        // Where a peak sits on the bar: -60 dB is empty, 0 dB is full.
+        public static double Bar(double p) { return p <= 0.001 ? 0 : Math.Min(1, (20 * Math.Log10(p) + 60) / 60); }
+
+        public static MicVerdict Judge(double loudest, int loudBlocks)
+        {
+            return loudBlocks >= LoudBlocks ? MicVerdict.Works : loudest < SilentPeak ? MicVerdict.Silent : MicVerdict.Faint;
+        }
+
+        static MicVerdict Refused(int hr)
+        {
+            switch (unchecked((uint)hr))
+            {
+                case 0x80070005: return MicVerdict.Denied;                      // Windows' microphone privacy switch
+                case 0x88890004: case 0x80070490: return MicVerdict.Gone;       // unplugged, or no such device
+                case 0x8889000A: case 0x88890017: return MicVerdict.Busy;       // held by one app (exclusive mode)
+                default: return MicVerdict.NoAnswer;
+            }
+        }
+
+        public static string Title(MicVerdict v)
+        {
+            switch (v)
+            {
+                case MicVerdict.Works: return "It works";
+                case MicVerdict.Faint: return "Very quiet";
+                case MicVerdict.Silent: return "No sound came through";
+                case MicVerdict.Muted: return "It's muted";
+                case MicVerdict.LevelZero: return "The level is at 0%";
+                case MicVerdict.Gone: return "It disconnected";
+                case MicVerdict.Busy: return "Another app is holding it";
+                case MicVerdict.Denied: return "Windows is blocking it";
+                case MicVerdict.NoAnswer: return "It didn't respond";
+                default: return "Microphone test";
+            }
+        }
+
+        public static string Detail(MicVerdict v, bool hold)
+        {
+            switch (v)
+            {
+                case MicVerdict.Works: return "Sound came through";
+                case MicVerdict.Faint: return "Speak up, or raise the level";
+                case MicVerdict.Silent: return "Try unplugging it and back in";
+                case MicVerdict.Muted: return hold ? "Hold the shortcut while you speak" : "Turn it on, then test again";
+                case MicVerdict.LevelZero: return "Raise the slider, then test again";
+                case MicVerdict.Gone: return "Plug it back in, then test again";
+                case MicVerdict.Busy: return "Close that app, then test again";
+                case MicVerdict.Denied: return "Allow it in Windows' privacy settings";
+                case MicVerdict.NoAnswer: return "Try unplugging it and back in";
+                default: return "See if it picks up your voice";
+            }
+        }
+
+        // The loudest sample in a packet, 0 to 1. Windows' shared format is 32-bit float on nearly every PC.
+        public static double Loudest(byte[] data, int length, int bits, bool isFloat)
+        {
+            double top = 0;
+            int step = bits / 8;
+            for (int i = 0; step > 0 && i + step <= length; i += step)
+            {
+                double v = isFloat && bits == 32 ? BitConverter.ToSingle(data, i)
+                         : bits == 16 ? BitConverter.ToInt16(data, i) / 32768.0
+                         : bits == 24 ? ((data[i] << 8 | data[i + 1] << 16 | data[i + 2] << 24) >> 8) / 8388608.0
+                         : bits == 32 ? BitConverter.ToInt32(data, i) / 2147483648.0 : 0;
+                v = Math.Abs(v);
+                if (v > top) top = v;     // a NaN never is
+            }
+            return Math.Min(1, top);
+        }
+
+        void Run()
+        {
+            MicVerdict v;
+            try { v = Listen(); }
+            catch (Exception ex) { Program.Log("Microphone test failed: " + ex.Message); v = MicVerdict.NoAnswer; }
+            lock (gate) result = v;
+        }
+
+        MicVerdict Listen()
+        {
+            object en = null, client = null, service = null;
+            IMMDevice dev = null;
+            IAudioClient ac = null;
+            IntPtr fmt = IntPtr.Zero;
+            bool started = false;
+            try
+            {
+                en = new MMDeviceEnumeratorCom();
+                int hr = ((IMMDeviceEnumerator)en).GetDevice(Id, out dev);
+                if (hr != 0 || dev == null) return MicVerdict.Gone;
+                var iid = new Guid("1CB9AD4C-DBFA-4C32-B178-C2F568A703B2");
+                hr = dev.Activate(ref iid, 23, IntPtr.Zero, out client);
+                if (hr != 0 || client == null) return Fail("open", hr);
+                ac = (IAudioClient)client;
+                hr = ac.GetMixFormat(out fmt);
+                if (hr != 0 || fmt == IntPtr.Zero) return Fail("format", hr);
+                int tag = (ushort)Marshal.ReadInt16(fmt, 0), align = (ushort)Marshal.ReadInt16(fmt, 12), bits = (ushort)Marshal.ReadInt16(fmt, 14);
+                bool isFloat = tag == 3 || tag == 0xFFFE && Marshal.ReadInt32(fmt, 24) == 3;
+                hr = ac.Initialize(0, 0, 5000000, 0, fmt, IntPtr.Zero);     // shared with other apps, half a second of room
+                if (hr != 0) return Fail("start", hr);
+                iid = new Guid("C8ADBD64-E71E-48A0-A4DE-185C395CD317");
+                hr = ac.GetService(ref iid, out service);
+                if (hr != 0 || service == null) return Fail("read", hr);
+                var cap = (IAudioCaptureClient)service;
+                if (stop) return MicVerdict.None;
+                hr = ac.Start();
+                if (hr != 0) return Fail("start", hr);
+                started = opened = true;
+
+                var clock = Stopwatch.StartNew();
+                double loudest = 0, block = 0;
+                int loud = 0;
+                long blockEnd = BlockMs;
+                byte[] buf = new byte[0];
+                while (!stop && clock.ElapsedMilliseconds < ListenMs)
+                {
+                    Thread.Sleep(15);
+                    uint next;
+                    while ((hr = cap.GetNextPacketSize(out next)) == 0 && next > 0 && !stop)
+                    {
+                        IntPtr data; uint frames, flags; ulong a, b;
+                        hr = cap.GetBuffer(out data, out frames, out flags, out a, out b);
+                        if (hr != 0) break;
+                        double p = 0;
+                        if ((flags & 2) == 0 && data != IntPtr.Zero)        // 2: Windows says this packet is silence
+                        {
+                            int n = (int)frames * align;
+                            if (buf.Length < n) buf = new byte[n];
+                            Marshal.Copy(data, buf, 0, n);
+                            p = Loudest(buf, n, bits, isFloat);
+                        }
+                        cap.ReleaseBuffer(frames);
+                        if (p > block) block = p;
+                        lock (gate) if (p > peak) peak = p;
+                    }
+                    if (hr < 0) return Fail("read", hr);
+                    if (clock.ElapsedMilliseconds < blockEnd) continue;
+                    blockEnd = clock.ElapsedMilliseconds + BlockMs;
+                    if (block > loudest) loudest = block;
+                    if (block >= LoudPeak) loud++;
+                    block = 0;
+                    if (loud >= LoudBlocks && clock.ElapsedMilliseconds >= AtLeastMs) break;
+                }
+                Array.Clear(buf, 0, buf.Length);
+                return stop ? MicVerdict.None : Judge(loudest, loud);
+            }
+            finally
+            {
+                if (started) { try { ac.Stop(); } catch { } }
+                if (fmt != IntPtr.Zero) Marshal.FreeCoTaskMem(fmt);
+                Audio.Release(service); Audio.Release(client); Audio.Release(dev); Audio.Release(en);
+            }
+        }
+
+        static MicVerdict Fail(string step, int hr)
+        {
+            Program.Log("Microphone test: couldn't " + step + " it (0x" + hr.ToString("X8") + ").");
+            return Refused(hr);
+        }
     }
 
     [ComVisible(true), Guid("657804FA-D6AD-4496-8A60-352752AF4F89"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
