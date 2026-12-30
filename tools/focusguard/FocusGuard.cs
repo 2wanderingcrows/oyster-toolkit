@@ -2283,13 +2283,16 @@ function FindProxyForURL(url, host) { return FocusGuardFind(url, host); }
   var back = /^https?:\/\//i.test(q.url || '') ? q.url : (site ? 'https://' + site : '');
   var leaving = false;
   // If going back doesn't happen (the browser dropped it, say because Focus Guard put this page in again at that
-  // moment), the page carries on checking instead of waiting forever.
+  // moment), the page carries on checking instead of waiting forever. Asking again drops the load that's under way,
+  // so each wait is twice as long as the last: a site that takes 6 seconds to answer never opened when it was 5 every time.
+  var patience = 5000;
   function goBack() {
     if (leaving || !back) return;
     leaving = true;
     console.info('Focus Guard: no longer blocked, going back to ' + back);
     location.replace(back);
-    setTimeout(function () { if (!leaving) return; leaving = false; console.info('Focus Guard: still here 5 s later, checking again'); poll(); }, 5000);
+    setTimeout(function () { if (!leaving) return; leaving = false; console.info('Focus Guard: still here, checking again'); poll(); }, patience);
+    patience = Math.min(patience * 2, 60000);
   }
   // Put in again for another site (only the part after # changes, so the browser keeps this page): start afresh.
   window.addEventListener('hashchange', function () { location.reload(); });
@@ -2797,6 +2800,7 @@ function FindProxyForURL(url, host) { return FocusGuardFind(url, host); }
 
         // Opens example.com in the browser with a fresh profile, blocks it, and checks the block page took its place.
         // Waits for the browser's address to show 'want', running the blocker each time when 'tick' is set.
+        const int SiteMs = 45000;   // the longest a site on the internet may take to open again
         static string WaitFor(IntPtr win, string want, int ms, bool tick)
         {
             string address = null;
@@ -2927,8 +2931,16 @@ function FindProxyForURL(url, host) { return FocusGuardFind(url, host); }
                 Check(name + ": the block page keeps the address to go back to", address != null && address.Contains("url=") && address.Contains("example.com"));
 
                 // Switching to Off: the open block page reads blocked-state.js and goes back to the site by itself.
+                // The page leaves within 2 seconds, but the site is on the internet: example.com has taken over 10 s to
+                // answer a test PC. The limit is there to catch a page that never leaves.
                 Program.WriteState(null);
-                address = WaitFor(win, "example.com", 10000, false);
+                sw.Restart();
+                address = WaitFor(win, "example.com", SiteMs, false);
+                if (sw.ElapsedMilliseconds > 5000)
+                {
+                    report.AppendLine("      the site took " + sw.ElapsedMilliseconds + " ms to come back; title '" + Title(win) + "'");
+                    PageClues(profile);
+                }
                 report.AppendLine("      after the mode is switched off: " + (address ?? "(no address)"));
                 Check(name + ": the block page went back to the site once it was no longer blocked", address != null && !address.Contains("blocked.html") && address.Contains("example.com"));
 
@@ -2940,7 +2952,7 @@ function FindProxyForURL(url, host) { return FocusGuardFind(url, host); }
                 Program.WriteState(r);
                 Blocker.Current = null;
                 Thread.Sleep(2600);
-                address = WaitFor(win, "example.com", 10000, true);
+                address = WaitFor(win, "example.com", SiteMs, true);
                 report.AppendLine("      after Focus Guard put it back: " + (address ?? "(no address)"));
                 Check(name + ": Focus Guard sent the block page back to the site", address != null && !address.Contains("blocked.html") && address.Contains("example.com"));
                 Program.WriteState(null);
@@ -3056,7 +3068,7 @@ function FindProxyForURL(url, host) { return FocusGuardFind(url, host); }
                 Program.WriteState(null);
                 Blocker.Current = null;
                 sw.Restart();
-                while (sw.ElapsedMilliseconds < 10000)
+                while (sw.ElapsedMilliseconds < SiteMs)
                 {
                     Blocker.TestTick();
                     Thread.Sleep(400);
@@ -3129,7 +3141,7 @@ function FindProxyForURL(url, host) { return FocusGuardFind(url, host); }
                 using (var rd = new StreamReader(fs)) lines = rd.ReadToEnd().Split('\n');
                 var hits = new List<string>();
                 foreach (string l in lines)
-                    if (l.Contains("CONSOLE") || l.Contains("Focus Guard") || l.Contains("net::ERR_") || l.Contains("blocked-state")) hits.Add(l.TrimEnd());
+                    if (l.Contains("CONSOLE") || l.Contains("Focus Guard") || l.Contains("net::ERR_") || l.Contains("NotifyBeforeURLRequest: https://example.com") || l.Contains("blocked-state")) hits.Add(l.TrimEnd());
                 report.AppendLine("        from the browser's log (" + hits.Count + " lines; the last ones):");
                 for (int i = Math.Max(0, hits.Count - 20); i < hits.Count; i++) report.AppendLine("          " + (hits[i].Length > 300 ? hits[i].Substring(0, 300) : hits[i]));
             }
