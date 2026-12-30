@@ -1,5 +1,9 @@
 # Sound Mixer changelog
 
+## 1.86
+- Every app's row now goes by the app's own name. Some players name their sound after what they're playing, so Plezy's row showed a file name with a Plex sign-in token in it, and VLC's could end in "(LibVLC 3.0.24)". They now say Plezy and VLC media player.
+- Sign-in tokens in web addresses are kept out of Sound Mixer's log, and any already in it are removed.
+
 ## 1.85
 - The media card keeps its size whatever the title. Some web pages (a post with a video, say) send their whole text as the title, which made the card more than twice as tall. A long title now gets slightly smaller type so it fits, and a whole post shows its first paragraph. Point at the words to read all of it.
 

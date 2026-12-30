@@ -52,6 +52,8 @@ that enforce a rule are named in brackets (self-tests that CI runs).
   right-hand buttons centered 28 px from the right edge, app cards with 8 px
   gaps on both sides.
 - Every row icon has the same visible size.
+- An app's row says the app's own name, never the file, address or library it
+  plays with. Tokens in addresses never reach the log. [NameSelfCheck]
 - Expanded boxes (outputs list, mic list, mic options) all use 12 px side
   insets and an 11 px corner radius.
 - Mic, master and System sounds use neutral graphite pills. App pills take the
