@@ -141,6 +141,7 @@ namespace SoundMixer
 
             try { Directory.CreateDirectory(Dir); } catch { }
             logPath = Path.Combine(Dir, "log.txt");
+            CleanLogs();
             Log("Started.");
             try
             {
@@ -184,9 +185,33 @@ namespace SoundMixer
         }
 
         static readonly object gate = new object();
+        // A sign-in token or key inside a web address (some players put the whole address in their sound's name) never
+        // goes in the log.
+        internal static string NoSecrets(string text)
+        {
+            return System.Text.RegularExpressions.Regex.Replace(text ?? "", @"([\w-]*(?:token|api_?key|password|secret|signature)[\w-]*=)[^&\s""'|>]+", "$1(removed)",
+                System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        }
+
+        // Cleans logs written before version 1.86, which could hold one.
+        static void CleanLogs()
+        {
+            foreach (var f in new[] { logPath, logPath + ".old" })
+            {
+                try
+                {
+                    if (!File.Exists(f)) continue;
+                    string was = File.ReadAllText(f), now = NoSecrets(was);
+                    if (now != was) File.WriteAllText(f, now);
+                }
+                catch { }
+            }
+        }
+
         public static void Log(string text)
         {
             if (logPath == null) return;
+            text = NoSecrets(text);
             lock (gate)
             {
                 try
@@ -471,7 +496,11 @@ namespace SoundMixer
             s.SplitWebApps = Ini.Bool(d, "SplitWebApps", false);
             s.WebAppLinks = Ini.Bool(d, "WebAppLinks", true);
             s.HiddenApps = ParseHidden(Ini.Get(d, "HiddenApps", ""));
-            foreach (var h in s.HiddenApps) s.HiddenKeys.Add(h[0]);
+            foreach (var h in s.HiddenApps)
+            {
+                s.HiddenKeys.Add(h[0]);
+                if (Glyphs.LooksPlayed(h[1])) h[1] = Glyphs.AppName(h[2].Length > 0 ? h[2] : h[0]); // saved by 1.85 or older
+            }
             s.HiddenOutputs = ParseHidden(Ini.Get(d, "HiddenOutputs", ""));
             foreach (var h in s.HiddenOutputs) s.HiddenOutputIds.Add(h[0]);
             s.HiddenInputs = ParseHidden(Ini.Get(d, "HiddenInputs", ""));
@@ -1204,14 +1233,104 @@ namespace SoundMixer
             try
             {
                 var v = FileVersionInfo.GetVersionInfo(path);
-                string d = (v.FileDescription ?? "").Trim();
-                if (d.Length > 0 && d.Length < 48 && !d.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) return d;
-                string p = (v.ProductName ?? "").Trim();
-                if (p.Length > 0 && p.Length < 48) return p;
+                string own = OwnName(v.FileDescription, v.ProductName, path);
+                if (own.Length > 0) return own;
             }
             catch { }
             string n = Path.GetFileNameWithoutExtension(path ?? "");
             return n.Length == 0 ? "App" : char.ToUpperInvariant(n[0]) + n.Substring(1);
+        }
+
+        // The name inside a program file, or "" when it has none.
+        static string OwnName(string description, string product, string path)
+        {
+            string file = Path.GetFileNameWithoutExtension(path ?? "");
+            foreach (var x in new[] { description, product })
+            {
+                string n = (x ?? "").Trim();
+                if (n.Length == 0 || n.Length >= 48 || n.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) continue;
+                // "plezy" in plezy.exe is just the file's name again, so it gets the same capital letter.
+                return n == file && n == n.ToLowerInvariant() ? char.ToUpperInvariant(n[0]) + n.Substring(1) : n;
+            }
+            return "";
+        }
+
+        // Programs that run other people's apps: their own name ("Microsoft Edge WebView2") says nothing about the app.
+        static readonly string[] Hosts = { "msedgewebview2", "java", "javaw", "python", "pythonw", "electron", "nw", "dotnet" };
+
+        // The name for an app's row. An app can name its sound itself, but players put whatever they like there: the
+        // file or address they're playing ("file.mkv?... - mpv"), or the library that plays it ("LibVLC 3.0.24"). So
+        // the program's own name wins, and the sound's name only fills in when the program has none.
+        public static string RowName(string sound, string path)
+        {
+            string own = "";
+            try { var v = FileVersionInfo.GetVersionInfo(path); own = OwnName(v.FileDescription, v.ProductName, path); }
+            catch { }
+            return PickName(sound, own, path);
+        }
+
+        internal static string PickName(string sound, string own, string path) { return CommonName(LongName(sound, own, path)); }
+
+        // What people call the app, by one rule for every app: no maker in front ("Google Chrome" is Chrome), and no
+        // brackets, version or kind of program behind ("VLC media player (LibVLC 3.0.24)" is VLC).
+        public static string CommonName(string name)
+        {
+            const System.Text.RegularExpressions.RegexOptions any = System.Text.RegularExpressions.RegexOptions.IgnoreCase;
+            string n = System.Text.RegularExpressions.Regex.Replace(name ?? "", "[\u00AE\u2122\u00A9]|\\((?:R|TM|C)\\)", "", any).Trim();
+            foreach (var cut in new[] {
+                @"\s*[\(\[][^\)\]]*[\)\]]$",                                    // (64-bit), (LibVLC 3.0.24)
+                @"\s+v?\d+(?:\.\d+)+$",                                          // 3.0.24; a year or a sequel's number stays
+                @"\s+(?:for Windows|desktop app|desktop client|media player)$",
+                @"^(?:Microsoft|Google|Mozilla)\s+" })
+            {
+                string s = System.Text.RegularExpressions.Regex.Replace(n, cut, "", any).Trim();
+                // Never down to nothing, a bare number, or a word that names no app ("Windows Media Player").
+                if (s.Length > 1 && s.Any(char.IsLetter) && !Makers.Contains(s, StringComparer.OrdinalIgnoreCase)) n = s;
+            }
+            return n.Length > 0 ? n : (name ?? "");
+        }
+        static readonly string[] Makers = { "Microsoft", "Google", "Mozilla", "Windows" };
+
+        static string LongName(string sound, string own, string path)
+        {
+            string file = Path.GetFileNameWithoutExtension(path ?? "");
+            bool host = Hosts.Contains(file, StringComparer.OrdinalIgnoreCase);
+            sound = (sound ?? "").Trim();
+            if ((own.Length == 0 || host) && sound.Length > 0 && sound.Length < 48 && !sound.StartsWith("@") && !LooksPlayed(sound)) return sound;
+            return own.Length > 0 ? own : file.Length == 0 ? "App" : char.ToUpperInvariant(file[0]) + file.Substring(1);
+        }
+
+        // A file name, path or web address rather than an app's name.
+        internal static bool LooksPlayed(string s)
+        {
+            return s.IndexOf("://", StringComparison.Ordinal) >= 0 || s.IndexOf('\\') >= 0 || s.IndexOf('?') >= 0 || s.IndexOf('=') >= 0 ||
+                System.Text.RegularExpressions.Regex.IsMatch(s, @"\.(mkv|mp4|m4v|avi|mov|webm|ts|m3u8?|mpd|mp3|m4a|m4b|flac|ogg|opus|wav|aac|wma|wmv)\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        }
+
+        internal static string NameSelfCheck()
+        {
+            var rows = new[] {
+                // sound's name, description, product, path, wanted
+                new[] { "file.mkv?X-Plex-Token=MADE-UP - mpv", "plezy", "plezy", @"C:\a\plezy.exe", "Plezy" },
+                new[] { "Some Movie - mpv", "", "Plezy", @"C:\a\plezy.exe", "Plezy" },
+                new[] { "file.mkv?X-Plex-Token=MADE-UP - mpv", "", "", @"C:\a\plezy.exe", "Plezy" },
+                new[] { "VLC media player (LibVLC 3.0.24)", "VLC media player", "VLC media player", @"C:\a\vlc.exe", "VLC" },
+                new[] { "My Game", "", "", @"C:\a\game-win64.exe", "My Game" },
+                new[] { "My Phone", "Microsoft Edge WebView2", "Microsoft Edge WebView2", @"C:\a\msedgewebview2.exe", "My Phone" },
+                new[] { "https://x.example/a", "Microsoft Edge WebView2", "", @"C:\a\msedgewebview2.exe", "Edge WebView2" },
+                new[] { "", "Google Chrome", "Google Chrome", @"C:\a\chrome.exe", "Chrome" },
+                new[] { "", "Microsoft Edge", "", @"C:\a\msedge.exe", "Edge" },
+                new[] { "", "Windows Media Player", "", @"C:\a\wmplayer.exe", "Windows Media Player" },
+                new[] { "", "Zoom Player 17.1 (64-bit)", "", @"C:\a\zplayer.exe", "Zoom Player" },
+                new[] { "", "Portal 2", "", @"C:\a\portal2.exe", "Portal 2" },
+                new[] { "", "Steam", "Steam", @"C:\a\steam.exe", "Steam" } };
+            foreach (var r in rows)
+            {
+                string got = PickName(r[0], OwnName(r[1], r[2], r[3]), r[3]);
+                if (got != r[4]) return "the row for \"" + r[0] + "\" says \"" + got + "\", not \"" + r[4] + "\"";
+            }
+            string log = Program.NoSecrets("Hid file.mkv?X-Plex-Token=MADE-UP&a=1 - mpv from the mixer");
+            return log == "Hid file.mkv?X-Plex-Token=(removed)&a=1 - mpv from the mixer" ? "" : "a token reached the log: " + log;
         }
     }
 
@@ -3620,7 +3739,7 @@ namespace SoundMixer
                 {
                     var packaged = first.Aumid.Length > 0 ? MediaApps.Get(first.Aumid) : null;
                     string name = first.System ? "System sounds" : first.Name.Length > 0 ? first.Name
-                        : packaged != null && packaged.Name.Length > 0 ? packaged.Name : Glyphs.AppName(first.Path);
+                        : packaged != null && packaged.Name.Length > 0 ? Glyphs.CommonName(packaged.Name) : Glyphs.RowName(first.Sound, first.Path);
                     app = new AppVm(this, kv.Key, first.Path, name);
                     if (packaged != null && packaged.Icon != null) app.Icon = packaged.Icon;
                     if (first.Web != null) { var ic = WebApps.IconOf(first.Web); if (ic != null) app.Icon = ic; }
@@ -4536,7 +4655,7 @@ namespace SoundMixer
                 if (live.Count == 0) live = sessions.Where(x => !x.System).ToList();
                 foreach (var x in live)
                 {
-                    string n = x.Name.Length > 0 ? x.Name : Glyphs.AppName(x.Path);
+                    string n = x.Name.Length > 0 ? x.Name : Glyphs.RowName(x.Sound, x.Path);
                     n = n.Replace("|", "/").Replace(";", ",");
                     if (n.Length > 0 && !who.Contains(n)) who.Add(n);
                 }
@@ -8243,6 +8362,8 @@ namespace SoundMixer
                     rec.AddRange(Encoding.ASCII.GetBytes("\"YouTube Music*"));
                     string url = WebApps.Scan(rec.ToArray(), ytId);
                     if (url != "https://music.youtube.com/?source=pwa") fails.Add("finding a web app's address: " + (url ?? "nothing"));
+                    string named = Glyphs.NameSelfCheck();
+                    if (named.Length > 0) fails.Add("app names: " + named);
                     if (WebApps.Arg("--profile-directory=\"Profile 1\" --app-id=abc", "--app-id") != "abc" || WebApps.Arg("--profile-directory=\"Profile 1\" --app-id=abc", "--profile-directory") != "Profile 1") fails.Add("reading a shortcut's switches");
 
                     Func<string, string, bool, MediaItem> pl = (pid, proc, on) => new MediaItem { Id = pid, AppName = pid, Process = proc, Title = "t", Playing = on };
@@ -8708,8 +8829,8 @@ namespace SoundMixer
             object[][] apps =
             {
                 new object[] { "discord.exe", "", "Discord", 0.35, true, false, "" },
-                new object[] { "chrome.exe", chrome, "Google Chrome", 0.72, false, true, "" },
-                new object[] { "msedge.exe", edge, "Microsoft Edge", 0.5, false, true, "", 0.02 },   // a very low level: the pill's level shade must not show as a bar
+                new object[] { "chrome.exe", chrome, "Chrome", 0.72, false, true, "" },
+                new object[] { "msedge.exe", edge, "Edge", 0.5, false, true, "", 0.02 },   // a very low level: the pill's level shade must not show as a bar
                 new object[] { "spotify.exe", "", "Spotify", 0.4, false, true, "out-2", 0.0 },   // playing at level zero
             };
             foreach (var a in apps)
@@ -9512,6 +9633,7 @@ namespace SoundMixer
     class SessionInfo
     {
         public string Key = "", Path = "", Name = "", Instance = "", DeviceId = "", Aumid = "";
+        public string Sound = "";  // what the app calls its sound; not always an app's name (Glyphs.RowName)
         public uint Pid;
         public bool System, Active;
         public float Volume;
@@ -9820,7 +9942,7 @@ namespace SoundMixer
                                 if (aumid.IndexOf("immersivecontrolpanel", StringComparison.OrdinalIgnoreCase) >= 0) continue;
                                 if (aumid.Length > 0) { s.Aumid = aumid; s.Key = "app:" + aumid.ToLowerInvariant(); }
                                 string dn;
-                                if (c.GetDisplayName(out dn) == 0 && !string.IsNullOrEmpty(dn) && !dn.StartsWith("@")) s.Name = dn;
+                                if (c.GetDisplayName(out dn) == 0 && !string.IsNullOrEmpty(dn)) s.Sound = dn;
                                 // A web app given its own slider: the browser copy it runs in goes by the app.
                                 var web = aumid.Length == 0 ? WebApps.ForProcess(s.Pid, s.Path) : null;
                                 if (web != null) { s.Web = web; s.Key = web.Key; s.Name = web.Name; }

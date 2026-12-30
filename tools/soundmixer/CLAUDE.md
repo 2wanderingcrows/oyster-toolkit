@@ -52,6 +52,9 @@ that enforce a rule are named in brackets (self-tests that CI runs).
   right-hand buttons centered 28 px from the right edge, app cards with 8 px
   gaps on both sides.
 - Every row icon has the same visible size.
+- Every app's row says its common name, by one rule for all apps: "VLC", "Edge",
+  "Chrome", with no maker, version or library, and never the file or address
+  it's playing. Tokens in addresses never reach the log. [NameSelfCheck]
 - Expanded boxes (outputs list, mic list, mic options) all use 12 px side
   insets and an 11 px corner radius.
 - Mic, master and System sounds use neutral graphite pills. App pills take the
