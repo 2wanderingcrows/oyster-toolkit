@@ -8748,8 +8748,10 @@ namespace SoundMixer
             var fails = new List<string>();
             var notes = new List<string>();
             var a = new WebApps.App { Id = "selftest-install", Name = "Oyster Install Test", Browser = exe, AppId = "" };
-            int offers = 0;
-            bool stop = false;
+            // offers: install offers the page heard. In the check after installing (twice) the page loads a second time
+            // by itself, and what that second load hears is counted apart.
+            int offers = 0, again = 0, loads2 = 0;
+            bool stop = false, twice = false;
             var listener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
             listener.Start();
             int port = ((System.Net.IPEndPoint)listener.LocalEndpoint).Port;
@@ -8774,11 +8776,14 @@ namespace SoundMixer
                                 string path = parts.Length > 1 ? parts[1] : "/";
                                 string type = "text/html";
                                 byte[] body;
-                                if (path.StartsWith("/offer")) { Interlocked.Increment(ref offers); body = new byte[0]; type = "text/plain"; }
+                                if (path.StartsWith("/offer2")) { Interlocked.Increment(ref again); body = new byte[0]; type = "text/plain"; }
+                                else if (path.StartsWith("/loaded2")) { Interlocked.Increment(ref loads2); body = new byte[0]; type = "text/plain"; }
+                                else if (path.StartsWith("/offer")) { Interlocked.Increment(ref offers); body = new byte[0]; type = "text/plain"; }
                                 else if (path == "/m.json") { type = "application/manifest+json"; body = Encoding.UTF8.GetBytes("{\"name\":\"Oyster Install Test\",\"short_name\":\"Oyster Test\",\"start_url\":\"/\",\"display\":\"standalone\",\"icons\":[{\"src\":\"/i192.png\",\"sizes\":\"192x192\",\"type\":\"image/png\"},{\"src\":\"/i512.png\",\"sizes\":\"512x512\",\"type\":\"image/png\"}]}"); }
                                 else if (path == "/i192.png") { type = "image/png"; body = icon192; }
                                 else if (path == "/i512.png") { type = "image/png"; body = icon512; }
-                                else body = Encoding.UTF8.GetBytes("<!doctype html><html><head><title>Oyster Install Test</title><link rel=\"manifest\" href=\"/m.json\"><script>addEventListener('beforeinstallprompt',function(){fetch('/offer?'+Date.now());});</script></head><body><p>Sound Mixer self-test</p></body></html>");
+                                else body = Encoding.UTF8.GetBytes("<!doctype html><html><head><title>Oyster Install Test</title><link rel=\"manifest\" href=\"/m.json\"><script>var n=sessionStorage.n||'';addEventListener('beforeinstallprompt',function(){fetch('/offer'+n+'?'+Date.now());});" +
+                                        (twice ? "if(n)addEventListener('load',function(){fetch('/loaded2?'+Date.now());});else setTimeout(function(){sessionStorage.n=2;location.reload();},4000);" : "") + "</script></head><body><p>Sound Mixer self-test</p></body></html>");
                                 var head = Encoding.ASCII.GetBytes("HTTP/1.1 200 OK\r\nContent-Type: " + type + "\r\nContent-Length: " + body.Length + "\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n");
                                 st.Write(head, 0, head.Length);
                                 st.Write(body, 0, body.Length);
@@ -8836,23 +8841,20 @@ namespace SoundMixer
                 foreach (var left in WebApps.Leftovers(a)) fails.Add("left behind: " + left);
                 if (WebApps.Running(a)) fails.Add("the hidden copy is still running");
 
-                // After: the same page in the copy hears no offer.
+                // After: the same page in the copy hears no offer. It loads twice, and the second load decides: Edge reads
+                // its list of installed apps while the first page is already loading, and a page served from this same PC
+                // can be ready first. It's then offered an install once, although the app is installed (seen in CI
+                // 2026-12-28; a list made slow to read does it every time, until it has been read). An install that
+                // is really missing is offered on every load.
+                twice = true;
                 Interlocked.Exchange(ref offers, 0);
                 WebApps.Launch(a);
-                Thread.Sleep(8000);
+                for (int i = 0; i < 160 && loads2 == 0; i++) Thread.Sleep(250);
+                Thread.Sleep(4000);
                 notes.Add("after: window app id " + WebApps.WindowAumid(a) + ", windows " + WebApps.Describe(a));
-                if (offers > 0)
-                {
-                    // Still a failure. Seen once with Edge (2026-12-28), so say what tells the causes apart: an install
-                    // that was lost when the hidden copy closed is offered again on the next start too; an offer made
-                    // before the browser had read its list of installed apps isn't.
-                    int first = offers;
-                    close();
-                    Interlocked.Exchange(ref offers, 0);
-                    WebApps.Launch(a);
-                    Thread.Sleep(8000);
-                    fails.Add("its page still hears the browser's install offer (" + first + "x; started once more: " + (offers > 0 ? "offered again, so the install was lost" : "not offered, so the browser asked before it knew its apps") + ")");
-                }
+                if (offers > 0 && again == 0) notes.Add("offered once at startup, before the browser had read its list of apps");
+                if (loads2 == 0) fails.Add("its page didn't load again after installing");
+                if (again > 0) fails.Add("its page still hears the browser's install offer");
                 else if (before == 0) notes.Add("(no offer before either, so this can't tell)");
                 close();
                 if (WebApps.NeedsInstall(a)) fails.Add("would install again");
