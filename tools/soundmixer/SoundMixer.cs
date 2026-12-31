@@ -1417,6 +1417,9 @@ namespace SoundMixer
 
         public bool Muted { get { return muted; } }
 
+        // Nothing is heard: muted, or the slider is at 0. Both look the same everywhere (the x, the gray slider).
+        public bool Quiet { get { return muted || volume <= 0; } }
+
         // Dragging a muted row's slider up unmutes it, except the microphone's (that stays a deliberate click).
         protected virtual bool UnmuteOnDrag { get { return true; } }
 
@@ -1475,7 +1478,7 @@ namespace SoundMixer
 
         protected virtual void RaiseLevel()
         {
-            Raise("Volume"); Raise("Muted"); Raise("VolumeText"); Raise("Glyph"); Raise("GlyphInk"); Raise("MuteTip"); Raise("VolumeTip");
+            Raise("Volume"); Raise("Muted"); Raise("Quiet"); Raise("VolumeText"); Raise("Glyph"); Raise("GlyphInk"); Raise("MuteTip"); Raise("VolumeTip");
         }
 
         protected abstract void ApplyVolume(double v01);
@@ -1492,8 +1495,8 @@ namespace SoundMixer
         public void RaisePills() { ShowPeak(); Raise("PillFill"); Raise("PillTrack"); Raise("PillKnob"); Raise("PillRing"); Raise("PillLevel"); }
 
         public string VolumeText { get { return volume.ToString("0", CultureInfo.InvariantCulture); } }
-        public virtual Geometry Glyph { get { return Glyphs.Level(volume, muted); } }
-        public Brush GlyphInk { get { return (Brush)(muted ? Application.Current.Resources["Danger"] : Application.Current.Resources["Ink"]); } }
+        public virtual Geometry Glyph { get { return Glyphs.Level(volume, Quiet); } }
+        public Brush GlyphInk { get { return (Brush)(Quiet ? Application.Current.Resources["Danger"] : Application.Current.Resources["Ink"]); } }
         public virtual string MuteTip { get { return (muted ? "Unmute " : "Mute ") + Name; } }
         public string VolumeTip { get { return Name + " volume"; } }
     }
@@ -1654,6 +1657,7 @@ namespace SoundMixer
             });
             MoreSettings = new Cmd(delegate { if (owner != null) owner.OpenToolkit(); });
             ToggleTest = new Cmd(delegate { if (testing) StopTest(); else StartTest(); });
+            TogglePlay = new Cmd(delegate { if (playing) StopPlay(); else Play(); });
             ClearChanges = new Cmd(delegate { if (owner != null && owner.Guard != null) owner.Guard.ClearNow(); });
             Inputs = new ObservableCollection<RouteVm>();
             ToggleInputs = new Cmd(delegate
@@ -1698,7 +1702,7 @@ namespace SoundMixer
             Raise("HasInputs"); Raise("OneInput"); Raise("InputsTip");
         }
 
-        public override Geometry Glyph { get { return muted ? Glyphs.MicMuted : Glyphs.Mic; } }
+        public override Geometry Glyph { get { return Quiet ? Glyphs.MicMuted : Glyphs.Mic; } }
         public Geometry GlyphOn { get { return Glyphs.Mic; } }
         public Geometry GlyphOff { get { return Glyphs.MicMuted; } }
         public override string MuteTip { get { return muted ? "Muted. Click to turn the microphone on" : "Microphone on. Click to mute"; } }
@@ -1786,37 +1790,100 @@ namespace SoundMixer
         public bool Testing { get { return testing; } }
         public ScaleTransform TestScale { get { return testScale; } }
         public string TestButton { get { return testing ? "Stop" : "Test"; } }
-        public string TestTitle { get { return testing ? (muted && cfg.MicHold ? "Hold the shortcut and speak" : "Say something now") : MicTest.Title(verdict); } }
-        public string TestDetail { get { return MicTest.Detail(verdict, cfg.MicHold); } }
-        public bool TestGood { get { return !testing && verdict == MicVerdict.Works; } }
-        public bool TestBad { get { return !testing && verdict != MicVerdict.Works && verdict != MicVerdict.None; } }
+        // Hearing the test back: the sound of the last test, in memory only, until the options close or a new test starts.
+        byte[] recording;
+        System.Media.SoundPlayer player;
+        readonly Stopwatch playClock = new Stopwatch();
+        double playMs, playLead;
+        bool playing, playSilent;
+        public ICommand TogglePlay { get; private set; }
+        public bool Playing { get { return playing; } }
+        public bool CanPlay { get { return !testing && recording != null; } }
+        public bool TestBar { get { return testing || playing; } }
+        public string PlayTip { get { return playing ? "Stop" : "Play back"; } }
+        public Geometry PlayGlyph { get { return playing ? stopGlyph : playGlyph; } }
+        static readonly Geometry playGlyph = Geometry.Parse("M 1.5,0 L 10,5.5 L 1.5,11 Z"), stopGlyph = Geometry.Parse("M 1,1 H 10 V 10 H 1 Z");
+
+        public string TestTitle { get { return playing ? "Playing it back" : testing ? (muted && cfg.MicHold ? "Hold the shortcut and speak" : "Say something now") : MicTest.Title(verdict); } }
+        public string TestDetail { get { return playSilent ? "Your sound is muted or at 0%" : MicTest.Detail(verdict, cfg.MicHold); } }
+        public bool TestGood { get { return !testing && !playing && verdict == MicVerdict.Works; } }
+        public bool TestBad { get { return !testing && !playing && verdict != MicVerdict.Works && verdict != MicVerdict.None; } }
 
         // Also what the self-test uses to draw each state.
-        public void ShowTest(bool on, MicVerdict v)
+        public void ShowTest(bool on, MicVerdict v, byte[] heard = null, bool play = false)
         {
-            testing = on; verdict = v;
-            if (!on) { testLevel = 0; testScale.ScaleX = 0; }
-            Raise("Testing"); Raise("TestButton"); Raise("TestTitle"); Raise("TestDetail"); Raise("TestGood"); Raise("TestBad");
+            testing = on; verdict = v; recording = heard; playing = play; playSilent = false;
+            testLevel = 0; testScale.ScaleX = 0;
+            RaiseTest();
+        }
+
+        void RaiseTest()
+        {
+            Raise("Testing"); Raise("Playing"); Raise("CanPlay"); Raise("TestBar"); Raise("PlayTip"); Raise("PlayGlyph"); Raise("TestButton"); Raise("TestTitle"); Raise("TestDetail"); Raise("TestGood"); Raise("TestBad");
         }
 
         void StartTest()
         {
+            EnsureTick();
             EndTest();
             // Hold to talk is muted until the shortcut is held, so there it listens and waits for that.
             if (muted && !cfg.MicHold) { ShowTest(false, MicVerdict.Muted); return; }
             if (volume <= 0) { ShowTest(false, MicVerdict.LevelZero); return; }
             test = new MicTest(Id);
             ShowTest(true, MicVerdict.None);
-            if (testTick == null)
-            {
-                testTick = new DispatcherTimer(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(33) };
-                testTick.Tick += delegate { TestTick(); };
-            }
             testTick.Start();
+        }
+
+        public void EnsureTick()
+        {
+            if (testTick != null) return;
+            testTick = new DispatcherTimer(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(33) };
+            testTick.Tick += delegate { TestTick(); };
+        }
+
+        void Play()
+        {
+            if (recording == null || testing) return;
+            StopPlay();
+            if (OutputWake.OutputSilent != null && OutputWake.OutputSilent()) { playSilent = true; RaiseTest(); return; }
+            // A wireless headset that's asleep misses the first moment, so the sound leads with silence then.
+            int lead = OutputWake.LeadMs;
+            byte[] wav = lead > 0 ? OutputWake.Pad(recording, lead) : null;
+            playLead = wav == null ? 0 : lead;
+            playMs = MicTest.WavMs(recording);
+            try
+            {
+                player = new System.Media.SoundPlayer(new MemoryStream(wav ?? recording));
+                player.Play();
+            }
+            catch (Exception ex) { Program.Log("Microphone test: couldn't play it back: " + ex.Message); player = null; return; }
+            OutputWake.Heard((int)(playLead + playMs));
+            playing = true; playSilent = false;
+            playClock.Restart();
+            RaiseTest();
+            testTick.Start();
+        }
+
+        void StopPlay()
+        {
+            if (!playing) return;
+            playing = false;
+            testTick.Stop();
+            try { if (player != null) { player.Stop(); player.Dispose(); } } catch { }
+            player = null;
+            testScale.ScaleX = 0;
+            RaiseTest();
         }
 
         void TestTick()
         {
+            if (playing)
+            {
+                double at = playClock.ElapsedMilliseconds - playLead;
+                testScale.ScaleX = Math.Max(0, Math.Min(1, at / playMs));
+                if (at > playMs + 150) StopPlay();
+                return;
+            }
             if (test == null) { testTick.Stop(); return; }
             // Up at once, down gently, like Windows' own level bars.
             double now = MicTest.Bar(test.TakePeak());
@@ -1826,13 +1893,15 @@ namespace SoundMixer
             MicVerdict v = muted && !cfg.MicHold || test.Id != Id ? (muted ? MicVerdict.Muted : MicVerdict.Gone) : test.Result;
             if (v == MicVerdict.None) return;
             if (muted && v == MicVerdict.Silent) v = MicVerdict.Muted;
+            byte[] heard = v == MicVerdict.Works || v == MicVerdict.Faint ? test.Recording : null;
             EndTest();
             Program.Log("Microphone test: " + MicTest.Title(v) + ".");
-            ShowTest(false, v);
+            ShowTest(false, v, heard);
         }
 
         void EndTest()
         {
+            StopPlay();
             if (testTick != null) testTick.Stop();
             if (test != null) test.Stop();
             test = null;
@@ -8041,6 +8110,58 @@ namespace SoundMixer
             return fails.Count == 0;
         }
 
+        // Every slider at 0 (apps, microphone, master) looks exactly like a muted one at 0, in both slider styles, light
+        // and dark. Folds the media cards away first: their moving timeline would make any two pictures differ.
+        static bool ZeroCheck(Mixer mixer, string outDir, StringBuilder report)
+        {
+            var fails = new List<string>();
+            var vm = mixer.Vm;
+            bool dark = Look.Dark, hadMic = vm.ShowMic;
+            var accent = Look.Accent;
+            var rows = vm.Apps.Cast<LevelVm>().Concat(new LevelVm[] { vm.Mic, vm.Output }).ToList();
+            var was = rows.Select(r => new KeyValuePair<double, bool>(r.Volume, r.Muted)).ToList();
+            try
+            {
+                if (vm.Apps.Count == 0) fails.Add("no app rows to check");
+                vm.Media.Squeezed = true;
+                vm.SetMic(true, true);
+                foreach (bool d in new[] { false, true })
+                    foreach (bool pills in new[] { true, false })
+                    {
+                        Look.Apply(d, accent);
+                        Look.Shape(null, pills, false);
+                        string name = (pills ? "pills" : "classic") + (d ? "-dark" : "");
+                        Func<double, bool, string, byte[]> draw = delegate(double v, bool m, string what)
+                        {
+                            foreach (var r in rows) { r.Load(v, m); r.RaisePills(); }
+                            if (rows.Any(r => r.Volume != Math.Round(v * 100) || r.Muted != m)) fails.Add(name + ": a slider didn't take " + what);
+                            string file = Path.Combine(outDir, "mixer-" + what + "-" + name + ".png");
+                            var root = Detach(mixer.BuildPanel());
+                            Save(root, W, file, report);
+                            Wait(delegate { return false; }, 400);     // the microphone's tile fades over
+                            Save(root, W, file, report);
+                            return File.ReadAllBytes(file);
+                        };
+                        var on = draw(0.5, false, "half");
+                        var zero = draw(0, false, "zero");
+                        var muted = draw(0, true, "muted");
+                        if (on.SequenceEqual(zero)) fails.Add(name + ": 0 looks like 50%");
+                        if (!zero.SequenceEqual(muted)) fails.Add(name + ": 0 and muted look different");
+                    }
+            }
+            catch (Exception ex) { fails.Add(ex.GetType().Name + ": " + ex.Message); }
+            finally
+            {
+                for (int i = 0; i < rows.Count; i++) rows[i].Load(was[i].Key / 100, was[i].Value);
+                vm.SetMic(true, hadMic);
+                vm.Media.Squeezed = false;
+                Look.Shape(null, false, false);
+                Look.Apply(dark, accent);
+            }
+            report.AppendLine("a slider at 0 looks muted: " + (fails.Count == 0 ? "ok" : "FAILED: " + string.Join("; ", fails.ToArray())));
+            return fails.Count == 0;
+        }
+
         // The microphone test: what it hears is judged right, a microphone that isn't there gets an answer, and no
         // result changes the height of the options box or loses part of its text.
         static bool MicTestCheck(Mixer mixer, string outDir, StringBuilder report)
@@ -8058,6 +8179,39 @@ namespace SoundMixer
                 if (Math.Abs(MicTest.Loudest(BitConverter.GetBytes(-0.5f), 4, 32, true) - 0.5) > 0.001) fails.Add("float sound read wrong");
                 if (Math.Abs(MicTest.Loudest(BitConverter.GetBytes((short)-16384), 2, 16, false) - 0.5) > 0.001) fails.Add("16-bit sound read wrong");
                 if (Math.Abs(MicTest.Loudest(new byte[] { 0, 0, 0xC0 }, 3, 24, false) - 0.5) > 0.001) fails.Add("24-bit sound read wrong");
+
+                // Playing it back: 3-channel float sound become a WAV Windows takes, right values and length.
+                var raw = new MemoryStream();
+                for (int f = 0; f < 4800; f++) foreach (float x in new[] { 0.5f, -2f, 0.1f }) raw.Write(BitConverter.GetBytes(x), 0, 4);
+                var pcm = new MemoryStream();
+                MicTest.Keep(pcm, raw.ToArray(), 4800, 12, 32, true, 3);
+                MicTest.Keep(pcm, null, 4800, 12, 32, true, 3);
+                var wav = MicTest.Wav(pcm.ToArray(), (int)pcm.Length, 2, 48000);
+                if (wav.Length != 44 + 9600 * 4 || Math.Abs(BitConverter.ToInt16(wav, 44) - 16383) > 1 || BitConverter.ToInt16(wav, 46) != -32768 || BitConverter.ToInt16(wav, wav.Length - 2) != 0) fails.Add("the recording was kept wrong");
+                if (Math.Abs(MicTest.WavMs(wav) - 200) > 0.1) fails.Add("the recording's length is wrong");
+                new System.Media.SoundPlayer(new MemoryStream(wav)).Load();
+
+                // The play button plays to the end by itself, a second click stops it, and closing the options forgets it.
+                var silent = OutputWake.OutputSilent;
+                try
+                {
+                    mic.EnsureTick();
+                    OutputWake.OutputSilent = () => true;
+                    mic.ShowTest(false, MicVerdict.Works, wav);
+                    mic.TogglePlay.Execute(null);
+                    if (mic.Playing || !mic.TestDetail.Contains("muted")) fails.Add("playing to a muted output didn't say so");
+                    OutputWake.OutputSilent = () => false;
+                    mic.TogglePlay.Execute(null);
+                    if (!mic.Playing) fails.Add("the recording didn't play");
+                    Wait(delegate { return !mic.Playing; }, 6000);
+                    if (mic.Playing || !mic.CanPlay || !mic.TestGood) fails.Add("playing back didn't end on its own");
+                    mic.TogglePlay.Execute(null); mic.TogglePlay.Execute(null);
+                    if (mic.Playing) fails.Add("a second click didn't stop playing");
+                    mic.TogglePlay.Execute(null);
+                    mic.StopTest();
+                    if (mic.Playing || mic.CanPlay) fails.Add("the recording outlived the test");
+                }
+                finally { OutputWake.OutputSilent = silent; }
 
                 var gone = new MicTest("{0.0.1.00000000}.{00000000-0000-0000-0000-000000000000}");
                 Pump(() => gone.Result != MicVerdict.None, 7000);
@@ -8085,9 +8239,10 @@ namespace SoundMixer
                     mic.ShowOptions = true;
                     double idle = 0;
                     foreach (MicVerdict v in Enum.GetValues(typeof(MicVerdict)))
-                        for (int on = 0; on < (v == MicVerdict.None ? 2 : 1); on++)
+                        for (int on = 0; on < (v == MicVerdict.None || v == MicVerdict.Works ? 2 : 1); on++)
                         {
-                            mic.ShowTest(on == 1, v);
+                            bool heard = v == MicVerdict.Works || v == MicVerdict.Faint;
+                            mic.ShowTest(on == 1 && !heard, v, heard ? wav : null, on == 1 && heard);
                             if (on == 1) mic.TestScale.ScaleX = 0.6;
                             Settle();
                             root.Measure(new Size(W, double.PositiveInfinity));
@@ -8095,7 +8250,7 @@ namespace SoundMixer
                             root.UpdateLayout();
                             if (idle == 0) { idle = root.DesiredSize.Height; if (idle < closed + 100) fails.Add("the options box wasn't drawn"); }
                             else if (Math.Abs(root.DesiredSize.Height - idle) > 0.5) fails.Add((on == 1 ? "listening" : v.ToString()) + ": the box changed height by " + (root.DesiredSize.Height - idle).ToString("0.0"));
-                            string shot = on == 1 ? "listening" : v == MicVerdict.Works ? "works" : v == MicVerdict.Silent ? "silent" : v == MicVerdict.None ? "idle" : null;
+                            string shot = on == 1 ? (heard ? "playing" : "listening") : v == MicVerdict.Works ? "works" : v == MicVerdict.Silent ? "silent" : v == MicVerdict.None ? "idle" : null;
                             if (shot != null) Save(root, W, Path.Combine(outDir, "mic-test-" + shot + (d ? "-dark" : "") + ".png"), report);
                         }
                     mic.ShowOptions = false;
@@ -8426,6 +8581,8 @@ namespace SoundMixer
                 if (!LevelEdge(mixer, report)) rc = 1;
                 Look.Shape(null, false, false);
                 Look.Apply(true, Color.FromRgb(0x7C, 0x5C, 0xFF));
+
+                if (!ZeroCheck(mixer, outDir, report)) rc = 1;
 
                 Look.Apply(false, Color.FromRgb(0x16, 0xA3, 0x7B));
                 vm.Apps.Clear();
@@ -9328,7 +9485,7 @@ namespace SoundMixer
             public Brush PillKnob { get { return Brushes.White; } }
             public Brush PillTrack { get { return Brushes.Black; } }
             public Brush PeakMask { get { return null; } }
-            public bool Muted { get { return false; } }
+            public bool Quiet { get { return false; } }
             public string VolumeText { get { return ""; } }
         }
         // The live level's right edge must be crisp (Max's rule): drawn white on black at half level, going from white to
@@ -9346,7 +9503,9 @@ namespace SoundMixer
             if (style == null) { report.AppendLine("FAIL level edge: no VolPill style"); return false; }
             foreach (double dpi in new[] { 96.0, 168.0 })
             {
-                var host = new Grid { Background = Brushes.Black, Width = 300, Height = 40, DataContext = new EdgeProbe { Peak = 0.5 } };
+                var probe = new EdgeProbe { Peak = 0.5 };
+                probe.Load(1, false);       // a slider at 0 looks muted and shows no level
+                var host = new Grid { Background = Brushes.Black, Width = 300, Height = 40, DataContext = probe };
                 host.Children.Add(new Slider { Style = style, Width = 300, Value = 100 });
                 host.Measure(new Size(300, 40)); host.Arrange(new Rect(0, 0, 300, 40)); host.UpdateLayout();
                 int pw = (int)Math.Ceiling(300 * dpi / 96), ph = (int)Math.Ceiling(40 * dpi / 96);
@@ -9823,13 +9982,13 @@ namespace SoundMixer
     enum MicVerdict { None, Works, Faint, Silent, Muted, LevelZero, Gone, Busy, Denied, NoAnswer }
 
     // The microphone test: opens the microphone for a few seconds, only when Test is clicked, and looks at how loud
-    // it is. The sound itself is never kept or played: each packet is measured and handed straight back to Windows.
+    // it is. The sound stays in memory only, so it can be played back, until the options close or a new test starts.
     // It runs on a thread of its own, since a wireless dongle that's stuck can take seconds to answer (or never does).
     class MicTest
     {
         public const double LoudPeak = 0.015;     // about -36 dB: quiet speech into a headset is above it
         public const double SilentPeak = 0.0005;  // about -66 dB: a stuck dongle sends plain zeros
-        const int ListenMs = 6000, AtLeastMs = 2500, BlockMs = 100, LoudBlocks = 3, AnswerMs = 8000;
+        const int ListenMs = 6000, AtLeastMs = 4000, BlockMs = 100, LoudBlocks = 3, AnswerMs = 8000;
 
         public readonly string Id;
         readonly object gate = new object();
@@ -9847,6 +10006,46 @@ namespace SoundMixer
         }
 
         public void Stop() { stop = true; }
+
+        // What it heard, as a WAV in memory (never a file); null until the test has ended.
+        byte[] recording;
+        public byte[] Recording { get { lock (gate) return recording; } }
+
+        public static byte[] Wav(byte[] pcm, int length, int channels, int rate)
+        {
+            var ms = new MemoryStream(44 + length);
+            var w = new BinaryWriter(ms);
+            w.Write(Encoding.ASCII.GetBytes("RIFF")); w.Write(36 + length); w.Write(Encoding.ASCII.GetBytes("WAVE"));
+            w.Write(Encoding.ASCII.GetBytes("fmt ")); w.Write(16); w.Write((short)1); w.Write((short)channels); w.Write(rate);
+            w.Write(rate * channels * 2); w.Write((short)(channels * 2)); w.Write((short)16);
+            w.Write(Encoding.ASCII.GetBytes("data")); w.Write(length); w.Write(pcm, 0, length);
+            w.Flush();
+            return ms.ToArray();
+        }
+
+        // How long a WAV made above plays.
+        public static double WavMs(byte[] wav) { return (wav.Length - 44) * 1000.0 / Math.Max(1, BitConverter.ToInt32(wav, 28)); }
+
+        // Adds a packet to the recording as 16-bit sound, at most two channels of it. data is null for silence.
+        public static void Keep(MemoryStream to, byte[] data, int frames, int align, int bits, bool isFloat, int channels)
+        {
+            int keep = Math.Min(2, channels), step = bits / 8;
+            for (int f = 0; f < frames; f++)
+                for (int c = 0; c < keep; c++)
+                {
+                    double v = data == null ? 0 : Sample(data, f * align + c * step, bits, isFloat);
+                    int n = v >= 1 ? 32767 : v <= -1 ? -32768 : v == v ? (int)(v * 32767) : 0;     // v != v: not a number
+                    to.WriteByte((byte)n); to.WriteByte((byte)(n >> 8));
+                }
+        }
+
+        static double Sample(byte[] data, int i, int bits, bool isFloat)
+        {
+            return isFloat && bits == 32 ? BitConverter.ToSingle(data, i)
+                 : bits == 16 ? BitConverter.ToInt16(data, i) / 32768.0
+                 : bits == 24 ? ((data[i] << 8 | data[i + 1] << 16 | data[i + 2] << 24) >> 8) / 8388608.0
+                 : bits == 32 ? BitConverter.ToInt32(data, i) / 2147483648.0 : 0;
+        }
 
         // The loudest since the last look, for the bar.
         public double TakePeak() { lock (gate) { double p = peak; peak = 0; return p; } }
@@ -9920,11 +10119,7 @@ namespace SoundMixer
             int step = bits / 8;
             for (int i = 0; step > 0 && i + step <= length; i += step)
             {
-                double v = isFloat && bits == 32 ? BitConverter.ToSingle(data, i)
-                         : bits == 16 ? BitConverter.ToInt16(data, i) / 32768.0
-                         : bits == 24 ? ((data[i] << 8 | data[i + 1] << 16 | data[i + 2] << 24) >> 8) / 8388608.0
-                         : bits == 32 ? BitConverter.ToInt32(data, i) / 2147483648.0 : 0;
-                v = Math.Abs(v);
+                double v = Math.Abs(Sample(data, i, bits, isFloat));
                 if (v > top) top = v;     // a NaN never is
             }
             return Math.Min(1, top);
@@ -9956,6 +10151,7 @@ namespace SoundMixer
                 ac = (IAudioClient)client;
                 hr = ac.GetMixFormat(out fmt);
                 if (hr != 0 || fmt == IntPtr.Zero) return Fail("format", hr);
+                int channels = (ushort)Marshal.ReadInt16(fmt, 2), rate = Marshal.ReadInt32(fmt, 4);
                 int tag = (ushort)Marshal.ReadInt16(fmt, 0), align = (ushort)Marshal.ReadInt16(fmt, 12), bits = (ushort)Marshal.ReadInt16(fmt, 14);
                 bool isFloat = tag == 3 || tag == 0xFFFE && Marshal.ReadInt32(fmt, 24) == 3;
                 hr = ac.Initialize(0, 0, 5000000, 0, fmt, IntPtr.Zero);     // shared with other apps, half a second of room
@@ -9974,6 +10170,7 @@ namespace SoundMixer
                 int loud = 0;
                 long blockEnd = BlockMs;
                 byte[] buf = new byte[0];
+                var kept = new MemoryStream();
                 while (!stop && clock.ElapsedMilliseconds < ListenMs)
                 {
                     Thread.Sleep(15);
@@ -9990,7 +10187,9 @@ namespace SoundMixer
                             if (buf.Length < n) buf = new byte[n];
                             Marshal.Copy(data, buf, 0, n);
                             p = Loudest(buf, n, bits, isFloat);
+                            Keep(kept, buf, (int)frames, align, bits, isFloat, channels);
                         }
+                        else Keep(kept, null, (int)frames, align, bits, isFloat, channels);
                         cap.ReleaseBuffer(frames);
                         if (p > block) block = p;
                         lock (gate) if (p > peak) peak = p;
@@ -10004,7 +10203,9 @@ namespace SoundMixer
                     if (loud >= LoudBlocks && clock.ElapsedMilliseconds >= AtLeastMs) break;
                 }
                 Array.Clear(buf, 0, buf.Length);
-                return stop ? MicVerdict.None : Judge(loudest, loud);
+                if (stop) return MicVerdict.None;
+                if (kept.Length > 0) { var wav = Wav(kept.GetBuffer(), (int)kept.Length, Math.Min(2, channels), rate); lock (gate) recording = wav; }
+                return Judge(loudest, loud);
             }
             finally
             {
@@ -11698,8 +11899,18 @@ namespace SoundMixer
             }
         }
 
+        // The web app being installed inside its copy right now: that copy runs hidden, so having no window is fine.
+        public static volatile string Installing = "";
+
         // Returns null when it's installed in its copy, or what went wrong.
         public static string InstallInCopy(App a)
+        {
+            Installing = a.Id;
+            try { return InstallNow(a); }
+            finally { Installing = ""; }
+        }
+
+        static string InstallNow(App a)
         {
             lock (installTries) { int n; installTries.TryGetValue(a.Id, out n); installTries[a.Id] = n + 1; }
             if (Running(a)) return "its window is open";
@@ -14731,10 +14942,17 @@ namespace SoundMixer
                 // made then is handed to it and lost, or now and then hangs with it, so let it finish first. Measured in
                 // CI on 2026-12-28: 12 of 480 starts lost without waiting, none of 480 with it.
                 var quit = Stopwatch.StartNew();
-                while (WebApps.Running(app) && WebApps.Windows(app).Count == 0 && quit.ElapsedMilliseconds < 5000) Thread.Sleep(50);
+                while (WebApps.Running(app) && WebApps.Windows(app).Count == 0 &&
+                       quit.ElapsedMilliseconds < (WebApps.Installing == app.Id ? 60000 : 5000)) Thread.Sleep(50);
                 open = WebApps.Windows(app);
                 started = open.Count == 0;
-                if (started) WebApps.Launch(app);
+                if (started)
+                {
+                    // Still there with no window: it hangs, and would swallow the start (CI, 2026-12-31: Edge, still shutting
+                    // down after 5 seconds, and no window ever came). It has nothing open to lose, so close it for good.
+                    Unstick(app);
+                    WebApps.Launch(app);
+                }
             }
             var t = Stopwatch.StartNew();
             bool again = false;
@@ -14742,8 +14960,14 @@ namespace SoundMixer
             {
                 Thread.Sleep(100);
                 open = WebApps.Windows(app);
-                // Gone again without a window: the start was lost after all, so once more.
-                if (open.Count == 0 && !again && t.ElapsedMilliseconds > 2000 && !WebApps.Running(app)) { again = true; WebApps.Launch(app); }
+                // Gone again without a window, or there for long without one: the start was lost after all, so once more.
+                if (open.Count == 0 && !again && t.ElapsedMilliseconds > 2000 && (t.ElapsedMilliseconds > 10000 || !WebApps.Running(app)))
+                {
+                    again = true;
+                    Unstick(app);
+                    WebApps.Launch(app);
+                    t.Restart();
+                }
             }
             if (open.Count == 0) { Program.Log(app.Name + ": its own window didn't open, so the one in " + app.BrowserName + " stays."); return false; }
             PostMessage(window, 0x10, IntPtr.Zero, IntPtr.Zero);   // WM_CLOSE
@@ -14752,11 +14976,19 @@ namespace SoundMixer
             return true;
         }
 
+        // Closes a web app's own copy that runs without any window (only that copy, never the browser you use).
+        static void Unstick(WebApps.App app)
+        {
+            if (!WebApps.Running(app) || WebApps.Windows(app).Count > 0) return;
+            Program.Log(app.Name + ": its own copy was stuck without a window, so it was closed before starting again" + (WebApps.Stop(app, 5000) ? "." : ", but it's still running."));
+        }
+
         // Self-test, with a real browser: a "main" copy opens the original's window; the web app's own window must take
         // its place, the same one must come forward the next time, and a second window of an open original stays.
         internal static string OriginalCheck(string exe)
         {
             var fails = new List<string>();
+            string stuck = "";
             const string yt = "cinhimbnkkaeohfgghhklpknlkffjgod";
             if (!WebApps.IsCrx("Chrome._crx_cinhimbnkkghhklpknlkffjgod", yt) || !WebApps.IsCrx("MSEdge._crx_" + yt + ".Profile1", yt)
                 || WebApps.IsCrx("Chrome._crx_pjibgclleladliembfgfagdaldikeohf", yt) || WebApps.IsCrx("Chrome", yt)) fails.Add("app ids read wrong");
@@ -14839,6 +15071,28 @@ namespace SoundMixer
                     if (!Original(original)) fails.Add("after closing " + round + ": its own window didn't come back (the copy was " + (quitting ? "still shutting down" : "gone") + ")");
                     if (!wait(0)) fails.Add("after closing " + round + ": the original stayed open" + state());
                 }
+                // A copy that never finishes quitting: here one without a window that stays running. It swallows a start, as the
+                // stuck one did, and its own window must come all the same.
+                if (fails.Count == 0)
+                {
+                    WebApps.Stop(a, 10000);
+                    openMain();
+                    if (!wait(1)) fails.Add("with a stuck copy: the original didn't open" + state());
+                    else
+                    {
+                        var original = mains()[0];
+                        Process.Start(new ProcessStartInfo(exe, "--user-data-dir=\"" + a.Profile + "\" --headless=new --remote-debugging-port=0 --no-first-run --no-default-browser-check about:blank") { UseShellExecute = false });
+                        for (int i = 0; i < 100 && !WebApps.Running(a); i++) Thread.Sleep(100);
+                        Thread.Sleep(3000);
+                        WebApps.Launch(a);
+                        Thread.Sleep(4000);
+                        stuck = !WebApps.Running(a) ? "the stand-in for a stuck copy had closed" : WebApps.Windows(a).Count > 0 ? "a start still got through the stand-in for a stuck copy" : "a stuck copy swallowed a start, as expected";
+                        foreach (var w in WebApps.Windows(a)) PostMessage(w, 0x10, IntPtr.Zero, IntPtr.Zero);
+                        for (int i = 0; i < 500 && WebApps.Windows(a).Count > 0; i++) Thread.Sleep(10);
+                        if (!Original(original)) fails.Add("with a stuck copy: its own window didn't come");
+                        if (!wait(0)) fails.Add("with a stuck copy: the original stayed open" + state());
+                    }
+                }
                 openMain(); wait(1); openMain();
                 if (!wait(2)) fails.Add("two originals didn't open");
                 else if (Original(mains()[0]) || mains().Count != 2) fails.Add("an original that was already open lost a window");
@@ -14854,7 +15108,7 @@ namespace SoundMixer
                 try { Directory.Delete(main, true); } catch { }
                 WebApps.Reset();
             }
-            return fails.Count == 0 ? "ok" : "FAILED: " + string.Join("; ", fails.ToArray());
+            return (fails.Count == 0 ? "ok" : "FAILED: " + string.Join("; ", fails.ToArray())) + (stuck.Length > 0 ? " (" + stuck + ")" : "");
         }
 
         static void Queue(Action a)

@@ -48,7 +48,7 @@
               </Grid>
             </Grid>
             <ControlTemplate.Triggers>
-              <DataTrigger Binding="{Binding Muted}" Value="True">
+              <DataTrigger Binding="{Binding Quiet}" Value="True">
                 <Setter TargetName="F" Property="Background" Value="{DynamicResource Off}"/>
                 <Setter TargetName="M" Property="Visibility" Value="Collapsed"/>
                 <Setter TargetName="Bar" Property="Effect" Value="{x:Null}"/>
@@ -132,7 +132,7 @@
                   </Storyboard></BeginStoryboard>
                 </Trigger.ExitActions>
               </Trigger>
-              <DataTrigger Binding="{Binding Muted}" Value="True"><Setter TargetName="Dot" Property="Fill" Value="{DynamicResource Off}"/><Setter TargetName="Halo" Property="Visibility" Value="Collapsed"/></DataTrigger>
+              <DataTrigger Binding="{Binding Quiet}" Value="True"><Setter TargetName="Dot" Property="Fill" Value="{DynamicResource Off}"/><Setter TargetName="Halo" Property="Visibility" Value="Collapsed"/></DataTrigger>
             </ControlTemplate.Triggers>
           </ControlTemplate>
         </Setter.Value>
@@ -188,7 +188,7 @@
                       OpacityMask="{Binding PeakMask}"/>
             </Grid>
             <ControlTemplate.Triggers>
-              <DataTrigger Binding="{Binding Muted}" Value="True"><Setter TargetName="F" Property="Background" Value="{DynamicResource Off}"/><Setter TargetName="M" Property="Visibility" Value="Collapsed"/></DataTrigger>
+              <DataTrigger Binding="{Binding Quiet}" Value="True"><Setter TargetName="F" Property="Background" Value="{DynamicResource Off}"/><Setter TargetName="M" Property="Visibility" Value="Collapsed"/></DataTrigger>
             </ControlTemplate.Triggers>
           </ControlTemplate>
         </Setter.Value>
@@ -248,7 +248,7 @@
                     <DoubleAnimation Storyboard.TargetName="KnobScale" Storyboard.TargetProperty="ScaleY" To="1.08" Duration="0:0:0.12"><DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction></DoubleAnimation>
                 </Storyboard></BeginStoryboard></Trigger.ExitActions>
               </Trigger>
-              <DataTrigger Binding="{Binding Muted}" Value="True"><Setter TargetName="Knob" Property="Fill" Value="{DynamicResource Mut}"/></DataTrigger>
+              <DataTrigger Binding="{Binding Quiet}" Value="True"><Setter TargetName="Knob" Property="Fill" Value="{DynamicResource Mut}"/></DataTrigger>
             </ControlTemplate.Triggers>
           </ControlTemplate>
         </Setter.Value>
@@ -268,7 +268,7 @@
               </Track>
             </Grid>
             <ControlTemplate.Triggers>
-              <DataTrigger Binding="{Binding Muted}" Value="True"><Setter TargetName="Rail" Property="Background" Value="{DynamicResource Rail}"/></DataTrigger>
+              <DataTrigger Binding="{Binding Quiet}" Value="True"><Setter TargetName="Rail" Property="Background" Value="{DynamicResource Rail}"/></DataTrigger>
             </ControlTemplate.Triggers>
           </ControlTemplate>
         </Setter.Value>
@@ -319,7 +319,7 @@
               </Viewbox>
             </Grid>
             <ControlTemplate.Triggers>
-              <DataTrigger Binding="{Binding Muted}" Value="True">
+              <DataTrigger Binding="{Binding Quiet}" Value="True">
                 <DataTrigger.EnterActions><BeginStoryboard><Storyboard>
                   <DoubleAnimation Storyboard.TargetName="OnFill" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.24"/>
                   <DoubleAnimation Storyboard.TargetName="OffFill" Storyboard.TargetProperty="Opacity" To="0.2" Duration="0:0:0.24"/>
@@ -662,7 +662,7 @@
               </Border>
               <Image Source="{Binding RowIcon}" Width="32" Height="32" RenderOptions.BitmapScalingMode="HighQuality" Visibility="{Binding HasIcon, Converter={StaticResource Vis}}"/>
               <Border Width="16" Height="16" CornerRadius="8" Background="{DynamicResource Danger}" BorderBrush="{DynamicResource Bg}" BorderThickness="2"
-                      HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,-4,-4" Visibility="{Binding Muted, Converter={StaticResource Vis}}">
+                      HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,-4,-4" Visibility="{Binding Quiet, Converter={StaticResource Vis}}">
                 <Path Width="6" Height="6" Stretch="Uniform" Stroke="#FFFFFF" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Data="M 0,0 L 6,6 M 6,0 L 0,6"/>
               </Border>
             </Grid>
@@ -1349,6 +1349,10 @@
                 <Button DockPanel.Dock="Right" Style="{StaticResource RouteBtn}" Width="Auto" MinWidth="58" Height="28" Margin="12,0,0,0" VerticalAlignment="Center" Command="{Binding ToggleTest}" AutomationProperties.Name="{Binding TestButton}">
                   <TextBlock Text="{Binding TestButton}" FontSize="12.5" Margin="12,0"/>
                 </Button>
+                <!-- Hear the last test back. -->
+                <Button DockPanel.Dock="Right" Style="{StaticResource RouteBtn}" Width="28" Height="28" Margin="12,0,-6,0" VerticalAlignment="Center" Command="{Binding TogglePlay}" ToolTip="{Binding PlayTip}" AutomationProperties.Name="{Binding PlayTip}" Visibility="{Binding CanPlay, Converter={StaticResource Vis}}">
+                  <Path Width="11" Height="11" Data="{Binding PlayGlyph}" Fill="{DynamicResource Ink}"/>
+                </Button>
                 <StackPanel VerticalAlignment="Center">
                   <StackPanel Orientation="Horizontal">
                     <TextBlock Text="{Binding TestTitle}" FontSize="12.5" AutomationProperties.LiveSetting="Polite"/>
@@ -1362,11 +1366,11 @@
                       <TextBlock.Style>
                         <Style TargetType="TextBlock">
                           <Setter Property="Foreground" Value="{DynamicResource Mut}"/>
-                          <Style.Triggers><DataTrigger Binding="{Binding Testing}" Value="True"><Setter Property="Visibility" Value="Hidden"/></DataTrigger></Style.Triggers>
+                          <Style.Triggers><DataTrigger Binding="{Binding TestBar}" Value="True"><Setter Property="Visibility" Value="Hidden"/></DataTrigger></Style.Triggers>
                         </Style>
                       </TextBlock.Style>
                     </TextBlock>
-                    <Border Height="6" CornerRadius="3" Background="{DynamicResource Rail}" VerticalAlignment="Center" Visibility="{Binding Testing, Converter={StaticResource Vis}}">
+                    <Border Height="6" CornerRadius="3" Background="{DynamicResource Rail}" VerticalAlignment="Center" Visibility="{Binding TestBar, Converter={StaticResource Vis}}">
                       <Border CornerRadius="3" Background="{DynamicResource Live}" RenderTransformOrigin="0,0.5" RenderTransform="{Binding TestScale}"/>
                     </Border>
                   </Grid>
