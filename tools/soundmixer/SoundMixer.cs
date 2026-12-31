@@ -8111,7 +8111,7 @@ namespace SoundMixer
         }
 
         // Every slider at 0 (apps, microphone, master) looks exactly like a muted one at 0, in both slider styles, light
-        // and dark. Takes the media cards away first: their moving wave would make any two pictures differ.
+        // and dark. Folds the media cards away first: their moving timeline would make any two pictures differ.
         static bool ZeroCheck(Mixer mixer, string outDir, StringBuilder report)
         {
             var fails = new List<string>();
@@ -8123,7 +8123,7 @@ namespace SoundMixer
             try
             {
                 if (vm.Apps.Count == 0) fails.Add("no app rows to check");
-                vm.Media.Load(new List<MediaItem>());
+                vm.Media.Squeezed = true;
                 vm.SetMic(true, true);
                 foreach (bool d in new[] { false, true })
                     foreach (bool pills in new[] { true, false })
@@ -8154,6 +8154,7 @@ namespace SoundMixer
             {
                 for (int i = 0; i < rows.Count; i++) rows[i].Load(was[i].Key / 100, was[i].Value);
                 vm.SetMic(true, hadMic);
+                vm.Media.Squeezed = false;
                 Look.Shape(null, false, false);
                 Look.Apply(dark, accent);
             }
@@ -9502,7 +9503,9 @@ namespace SoundMixer
             if (style == null) { report.AppendLine("FAIL level edge: no VolPill style"); return false; }
             foreach (double dpi in new[] { 96.0, 168.0 })
             {
-                var host = new Grid { Background = Brushes.Black, Width = 300, Height = 40, DataContext = new EdgeProbe { Peak = 0.5 } };
+                var probe = new EdgeProbe { Peak = 0.5 };
+                probe.Load(1, false);       // a slider at 0 looks muted and shows no level
+                var host = new Grid { Background = Brushes.Black, Width = 300, Height = 40, DataContext = probe };
                 host.Children.Add(new Slider { Style = style, Width = 300, Value = 100 });
                 host.Measure(new Size(300, 40)); host.Arrange(new Rect(0, 0, 300, 40)); host.UpdateLayout();
                 int pw = (int)Math.Ceiling(300 * dpi / 96), ph = (int)Math.Ceiling(40 * dpi / 96);
