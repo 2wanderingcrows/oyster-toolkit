@@ -11899,8 +11899,18 @@ namespace SoundMixer
             }
         }
 
+        // The web app being installed inside its copy right now: that copy runs hidden, so having no window is fine.
+        public static volatile string Installing = "";
+
         // Returns null when it's installed in its copy, or what went wrong.
         public static string InstallInCopy(App a)
+        {
+            Installing = a.Id;
+            try { return InstallNow(a); }
+            finally { Installing = ""; }
+        }
+
+        static string InstallNow(App a)
         {
             lock (installTries) { int n; installTries.TryGetValue(a.Id, out n); installTries[a.Id] = n + 1; }
             if (Running(a)) return "its window is open";
@@ -14932,10 +14942,17 @@ namespace SoundMixer
                 // made then is handed to it and lost, or now and then hangs with it, so let it finish first. Measured in
                 // CI on 2026-12-28: 12 of 480 starts lost without waiting, none of 480 with it.
                 var quit = Stopwatch.StartNew();
-                while (WebApps.Running(app) && WebApps.Windows(app).Count == 0 && quit.ElapsedMilliseconds < 5000) Thread.Sleep(50);
+                while (WebApps.Running(app) && WebApps.Windows(app).Count == 0 &&
+                       quit.ElapsedMilliseconds < (WebApps.Installing == app.Id ? 60000 : 5000)) Thread.Sleep(50);
                 open = WebApps.Windows(app);
                 started = open.Count == 0;
-                if (started) WebApps.Launch(app);
+                if (started)
+                {
+                    // Still there with no window: it hangs, and would swallow the start (CI, 2026-12-31: Edge, still shutting
+                    // down after 5 seconds, and no window ever came). It has nothing open to lose, so close it for good.
+                    Unstick(app);
+                    WebApps.Launch(app);
+                }
             }
             var t = Stopwatch.StartNew();
             bool again = false;
@@ -14943,8 +14960,14 @@ namespace SoundMixer
             {
                 Thread.Sleep(100);
                 open = WebApps.Windows(app);
-                // Gone again without a window: the start was lost after all, so once more.
-                if (open.Count == 0 && !again && t.ElapsedMilliseconds > 2000 && !WebApps.Running(app)) { again = true; WebApps.Launch(app); }
+                // Gone again without a window, or there for long without one: the start was lost after all, so once more.
+                if (open.Count == 0 && !again && t.ElapsedMilliseconds > 2000 && (t.ElapsedMilliseconds > 10000 || !WebApps.Running(app)))
+                {
+                    again = true;
+                    Unstick(app);
+                    WebApps.Launch(app);
+                    t.Restart();
+                }
             }
             if (open.Count == 0) { Program.Log(app.Name + ": its own window didn't open, so the one in " + app.BrowserName + " stays."); return false; }
             PostMessage(window, 0x10, IntPtr.Zero, IntPtr.Zero);   // WM_CLOSE
@@ -14953,11 +14976,19 @@ namespace SoundMixer
             return true;
         }
 
+        // Closes a web app's own copy that runs without any window (only that copy, never the browser you use).
+        static void Unstick(WebApps.App app)
+        {
+            if (!WebApps.Running(app) || WebApps.Windows(app).Count > 0) return;
+            Program.Log(app.Name + ": its own copy was stuck without a window, so it was closed before starting again" + (WebApps.Stop(app, 5000) ? "." : ", but it's still running."));
+        }
+
         // Self-test, with a real browser: a "main" copy opens the original's window; the web app's own window must take
         // its place, the same one must come forward the next time, and a second window of an open original stays.
         internal static string OriginalCheck(string exe)
         {
             var fails = new List<string>();
+            string stuck = "";
             const string yt = "cinhimbnkkaeohfgghhklpknlkffjgod";
             if (!WebApps.IsCrx("Chrome._crx_cinhimbnkkghhklpknlkffjgod", yt) || !WebApps.IsCrx("MSEdge._crx_" + yt + ".Profile1", yt)
                 || WebApps.IsCrx("Chrome._crx_pjibgclleladliembfgfagdaldikeohf", yt) || WebApps.IsCrx("Chrome", yt)) fails.Add("app ids read wrong");
@@ -15040,6 +15071,28 @@ namespace SoundMixer
                     if (!Original(original)) fails.Add("after closing " + round + ": its own window didn't come back (the copy was " + (quitting ? "still shutting down" : "gone") + ")");
                     if (!wait(0)) fails.Add("after closing " + round + ": the original stayed open" + state());
                 }
+                // A copy that never finishes quitting: here one without a window that stays running. It swallows a start, as the
+                // stuck one did, and its own window must come all the same.
+                if (fails.Count == 0)
+                {
+                    WebApps.Stop(a, 10000);
+                    openMain();
+                    if (!wait(1)) fails.Add("with a stuck copy: the original didn't open" + state());
+                    else
+                    {
+                        var original = mains()[0];
+                        Process.Start(new ProcessStartInfo(exe, "--user-data-dir=\"" + a.Profile + "\" --headless=new --remote-debugging-port=0 --no-first-run --no-default-browser-check about:blank") { UseShellExecute = false });
+                        for (int i = 0; i < 100 && !WebApps.Running(a); i++) Thread.Sleep(100);
+                        Thread.Sleep(3000);
+                        WebApps.Launch(a);
+                        Thread.Sleep(4000);
+                        stuck = !WebApps.Running(a) ? "the stand-in for a stuck copy had closed" : WebApps.Windows(a).Count > 0 ? "a start still got through the stand-in for a stuck copy" : "a stuck copy swallowed a start, as expected";
+                        foreach (var w in WebApps.Windows(a)) PostMessage(w, 0x10, IntPtr.Zero, IntPtr.Zero);
+                        for (int i = 0; i < 500 && WebApps.Windows(a).Count > 0; i++) Thread.Sleep(10);
+                        if (!Original(original)) fails.Add("with a stuck copy: its own window didn't come");
+                        if (!wait(0)) fails.Add("with a stuck copy: the original stayed open" + state());
+                    }
+                }
                 openMain(); wait(1); openMain();
                 if (!wait(2)) fails.Add("two originals didn't open");
                 else if (Original(mains()[0]) || mains().Count != 2) fails.Add("an original that was already open lost a window");
@@ -15055,7 +15108,7 @@ namespace SoundMixer
                 try { Directory.Delete(main, true); } catch { }
                 WebApps.Reset();
             }
-            return fails.Count == 0 ? "ok" : "FAILED: " + string.Join("; ", fails.ToArray());
+            return (fails.Count == 0 ? "ok" : "FAILED: " + string.Join("; ", fails.ToArray())) + (stuck.Length > 0 ? " (" + stuck + ")" : "");
         }
 
         static void Queue(Action a)
