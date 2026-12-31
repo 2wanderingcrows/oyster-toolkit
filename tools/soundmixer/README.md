@@ -194,7 +194,8 @@ from some earlier time.
 
 On a scaled-up screen, such as Leanback Mode's 175%, the whole mixer shrinks a
 little so every app's slider shows without scrolling. It never goes below 125%
-of normal size, so it stays easy to read from the couch.
+of normal size, so it stays easy to read from the couch. When the scaling
+changes, Sound Mixer takes a few seconds to restart itself at the new size.
 
 On the tray icon: scroll to change the volume, middle-click to mute, right-click
 for Windows' sound settings.

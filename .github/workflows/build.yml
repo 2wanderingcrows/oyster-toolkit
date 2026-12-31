@@ -251,7 +251,7 @@ jobs:
           if ($hung) { Get-Content (Join-Path $shots 'selftest-stall.txt') -ErrorAction SilentlyContinue | Select-Object -Last 60 }
           if ($hung) { Get-ChildItem $shots -Filter *.png | Sort-Object LastWriteTime | Select-Object -Last 5 | ForEach-Object { Write-Host "last drawn: $($_.Name)" }; exit 1 }
           # The pictures as text, so they can be read from the log too.
-          foreach ($f in 'menu-tooltip-light.png', 'menu-tooltip-dark.png', 'tray-mixer-sizes.png', 'mixer.png', 'mixer-media-glow.png', 'mixer-media-noart.png', 'mixer-media-scrub.png', 'mixer-media-first.png', 'mixer-media-dark.png', 'mixer-media-noart-dark.png', 'mixer-media-asleep.png', 'mixer-media-asleep-dark.png', 'mixer-dark.png', 'mixer-pills.png', 'mixer-pills-dark.png', 'pill-knobs.png', 'mixer-glass.png', 'mixer-glass-dark.png', 'mixer-175-1440p.png', 'mixer-175-1440p-mic.png', 'mixer-175-1080p-mic.png', 'mixer-175-1440p-mic-dark.png', 'mixer-175-1080p-dark.png', 'mixer-mic-inputs.png', 'mic-test-idle.png', 'mic-test-listening.png', 'mic-test-works.png', 'mic-test-silent.png', 'mic-test-idle-dark.png', 'mic-test-listening-dark.png', 'mic-test-works-dark.png', 'mic-test-silent-dark.png', 'mixer-media-long-side.png', 'mixer-media-long-middle.png', 'mixer-media-long-middle-dark.png') {
+          foreach ($f in 'menu-tooltip-light.png', 'menu-tooltip-dark.png', 'tray-mixer-sizes.png', 'mixer.png', 'mixer-media-glow.png', 'mixer-media-noart.png', 'mixer-media-scrub.png', 'mixer-media-first.png', 'mixer-media-dark.png', 'mixer-media-noart-dark.png', 'mixer-media-asleep.png', 'mixer-media-asleep-dark.png', 'mixer-dark.png', 'mixer-pills.png', 'mixer-pills-dark.png', 'pill-knobs.png', 'mixer-glass.png', 'mixer-glass-dark.png', 'mixer-175-1440p.png', 'mixer-175-1440p-at-150.png', 'mixer-175-1440p-at-150-dark.png', 'mixer-175-1440p-mic.png', 'mixer-175-1080p-mic.png', 'mixer-175-1440p-mic-dark.png', 'mixer-175-1080p-dark.png', 'mixer-mic-inputs.png', 'mic-test-idle.png', 'mic-test-listening.png', 'mic-test-works.png', 'mic-test-silent.png', 'mic-test-idle-dark.png', 'mic-test-listening-dark.png', 'mic-test-works-dark.png', 'mic-test-silent-dark.png', 'mixer-media-long-side.png', 'mixer-media-long-middle.png', 'mixer-media-long-middle-dark.png') {
             $png = Join-Path $shots $f
             if (Test-Path $png) { Write-Host "PNG-BEGIN $f"; [Convert]::ToBase64String([IO.File]::ReadAllBytes($png)) -split '(.{4000})' | Where-Object { $_ } | ForEach-Object { Write-Host "PNG: $_" }; Write-Host "PNG-END $f" }
           }
@@ -472,6 +472,31 @@ jobs:
             $s = (New-Object -ComObject WScript.Shell).CreateShortcut($lnk)
             Check 'the Start menu entry opens the mixer' ($s.TargetPath -eq $exe -and $s.Arguments -eq '--open')
           }
+          # Change the display scaling the way Leanback Mode does, and back: the running mixer starts itself again and is
+          # drawn at the new scaling (its log says both).
+          Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public static class SmScreen { [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] public struct DEVMODE { [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string Name; public short Spec, Driver, Size, Extra; public int Fields, X, Y, Orient, Fixed; public short Color, Duplex, YRes, TT, Collate; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string Form; public short LogPixels; public int Bits, Width, Height, Flags, Hz, a, b, c, d, e, f, g, h; } [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern bool EnumDisplaySettings(string dev, int mode, ref DEVMODE dm); [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int ChangeDisplaySettings(ref DEVMODE dm, int flags); public static string Set(int w, int h) { var dm = new DEVMODE(); dm.Size = (short)Marshal.SizeOf(typeof(DEVMODE)); EnumDisplaySettings(null, -1, ref dm); string was = dm.Width + "x" + dm.Height; dm.Width = w; dm.Height = h; dm.Fields = 0x180000; return was + " -> " + w + "x" + h + ": " + ChangeDisplaySettings(ref dm, 0); } }'
+          Write-Host "screen $([SmScreen]::Set(1920, 1080))"
+          $smLog = Join-Path $env:LOCALAPPDATA 'SoundMixer\log.txt'
+          $lean = [Reflection.Assembly]::LoadFrom((Join-Path $env:RUNNER_TEMP 'bin\LeanbackMode.exe'))
+          $scale = $lean.GetTypes() | Where-Object { $_.Name -eq 'DisplayScale' } | Select-Object -First 1
+          $any = [Reflection.BindingFlags]'Public,Static'
+          $setScale = $scale.GetMethod('Set', $any, $null, [Type[]]@([int], [string], [bool]), $null)
+          $getScale = $scale.GetMethod('GetCurrent', $any, $null, [Type[]]@([string]), $null)
+          $dev = $scale.GetMethod('TargetDevice', $any).Invoke($null, @())
+          if (-not (Get-Process SoundMixer -ErrorAction SilentlyContinue)) { Start-Process $exe }
+          Start-Sleep -Seconds 10
+          $from = $getScale.Invoke($null, @($dev))
+          foreach ($to in 150, $from) {
+            $before = @(Get-Process SoundMixer -ErrorAction SilentlyContinue | ForEach-Object { $_.Id })
+            Write-Host "scaling $($getScale.Invoke($null, @($dev)))% -> $to%: $($setScale.Invoke($null, @([int]$to, $dev, $false)))"
+            Check "the screen went to $to%" ($getScale.Invoke($null, @($dev)) -eq $to)
+            Start-Sleep -Seconds 15
+            $after = @(Get-Process SoundMixer -ErrorAction SilentlyContinue | ForEach-Object { $_.Id })
+            Check "one mixer runs after the change to $to%, a new one ($before, then $after)" ($after.Count -eq 1 -and $before -notcontains $after[0])
+            $drawn = Get-Content $smLog | Where-Object { $_ -match 'Drawn for' } | Select-Object -Last 1
+            Check "it's drawn for $to%: $drawn" ($drawn -match "Drawn for $to% .* at $to%")
+          }
+          Get-Content $smLog | Select-Object -Last 20 | ForEach-Object { Write-Host "  log: $_" }
           & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Resolve-Path 'tools\soundmixer\Uninstall.ps1').Path 2>&1 | ForEach-Object { Write-Host "  $_" }
           Check 'uninstalling removed the Start menu entry' (-not (Test-Path $lnk))
           Check 'uninstalling removed SoundMixer.exe' (-not (Test-Path $exe))
