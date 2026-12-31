@@ -81,7 +81,8 @@ that enforce a rule are named in brackets (self-tests that CI runs).
   [HideDeviceCheck]
 - Switching outputs never leaves an app silent. [MoveCheck]
 - The microphone is opened only while the user runs a test from its options, and
-  the sound is only measured, never kept or played. Closing the mixer stops it.
+  the sound stays in memory for the play button, never in a file. Closing the
+  options or the mixer stops the test and drops the recording.
   A test's result never moves the layout. [MicTestCheck]
 - Slider drags never make the pointer stutter.
 - Never changes a volume or mic level on its own. The mic lock puts the level

@@ -1,5 +1,9 @@
 # Sound Mixer changelog
 
+## 1.89
+- Hear your microphone test back: after a test that picked something up, click the play button beside Test. The recording stays in memory only, and is gone when you close the options or the mixer, or start a new test.
+- A microphone test listens a little longer, so there's time to say a sentence.
+
 ## 1.88
 - More sliders fit on screen in Leanback mode. The mixer was meant to shrink there so you don't have to scroll, but it only did if Sound Mixer had started after Leanback mode came on. Now it notices when the display scaling changes, in both directions, and is drawn sharp at the new size instead of stretched.
 - Steam has one slider instead of two. Its windows play their sound from a helper program, "Steam Client WebHelper", which now belongs to Steam's row. The same goes for any app whose helper is named after it and sits in its folder.

@@ -1349,6 +1349,10 @@
                 <Button DockPanel.Dock="Right" Style="{StaticResource RouteBtn}" Width="Auto" MinWidth="58" Height="28" Margin="12,0,0,0" VerticalAlignment="Center" Command="{Binding ToggleTest}" AutomationProperties.Name="{Binding TestButton}">
                   <TextBlock Text="{Binding TestButton}" FontSize="12.5" Margin="12,0"/>
                 </Button>
+                <!-- Hear the last test back. -->
+                <Button DockPanel.Dock="Right" Style="{StaticResource RouteBtn}" Width="28" Height="28" Margin="12,0,-6,0" VerticalAlignment="Center" Command="{Binding TogglePlay}" ToolTip="{Binding PlayTip}" AutomationProperties.Name="{Binding PlayTip}" Visibility="{Binding CanPlay, Converter={StaticResource Vis}}">
+                  <Path Width="11" Height="11" Data="{Binding PlayGlyph}" Fill="{DynamicResource Ink}"/>
+                </Button>
                 <StackPanel VerticalAlignment="Center">
                   <StackPanel Orientation="Horizontal">
                     <TextBlock Text="{Binding TestTitle}" FontSize="12.5" AutomationProperties.LiveSetting="Polite"/>
@@ -1362,11 +1366,11 @@
                       <TextBlock.Style>
                         <Style TargetType="TextBlock">
                           <Setter Property="Foreground" Value="{DynamicResource Mut}"/>
-                          <Style.Triggers><DataTrigger Binding="{Binding Testing}" Value="True"><Setter Property="Visibility" Value="Hidden"/></DataTrigger></Style.Triggers>
+                          <Style.Triggers><DataTrigger Binding="{Binding TestBar}" Value="True"><Setter Property="Visibility" Value="Hidden"/></DataTrigger></Style.Triggers>
                         </Style>
                       </TextBlock.Style>
                     </TextBlock>
-                    <Border Height="6" CornerRadius="3" Background="{DynamicResource Rail}" VerticalAlignment="Center" Visibility="{Binding Testing, Converter={StaticResource Vis}}">
+                    <Border Height="6" CornerRadius="3" Background="{DynamicResource Rail}" VerticalAlignment="Center" Visibility="{Binding TestBar, Converter={StaticResource Vis}}">
                       <Border CornerRadius="3" Background="{DynamicResource Live}" RenderTransformOrigin="0,0.5" RenderTransform="{Binding TestScale}"/>
                     </Border>
                   </Grid>
