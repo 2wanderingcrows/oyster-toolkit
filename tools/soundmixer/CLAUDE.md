@@ -70,6 +70,12 @@ that enforce a rule are named in brackets (self-tests that CI runs).
 - The master volume sits on its own "Master volume" card at the bottom.
 - Fits on screen at Leanback's 175% scale: the top is never cut off.
   [FitsShort]
+- In Leanback mode every app's slider shows without scrolling whenever it can.
+  Sound Mixer starts itself again when the display scaling changes, because
+  Windows otherwise stretches it and it never learns the new size.
+  [ScreenScale; CI: the Install Sound Mixer step]
+- One slider per app: a helper program (steamwebhelper) belongs to its app's
+  row. [Helpers.SelfCheck]
 - Anything hidden (apps, outputs, mics) can always be brought back from a
   right-click menu. The default output and the mic in use always show.
   [HideDeviceCheck]

@@ -1,5 +1,9 @@
 # Sound Mixer changelog
 
+## 1.88
+- More sliders fit on screen in Leanback mode. The mixer was meant to shrink there so you don't have to scroll, but it only did if Sound Mixer had started after Leanback mode came on. Now it notices when the display scaling changes, in both directions, and is drawn sharp at the new size instead of stretched.
+- Steam has one slider instead of two. Its windows play their sound from a helper program, "Steam Client WebHelper", which now belongs to Steam's row. The same goes for any app whose helper is named after it and sits in its folder.
+
 ## 1.87
 - Test your microphone without opening Windows' sound settings: click the settings button beside its name, then Test, and say something. A bar moves with your voice, and a few seconds later it says whether sound came through. If nothing did (a wireless dongle that needs reseating, say), it tells you that, or that the microphone is muted, at 0%, blocked by Windows or held by another app.
 - Sound Mixer listens only during a test, and never keeps or plays what it hears.

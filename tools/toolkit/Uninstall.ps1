@@ -23,6 +23,13 @@ $leanIni = Join-Path $env:LOCALAPPDATA 'LeanbackMode\settings.ini'
 
 function Write-Step([string]$text) { Write-Host "==> $text" -ForegroundColor Cyan }
 function Write-Info([string]$text) { Write-Host "    $text" }
+# Windows (Start, search, an antivirus scan) can have a file open for a moment right when it's deleted.
+function Remove-Patiently([string]$path) {
+    for ($i = 0; Test-Path -LiteralPath $path; $i++) {
+        try { Remove-Item -LiteralPath $path -Recurse -Force; return }
+        catch { if ($i -ge 19) { throw }; Start-Sleep -Milliseconds 500 }
+    }
+}
 
 try {
     Write-Host ''
@@ -65,10 +72,10 @@ try {
     Remove-ItemProperty -Path $runKey -Name 'WindowsUnlockedToolkit' -ErrorAction SilentlyContinue # the old name
     Remove-Item -LiteralPath (Join-Path ([Environment]::GetFolderPath('Programs')) 'Windows Unlocked Toolkit.lnk') -Force -ErrorAction SilentlyContinue
     $menuLink = Join-Path ([Environment]::GetFolderPath('Programs')) 'Oyster Toolkit.lnk'
-    if (Test-Path -LiteralPath $menuLink) { Remove-Item -LiteralPath $menuLink -Force }
+    Remove-Patiently $menuLink
     foreach ($p in $appDir, (Join-Path $dataDir 'settings.ini'), (Join-Path $dataDir 'log.txt'), (Join-Path $dataDir 'log.txt.old'),
                 (Join-Path $dataDir 'updates'), (Join-Path $dataDir 'update-log.txt'), (Join-Path $dataDir 'update-status.ini')) {
-        if (Test-Path -LiteralPath $p) { Remove-Item -LiteralPath $p -Recurse -Force }
+        Remove-Patiently $p
     }
     Write-Info 'done'
 

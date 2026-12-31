@@ -72,6 +72,7 @@
 //           --open                       open the mixer of the running copy
 //           --set-output <id or name>    make a device the default output for everything, then quit
 //           --web-apps-back              move every web app with its own slider back into its browser (the uninstaller)
+//           --rescaled <pid> <dpi>       started again by the running copy for a new display scaling (ScreenScale)
 //           --selftest <folder>          draw the mixer with sample data into PNG files (used by CI)
 //
 // Built by Build.ps1 with the C# compiler that ships with Windows (.NET Framework 4.x, C# 5) and WPF.
@@ -131,10 +132,19 @@ namespace SoundMixer
             if (first == "--web-apps-back") { foreach (var w in WebApps.All()) WebApps.Merge(w); return 0; }
             if (first == "--set-output") return SetOutput(args.Length > 1 ? string.Join(" ", args, 1, args.Length - 1) : "");
 
+            // Started again for a new display scaling: the old copy closes first.
+            if (first == "--rescaled" && args.Length > 2)
+            {
+                int old;
+                if (int.TryParse(args[1], out old)) { try { using (var p = Process.GetProcessById(old)) p.WaitForExit(15000); } catch { } }
+                int.TryParse(args[2], out ScreenScale.StartedFor);
+            }
+
             bool created;
             var mutex = new Mutex(true, "Local\\SoundMixer", out created);
             if (!created)
             {
+                if (first == "--rescaled") return 0; // something else already started it again
                 Signal("Open"); // a second start (from the Start menu, say) opens the mixer of the one running
                 return 0;
             }
@@ -148,6 +158,7 @@ namespace SoundMixer
                 Tips.Defaults();
                 var app = new Application();
                 app.ShutdownMode = ShutdownMode.OnExplicitShutdown;
+                Log("Drawn for " + ScreenScale.Percent(ScreenScale.Own()) + " display scaling; the screen is at " + ScreenScale.Percent(ScreenScale.MainScreen()) + ".");
                 SmoothScroll.Install(delegate { return Look.Motion && SystemParameters.ClientAreaAnimation; });
                 var mixer = new Mixer(first == "--open");
                 app.Run();
@@ -2292,6 +2303,52 @@ namespace SoundMixer
         }
     }
 
+    // Windows gives an app like this one the display scaling it started with, for as long as it runs. When Leanback
+    // mode then scales the screen up, Windows stretches the finished picture: blurry, and Fit still saw a screen at
+    // 100%, so the panel never shrank and the sliders didn't fit. So the closed mixer starts itself again for the new
+    // scaling (Mixer.Rescale), and Fit goes by the screen's real scaling until then.
+    static class ScreenScale
+    {
+        [StructLayout(LayoutKind.Sequential)] struct POINT { public int X, Y; }
+        [DllImport("user32.dll")] static extern uint GetDpiForSystem();
+        [DllImport("user32.dll")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
+        [DllImport("user32.dll")] static extern IntPtr MonitorFromPoint(POINT p, uint flags);
+        [DllImport("shcore.dll")] static extern int GetDpiForMonitor(IntPtr monitor, int type, out uint x, out uint y);
+
+        // The scaling (in dots per inch) this copy was started again for, or 0.
+        public static int StartedFor;
+
+        // The scaling this copy draws at, or 0 when Windows can't say (before Windows 10 1607).
+        public static int Own() { try { return (int)GetDpiForSystem(); } catch { return 0; } }
+
+        // The main screen's scaling right now, or 0.
+        public static int MainScreen() { return Of(new POINT(), 1); }
+
+        // The scaling right now of the screen the mouse is on, or 0.
+        public static int AtMouse()
+        {
+            var c = WF.Cursor.Position;
+            return Of(new POINT { X = c.X, Y = c.Y }, 2);
+        }
+
+        static int Of(POINT p, uint flags)
+        {
+            try
+            {
+                IntPtr m = MonitorFromPoint(p, flags);
+                IntPtr old = SetThreadDpiAwarenessContext(new IntPtr(-4)); // per monitor: the real number, not this copy's
+                try { uint x, y; return GetDpiForMonitor(m, 0, out x, out y) == 0 ? (int)x : 0; }
+                finally { if (old != IntPtr.Zero) SetThreadDpiAwarenessContext(old); }
+            }
+            catch { return 0; }
+        }
+
+        public static string Percent(int dpi) { return dpi <= 0 ? "unknown" : Math.Round(dpi / 0.96).ToString(CultureInfo.InvariantCulture) + "%"; }
+
+        // Start again? Only for a scaling this copy doesn't draw at, and never twice for the same one.
+        public static bool Stale(int own, int screen, int startedFor) { return own > 0 && screen > 0 && own != screen && screen != startedFor; }
+    }
+
     class Mixer
     {
         public readonly MixerVm Vm = new MixerVm();
@@ -2388,6 +2445,12 @@ namespace SoundMixer
             OutputWake.OutputSilent = () => MasterMuted || MasterVolume < 0.005f;
             LinkCatcher.Enabled = cfg.WebAppLinks;
             try { LinkCatcher.Start(); } catch (Exception ex) { Program.Log("Links: couldn't watch for links (" + ex.Message + ")."); }
+
+            SystemEvents.SessionSwitch += delegate(object sender, SessionSwitchEventArgs e)
+            {
+                if (e.Reason == SessionSwitchReason.SessionLock) locked = true;
+                else if (e.Reason == SessionSwitchReason.SessionUnlock) locked = false;
+            };
 
             SlowTick();
             if (open) Show();
@@ -3196,6 +3259,7 @@ namespace SoundMixer
             var d = panel != null ? panel.Dispatcher : null;
             while (true)
             {
+                webWork = true;
                 bool on = cfg.SplitWebApps;
                 if (on || last == true || (last == null && WebApps.All().Any(a => a.Auto)))
                 {
@@ -3217,6 +3281,7 @@ namespace SoundMixer
                 try { waiting = WebApps.InstallMissing(); }
                 catch (Exception ex) { Program.Log("Web apps: " + ex.Message); }
                 last = on;
+                webWork = false;
                 webAppWake.WaitOne(on || waiting > 0 ? 60000 : Timeout.Infinite);
             }
         }
@@ -3493,7 +3558,8 @@ namespace SoundMixer
             taskbarEdge = wa.Top > b.Top ? "top" : wa.Left > b.Left ? "left" : wa.Right < b.Right ? "right" : "bottom";
             Point tl = toDip.Transform(new Point(wa.Left, wa.Top));
             Point br = toDip.Transform(new Point(wa.Right, wa.Bottom));
-            Fit(br.Y - tl.Y, toDip.M22 > 0 ? 1 / toDip.M22 : 1);
+            int real = ScreenScale.AtMouse();
+            Fit(br.Y - tl.Y, real > 0 ? real / 96.0 : toDip.M22 > 0 ? 1 / toDip.M22 : 1);
             SpanHero();
             // The window takes the whole height next to the taskbar and the card sits at its taskbar end, so
             // opening a list grows the card inside it; the window itself never resizes or moves, which is
@@ -3629,8 +3695,32 @@ namespace SoundMixer
 
         // ---- reading Windows
 
+        // After the display scaling changes, the closed mixer starts itself again to be drawn for the new one (see
+        // ScreenScale). It waits until the scaling has held for three looks, and never does it while the mixer is open,
+        // while a web app is being set up, or on the lock screen (Leanback puts desktop scaling back there for a while).
+        volatile bool locked, webWork;
+        int newScale, newScaleLooks;
+        bool Rescale()
+        {
+            int own = ScreenScale.Own(), now = ScreenScale.MainScreen();
+            if (locked || webWork || warming || closing || panel.IsVisible || !ScreenScale.Stale(own, now, ScreenScale.StartedFor)) { newScaleLooks = 0; return false; }
+            if (now != newScale) { newScale = now; newScaleLooks = 0; }
+            if (++newScaleLooks < 3) return false;
+            newScaleLooks = 0;
+            try
+            {
+                using (var me = Process.GetCurrentProcess())
+                    using (Process.Start(new ProcessStartInfo(Assembly.GetExecutingAssembly().Location, "--rescaled " + me.Id + " " + now) { UseShellExecute = false })) { }
+            }
+            catch (Exception ex) { ScreenScale.StartedFor = now; Program.Log("Couldn't start again for the new display scaling: " + ex.Message); return false; }
+            Program.Log("Display scaling went from " + ScreenScale.Percent(own) + " to " + ScreenScale.Percent(now) + ": starting again to match.");
+            Quit();
+            return true;
+        }
+
         void SlowTick()
         {
+            if (Rescale()) return;
             tickCount++;
             ReloadSettings(false);
             mic.Check();
@@ -4058,7 +4148,7 @@ namespace SoundMixer
         // The app in front, louder (+1), quieter (-1) or muted/unmuted (0).
         void AppVolume(int dir)
         {
-            string path = Procs.ForegroundPath();
+            string path = Helpers.Owner(Procs.ForegroundPath());
             string key = Path.GetFileName(path).ToLowerInvariant();
             string name = path.Length > 0 ? Glyphs.AppName(path) : "This app";
             ImageSource icon = Glyphs.AppIcon(path);
@@ -8506,6 +8596,10 @@ namespace SoundMixer
                     if (url != "https://music.youtube.com/?source=pwa") fails.Add("finding a web app's address: " + (url ?? "nothing"));
                     string named = Glyphs.NameSelfCheck();
                     if (named.Length > 0) fails.Add("app names: " + named);
+                    string helped = Helpers.SelfCheck(outDir);
+                    if (helped.Length > 0) fails.Add("helper programs: " + helped);
+                    if (!ScreenScale.Stale(96, 144, 0) || ScreenScale.Stale(144, 144, 0) || ScreenScale.Stale(96, 144, 144) || ScreenScale.Stale(96, 0, 0) || !ScreenScale.Stale(144, 96, 144))
+                        fails.Add("when to start again for a new display scaling");
                     if (WebApps.Arg("--profile-directory=\"Profile 1\" --app-id=abc", "--app-id") != "abc" || WebApps.Arg("--profile-directory=\"Profile 1\" --app-id=abc", "--profile-directory") != "Profile 1") fails.Add("reading a shortcut's switches");
 
                     Func<string, string, bool, MediaItem> pl = (pid, proc, on) => new MediaItem { Id = pid, AppName = pid, Process = proc, Title = "t", Playing = on };
@@ -9332,14 +9426,26 @@ namespace SoundMixer
             // Open: "" nothing, "out" the output list, "mic" the microphone's options (one list opens at a time).
             var cases = new[]
             {
-                new { Full = 1440 / 1.75 - 48, Open = "", Name = "1440p" },
-                new { Full = 1440 / 1.75 - 48, Open = "out", Name = "1440p-outputs" },
-                new { Full = 1440 / 1.75 - 48, Open = "mic", Name = "1440p-mic" },
-                new { Full = 1080 / 1.75 - 48, Open = "", Name = "1080p" },
-                new { Full = 1080 / 1.75 - 48, Open = "mic", Name = "1080p-mic" },
+                new { Full = 1440 / 1.75 - 48, Dpi = 1.75, Open = "", Name = "1440p" },
+                new { Full = 1440 / 1.5 - 48, Dpi = 1.5, Open = "", Name = "1440p-at-150" },
+                new { Full = 1440 / 1.75 - 48, Dpi = 1.75, Open = "out", Name = "1440p-outputs" },
+                new { Full = 1440 / 1.75 - 48, Dpi = 1.75, Open = "mic", Name = "1440p-mic" },
+                new { Full = 1080 / 1.75 - 48, Dpi = 1.75, Open = "", Name = "1080p" },
+                new { Full = 1080 / 1.75 - 48, Dpi = 1.75, Open = "mic", Name = "1080p-mic" },
             };
             foreach (var c in cases)
             {
+                // Max's Leanback screen: eight apps, more than fit at full size.
+                var more = new List<AppVm>();
+                for (int n = vm.Apps.Count; c.Dpi < 1.6 && n < 8; n++)
+                {
+                    var row = new AppVm(mixer, "extra" + n + ".exe", "", "App " + (n + 1));
+                    row.Load(0.8, false);
+                    row.CanRoute = true;
+                    row.BuildRoutes(vm.Devices.ToList());
+                    more.Add(row);
+                    vm.Apps.Add(row);
+                }
                 vm.Media.Squeezed = false;
                 vm.Mic.ShowOptions = c.Open == "mic";
                 vm.ShowDevices = c.Open == "out";
@@ -9350,7 +9456,7 @@ namespace SoundMixer
                     root.Measure(new Size(W, double.PositiveInfinity));
                     root.Arrange(new Rect(0, 0, W, root.DesiredSize.Height));
                     root.UpdateLayout();
-                    planned = mixer.Fit(c.Full, 1.75);
+                    planned = mixer.Fit(c.Full, c.Dpi);
                 }
                 Settle();
                 root.Measure(new Size(W, double.PositiveInfinity));
@@ -9365,11 +9471,12 @@ namespace SoundMixer
                 if (!fits) ok = false;
                 // Leanback on a 1440p screen: every app's slider shows without scrolling (Max, 2026-12-14), and never
                 // smaller than 125% of normal size.
-                if (c.Name == "1440p" && vm.ListMax + 1 < mixer.AppsHeight) { report.AppendLine("short screen " + theme + " 1440p: FAILED: the apps list still scrolls"); ok = false; }
-                if (vm.PanelScale * 1.75 < 1.25 - 0.01) { report.AppendLine("short screen " + theme + " " + c.Name + ": FAILED: shrunk below 125%"); ok = false; }
+                if (c.Name.StartsWith("1440p") && c.Open == "" && vm.ListMax + 1 < mixer.AppsHeight) { report.AppendLine("short screen " + theme + " 1440p: FAILED: the apps list still scrolls"); ok = false; }
+                if (vm.PanelScale * c.Dpi < 1.25 - 0.01) { report.AppendLine("short screen " + theme + " " + c.Name + ": FAILED: shrunk below 125%"); ok = false; }
                 // Room to spare should go to the media card: on the taller screen with the lists closed it stays.
-                if (c.Name == "1440p" && !vm.Media.Show) { report.AppendLine("short screen " + theme + " 1440p: FAILED: the media card folded away with room for it"); ok = false; }
+                if (c.Name.StartsWith("1440p") && c.Open == "" && !vm.Media.Show) { report.AppendLine("short screen " + theme + " 1440p: FAILED: the media card folded away with room for it"); ok = false; }
                 Save(root, W, Path.Combine(outDir, "mixer-175-" + c.Name + (theme == "dark" ? "-dark" : "") + ".png"), report);
+                foreach (var row in more) vm.Apps.Remove(row);
             }
             vm.Mic.ShowOptions = false;
             vm.ShowDevices = false;
@@ -10014,6 +10121,62 @@ namespace SoundMixer
         public WebApps.App Web;   // a web app running in a separate copy of its browser (it has its own row)
     }
 
+    // Some apps play part of their sound from a helper program in their own folder: Steam's windows are drawn, and
+    // heard, by steamwebhelper.exe. A helper belongs to its app's row, so an app has one slider.
+    static class Helpers
+    {
+        static readonly Dictionary<string, string> known = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+        // The app a helper belongs to: "steam.exe" for "steamwebhelper.exe", when it's in one of the folders the
+        // helper is in. Any other program is its own.
+        public static string Owner(string path)
+        {
+            if (string.IsNullOrEmpty(path)) return path;
+            string owner;
+            lock (known) if (known.TryGetValue(path, out owner)) return owner;
+            owner = path;
+            try
+            {
+                string app = System.Text.RegularExpressions.Regex.Replace(Path.GetFileNameWithoutExtension(path), @"[\s._-]*(?:web)?[\s._-]*helper$", "",
+                    System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+                if (app.Length > 1 && app.Length < Path.GetFileNameWithoutExtension(path).Length)
+                {
+                    string dir = Path.GetDirectoryName(path);
+                    for (int i = 0; i < 5 && !string.IsNullOrEmpty(dir); i++, dir = Path.GetDirectoryName(dir))
+                    {
+                        string exe = Path.Combine(dir, app + ".exe");
+                        if (File.Exists(exe)) { owner = exe; break; }
+                    }
+                }
+            }
+            catch { }
+            lock (known) known[path] = owner;
+            return owner;
+        }
+
+        internal static string SelfCheck(string folder)
+        {
+            string root = Path.Combine(folder, "helper-check"), deep = Path.Combine(root, "bin", "cef", "cef.win64");
+            try
+            {
+                Directory.CreateDirectory(deep);
+                File.WriteAllText(Path.Combine(root, "steam.exe"), "");
+                string steam = Path.Combine(root, "steam.exe");
+                var rows = new[] {
+                    new[] { Path.Combine(deep, "steamwebhelper.exe"), steam },
+                    new[] { Path.Combine(deep, "Steam Helper.exe"), steam },
+                    new[] { steam, steam },
+                    new[] { Path.Combine(deep, "otherhelper.exe"), Path.Combine(deep, "otherhelper.exe") },
+                    new[] { Path.Combine(deep, "helper.exe"), Path.Combine(deep, "helper.exe") } };
+                foreach (var r in rows)
+                    if (!string.Equals(Owner(r[0]), r[1], StringComparison.OrdinalIgnoreCase)) return Path.GetFileName(r[0]) + " went to " + Owner(r[0]);
+                return "";
+            }
+            catch (Exception ex) { return ex.Message; }
+            finally { try { Directory.Delete(root, true); } catch { } }
+        }
+    }
+
     static class Audio
     {
         public const int Render = 0, Capture = 1;
@@ -10306,6 +10469,7 @@ namespace SoundMixer
                                 s.Path = Procs.ImagePath(s.Pid);
                                 if (s.Path.Length == 0) continue; // the app has closed
                                 if (Hidden(s.Pid, s.Path)) continue;
+                                s.Path = Helpers.Owner(s.Path);
                                 s.Key = System.IO.Path.GetFileName(s.Path).ToLowerInvariant();
                                 // Store apps (and the helpers they start, like the WebView2 behind Microsoft Teams) go by
                                 // their app, as Windows' volume mixer lists them. Settings is left out there, so here too.
