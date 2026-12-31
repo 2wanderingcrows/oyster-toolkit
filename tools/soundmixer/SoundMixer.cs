@@ -158,7 +158,7 @@ namespace SoundMixer
                 Tips.Defaults();
                 var app = new Application();
                 app.ShutdownMode = ShutdownMode.OnExplicitShutdown;
-                Log("Drawn for " + ScreenScale.Percent(ScreenScale.Own()) + " display scaling; the screen is at " + ScreenScale.Percent(ScreenScale.Main()) + ".");
+                Log("Drawn for " + ScreenScale.Percent(ScreenScale.Own()) + " display scaling; the screen is at " + ScreenScale.Percent(ScreenScale.MainScreen()) + ".");
                 SmoothScroll.Install(delegate { return Look.Motion && SystemParameters.ClientAreaAnimation; });
                 var mixer = new Mixer(first == "--open");
                 app.Run();
@@ -2322,7 +2322,7 @@ namespace SoundMixer
         public static int Own() { try { return (int)GetDpiForSystem(); } catch { return 0; } }
 
         // The main screen's scaling right now, or 0.
-        public static int Main() { return Of(new POINT(), 1); }
+        public static int MainScreen() { return Of(new POINT(), 1); }
 
         // The scaling right now of the screen the mouse is on, or 0.
         public static int AtMouse()
@@ -3702,7 +3702,7 @@ namespace SoundMixer
         int newScale, newScaleLooks;
         bool Rescale()
         {
-            int own = ScreenScale.Own(), now = ScreenScale.Main();
+            int own = ScreenScale.Own(), now = ScreenScale.MainScreen();
             if (locked || webWork || warming || closing || panel.IsVisible || !ScreenScale.Stale(own, now, ScreenScale.StartedFor)) { newScaleLooks = 0; return false; }
             if (now != newScale) { newScale = now; newScaleLooks = 0; }
             if (++newScaleLooks < 3) return false;
