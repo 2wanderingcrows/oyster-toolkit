@@ -691,6 +691,9 @@ jobs:
     permissions:
       contents: write
     steps:
+      # First: it clears the folder. The notes below read each tool's CHANGELOG.md.
+      - uses: actions/checkout@v4
+
       - uses: actions/download-artifact@v4
         with:
           name: oyster-toolkit
@@ -729,13 +732,17 @@ jobs:
             echo "## What changed"
             echo
             prev=$(printf '%s' "$latest" | tr -d '\r')
+            [ -d tools ] || { echo "::error::no tools folder, so the notes would be empty" >&2; exit 1; }
             for tdir in tools/*/; do
               id=$(basename "$tdir")
               ver=$(grep -E "^${id}\.version=" manifest.txt | cut -d= -f2-)
               name=$(grep -E "^${id}\.name=" manifest.txt | cut -d= -f2-)
               [ -f "${tdir}CHANGELOG.md" ] || continue
               if printf '%s\n' "$prev" | grep -qF "| $name | $ver |"; then continue; fi
-              section=$(awk -v v="## $ver" '$0==v{f=1;next} /^## /{f=0} f' "${tdir}CHANGELOG.md")
+              # Every version since the last release, not just the newest (a failed build can hold one back).
+              old=$(printf '%s\n' "$prev" | awk -F ' [|] ' -v n="| $name" '$1==n{sub(/ [|]$/,"",$2); print $2; exit}')
+              grep -qxF "## $old" "${tdir}CHANGELOG.md" || old=""
+              section=$(awk -v v="## $ver" -v o="## $old" '$0==v{f=1;next} /^## /{if(!f) next; if(o=="## "||$0==o) exit; print "**" substr($0,4) "**\n"; next} f' "${tdir}CHANGELOG.md")
               [ -n "$section" ] || continue
               echo "**$name $ver**"
               echo
