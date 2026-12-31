@@ -132,6 +132,10 @@ sound, and a microphone icon of its own in the tray (green when on, red when
 off, click to switch). In Leanback Mode you can put the shortcut on a
 controller button too.
 
+Test it: click Test at the top of those options and say something. A bar moves
+with your voice, and after a few seconds it says whether sound came through, or
+what's in the way (muted, level at 0%, blocked by Windows, not responding).
+
 Lock the level: click the padlock beside the microphone's settings button. From
 then on, if an app or Windows changes your microphone's level (some call apps
 quietly turn it down), Sound Mixer gently glides it back to where you set it.
@@ -291,8 +295,10 @@ WHAT IT DOES (AND DOESN'T DO)
   bar of a browser window that another app just brought forward.
 - The card needs
   Windows 10 (October 2018 update) or newer; on older PCs it doesn't show.
-- The microphone switch only turns microphones off and on in Windows. It never
-  records or listens. The level on the microphone's slider is read only while
+- The microphone switch only turns microphones off and on in Windows. Sound
+  Mixer listens to your microphone only while you run a test (up to six
+  seconds, or until you click Stop or close the mixer). It measures how loud
+  the sound is and never saves, plays or sends it. The level on the microphone's slider is read only while
   the mixer is open. Hold to talk checks whether your shortcut's keys are held
   down, and nothing else you type.
 - The microphone lock and its history only watch your microphone's level
@@ -335,6 +341,9 @@ IF IT DOESN'T WORK
   Pick another shortcut in the toolkit.
 - The microphone shortcut does nothing: another app may use Ctrl+Alt+M. The
   toolkit's Sound page warns about it; pick another shortcut there.
+- Nobody hears you: run Test in the microphone's options. If no sound comes
+  through, unplug the microphone or its wireless dongle, plug it back in and
+  test again.
 - The microphone came back on by itself: another app or Windows Settings
   turned it on. Sound Mixer follows that instead of fighting it; press the
   shortcut to mute again.

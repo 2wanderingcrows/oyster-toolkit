@@ -1,5 +1,9 @@
 # Sound Mixer changelog
 
+## 1.87
+- Test your microphone without opening Windows' sound settings: click the settings button beside its name, then Test, and say something. A bar moves with your voice, and a few seconds later it says whether sound came through. If nothing did (a wireless dongle that needs reseating, say), it tells you that, or that the microphone is muted, at 0%, blocked by Windows or held by another app.
+- Sound Mixer listens only during a test, and never keeps or plays what it hears.
+
 ## 1.86
 - Every app's row now goes by the app's common name: Chrome, Edge and VLC instead of Google Chrome, Microsoft Edge and VLC media player.
 - What an app is playing never becomes its name. Some players name their sound after what they're playing, so Plezy's row showed a file name with a Plex sign-in token in it, and VLC's could end in "(LibVLC 3.0.24)".

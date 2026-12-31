@@ -74,6 +74,9 @@ that enforce a rule are named in brackets (self-tests that CI runs).
   right-click menu. The default output and the mic in use always show.
   [HideDeviceCheck]
 - Switching outputs never leaves an app silent. [MoveCheck]
+- The microphone is opened only while the user runs a test from its options, and
+  the sound is only measured, never kept or played. Closing the mixer stops it.
+  A test's result never moves the layout. [MicTestCheck]
 - Slider drags never make the pointer stutter.
 - Never changes a volume or mic level on its own. The mic lock puts the level
   back when something else changes it and logs which app did.
