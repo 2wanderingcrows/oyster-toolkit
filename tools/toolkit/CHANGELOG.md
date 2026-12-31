@@ -1,5 +1,8 @@
 # Toolkit tray app changelog
 
+## 2.38
+- Removing the toolkit no longer fails when Windows happens to be reading its Start menu shortcut at that moment. It waits and tries again.
+
 ## 2.37
 - Scrolling in the settings window no longer hitches. Once a second the toolkit checks which tools are running, which held the page still for a moment in the middle of a scroll. The check is much lighter now and waits until the page has stopped moving.
 - Pages come to a clean stop. Before, the last few pixels of a scroll crept along one at a time with pauses in between.

@@ -9435,6 +9435,17 @@ namespace SoundMixer
             };
             foreach (var c in cases)
             {
+                // Max's Leanback screen: eight apps, more than fit at full size.
+                var more = new List<AppVm>();
+                for (int n = vm.Apps.Count; c.Dpi < 1.6 && n < 8; n++)
+                {
+                    var row = new AppVm(mixer, "extra" + n + ".exe", "", "App " + (n + 1));
+                    row.Load(0.8, false);
+                    row.CanRoute = true;
+                    row.BuildRoutes(vm.Devices.ToList());
+                    more.Add(row);
+                    vm.Apps.Add(row);
+                }
                 vm.Media.Squeezed = false;
                 vm.Mic.ShowOptions = c.Open == "mic";
                 vm.ShowDevices = c.Open == "out";
@@ -9465,6 +9476,7 @@ namespace SoundMixer
                 // Room to spare should go to the media card: on the taller screen with the lists closed it stays.
                 if (c.Name.StartsWith("1440p") && c.Open == "" && !vm.Media.Show) { report.AppendLine("short screen " + theme + " 1440p: FAILED: the media card folded away with room for it"); ok = false; }
                 Save(root, W, Path.Combine(outDir, "mixer-175-" + c.Name + (theme == "dark" ? "-dark" : "") + ".png"), report);
+                foreach (var row in more) vm.Apps.Remove(row);
             }
             vm.Mic.ShowOptions = false;
             vm.ShowDevices = false;
