@@ -84,6 +84,8 @@ that enforce a rule are named in brackets (self-tests that CI runs).
   the sound stays in memory for the play button, never in a file. Closing the
   options or the mixer stops the test and drops the recording.
   A test's result never moves the layout. [MicTestCheck]
+- A slider at 0 looks exactly like a muted one (the x and the gray bar), for apps,
+  the microphone and the master volume. Moving it to 0 doesn't mute it. [ZeroCheck]
 - Slider drags never make the pointer stutter.
 - Never changes a volume or mic level on its own. The mic lock puts the level
   back when something else changes it and logs which app did.

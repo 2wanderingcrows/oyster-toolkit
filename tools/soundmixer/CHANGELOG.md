@@ -3,6 +3,7 @@
 ## 1.89
 - Hear your microphone test back: after a test that picked something up, click the play button beside Test. The recording stays in memory only, and is gone when you close the options or the mixer, or start a new test.
 - A microphone test listens a little longer, so there's time to say a sentence.
+- A slider at 0 now looks the same as a muted one: the red x on the icon and a gray bar, for every app, the microphone and the master volume.
 
 ## 1.88
 - More sliders fit on screen in Leanback mode. The mixer was meant to shrink there so you don't have to scroll, but it only did if Sound Mixer had started after Leanback mode came on. Now it notices when the display scaling changes, in both directions, and is drawn sharp at the new size instead of stretched.

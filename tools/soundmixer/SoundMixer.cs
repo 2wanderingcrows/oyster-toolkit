@@ -1417,6 +1417,9 @@ namespace SoundMixer
 
         public bool Muted { get { return muted; } }
 
+        // Nothing is heard: muted, or the slider is at 0. Both look the same everywhere (the x, the gray slider).
+        public bool Quiet { get { return muted || volume <= 0; } }
+
         // Dragging a muted row's slider up unmutes it, except the microphone's (that stays a deliberate click).
         protected virtual bool UnmuteOnDrag { get { return true; } }
 
@@ -1475,7 +1478,7 @@ namespace SoundMixer
 
         protected virtual void RaiseLevel()
         {
-            Raise("Volume"); Raise("Muted"); Raise("VolumeText"); Raise("Glyph"); Raise("GlyphInk"); Raise("MuteTip"); Raise("VolumeTip");
+            Raise("Volume"); Raise("Muted"); Raise("Quiet"); Raise("VolumeText"); Raise("Glyph"); Raise("GlyphInk"); Raise("MuteTip"); Raise("VolumeTip");
         }
 
         protected abstract void ApplyVolume(double v01);
@@ -1492,8 +1495,8 @@ namespace SoundMixer
         public void RaisePills() { ShowPeak(); Raise("PillFill"); Raise("PillTrack"); Raise("PillKnob"); Raise("PillRing"); Raise("PillLevel"); }
 
         public string VolumeText { get { return volume.ToString("0", CultureInfo.InvariantCulture); } }
-        public virtual Geometry Glyph { get { return Glyphs.Level(volume, muted); } }
-        public Brush GlyphInk { get { return (Brush)(muted ? Application.Current.Resources["Danger"] : Application.Current.Resources["Ink"]); } }
+        public virtual Geometry Glyph { get { return Glyphs.Level(volume, Quiet); } }
+        public Brush GlyphInk { get { return (Brush)(Quiet ? Application.Current.Resources["Danger"] : Application.Current.Resources["Ink"]); } }
         public virtual string MuteTip { get { return (muted ? "Unmute " : "Mute ") + Name; } }
         public string VolumeTip { get { return Name + " volume"; } }
     }
@@ -1699,7 +1702,7 @@ namespace SoundMixer
             Raise("HasInputs"); Raise("OneInput"); Raise("InputsTip");
         }
 
-        public override Geometry Glyph { get { return muted ? Glyphs.MicMuted : Glyphs.Mic; } }
+        public override Geometry Glyph { get { return Quiet ? Glyphs.MicMuted : Glyphs.Mic; } }
         public Geometry GlyphOn { get { return Glyphs.Mic; } }
         public Geometry GlyphOff { get { return Glyphs.MicMuted; } }
         public override string MuteTip { get { return muted ? "Muted. Click to turn the microphone on" : "Microphone on. Click to mute"; } }
@@ -8107,6 +8110,57 @@ namespace SoundMixer
             return fails.Count == 0;
         }
 
+        // Every slider at 0 (apps, microphone, master) looks exactly like a muted one at 0, in both slider styles, light
+        // and dark. Takes the media cards away first: their moving wave would make any two pictures differ.
+        static bool ZeroCheck(Mixer mixer, string outDir, StringBuilder report)
+        {
+            var fails = new List<string>();
+            var vm = mixer.Vm;
+            bool dark = Look.Dark, hadMic = vm.ShowMic;
+            var accent = Look.Accent;
+            var rows = vm.Apps.Cast<LevelVm>().Concat(new LevelVm[] { vm.Mic, vm.Output }).ToList();
+            var was = rows.Select(r => new KeyValuePair<double, bool>(r.Volume, r.Muted)).ToList();
+            try
+            {
+                if (vm.Apps.Count == 0) fails.Add("no app rows to check");
+                vm.Media.Load(new List<MediaItem>());
+                vm.SetMic(true, true);
+                foreach (bool d in new[] { false, true })
+                    foreach (bool pills in new[] { true, false })
+                    {
+                        Look.Apply(d, accent);
+                        Look.Shape(null, pills, false);
+                        string name = (pills ? "pills" : "classic") + (d ? "-dark" : "");
+                        Func<double, bool, string, byte[]> draw = delegate(double v, bool m, string what)
+                        {
+                            foreach (var r in rows) { r.Load(v, m); r.RaisePills(); }
+                            if (rows.Any(r => r.Volume != Math.Round(v * 100) || r.Muted != m)) fails.Add(name + ": a slider didn't take " + what);
+                            string file = Path.Combine(outDir, "mixer-" + what + "-" + name + ".png");
+                            var root = Detach(mixer.BuildPanel());
+                            Save(root, W, file, report);
+                            Wait(delegate { return false; }, 400);     // the microphone's tile fades over
+                            Save(root, W, file, report);
+                            return File.ReadAllBytes(file);
+                        };
+                        var on = draw(0.5, false, "half");
+                        var zero = draw(0, false, "zero");
+                        var muted = draw(0, true, "muted");
+                        if (on.SequenceEqual(zero)) fails.Add(name + ": 0 looks like 50%");
+                        if (!zero.SequenceEqual(muted)) fails.Add(name + ": 0 and muted look different");
+                    }
+            }
+            catch (Exception ex) { fails.Add(ex.GetType().Name + ": " + ex.Message); }
+            finally
+            {
+                for (int i = 0; i < rows.Count; i++) rows[i].Load(was[i].Key / 100, was[i].Value);
+                vm.SetMic(true, hadMic);
+                Look.Shape(null, false, false);
+                Look.Apply(dark, accent);
+            }
+            report.AppendLine("a slider at 0 looks muted: " + (fails.Count == 0 ? "ok" : "FAILED: " + string.Join("; ", fails.ToArray())));
+            return fails.Count == 0;
+        }
+
         // The microphone test: what it hears is judged right, a microphone that isn't there gets an answer, and no
         // result changes the height of the options box or loses part of its text.
         static bool MicTestCheck(Mixer mixer, string outDir, StringBuilder report)
@@ -8526,6 +8580,8 @@ namespace SoundMixer
                 if (!LevelEdge(mixer, report)) rc = 1;
                 Look.Shape(null, false, false);
                 Look.Apply(true, Color.FromRgb(0x7C, 0x5C, 0xFF));
+
+                if (!ZeroCheck(mixer, outDir, report)) rc = 1;
 
                 Look.Apply(false, Color.FromRgb(0x16, 0xA3, 0x7B));
                 vm.Apps.Clear();
@@ -9428,7 +9484,7 @@ namespace SoundMixer
             public Brush PillKnob { get { return Brushes.White; } }
             public Brush PillTrack { get { return Brushes.Black; } }
             public Brush PeakMask { get { return null; } }
-            public bool Muted { get { return false; } }
+            public bool Quiet { get { return false; } }
             public string VolumeText { get { return ""; } }
         }
         // The live level's right edge must be crisp (Max's rule): drawn white on black at half level, going from white to
